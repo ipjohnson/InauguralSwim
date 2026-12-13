@@ -1,0 +1,52 @@
+# Agent configuration
+
+## Project
+
+InauguralSwim writes TypeScript, Dart and Java from a documented subset of C#. It serves a C# library of logic and
+algorithms that must give the same results in those languages. It is not a general port of C#: a construct outside
+the subset is refused with its file, line and rule.
+
+The code started as `tools/SplashTheMusical.Transpile` of [SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical),
+which is MIT and has the same owner. Copy nothing from SplashTheMusical's `src/SplashTheMusical.ReindeerRenderingKernel`,
+which is under `EPL-2.0 OR GPL-3.0-or-later`. This repository is MIT.
+
+## Build and test
+
+`global.json` pins the .NET 10 SDK and selects Microsoft.Testing.Platform for `dotnet test`.
+
+```bash
+dotnet build InauguralSwim.slnx
+dotnet test --solution InauguralSwim.slnx
+dotnet format InauguralSwim.slnx --verify-no-changes
+```
+
+Build output goes to `.artifacts/`.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `src/InauguralSwim` | The library, namespace `InauguralSwim`, a package of its own. |
+| `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into and the emitters print. |
+| `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
+| `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
+| `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
+
+The runtime names `stm_runtime`, `StmRuntime` and the Java package `stm` are SplashTheMusical's. They stay until they
+become options, so the output stays the same as SplashTheMusical's.
+
+## Rules
+
+- The transpiler is the ban list. A construct is in the subset when [docs/subset.md](docs/subset.md) gives its lowering
+  to every target and the transpiler emits it. The transpiler refuses every other construct. A pull request that widens
+  the subset adds the lowering to the document, the three emitters and a sample every target runs.
+- Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
+
+## Conventions
+
+- .NET 10 (`net10.0`), C# latest, nullable enabled, implicit usings, warnings as errors.
+- Tabs, Allman braces, file-scoped namespaces and `var`. `.editorconfig` holds the full rules, and
+  `dotnet format InauguralSwim.slnx --verify-no-changes` enforces them.
+- `_camelCase` private instance fields, PascalCase static and constant fields.
+- VerificationGlue.Tests for tests and VerificationGlue for assertions. A test is a `[VerifyTest]` method, and its rows
+  are `[Row]` or `[RowSource]`.

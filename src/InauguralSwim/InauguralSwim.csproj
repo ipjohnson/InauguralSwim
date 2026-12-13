@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>InauguralSwim</RootNamespace>
+    <Description>Writes TypeScript, Dart and Java from a documented subset of C#.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The hand-written part of each target, which the transpiler copies beside what it writes. -->
+    <None Include="Runtime/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

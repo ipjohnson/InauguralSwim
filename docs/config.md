@@ -6,7 +6,8 @@ another file.
 
 ## An example
 
-A library of layout code keeps its C# in `src/Geometry` and `src/Layout`, and writes all three targets under `out`:
+A library of layout code keeps its C# in `src/Geometry` and `src/Layout`, and writes all three targets under `out`, each
+as a package of its language:
 
 ```json
 {
@@ -23,19 +24,31 @@ A library of layout code keeps its C# in `src/Geometry` and `src/Layout`, and wr
     }
   ],
   "targets": {
-    "ts": { "out": "out/ts" },
-    "dart": { "out": "out/dart" },
-    "java": { "out": "out/java/src/main/java", "package": "com.example.layout" }
+    "ts": { "out": "out/ts", "name": "@example/layout", "version": "1.0.0" },
+    "dart": { "out": "out/dart", "name": "example_layout", "version": "1.0.0" },
+    "java": {
+      "out": "out/java",
+      "package": "com.example.layout",
+      "name": "Example layout",
+      "version": "1.0.0",
+      "groupId": "com.example",
+      "artifactId": "layout"
+    }
   }
 }
 ```
 
 `swim build` then writes, among others:
 
-- `out/ts/layout.ts`, `out/ts/layout/<Type>.ts` and `out/ts/swim_runtime.ts`.
-- `out/dart/layout.dart`, `out/dart/layout/<type>.dart` and `out/dart/swim_runtime.dart`.
-- `out/java/src/main/java/com/example/layout/layout/<Type>.java`, in the package `com.example.layout.layout`, and
-  `out/java/src/main/java/com/example/layout/runtime/SwimRuntime.java`.
+- `out/ts/package.json`, `out/ts/tsconfig.json`, `out/ts/src/layout.ts`, `out/ts/src/layout/<Type>.ts` and
+  `out/ts/src/swim_runtime.ts`.
+- `out/dart/pubspec.yaml`, `out/dart/analysis_options.yaml`, `out/dart/lib/layout.dart`,
+  `out/dart/lib/src/layout/<type>.dart` and `out/dart/lib/src/swim_runtime.dart`.
+- `out/java/pom.xml`, `out/java/src/main/java/com/example/layout/layout/<Type>.java`, in the package
+  `com.example.layout.layout`, and `out/java/src/main/java/com/example/layout/runtime/SwimRuntime.java`.
+
+Without `name`, a target writes the same files without the manifests, straight under its out folder:
+`out/ts/layout.ts`, `out/dart/layout.dart` and `out/java/com/example/layout/layout/<Type>.java`.
 
 ## The keys
 
@@ -69,7 +82,29 @@ writes only the one named. A target is an object with these keys:
 | Target | Key | Value |
 |---|---|---|
 | every target | `out` | Required. The folder the target's files are written in, with its runtime. |
+| every target | `name` | The name of the package the target writes. Without it the target writes no manifest, and its files go straight under `out`. |
+| every target | `version` | The version of the package. Required with `name`, and refused without it. |
+| `ts` | `name` | An npm package name: lower case letters, digits, `-`, `.`, `_` and `~`, not starting with `.` or `_`, and up to 214 characters. It may have a scope, as `@example/layout`. |
+| `ts` | `version` | A semantic version, such as `1.2.0` or `1.2.0-beta.1`. |
+| `dart` | `name` | A Dart package name: lower case letters, digits and `_`, not starting with a digit, and not a word Dart reserves. |
+| `dart` | `version` | A semantic version, as for `ts`. |
 | `java` | `package` | The root package. Each unit is the package `<package>.<unit>`, and the runtime is `<package>.runtime`. `swim` when left out. Lower case words of letters, digits and `_`, joined by dots, none of them a word Java reserves, and not under `java`. |
+| `java` | `name` | The `<name>` of the pom, any text on one line. |
+| `java` | `version` | A Maven version: letters, digits, `.`, `-`, `_` and `+`, starting with a letter or a digit, such as `1.0.0` or `1.0-SNAPSHOT`. |
+| `java` | `groupId` | The Maven group: letters, digits, `.`, `-` and `_`. Required with `name`, and refused without it. |
+| `java` | `artifactId` | The Maven artifact, of the same characters as `groupId`. Required with `name`, and refused without it. |
+
+### The packages
+
+A target with a `name` writes a package that its language's own tools build, and that another project depends on by
+the package's name. The runtime is inside the package. The manifests are written on every `swim build`, so edit
+`swim.json` instead of them.
+
+| Target | Files | Build |
+|---|---|---|
+| `ts` | `package.json`, an ES module with an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. Its one dependency is TypeScript 7.0.2, for development. `tsconfig.json` has `strict` and the other strict checks, and compiles `src` to `dist`. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
+| `dart` | `pubspec.yaml`, for a Dart SDK of 3.0 or later. Each unit is the library `lib/<unit>.dart`, which another package imports as `package:<name>/<unit>.dart`. The parts of its types are under `lib/src/<unit>` and the runtime is `lib/src/swim_runtime.dart`. `analysis_options.yaml` turns on the analyzer's strict casts, inference and raw types. | `dart pub get`, then `dart analyze`. |
+| `java` | `pom.xml`, a jar for Java 17 or later. The sources are under `src/main/java`. Its compiler runs with `-Xlint:all -Werror`. | `mvn package`, which writes `target/<artifactId>-<version>.jar`. |
 
 ## The command
 

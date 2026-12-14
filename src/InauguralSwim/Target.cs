@@ -1,12 +1,16 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace InauguralSwim;
+
+/// <summary>The name and version of the package a target writes, which its object in swim.json gives.</summary>
+internal sealed record PackageInfo(string Name, string Version);
 
 /// <summary>
 /// A language the transpiler writes. A target is one type that gives its emitter, the path of each file it writes and
 /// its runtime, and reads its own options from swim.json. docs/adding-a-target.md lists what a new target supplies.
 /// </summary>
-public abstract class Target
+public abstract partial class Target
 {
 	/// <summary>Every target with its default options, in the order the documents list them.</summary>
 	public static IReadOnlyList<Target> All { get; } = [new TypeScriptTarget(), new DartTarget(), new JavaTarget()];
@@ -26,14 +30,23 @@ public abstract class Target
 	/// <summary>The target's hand-written runtime, each file by its path under the target's out folder.</summary>
 	internal abstract IEnumerable<(string Path, string Text)> Runtime();
 
-	/// <summary>Every file of the target for the units, with its runtime, by the path under its out folder.</summary>
+	/// <summary>
+	/// The files that make the target's output a package of its language, such as its manifest, by their path under the
+	/// out folder. None when swim.json gives the target no package name.
+	/// </summary>
+	internal virtual IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units) => [];
+
+	/// <summary>Every file of the target for the units, with its runtime and its package, by the path under its out folder.</summary>
 	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units)
 	{
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-		foreach (var (path, text) in units.SelectMany(Files).Concat(Runtime()))
+		foreach (var (path, text) in units.SelectMany(Files).Concat(Runtime()).Concat(Manifest(units)))
 			files.Add(path, text);
 		return files;
 	}
+
+	/// <summary>A version of Semantic Versioning 2.0.0, such as <c>1.2.0</c> or <c>1.2.0-beta.1</c>, as npm and pub take it.</summary>
+	private protected static bool IsSemanticVersion(string version) => SemanticVersion().IsMatch(version);
 
 	/// <summary>A file of src/InauguralSwim/Runtime, which the assembly holds as a resource named by its file name.</summary>
 	private protected static string RuntimeFile(string name)
@@ -43,6 +56,9 @@ public abstract class Target
 		using var reader = new StreamReader(stream);
 		return reader.ReadToEnd();
 	}
+
+	[GeneratedRegex(@"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")]
+	private static partial Regex SemanticVersion();
 }
 
 /// <summary>
@@ -71,5 +87,36 @@ internal sealed class TargetOptions(string target, IReadOnlyDictionary<string, J
 		return null;
 	}
 
+	/// <summary>
+	/// The keys of a package: <c>name</c>, which makes the target write a package, and the <paramref name="keys"/> that
+	/// a package then needs. Gives the name and then their values, or null when the object has no name or misses one of
+	/// them. A key of a package without the name is refused, and so is a name without one of the keys.
+	/// </summary>
+	public IReadOnlyList<string>? Package(params string[] keys)
+	{
+		var name = Text("name");
+		var given = keys.Select(key => (Key: key, Value: Text(key))).ToList();
+		if (!IsGiven("name"))
+		{
+			foreach (var key in keys.Where(IsGiven))
+				report($"The target {target} has the key {key} and no name. The keys of a package go with name, which makes the target write a package.");
+			return null;
+		}
+
+		foreach (var key in keys.Where(key => !IsGiven(key)))
+			report($"The target {target} has a name and no {key}, which its package needs.");
+		return name is null || given.Any(pair => pair.Value is null) ? null : [name, .. given.Select(pair => pair.Value!)];
+	}
+
+	/// <summary>Reports the text when the value is not valid, and gives whether it is.</summary>
+	public bool Check(bool valid, string text)
+	{
+		if (!valid)
+			report(text);
+		return valid;
+	}
+
 	public void Report(string text) => report(text);
+
+	private bool IsGiven(string key) => values.TryGetValue(key, out var value) && value.ValueKind != JsonValueKind.Null;
 }

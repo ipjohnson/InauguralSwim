@@ -1,25 +1,83 @@
+using System.Text.RegularExpressions;
+
 namespace InauguralSwim;
 
 /// <summary>
 /// Dart: a library per unit, <c>&lt;unit&gt;.dart</c>, whose parts are its types, each in
-/// <c>&lt;unit&gt;/&lt;type in snake case&gt;.dart</c>, and the runtime <c>swim_runtime.dart</c> beside them.
+/// <c>&lt;unit&gt;/&lt;type in snake case&gt;.dart</c>, and the runtime <c>swim_runtime.dart</c> beside them. With a
+/// package name in swim.json the libraries go under <c>lib</c>, their parts and the runtime under <c>lib/src</c>, beside
+/// a pubspec.yaml and an analysis_options.yaml.
 /// </summary>
-internal sealed class DartTarget : Target
+internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 {
-	/// <summary>The runtime's file under the out folder, which a unit's library imports.</summary>
-	public const string RuntimePath = "swim_runtime.dart";
+	/// <summary>The runtime's file, beside the parts' folders, which a unit's library imports.</summary>
+	public const string RuntimeName = "swim_runtime.dart";
+
+	/// <summary>The lowest Dart SDK a package takes.</summary>
+	public const string Sdk = "^3.0.0";
+
+	private const string AnalysisOptions = """
+		# Written by InauguralSwim from swim.json. Do not edit.
+		analyzer:
+		  language:
+		    strict-casts: true
+		    strict-inference: true
+		    strict-raw-types: true
+
+		""";
+
+	// The words Dart reserves, which pub refuses as a package name.
+	private static readonly HashSet<string> Reserved =
+	[
+		"assert", "break", "case", "catch", "class", "const", "continue", "default", "do", "else", "enum", "extends", "false", "final", "finally", "for",
+		"if", "in", "is", "new", "null", "rethrow", "return", "super", "switch", "this", "throw", "true", "try", "var", "void", "while", "with",
+	];
 
 	public override string Name => "dart";
 
+	private string Library => package is null ? "" : "lib/";
+
+	/// <summary>The folder of the parts and the runtime, relative to the libraries.</summary>
+	private string Parts => package is null ? "" : "src/";
+
+	internal override Target Configure(TargetOptions options)
+	{
+		if (options.Package("version") is not [var name, var version])
+			return this;
+		var valid = options.Check(
+			DartName().IsMatch(name) && !Reserved.Contains(name),
+			$"The name {name} of the target dart is not a Dart package name: lower case letters, digits and _, not starting with a digit, and not a word Dart reserves.");
+		valid &= options.Check(IsSemanticVersion(version), $"The version {version} of the target dart is not a semantic version, such as 1.2.0.");
+		return valid ? new DartTarget(new PackageInfo(name, version)) : this;
+	}
+
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
 	{
-		yield return ($"{unit.Unit}.dart", DartEmitter.Library(unit));
+		yield return ($"{Library}{unit.Unit}.dart", DartEmitter.Library(unit, Parts));
 		foreach (var file in unit.Files())
-			yield return ($"{unit.Unit}/{DartEmitter.FileName(file.Identifier)}", new DartEmitter().Emit(file));
+			yield return ($"{Library}{Parts}{unit.Unit}/{DartEmitter.FileName(file.Identifier)}", new DartEmitter(Parts).Emit(file));
 	}
 
 	internal override IEnumerable<(string Path, string Text)> Runtime()
 	{
-		yield return (RuntimePath, RuntimeFile("swim_runtime.dart"));
+		yield return ($"{Library}{Parts}{RuntimeName}", RuntimeFile(RuntimeName));
 	}
+
+	internal override IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units)
+	{
+		if (package is null)
+			yield break;
+		yield return ("pubspec.yaml", $"""
+			# Written by InauguralSwim from swim.json. Do not edit.
+			name: {package.Name}
+			version: {package.Version}
+			environment:
+			  sdk: {Sdk}
+
+			""");
+		yield return ("analysis_options.yaml", AnalysisOptions);
+	}
+
+	[GeneratedRegex("^[a-z_][a-z0-9_]*$")]
+	private static partial Regex DartName();
 }

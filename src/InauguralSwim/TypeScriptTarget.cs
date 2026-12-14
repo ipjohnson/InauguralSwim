@@ -1,25 +1,106 @@
+using System.Text.RegularExpressions;
+
 namespace InauguralSwim;
 
 /// <summary>
 /// TypeScript: a module per unit, <c>&lt;unit&gt;.ts</c>, that exports each type from its file
-/// <c>&lt;unit&gt;/&lt;type&gt;.ts</c>, and the runtime <c>swim_runtime.ts</c> beside them.
+/// <c>&lt;unit&gt;/&lt;type&gt;.ts</c>, and the runtime <c>swim_runtime.ts</c> beside them. With a package name in
+/// swim.json the files go under <c>src</c>, beside a package.json that exports each unit and a tsconfig.json that
+/// compiles them to <c>dist</c>.
 /// </summary>
-internal sealed class TypeScriptTarget : Target
+internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Target
 {
-	/// <summary>The runtime's file under the out folder, which a type's file imports as <c>../swim_runtime.ts</c>.</summary>
+	/// <summary>The runtime's file beside the units, which a type's file imports as <c>../swim_runtime.ts</c>.</summary>
 	public const string RuntimePath = "swim_runtime.ts";
+
+	/// <summary>The version of TypeScript a package builds with, its one dependency.</summary>
+	public const string TypeScriptVersion = "7.0.2";
+
+	private const string TsConfig = """
+		{
+		  "compilerOptions": {
+		    "target": "es2022",
+		    "lib": ["es2022"],
+		    "types": [],
+		    "module": "nodenext",
+		    "rewriteRelativeImportExtensions": true,
+		    "verbatimModuleSyntax": true,
+		    "erasableSyntaxOnly": true,
+		    "rootDir": "src",
+		    "outDir": "dist",
+		    "declaration": true,
+		    "strict": true,
+		    "exactOptionalPropertyTypes": true,
+		    "noFallthroughCasesInSwitch": true,
+		    "noImplicitOverride": true,
+		    "noImplicitReturns": true,
+		    "noPropertyAccessFromIndexSignature": true,
+		    "noUnusedLocals": true,
+		    "noUnusedParameters": true
+		  },
+		  "include": ["src"]
+		}
+
+		""";
 
 	public override string Name => "ts";
 
+	private string Source => package is null ? "" : "src/";
+
+	internal override Target Configure(TargetOptions options)
+	{
+		if (options.Package("version") is not [var name, var version])
+			return this;
+		var valid = options.Check(
+			name.Length <= 214 && NpmName().IsMatch(name),
+			$"The name {name} of the target ts is not an npm package name: lower case letters, digits, -, ., _ and ~, not starting with . or _, and an @scope/ before it when it has one.");
+		valid &= options.Check(IsSemanticVersion(version), $"The version {version} of the target ts is not a semantic version, such as 1.2.0.");
+		return valid ? new TypeScriptTarget(new PackageInfo(name, version)) : this;
+	}
+
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
 	{
-		yield return ($"{unit.Unit}.ts", TypeScriptEmitter.Index(unit));
+		yield return ($"{Source}{unit.Unit}.ts", TypeScriptEmitter.Index(unit));
 		foreach (var file in unit.Files())
-			yield return ($"{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter().Emit(file));
+			yield return ($"{Source}{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter().Emit(file));
 	}
 
 	internal override IEnumerable<(string Path, string Text)> Runtime()
 	{
-		yield return (RuntimePath, RuntimeFile("swim_runtime.ts"));
+		yield return ($"{Source}{RuntimePath}", RuntimeFile("swim_runtime.ts"));
 	}
+
+	internal override IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units)
+	{
+		if (package is null)
+			yield break;
+		var exports = units.Select(unit => unit.Unit).Order(StringComparer.Ordinal).Select(unit => $$"""
+			    "./{{unit}}": {
+			      "types": "./dist/{{unit}}.d.ts",
+			      "default": "./dist/{{unit}}.js"
+			    }
+			""");
+		yield return ("package.json", $$"""
+			{
+			  "name": "{{package.Name}}",
+			  "version": "{{package.Version}}",
+			  "type": "module",
+			  "exports": {
+			{{string.Join(",\n", exports)}}
+			  },
+			  "files": ["dist"],
+			  "scripts": {
+			    "build": "tsc"
+			  },
+			  "devDependencies": {
+			    "typescript": "{{TypeScriptVersion}}"
+			  }
+			}
+
+			""");
+		yield return ("tsconfig.json", TsConfig);
+	}
+
+	[GeneratedRegex("^(@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$")]
+	private static partial Regex NpmName();
 }

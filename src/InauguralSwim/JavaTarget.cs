@@ -1,13 +1,20 @@
+using System.Security;
+using System.Text.RegularExpressions;
+
 namespace InauguralSwim;
 
 /// <summary>
 /// Java: a package per unit, <c>&lt;package&gt;.&lt;unit&gt;</c>, with each type in its file, and the runtime
 /// <c>SwimRuntime</c> in <c>&lt;package&gt;.runtime</c>. The root package is the option <c>package</c>, and
-/// <c>swim</c> without it.
+/// <c>swim</c> without it. With a package name in swim.json the sources go under <c>src/main/java</c>, beside a
+/// pom.xml that Maven builds.
 /// </summary>
-internal sealed class JavaTarget(string package = JavaTarget.DefaultPackage) : Target
+internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPackage, JavaTarget.Pom? pom = null) : Target
 {
 	public const string DefaultPackage = "swim";
+
+	/// <summary>The Java release a package compiles for.</summary>
+	public const int Release = 17;
 
 	private const string RuntimeName = "SwimRuntime.java";
 
@@ -25,18 +32,25 @@ internal sealed class JavaTarget(string package = JavaTarget.DefaultPackage) : T
 	/// <summary>The root package, which holds a package per unit and the package <c>runtime</c>.</summary>
 	public string Package => package;
 
-	private string Folder => package.Replace('.', '/');
+	private string Folder => (pom is null ? "" : "src/main/java/") + package.Replace('.', '/');
 
 	internal override Target Configure(TargetOptions options)
 	{
 		var configured = options.Text("package");
-		if (configured is null)
-			return this;
-		if (IsPackage(configured))
-			return new JavaTarget(configured);
-		options.Report(
-			$"The package {configured} of the target java is not a root package: lower case words of letters, digits and _ joined by dots, none of them a word Java reserves, and not under java.");
-		return this;
+		var root = package;
+		if (configured is not null && IsPackage(configured))
+			root = configured;
+		else if (configured is not null)
+			options.Report(
+				$"The package {configured} of the target java is not a root package: lower case words of letters, digits and _ joined by dots, none of them a word Java reserves, and not under java.");
+
+		if (options.Package("version", "groupId", "artifactId") is not [var name, var version, var groupId, var artifactId])
+			return new JavaTarget(root);
+		var valid = options.Check(name.Length > 0 && !name.Any(char.IsControl), "The name of the target java is empty or holds a control character.");
+		valid &= options.Check(MavenVersion().IsMatch(version), $"The version {version} of the target java is not a Maven version: letters, digits, ., -, _ and +, starting with a letter or a digit.");
+		valid &= options.Check(MavenId().IsMatch(groupId), $"The groupId {groupId} of the target java is not a Maven id: letters, digits, ., - and _.");
+		valid &= options.Check(MavenId().IsMatch(artifactId), $"The artifactId {artifactId} of the target java is not a Maven id: letters, digits, ., - and _.");
+		return new JavaTarget(root, valid ? new Pom(name, version, groupId, artifactId) : null);
 	}
 
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit) =>
@@ -48,10 +62,57 @@ internal sealed class JavaTarget(string package = JavaTarget.DefaultPackage) : T
 			RuntimeFile(RuntimeName).Replace($"package {DefaultPackage}.runtime;", $"package {package}.runtime;", StringComparison.Ordinal));
 	}
 
+	internal override IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units)
+	{
+		if (pom is null)
+			yield break;
+		yield return ("pom.xml", $"""
+			<?xml version="1.0" encoding="UTF-8"?>
+			<!-- Written by InauguralSwim from swim.json. Do not edit. -->
+			<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+			  <modelVersion>4.0.0</modelVersion>
+			  <groupId>{pom.GroupId}</groupId>
+			  <artifactId>{pom.ArtifactId}</artifactId>
+			  <version>{pom.Version}</version>
+			  <packaging>jar</packaging>
+			  <name>{SecurityElement.Escape(pom.Name)}</name>
+			  <properties>
+			    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+			    <maven.compiler.release>{Release}</maven.compiler.release>
+			  </properties>
+			  <build>
+			    <plugins>
+			      <plugin>
+			        <groupId>org.apache.maven.plugins</groupId>
+			        <artifactId>maven-compiler-plugin</artifactId>
+			        <version>3.13.0</version>
+			        <configuration>
+			          <compilerArgs>
+			            <arg>-Xlint:all</arg>
+			            <arg>-Werror</arg>
+			          </compilerArgs>
+			        </configuration>
+			      </plugin>
+			    </plugins>
+			  </build>
+			</project>
+
+			""");
+	}
+
 	private static bool IsPackage(string name)
 	{
 		var parts = name.Split('.');
 		return parts[0] != "java" && parts.All(part =>
 			part.Length > 0 && part[0] is >= 'a' and <= 'z' && part.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_') && !Keywords.Contains(part));
 	}
+
+	[GeneratedRegex("^[A-Za-z0-9_.-]+$")]
+	private static partial Regex MavenId();
+
+	[GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")]
+	private static partial Regex MavenVersion();
+
+	/// <summary>The coordinates and the name of the Maven project a package is.</summary>
+	internal sealed record Pom(string Name, string Version, string GroupId, string ArtifactId);
 }

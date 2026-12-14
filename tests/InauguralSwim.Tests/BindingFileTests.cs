@@ -154,33 +154,127 @@ public sealed class BindingFileTests
 
 	/// <summary>Each problem of a binding file has the rule binding and the line of its id, or of its target for a template or an import.</summary>
 	[VerifyTest]
-	[Row("{\n  \"M:System.Math.Nope(System.Double)\": {}\n}\n", 2, "M:System.Math.Nope(System.Double) matches no symbol of the compilation.")]
-	[Row("{\n  \"M:Sample.One\": { \"ts\": { \"template\": \"1\" } }\n}\n", 2, "M:Sample.One is declared in the sources, where the attribute Bind binds it.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"template\": \"Math.cbrt({0})\" }\n  }\n}\n", 2, "M:System.Math.Cbrt(System.Double) has a binding for ts and none for dart, which swim.json lists.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"template\": \"Math.cbrt({3})\" }\n  }\n}\n", 3, "The binding of M:System.Math.Cbrt(System.Double) for ts: {3} is past the parameters, of which the member has 1.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"template\": \"Math.cbrt({0})\", \"imports\": \"x\" }\n  }\n}\n", 3, "The binding of M:System.Math.Cbrt(System.Double) for ts has the key imports, which it does not take. Its keys are template, import and feature.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"type\": \"number\" }\n  }\n}\n", 3, "The binding of M:System.Math.Cbrt(System.Double) for ts has the key type, which it does not take. Its keys are template, import and feature.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"go\": { \"template\": \"f({0})\" }\n  }\n}\n", 3, "The target go of a binding of M:System.Math.Cbrt(System.Double) is not one of ts, dart, java.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"dart\": { \"template\": \"f({0})\", \"import\": \"'dart:math'\" }\n  }\n}\n", 3, "The import 'dart:math' of a binding for dart is a library")]
-	[Row("{\n  \"P:System.Text.StringBuilder.Length\": {}\n}\n", 2, "The property P:System.Text.StringBuilder.Length has a binding, so it has a getter and no setter.")]
-	[Row("{\n  \"M:System.Exception.ToString\": {}\n}\n", 2, "M:System.Exception.ToString has a binding, so it is not virtual, abstract or override.")]
-	[Row("{\n  \"M:System.Text.StringBuilder.get_Capacity\": {}\n}\n", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property or a type, which a binding file binds.")]
-	[Row("{\n  \"M:System.Math.BigMul(System.Int32,System.Int32)\": {}\n}\n", 2, "M:System.Math.BigMul(System.Int32,System.Int32) has a binding and returns long, which has no lowering.")]
-	[Row("{\n  \"T:System.Collections.Generic.List`1\": {}\n}\n", 2, "T:System.Collections.Generic.List`1 has a binding, so it is a class that is not generic or static.")]
-	[Row("{\n  \"T:System.Text.StringBuilder\": {\n    \"ts\": { \"template\": \"string[]\" }\n  }\n}\n", 3, "The binding of T:System.Text.StringBuilder for ts has the key template, which it does not take. Its keys are type, import and feature.")]
-	[Row("{\n  \"F:System.Math.PI\": {}\n}\n", 2, "F:System.Math.PI is not the id of a method, a property or a type, which starts with M:, P: or T:, nor features or featureFolder.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {},\n  \"M:System.Math.Cbrt(System.Double)\": {}\n}\n", 3, "M:System.Math.Cbrt(System.Double) is bound twice in the file, first at line 2.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": 1\n}\n", 2, "The entry of M:System.Math.Cbrt(System.Double) is an object with a key for each target.")]
-	[Row("[]", 1, "A binding file is an object with an entry for each id it binds.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n}\n", 4, "")]
+	[RowSource(nameof(BrokenBindingFiles))]
 	public void AProblemOfABindingFileIsRefusedAtItsLineWithTheRuleBinding(string json, int line, string text)
 	{
-		var result = Run(Plain, [new BindingFile("bindings.json", json)]);
+		var result = Run(Plain, [new BindingFile("bindings.json", json + "\n")]);
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Where(problem => problem.File == "bindings.json" && problem.Line == line && problem.Rule == "binding" && problem.Text.StartsWith(text, StringComparison.Ordinal))
 			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
 	}
+
+	public static readonly (string Json, int Line, string Text)[] BrokenBindingFiles =
+	[
+		("""
+			{
+			  "M:System.Math.Nope(System.Double)": {}
+			}
+			""", 2, "M:System.Math.Nope(System.Double) matches no symbol of the compilation."),
+		("""
+			{
+			  "M:Sample.One": { "ts": { "template": "1" } }
+			}
+			""", 2, "M:Sample.One is declared in the sources, where the attribute Bind binds it."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "template": "Math.cbrt({0})" }
+			  }
+			}
+			""", 2, "M:System.Math.Cbrt(System.Double) has a binding for ts and none for dart, which swim.json lists."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "template": "Math.cbrt({3})" }
+			  }
+			}
+			""", 3, "The binding of M:System.Math.Cbrt(System.Double) for ts: {3} is past the parameters, of which the member has 1."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "template": "Math.cbrt({0})", "imports": "x" }
+			  }
+			}
+			""", 3,
+			"The binding of M:System.Math.Cbrt(System.Double) for ts has the key imports, which it does not take. Its keys are template, import and feature."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "type": "number" }
+			  }
+			}
+			""", 3,
+			"The binding of M:System.Math.Cbrt(System.Double) for ts has the key type, which it does not take. Its keys are template, import and feature."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "go": { "template": "f({0})" }
+			  }
+			}
+			""", 3, "The target go of a binding of M:System.Math.Cbrt(System.Double) is not one of ts, dart, java."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "dart": { "template": "f({0})", "import": "'dart:math'" }
+			  }
+			}
+			""", 3, "The import 'dart:math' of a binding for dart is a library"),
+		("""
+			{
+			  "P:System.Text.StringBuilder.Length": {}
+			}
+			""", 2, "The property P:System.Text.StringBuilder.Length has a binding, so it has a getter and no setter."),
+		("""
+			{
+			  "M:System.Exception.ToString": {}
+			}
+			""", 2, "M:System.Exception.ToString has a binding, so it is not virtual, abstract or override."),
+		("""
+			{
+			  "M:System.Text.StringBuilder.get_Capacity": {}
+			}
+			""", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property or a type, which a binding file binds."),
+		("""
+			{
+			  "M:System.Math.BigMul(System.Int32,System.Int32)": {}
+			}
+			""", 2, "M:System.Math.BigMul(System.Int32,System.Int32) has a binding and returns long, which has no lowering."),
+		("""
+			{
+			  "T:System.Collections.Generic.List`1": {}
+			}
+			""", 2, "T:System.Collections.Generic.List`1 has a binding, so it is a class that is not generic or static."),
+		("""
+			{
+			  "T:System.Text.StringBuilder": {
+			    "ts": { "template": "string[]" }
+			  }
+			}
+			""", 3, "The binding of T:System.Text.StringBuilder for ts has the key template, which it does not take. Its keys are type, import and feature."),
+		("""
+			{
+			  "F:System.Math.PI": {}
+			}
+			""", 2, "F:System.Math.PI is not the id of a method, a property or a type, which starts with M:, P: or T:, nor features or featureFolder."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {},
+			  "M:System.Math.Cbrt(System.Double)": {}
+			}
+			""", 3, "M:System.Math.Cbrt(System.Double) is bound twice in the file, first at line 2."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": 1
+			}
+			""", 2, "The entry of M:System.Math.Cbrt(System.Double) is an object with a key for each target."),
+		("[]", 1, "A binding file is an object with an entry for each id it binds."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			}
+			""", 4, ""),
+	];
 
 	[VerifyTest]
 	public void AnIdThatTwoBindingFilesBindIsRefusedAtTheSecond()

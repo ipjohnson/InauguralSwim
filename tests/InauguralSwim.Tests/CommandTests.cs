@@ -280,44 +280,7 @@ public sealed partial class CommandTests
 	}
 
 	[VerifyTest]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "colour": 1 }""", "swim.json has the key colour, which it does not take. Its keys are units, targets, bindings and references.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "bindings": ["math.json"] }""", "The binding file math.json of swim.json does not exist.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "references": ["lib/Vendor.dll"] }""", "The assembly lib/Vendor.dll of swim.json does not exist.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "bindings": [null] }""", "The bindings of swim.json holds null, where each is a string.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "dependencies": { "tslib": "^2.8.1" } } } }""", "The target ts has the key dependencies and no name.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": ["tslib"] } } }""", "The key dependencies of the target ts is an object of each package's name and its version.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "tslib": 2 } } } }""", "The version of the dependency tslib of the target ts is a string.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "TSLib": "^2.8.1" } } } }""", "The dependency TSLib of the target ts is not an npm package name")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "tslib": "2\"" } } } }""", "The version of the dependency tslib of the target ts is empty or holds a quote")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc", "version": "1.0.0", "dependencies": { "meta-x": "^1.15.0" } } } }""", "The dependency meta-x of the target dart is not a Dart package name")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc", "version": "1.0.0", "dependencies": { "meta": "" } } } }""", "The version of the dependency meta of the target dart is empty or holds a quote or a control character.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc", "dependencies": { "jspecify": "1.0.0" } } } }""", "The dependency jspecify of the target java is not groupId:artifactId")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc", "dependencies": { "org.jspecify:jspecify": "1 0" } } } }""", "The version 1 0 of the dependency org.jspecify:jspecify of the target java is not a Maven version or range")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, native, name, version, dependencies, runtime and runtimePackage.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, native, package, name, version, groupId, artifactId, dependencies, runtime and runtimePackage.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "version": "1.0.0" } } }""", "The target ts has the key version and no name.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "groupId": "com.acme" } } }""", "The target java has the key groupId and no name.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc" } } }""", "The target dart has a name and no version, which its package needs.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme" } } }""", "The target java has a name and no artifactId, which its package needs.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "Calc", "version": "1.0.0" } } }""", "The name Calc of the target ts is not an npm package name")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0" } } }""", "The version 1.0 of the target ts is not a semantic version")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": 7, "version": "1.0.0" } } }""", "The key name of the target ts is a string.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "acme-calc", "version": "1.0.0" } } }""", "The name acme-calc of the target dart is not a Dart package name")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "class", "version": "1.0.0" } } }""", "The name class of the target dart is not a Dart package name")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc", "version": "v1" } } }""", "The version v1 of the target dart is not a semantic version")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "", "version": "1.0", "groupId": "com.acme", "artifactId": "calc" } } }""", "The name of the target java is empty")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "-1", "groupId": "com.acme", "artifactId": "calc" } } }""", "The version -1 of the target java is not a Maven version")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com acme", "artifactId": "calc" } } }""", "The groupId com acme of the target java is not a Maven id")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc/core" } } }""", "The artifactId calc/core of the target java is not a Maven id")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "kotlin": { "out": "out/kotlin" } } }""", "The target kotlin is not one InauguralSwim writes.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": {} } }""", "The target ts has no out folder.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["lib"] }] }""", "The folder lib of the unit calc does not exist.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "native": "native/ts" } } }""", "The native folder native/ts of the target ts does not exist.")]
-	[Row("""{ "units": [{ "folders": ["src"] }] }""", "The unit units[0] has no name.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }, { "name": "calc", "folders": ["src"] }] }""", "The unit calc is listed 2 times.")]
-	[Row("""{ "units": [] }""", "swim.json lists no units.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "package": 7 } } }""", "The key package of the target java is a string.")]
+	[RowSource(nameof(RefusedSwimJson))]
 	public void SwimJsonIsRefusedWithTheNameOfWhatItDoesNotTake(string json, string text)
 	{
 		using var folder = new Scratch();
@@ -329,6 +292,69 @@ public sealed partial class CommandTests
 		code.Should().Be(1);
 		error.Should().Contain($"{folder.Config}:0: config: {text}");
 		folder.Exists("out").Should().BeFalse();
+	}
+
+	public static readonly (string Json, string Text)[] RefusedSwimJson =
+	[
+		(Keys(""" "colour": 1 """), "swim.json has the key colour, which it does not take. Its keys are units, targets, bindings and references."),
+		(Keys(""" "bindings": ["math.json"] """), "The binding file math.json of swim.json does not exist."),
+		(Keys(""" "references": ["lib/Vendor.dll"] """), "The assembly lib/Vendor.dll of swim.json does not exist."),
+		(Keys(""" "bindings": [null] """), "The bindings of swim.json holds null, where each is a string."),
+		(OneTarget("ts", """ "dependencies": { "tslib": "^2.8.1" } """), "The target ts has the key dependencies and no name."),
+		(Dependencies("ts", """["tslib"]"""), "The key dependencies of the target ts is an object of each package's name and its version."),
+		(Dependencies("ts", """{ "tslib": 2 }"""), "The version of the dependency tslib of the target ts is a string."),
+		(Dependencies("ts", """{ "TSLib": "^2.8.1" }"""), "The dependency TSLib of the target ts is not an npm package name"),
+		(Dependencies("ts", """{ "tslib": "2\"" }"""), "The version of the dependency tslib of the target ts is empty or holds a quote"),
+		(Dependencies("dart", """{ "meta-x": "^1.15.0" }"""), "The dependency meta-x of the target dart is not a Dart package name"),
+		(Dependencies("dart", """{ "meta": "" }"""), "The version of the dependency meta of the target dart is empty or holds a quote or a control character."),
+		(Dependencies("java", """{ "jspecify": "1.0.0" }"""), "The dependency jspecify of the target java is not groupId:artifactId"),
+		(Dependencies("java", """{ "org.jspecify:jspecify": "1 0" }"""),
+			"The version 1 0 of the dependency org.jspecify:jspecify of the target java is not a Maven version or range"),
+		("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder"),
+		(OneTarget("ts", """ "package": "p" """),
+			"The target ts has the key package, which it does not take. Its keys are out, native, name, version, dependencies, runtime and runtimePackage."),
+		(OneTarget("java", """ "root": "p" """),
+			"The target java has the key root, which it does not take. Its keys are out, native, package, name, version, groupId, artifactId, dependencies, runtime and runtimePackage."),
+		(OneTarget("ts", """ "version": "1.0.0" """), "The target ts has the key version and no name."),
+		(OneTarget("java", """ "groupId": "com.acme" """), "The target java has the key groupId and no name."),
+		(OneTarget("dart", """ "name": "calc" """), "The target dart has a name and no version, which its package needs."),
+		(OneTarget("java", """ "name": "Calc", "version": "1.0", "groupId": "com.acme" """),
+			"The target java has a name and no artifactId, which its package needs."),
+		(OneTarget("ts", """ "name": "Calc", "version": "1.0.0" """), "The name Calc of the target ts is not an npm package name"),
+		(OneTarget("ts", """ "name": "calc", "version": "1.0" """), "The version 1.0 of the target ts is not a semantic version"),
+		(OneTarget("ts", """ "name": 7, "version": "1.0.0" """), "The key name of the target ts is a string."),
+		(OneTarget("dart", """ "name": "acme-calc", "version": "1.0.0" """), "The name acme-calc of the target dart is not a Dart package name"),
+		(OneTarget("dart", """ "name": "class", "version": "1.0.0" """), "The name class of the target dart is not a Dart package name"),
+		(OneTarget("dart", """ "name": "calc", "version": "v1" """), "The version v1 of the target dart is not a semantic version"),
+		(OneTarget("java", """ "name": "", "version": "1.0", "groupId": "com.acme", "artifactId": "calc" """), "The name of the target java is empty"),
+		(OneTarget("java", """ "name": "Calc", "version": "-1", "groupId": "com.acme", "artifactId": "calc" """),
+			"The version -1 of the target java is not a Maven version"),
+		(OneTarget("java", """ "name": "Calc", "version": "1.0", "groupId": "com acme", "artifactId": "calc" """),
+			"The groupId com acme of the target java is not a Maven id"),
+		(OneTarget("java", """ "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc/core" """),
+			"The artifactId calc/core of the target java is not a Maven id"),
+		(OneTarget("kotlin"), "The target kotlin is not one InauguralSwim writes."),
+		(Keys(""" "targets": { "ts": {} } """), "The target ts has no out folder."),
+		("""{ "units": [{ "name": "calc", "folders": ["lib"] }] }""", "The folder lib of the unit calc does not exist."),
+		(OneTarget("ts", """ "native": "native/ts" """), "The native folder native/ts of the target ts does not exist."),
+		("""{ "units": [{ "folders": ["src"] }] }""", "The unit units[0] has no name."),
+		("""{ "units": [{ "name": "calc", "folders": ["src"] }, { "name": "calc", "folders": ["src"] }] }""", "The unit calc is listed 2 times."),
+		("""{ "units": [] }""", "swim.json lists no units."),
+		(OneTarget("java", """ "package": 7 """), "The key package of the target java is a string."),
+	];
+
+	/// <summary>The swim.json of the unit calc in src with <paramref name="keys"/> after its units.</summary>
+	private static string Keys(string keys) => $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{keys}} }""";
+
+	/// <summary>The swim.json of one target, written to out/<paramref name="target"/>, with <paramref name="keys"/> after its out.</summary>
+	private static string OneTarget(string target, string keys = "") =>
+		Keys($$""" "targets": { "{{target}}": { "out": "out/{{target}}"{{(keys.Length == 0 ? "" : "," + keys)}} } } """);
+
+	/// <summary>The swim.json of one target with the name and the version of its package and <paramref name="dependencies"/>.</summary>
+	private static string Dependencies(string target, string dependencies)
+	{
+		var package = target == "java" ? """ "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc" """ : """ "name": "calc", "version": "1.0.0" """;
+		return OneTarget(target, $"{package}, \"dependencies\": {dependencies}");
 	}
 
 	/// <summary>

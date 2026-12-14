@@ -114,17 +114,7 @@ public sealed partial class CommandTests
 	}
 
 	[VerifyTest]
-	[Row(""" "runtime": "shared" """, "The runtime shared of the target ts is not vendored or published.")]
-	[Row(""" "runtime": 1 """, "The key runtime of the target ts is a string.")]
-	[Row(""" "runtimePackage": { "name": "acme", "version": "1.0.0" } """, "The target ts has a runtimePackage and its runtime is vendored. A runtimePackage goes with the runtime published.")]
-	[Row(""" "runtime": "published" """, "The target ts has the runtime published and no runtimePackage, which gives the runtime package that its files import.")]
-	[Row(""" "runtime": "published", "runtimePackage": "acme" """, "The key runtimePackage of the target ts is an object with the keys name and version.")]
-	[Row(""" "runtime": "published", "runtimePackage": { "name": "acme" } """, "The runtimePackage of the target ts has no version.")]
-	[Row(""" "runtime": "published", "runtimePackage": { "name": "acme", "version": 2 } """, "The key version of the runtimePackage of the target ts is a string.")]
-	[Row(""" "runtime": "published", "runtimePackage": { "name": "acme", "version": "1.0.0", "groupId": "a" } """, "The runtimePackage of the target ts has the key groupId, which it does not take. Its keys are name and version.")]
-	[Row(""" "runtime": "published", "runtimePackage": { "name": "Acme", "version": "1.0.0" } """, "The runtime package Acme of the target ts is not an npm package name")]
-	[Row(""" "runtime": "published", "runtimePackage": { "name": "acme", "version": "" } """, "The version of the runtime package acme of the target ts is empty")]
-	[Row(""" "runtime": "published", "runtimePackage": { "name": "tslib", "version": "1.0.0" } """, "The runtime package tslib of the target ts is one of its dependencies too.")]
+	[RowSource(nameof(RefusedRuntimeKeys))]
 	public void ARuntimeOfSwimJsonIsRefusedWithWhatItDoesNotTake(string keys, string text)
 	{
 		using var folder = new Scratch();
@@ -136,6 +126,27 @@ public sealed partial class CommandTests
 		code.Should().Be(1);
 		error.Should().Contain($"{folder.Config}:0: config: {text}");
 	}
+
+	public static readonly (string Keys, string Text)[] RefusedRuntimeKeys =
+	[
+		(""" "runtime": "shared" """, "The runtime shared of the target ts is not vendored or published."),
+		(""" "runtime": 1 """, "The key runtime of the target ts is a string."),
+		(""" "runtimePackage": { "name": "acme", "version": "1.0.0" } """,
+			"The target ts has a runtimePackage and its runtime is vendored. A runtimePackage goes with the runtime published."),
+		(""" "runtime": "published" """,
+			"The target ts has the runtime published and no runtimePackage, which gives the runtime package that its files import."),
+		(Published(""" "acme" """), "The key runtimePackage of the target ts is an object with the keys name and version."),
+		(Published("""{ "name": "acme" }"""), "The runtimePackage of the target ts has no version."),
+		(Published("""{ "name": "acme", "version": 2 }"""), "The key version of the runtimePackage of the target ts is a string."),
+		(Published("""{ "name": "acme", "version": "1.0.0", "groupId": "a" }"""),
+			"The runtimePackage of the target ts has the key groupId, which it does not take. Its keys are name and version."),
+		(Published("""{ "name": "Acme", "version": "1.0.0" }"""), "The runtime package Acme of the target ts is not an npm package name"),
+		(Published("""{ "name": "acme", "version": "" }"""), "The version of the runtime package acme of the target ts is empty"),
+		(Published("""{ "name": "tslib", "version": "1.0.0" }"""), "The runtime package tslib of the target ts is one of its dependencies too."),
+	];
+
+	/// <summary>The keys of a target whose runtime is published in <paramref name="runtimePackage"/>.</summary>
+	private static string Published(string runtimePackage) => $$""" "runtime": "published", "runtimePackage": {{runtimePackage}} """;
 
 	[VerifyTest]
 	[Row("""{ "ts": { "out": "out/ts", "runtime": "published", "runtimePackage": { "name": "acme", "version": "1.0.0" } } }""", "The target ts has the runtime published and no name.")]

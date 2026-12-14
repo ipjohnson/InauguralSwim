@@ -252,7 +252,7 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null.
-		if (result is Name or FieldRef or Call or Element or Invoke && result.Type.Nullable && info.Nullability.FlowState == NullableFlowState.NotNull)
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke && result.Type.Nullable && info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (info.ConvertedType?.SpecialType != SpecialType.System_Double || result.Type.Kind is not (Kind.Int or Kind.Char))
 			return result;
@@ -386,6 +386,11 @@ internal sealed partial class Lowerer
 			return Zero;
 		switch (symbol)
 		{
+			case IPropertySymbol property when bindings.Of(property) is { } bound:
+				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
+			case IMethodSymbol method when bindings.Of(method) is not null:
+				Report(syntax, "binding", $"{method.Name} has a binding, so it is called and not made a delegate.");
+				return Zero;
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(local.Type, syntax)));
 			case ILocalSymbol local:
@@ -457,6 +462,11 @@ internal sealed partial class Lowerer
 			return Zero;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
+		if (bindings.Of(method) is { } bound)
+		{
+			var receiver = method.IsStatic ? null : Receiver(invocation.Expression);
+			return LowerBound(invocation, method, receiver, Arguments(invocation.ArgumentList, method, invocation), bound, Map(method.ReturnType, invocation));
+		}
 		if (Bulk(invocation, method) is { } bulk)
 			return bulk;
 		if (method is { Name: "IsNaN", ContainingType.SpecialType: SpecialType.System_Double } && method.Parameters is [{ Type.SpecialType: SpecialType.System_Double }])

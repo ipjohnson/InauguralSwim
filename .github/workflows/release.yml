@@ -1,9 +1,8 @@
 name: Release
 
-# Pushing a tag v<version> publishes the packages of that commit to nuget.org: InauguralSwim, InauguralSwim.Tool,
-# InauguralSwim.Build and InauguralSwim.Annotations. The tag must equal the Version of Directory.Build.props, such as
-# v0.1.0-alpha, and its commit must be on main. nuget.org refuses a version it already has, so each release takes a new
-# version.
+# Pushing a tag v<version> publishes the packages of that commit to nuget.org: InauguralSwim, InauguralSwim.Annotations,
+# InauguralSwim.Tool and InauguralSwim.Build. The tag must equal the Version of Directory.Build.props, such as
+# v0.1.0-alpha, and its commit must be on main. nuget.org refuses a version it already has, so each release takes a new version.
 on:
   push:
     tags:
@@ -55,7 +54,7 @@ jobs:
         run: |
           dotnet pack InauguralSwim.slnx -c Release -warnaserror -o .artifacts/package
           version=${GITHUB_REF_NAME#v}
-          for id in InauguralSwim InauguralSwim.Tool InauguralSwim.Build InauguralSwim.Annotations; do
+          for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Tool InauguralSwim.Build; do
             if [ ! -f ".artifacts/package/$id.$version.nupkg" ]; then
               echo "::error::dotnet pack wrote no $id.$version.nupkg."
               exit 1
@@ -75,7 +74,7 @@ jobs:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           version=${GITHUB_REF_NAME#v}
-          for id in InauguralSwim InauguralSwim.Tool InauguralSwim.Build InauguralSwim.Annotations; do
+          for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Tool InauguralSwim.Build; do
             dotnet nuget push ".artifacts/package/$id.$version.nupkg" \
               --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json

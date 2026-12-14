@@ -91,7 +91,7 @@ public sealed class PackageTests
 
 		var (code, output) = Run(Repository(), "dotnet", "pack", "InauguralSwim.slnx", "-c", "Release", "-o", folder, "--artifacts-path", Path.Combine(root, "build"));
 		code.Should().Be(0, output);
-		foreach (var id in new[] { "InauguralSwim", "InauguralSwim.Tool", "InauguralSwim.Build", "InauguralSwim.Annotations" })
+		foreach (var id in new[] { "InauguralSwim", "InauguralSwim.Annotations", "InauguralSwim.Tool", "InauguralSwim.Build" })
 			Directory.GetFiles(folder, $"{id}.*.nupkg").Should().NotBeEmpty($"dotnet pack writes {id}.");
 
 		var tool = Path.GetFileNameWithoutExtension(Directory.GetFiles(folder, "InauguralSwim.Tool.*.nupkg").Single());

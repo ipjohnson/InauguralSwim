@@ -76,6 +76,10 @@ lowering. A type marked `[Native]` is written by hand in each target's native fo
 transpiled code calls it. A type or a member marked `[DotNetOnly]` is in no target, and transpiled code that uses it is
 refused with the rule `dotnet-only`. `[TargetName]` gives a type or a member another name in the output.
 
+An escape hatch keeps a member in C# and writes something else in the targets. `[Bind(target, template)]` on a method or
+a getter writes each call as the target's own expression, with its import, and the member's body runs on .NET only.
+[escape-hatches.md](escape-hatches.md) gives each hatch and the rule `binding`.
+
 `src/InauguralSwim/Runtime` is the hand-written part of each target today: the empty arrays, the copy
 of a string's UTF-16 units, and the arena that `stackalloc` lowers to. Each target writes it beside its files, as
 `swim_runtime.ts`, `swim_runtime.dart` and the class `SwimRuntime` of the Java package `<package>.runtime`. In a Dart
@@ -335,7 +339,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
   `member`.
 - Reflection, `dynamic` and regex.
-- A `Math` function outside the seven.
+- A `Math` function outside the seven. A member with a binding may call one on .NET and the target's own in each
+  target, as [escape-hatches.md](escape-hatches.md#bind) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
   it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query
   expression with the rule `linq`.

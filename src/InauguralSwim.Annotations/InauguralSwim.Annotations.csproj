@@ -3,7 +3,7 @@
     <!-- A library of any .NET references the attributes, so they target netstandard2.0 and take no dependency. -->
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>InauguralSwim.Annotations</RootNamespace>
-    <Description>The attributes of InauguralSwim's escape hatches: Native, DotNetOnly and TargetName.</Description>
+    <Description>The attributes of InauguralSwim's escape hatches: Bind, Native, DotNetOnly and TargetName.</Description>
     <PackageTags>$(PackageTags);attributes</PackageTags>
   </PropertyGroup>
 </Project>

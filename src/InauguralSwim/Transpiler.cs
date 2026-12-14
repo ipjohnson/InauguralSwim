@@ -82,7 +82,8 @@ public static class Transpiler
 		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
-		var lowered = new Lowerer(compilation, units, problems).Lower();
+		var bindings = new Bindings();
+		var lowered = new Lowerer(compilation, units, bindings, problems).Lower();
 
 		// The output has no namespaces, so a type's name is its own in all the units.
 		foreach (var repeated in lowered.SelectMany(unit => unit.TypeNames()).GroupBy(name => name).Where(group => group.Count() > 1))
@@ -92,6 +93,7 @@ public static class Transpiler
 
 		// Two targets may take one pass, and its refusal is reported once.
 		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite(lowered, problems));
+		bindings.Check([.. targets.Select(target => target.Name)], problems);
 		if (problems.Count > 0)
 			return new TranspileResult([.. problems.Distinct()], files);
 

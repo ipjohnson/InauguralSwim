@@ -9,7 +9,12 @@ internal sealed class JavaEmitter(string package) : Emitter
 {
 	private const string RuntimeClass = "SwimRuntime";
 
-	/// <summary>The file imports the runtime when it uses it, and each type it names of another unit, which is another package.</summary>
+	protected override string TargetName => "java";
+
+	/// <summary>
+	/// The file imports the classes the bindings it calls import, the runtime when it uses it, and each type it names of
+	/// another unit, which is another package. Each is imported once.
+	/// </summary>
 	protected override void Header(Module module)
 	{
 		Line("// Written by InauguralSwim from C#. Do not edit.");
@@ -17,9 +22,11 @@ internal sealed class JavaEmitter(string package) : Emitter
 		var references = References.Of([module]);
 		string[] imports =
 		[
+			.. references.BindingImports(TargetName).Order(StringComparer.Ordinal),
 			.. references.Intrinsics.Any(intrinsic => intrinsic.Function == IntrinsicKind.EmptyArray) ? [$"{package}.runtime.{RuntimeClass}"] : Array.Empty<string>(),
 			.. references.Types.Where(type => type.Unit != module.Unit).Select(type => $"{package}.{type.Unit}.{type.Name}"),
 		];
+		imports = [.. imports.Distinct(StringComparer.Ordinal)];
 		if (imports.Length > 0)
 			Line();
 		foreach (var import in imports)

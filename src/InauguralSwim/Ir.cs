@@ -149,6 +149,12 @@ internal sealed record Conditional(Expr Test, Expr WhenTrue, Expr WhenFalse, IrT
 internal sealed record Call(
 	Expr? Target, TypeReference Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type);
 
+/// <summary>
+/// A call of a member with a binding, which each target writes as its <see cref="Binding"/> of <see cref="Bindings"/>.
+/// <see cref="Target"/> is the receiver of an instance member. Each argument is one value.
+/// </summary>
+internal sealed record BoundCall(string Member, Expr? Target, IReadOnlyList<Expr> Arguments, IReadOnlyDictionary<string, Binding> Bindings, IrType Type) : Expr(Type);
+
 internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 
 /// <summary>A method as a delegate. A static one has no <see cref="Target"/>. <see cref="Signature"/> is as a <see cref="Call"/>'s.</summary>

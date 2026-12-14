@@ -51,6 +51,7 @@ constructor that another calls into a method that both call.
 | Its file paths | `Target.Files(LoweredUnit)` gives each file of a unit by its path under the out folder, with its text. A file per unit that imports the types, as TypeScript's index and Dart's library, comes from here too. | `DartTarget` writes `<unit>.dart` and `<unit>/<type>.dart`, or `lib/<unit>.dart` and `lib/src/<unit>/<type>.dart` in a package. |
 | Its native files | `Target.NativeFile(unit, type)` gives the path of a native type's file under the native folder, and `UnitsFolder` the folder under the out folder that the native folder is copied into, which holds the folder of each unit. `NativeProblem` may refuse a native file. A file of the target that names a native type imports it from there, and the unit's index exports it. | `DartTarget` takes `<unit>/<type in snake case>.dart`, which the unit's library imports and exports. `JavaTarget` refuses a file that does not declare its unit's package. |
 | Its runtime | `Target.Runtime()` gives each hand-written file by its path under the out folder. The files live in `src/InauguralSwim/Runtime/<name>` and the assembly holds each as a resource named by its file name, which `RuntimeFile` reads. A runtime file's name is unique across the targets. | `swim_runtime.ts` |
+| Its bindings' imports | `Target.ImportProblem(string)` gives the problem with the `Import` of a binding for the target, or null when the target takes it. Its emitter writes the import in each file that calls the member, from `References.BindingImports`, once. [escape-hatches.md](escape-hatches.md#bind) gives the form each target takes. | `JavaTarget` takes the full name of a class, such as `java.util.Locale`. |
 | Its options | `Target.Configure(TargetOptions)` reads each option of its object in swim.json and gives the target with them. Each key it reads is an option, and every other key is refused with its name. `TargetOptions.Package` reads `name`, `version` and the other keys a package needs. | `JavaTarget` reads `package`, `name`, `version`, `groupId` and `artifactId`. |
 | Its package | `Target.Manifest(units)` gives the manifest and the other files that make the output a package of its language, when swim.json gives the target a `name`. The files of the units and the runtime then go where the language's tools look for them. | `TypeScriptTarget` writes `package.json` and `tsconfig.json`, and the sources under `src`. |
 | Its place in the registry | One entry in `Target.All`, which is the one list of the targets. | `new JavaTarget()` |
@@ -62,7 +63,8 @@ every construct the subset has today.
 
 - The target's type, its profile, its emitter and its runtime, as above, and any pass it needs that no target has yet.
 - A column for the target in each table of [subset.md](subset.md), with the cost of each lowering in it.
-- Its options in [config.md](config.md).
+- Its options in [config.md](config.md), and the form of a binding's `Import` in
+  [escape-hatches.md](escape-hatches.md#what-a-file-imports).
 - A test in `TranspileTests` that runs the target's output of the tests' units and compares it to .NET's, as
   `TypeScriptGivesDotNetsResults` does, and one that builds its package with the language's tools, as
   `TheTypeScriptPackageBuildsWithNpmAndTsc` does. Both skip when the tool is missing, and the tools are in CI.

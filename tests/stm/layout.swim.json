@@ -1,0 +1,13 @@
+{
+  "units": [
+    {
+      "name": "layout",
+      "folders": ["../../.artifacts/stm/src/SplashTheMusical.Common", "../../.artifacts/stm/src/SplashTheMusical.Layout"]
+    }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-layout/ts" },
+    "dart": { "out": "../../.artifacts/stm-layout/dart" },
+    "java": { "out": "../../.artifacts/stm-layout/java", "package": "stm" }
+  }
+}

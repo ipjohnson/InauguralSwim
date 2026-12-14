@@ -68,6 +68,12 @@ public abstract partial class Target
 	/// <summary>The files of one unit, each by its path under the target's out folder.</summary>
 	internal abstract IEnumerable<(string Path, string Text)> Files(LoweredUnit unit);
 
+	/// <summary>
+	/// The text of the problem with the <c>Import</c> of a binding for the target, or null when the target takes it. Its
+	/// emitter writes the import in each file that calls the member.
+	/// </summary>
+	internal abstract string? ImportProblem(string import);
+
 	/// <summary>The target's hand-written runtime, each file by its path under the target's out folder.</summary>
 	internal abstract IEnumerable<(string Path, string Text)> Runtime();
 

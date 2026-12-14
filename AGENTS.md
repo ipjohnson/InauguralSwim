@@ -24,8 +24,22 @@ Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -
 packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
 SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit of `tests/stm/commit.txt` into
-`.artifacts/stm`, transpiles its four units, and compares the probe of each target with .NET's. The CI job `stm` runs it.
+`.artifacts/stm`, transpiles its four units, and compares the probe of each target with .NET's.
 `tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
+`tests/stm/run.sh --layout` runs `swim check` on SplashTheMusical's layout project, the unit of
+`tests/stm/layout.swim.json`, and compares its problems by rule with `tests/stm/layout-refusals.txt`.
+`tests/stm/run.sh --layout --write` writes that file from a run at the pin.
+
+Two runs hold the transpiler to SplashTheMusical, and each writes its result to the job summary:
+
+- The CI job `stm` runs on every pull request at the pin. It holds every target to .NET's lines for the four units. It
+  fails when a rule's count of the layout project, or the total, is not its line in `tests/stm/layout-refusals.txt`,
+  and prints the line to set. A pull request that widens the subset sets those lines in the same change. When the total
+  reaches 0, the unit moves into `tests/stm/swim.json` and the file is deleted.
+- The workflow `STM main`, `.github/workflows/stm-main.yml`, runs daily and on demand at SplashTheMusical's main. It holds
+  the four units to .NET's lines there, and its summary names SplashTheMusical's commit, the first problems and the pin.
+  A failing daily run means the transpiler is behind SplashTheMusical. It changes no file. Moving the pin is a pull
+  request that edits `tests/stm/commit.txt` and the counts of `tests/stm/layout-refusals.txt`.
 
 ## Layout
 
@@ -38,6 +52,7 @@ SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
+| `src/InauguralSwim/Lowerer.Bindings.cs`, `Bindings.cs` | The attribute Bind: `Bindings`, the table of what a call of a bound member is written as, by the member's symbol and the target, and the front end that fills it and lowers each call to a `BoundCall`. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
 | `src/InauguralSwim/Profile.cs` | `Profile`, the capabilities of a target's language, which select its passes. |
 | `src/InauguralSwim/Rewriter.cs` | `Rewriter`, which rebuilds a unit of the tree node by node. A pass overrides the nodes it changes. |
@@ -46,14 +61,14 @@ SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
 | `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
-| `src/InauguralSwim.Annotations` | The package `InauguralSwim.Annotations`: the attributes of the escape hatches, for netstandard2.0. The transpiler compiles their source with the sources that do not declare them, and does not reference the package. |
+| `src/InauguralSwim.Annotations` | The package `InauguralSwim.Annotations`, netstandard2.0 with no dependency: the attributes of the escape hatches. The transpiler finds them by full name and compiles their source when the sources do not declare them. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile, and the command under `tools/swim`. |
-| `tests/stm` | The run against SplashTheMusical: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
+| `tests/stm` | The run against SplashTheMusical: `commit.txt`, the pinned commit; `swim.json`, its units; `layout.swim.json`, the unit of its layout project; `layout-refusals.txt`, that unit's problems by rule; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
-| `docs/escape-hatches.md` | `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each and what it costs. |
+| `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each, what the transpiler checks and what each costs. |
 | `docs/adding-a-target.md` | What a new target supplies. |
 
 ## Rules

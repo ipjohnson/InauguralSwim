@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace InauguralSwim;
 
 /// <summary>
@@ -5,9 +7,11 @@ namespace InauguralSwim;
 /// int is a number: division truncates, and arithmetic inside <c>unchecked</c> wraps with <c>| 0</c> and
 /// <c>Math.imul</c>.
 /// </summary>
-internal sealed class TypeScriptEmitter : Emitter
+internal sealed partial class TypeScriptEmitter : Emitter
 {
 	private const string StackName = "Stack";
+
+	private const string TargetKey = "ts";
 
 	private string _emptyReturn = "return;";
 
@@ -29,11 +33,18 @@ internal sealed class TypeScriptEmitter : Emitter
 		.. unit.Natives.Select(native => $"export {{ {native.Identifier} }} from './{unit.Unit}/{native.Identifier}.ts';"),
 		""]);
 
-	/// <summary>The file imports each name of swim_runtime.ts it uses, and each type it names from the type's file.</summary>
+	protected override string TargetName => TargetKey;
+
+	/// <summary>
+	/// The file imports what the bindings it calls import, each name of swim_runtime.ts it uses, and each type it names
+	/// from the type's file.
+	/// </summary>
 	protected override void Header(Module module)
 	{
 		Line(Written);
 		var references = References.Of([module]);
+		foreach (var import in BindingImports(references.BindingImports(TargetKey)))
+			Line(import);
 		var runtime = references.Intrinsics.Select(RuntimeName).OfType<string>()
 			.Concat(references.Allocations.Select(_ => StackName)).Distinct().Order(StringComparer.Ordinal).ToList();
 		if (runtime.Count > 0)
@@ -44,6 +55,39 @@ internal sealed class TypeScriptEmitter : Emitter
 			Line($"import {{ {(type.IsDelegate ? "type " : "")}{type.Name} }} from '{folder}/{type.Name}.ts';");
 		}
 	}
+
+	/// <summary>What TypeScript writes after <c>import</c>, which the <c>Import</c> of a binding for ts is.</summary>
+	[GeneratedRegex(@"^(\{\s*(?<names>[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?(\s*,\s*[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?)*)\s*\}|\*\s+as\s+[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*)\s+from\s+(?<module>'[^'\\]+')$")]
+	internal static partial Regex ImportClause();
+
+	/// <summary>
+	/// The imports of the bindings a file calls. The names that several take from one module are one import of it, so no
+	/// name is imported twice.
+	/// </summary>
+	private static IEnumerable<string> BindingImports(IEnumerable<string> imports)
+	{
+		var named = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+		var whole = new SortedSet<string>(StringComparer.Ordinal);
+		foreach (var import in imports)
+		{
+			var match = ImportClause().Match(import);
+			if (!match.Groups["names"].Success)
+			{
+				whole.Add($"import {import};");
+				continue;
+			}
+
+			var module = match.Groups["module"].Value;
+			if (!named.TryGetValue(module, out var names))
+				named[module] = names = new SortedSet<string>(StringComparer.Ordinal);
+			names.UnionWith(match.Groups["names"].Value.Split(',').Select(name => Spaces().Replace(name.Trim(), " ")));
+		}
+
+		return named.Select(pair => $"import {{ {string.Join(", ", pair.Value)} }} from {pair.Key};").Concat(whole);
+	}
+
+	[GeneratedRegex(@"\s+")]
+	private static partial Regex Spaces();
 
 	/// <summary>The name of swim_runtime.ts that an intrinsic is written with, or null when it is written without one.</summary>
 	private static string? RuntimeName(Intrinsic intrinsic) => intrinsic.Function switch
@@ -384,6 +428,10 @@ internal sealed class TypeScriptEmitter : Emitter
 				case Call call:
 					Add(call.Target, names);
 					AddAll(call.Arguments, names);
+					break;
+				case BoundCall call:
+					foreach (var slot in call.Bindings[TargetKey].Slots)
+						Add(slot == Binding.This ? call.Target : call.Arguments[slot], names);
 					break;
 				case Invoke invoke:
 					Add(invoke.Delegate, names);

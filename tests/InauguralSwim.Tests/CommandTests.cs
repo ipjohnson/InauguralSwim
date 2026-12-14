@@ -14,7 +14,7 @@ public sealed partial class CommandTests
 	// An empty span, which every target writes with its runtime.
 	private const string None = "internal static class None\n{\n\tpublic static int Count()\n\t{\n\t\tReadOnlySpan<int> none = default;\n\t\treturn none.Length;\n\t}\n}\n";
 
-	private const string Wide = "internal static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static long Twice(long value) => value * 2;\n}\n";
+	private const string Wide = "internal static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static ulong Twice(ulong value) => value * 2;\n}\n";
 
 	private const string Sides =
 		"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n";
@@ -186,7 +186,7 @@ public sealed partial class CommandTests
 
 		code.Should().Be(1);
 		output.Should().BeEmpty();
-		error.Should().Contain($"{Path.Combine(folder.Path, "src", "Wide.cs")}:5: type: The type long has no lowering.");
+		error.Should().Contain($"{Path.Combine(folder.Path, "src", "Wide.cs")}:5: type: The type ulong has no lowering.");
 		folder.Exists("out").Should().BeFalse();
 	}
 
@@ -216,7 +216,7 @@ public sealed partial class CommandTests
 		var (code, _, error) = folder.Swim("check");
 
 		code.Should().Be(1);
-		error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Should().Equal([$"{Path.Combine(folder.Path, "src", "Wide.cs")}:5: type: The type long has no lowering."]);
+		error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Should().Equal([$"{Path.Combine(folder.Path, "src", "Wide.cs")}:5: type: The type ulong has no lowering."]);
 	}
 
 	/// <summary>
@@ -224,14 +224,14 @@ public sealed partial class CommandTests
 	/// reads. A problem of a unit names no file and is at swim.json, without a line.
 	/// </summary>
 	[VerifyTest]
-	[Row("long", "src/Wide.cs", "(5): error SWIMtype: The type long has no lowering.")]
+	[Row("ulong", "src/Wide.cs", "(5): error SWIMtype: The type ulong has no lowering.")]
 	[Row("uses", "swim.json", ": error SWIMunit: The unit calc uses missing, which is not another unit.")]
 	[Row("not json", "swim.json", "(1): error SWIMconfig: ")]
 	public void CheckWithTheMSBuildFormatPrintsEachProblemAsAnMSBuildError(string problem, string file, string expected)
 	{
 		using var folder = new Scratch();
 		folder.Write("src/Calc.cs", Calc);
-		folder.Write("src/Wide.cs", problem == "long" ? Wide : Calc.Replace("Calc", "Other", StringComparison.Ordinal));
+		folder.Write("src/Wide.cs", problem == "ulong" ? Wide : Calc.Replace("Calc", "Other", StringComparison.Ordinal));
 		var uses = problem == "uses" ? """, "uses": ["missing"]""" : "";
 		folder.Write("swim.json", problem == "not json" ? "{ units" : $$"""{ "units": [{ "name": "calc", "folders": ["src"]{{uses}} }], {{AllTargets}} }""");
 
@@ -275,7 +275,7 @@ public sealed partial class CommandTests
 		var (code, _, error) = folder.Swim("build");
 
 		code.Should().Be(1);
-		error.Should().Contain(": type: The type long has no lowering.");
+		error.Should().Contain(": type: The type ulong has no lowering.");
 		folder.Exists("out").Should().BeFalse();
 	}
 

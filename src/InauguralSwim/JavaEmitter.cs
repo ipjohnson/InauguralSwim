@@ -48,15 +48,25 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string TypeName(IrType type) => type.Kind switch
 	{
+		_ when type.IsNullableValue => Boxed(type.Kind),
 		Kind.Void => "void",
 		Kind.Bool => "boolean",
-		Kind.Int => "int",
+		Kind.Int or Kind.UInt => "int",
+		Kind.Long => "long",
 		Kind.Double => "double",
 		Kind.Char => "char",
 		Kind.String => "String",
 		Kind.Packed => "long",
 		Kind.Array => ElementName(type) + "[]",
 		_ => ReferenceName(type.Reference!),
+	};
+
+	/// <summary>The class Java boxes a primitive in, which holds an int, a double or a bool that may be null.</summary>
+	private static string Boxed(Kind kind) => kind switch
+	{
+		Kind.Double => "Double",
+		Kind.Bool => "Boolean",
+		_ => "Integer",
 	};
 
 	private static string ElementName(IrType array) => array.Element == Kind.Object ? array.Reference!.Name : ElementName(array.Element);
@@ -79,7 +89,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override void Class(ClassDecl declaration)
 	{
-		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceName));
+		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceName).Concat(declaration.IsValue ? ["Cloneable"] : []));
 		if (declaration.Kind == ClassKind.Interface)
 		{
 			Interface(declaration, implemented);
@@ -135,7 +145,70 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			Close();
 		}
 
+		if (declaration.IsValue)
+			ValueMembers(declaration);
 		Close();
+	}
+
+	/// <summary>
+	/// The members of a value type: <c>equals</c> and <c>hashCode</c>, which compare and hash the instance fields as C#
+	/// compares a record's, and <c>copy</c>, which a with expression calls, and which clones the object without running a
+	/// constructor.
+	/// </summary>
+	private void ValueMembers(ClassDecl declaration)
+	{
+		var name = declaration.Identifier;
+		var fields = ValueFields(declaration);
+		Line();
+		Open($"public {name} copy()");
+		Open("try");
+		Line($"return ({name}) super.clone();");
+		Close(" catch (CloneNotSupportedException e) {");
+		Line("\tthrow new IllegalStateException(e);");
+		Line("}");
+		Close();
+		Line();
+		Line("@Override");
+		Open("public boolean equals(Object other)");
+		Line($"return other instanceof {name} that{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+		Close();
+		Line();
+		Line("@Override");
+		Open("public int hashCode()");
+		Line("int hash = 17;");
+		foreach (var field in fields)
+			Line($"hash = hash * 31 + {FieldHash(field)};");
+		Line("return hash;");
+		Close();
+	}
+
+	private static string FieldEquals(FieldDecl field)
+	{
+		var mine = "this." + field.Identifier;
+		var other = "that." + field.Identifier;
+		return field.Type switch
+		{
+			{ Kind: Kind.Double, Nullable: false } => $"({mine} == {other} || (Double.isNaN({mine}) && Double.isNaN({other})))",
+			{ Kind: Kind.Double } =>
+				$"({mine} == null ? {other} == null : {other} != null && ({mine}.doubleValue() == {other}.doubleValue() || ({mine}.isNaN() && {other}.isNaN())))",
+			{ Kind: Kind.Int or Kind.UInt or Kind.Long or Kind.Char or Kind.Bool, Nullable: false } => $"{mine} == {other}",
+			_ => $"java.util.Objects.equals({mine}, {other})",
+		};
+	}
+
+	// -0.0 and 0.0 are equal, as C# compares them, so they hash alike.
+	private static string FieldHash(FieldDecl field)
+	{
+		var mine = "this." + field.Identifier;
+		return field.Type switch
+		{
+			{ Kind: Kind.Double, Nullable: false } => $"Double.hashCode({mine} == 0.0 ? 0.0 : {mine})",
+			{ Kind: Kind.Double } => $"({mine} == null ? 0 : Double.hashCode({mine} == 0.0 ? 0.0 : {mine}))",
+			{ Kind: Kind.Long, Nullable: false } => $"Long.hashCode({mine})",
+			{ Kind: Kind.Bool, Nullable: false } => $"Boolean.hashCode({mine})",
+			{ Kind: Kind.Int or Kind.UInt or Kind.Char, Nullable: false } => mine,
+			_ => $"java.util.Objects.hashCode({mine})",
+		};
 	}
 
 	/// <summary>An interface, whose getters and setters are methods, as a class's are in Java.</summary>
@@ -165,6 +238,11 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string ThrowText(string message) => $"throw new IllegalStateException({Quote(message)})";
 
+	protected override string LongText(long value) => base.LongText(value) + "L";
+
+	// A uint is an int of the same bits.
+	protected override string UIntText(uint value) => unchecked((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
 	// A cast and not a literal, because Java reads \u escapes before it reads the literal.
 	protected override string CharText(char value) => $"(char) {(int)value}";
 
@@ -179,7 +257,24 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string MethodReferenceText(MethodReference reference) =>
 		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}::{reference.Method}";
 
-	protected override string NonNullText(NonNull nonNull) => Expression(nonNull.Operand);
+	// A boxed value is unboxed where C# reads its Value, which throws for null in both.
+	protected override string NonNullText(NonNull nonNull) => nonNull.Operand.Type.IsNullableValue
+		? Operand(nonNull.Operand) + nonNull.Type.Kind switch
+		{
+			Kind.Double => ".doubleValue()",
+			Kind.Bool => ".booleanValue()",
+			_ => ".intValue()",
+		}
+		: Expression(nonNull.Operand);
+
+	// A conditional of a boxed type boxes its primitive branch, which Java would otherwise unbox the other branch to meet.
+	protected override string ConditionalText(Conditional conditional)
+	{
+		if (!conditional.Type.IsNullableValue)
+			return base.ConditionalText(conditional);
+		string Branch(Expr branch) => branch is NullLiteral || branch.Type.IsNullableValue ? Operand(branch) : $"{Boxed(conditional.Type.Kind)}.valueOf({Expression(branch)})";
+		return $"{Operand(conditional.Test)} ? {Branch(conditional.WhenTrue)} : {Branch(conditional.WhenFalse)}";
+	}
 
 	protected override string ThisCallText(ThisCall call) => $"this({List(call.Arguments)})";
 
@@ -197,9 +292,27 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string ArrayLiteralText(ArrayLiteral literal) => $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}";
 
-	// A string's == in C# compares its characters, and Java's compares references.
+	// A string's == in C# compares its characters, and Java's compares references. A uint is an int whose division,
+	// remainder, order and right shift Java's unsigned methods and >>> give.
 	protected override string BinaryText(Binary binary)
 	{
+		if (binary.Type.Kind == Kind.UInt || (binary.Left.Type.Kind == Kind.UInt && binary.Right.Type.Kind == Kind.UInt))
+		{
+			var left = Expression(binary.Left);
+			var right = Expression(binary.Right);
+			switch (binary.Op)
+			{
+				case BinaryOp.Divide:
+					return $"Integer.divideUnsigned({left}, {right})";
+				case BinaryOp.Remainder:
+					return $"Integer.remainderUnsigned({left}, {right})";
+				case BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual:
+					return $"Integer.compareUnsigned({left}, {right}) {Symbol(binary.Op)} 0";
+				case BinaryOp.ShiftRight:
+					return $"{Operand(binary.Left)} >>> {Operand(binary.Right)}";
+			}
+		}
+
 		var isText = binary.Left.Type.Kind == Kind.String || binary.Right.Type.Kind == Kind.String;
 		if (!isText || binary.Op is not (BinaryOp.Equal or BinaryOp.NotEqual) || binary.Left is NullLiteral || binary.Right is NullLiteral)
 			return base.BinaryText(binary);
@@ -216,9 +329,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string ConvertText(Convert conversion) => conversion.Conversion switch
 	{
-		Conversion.IntToDouble => "(double) " + Operand(conversion.Operand),
-		Conversion.DoubleToInt => "(int) " + Operand(conversion.Operand),
-		_ => "(char) " + Operand(conversion.Operand),
+		Conversion.IntToDouble or Conversion.LongToDouble => "(double) " + Operand(conversion.Operand),
+		Conversion.DoubleToInt or Conversion.LongToInt or Conversion.LongToUInt => "(int) " + Operand(conversion.Operand),
+		Conversion.IntToChar => "(char) " + Operand(conversion.Operand),
+		Conversion.IntToLong or Conversion.DoubleToLong => "(long) " + Operand(conversion.Operand),
+		Conversion.UIntToLong => $"Integer.toUnsignedLong({Expression(conversion.Operand)})",
+		Conversion.UIntToDouble => $"(double) Integer.toUnsignedLong({Expression(conversion.Operand)})",
+		Conversion.DoubleToUInt => "(int) (long) " + Operand(conversion.Operand),
+		_ => Expression(conversion.Operand),
 	};
 
 	protected override string IntrinsicText(Intrinsic intrinsic)

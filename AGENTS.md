@@ -49,7 +49,7 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles them with Roslyn and writes the files of the targets it is given. |
 | `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
 | `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its profile, its emitter, its file paths, its runtime and its options. |
-| `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
+| `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs`, `Lowerer.Values.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. `Lowerer.Values.cs` is its part for tuples, nullable values, the equality and copy of records and readonly structs, and the widening of numbers. |
 | `src/InauguralSwim/Lowerer.Inheritance.cs` | The front end's part for interfaces and inheritance: what a type extends and implements, the members a derived type may declare, the call of a base constructor, and `is`, `as` and casts. |
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |

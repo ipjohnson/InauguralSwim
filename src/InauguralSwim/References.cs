@@ -1,0 +1,152 @@
+namespace InauguralSwim;
+
+/// <summary>
+/// What files of a target name in their tree once the target's passes ran, from which its emitter writes their imports:
+/// the types of the sources they write, and the intrinsics and stack allocations a target may write with its runtime.
+/// It walks the tree with <see cref="Rewriter"/> and gives back each node as it read it.
+/// </summary>
+internal sealed class References : Rewriter
+{
+	private readonly HashSet<TypeReference> _types = [];
+	private readonly HashSet<IrType> _written = [];
+	private readonly List<Intrinsic> _intrinsics = [];
+	private readonly List<StackAllocate> _allocations = [];
+
+	private References()
+	{
+	}
+
+	/// <summary>
+	/// The types of the sources the files write by name, in a declared type, a created object or array, or the class of a
+	/// static member. A type an expression only has, such as the object a call is made on, is not written.
+	/// </summary>
+	public IEnumerable<TypeReference> Types => _types.OrderBy(type => type.Unit, StringComparer.Ordinal).ThenBy(type => type.Name, StringComparer.Ordinal);
+
+	/// <summary>The types the files write: of fields, parameters, returns, locals, and created arrays.</summary>
+	public IReadOnlyCollection<IrType> Written => _written;
+
+	public IReadOnlyList<Intrinsic> Intrinsics => _intrinsics;
+
+	public IReadOnlyList<StackAllocate> Allocations => _allocations;
+
+	public static References Of(IEnumerable<Module> files)
+	{
+		var references = new References();
+		foreach (var file in files)
+		{
+			foreach (var declaration in file.Delegates)
+				references.Rewrite(declaration);
+			foreach (var declaration in file.Classes)
+				references.Rewrite(declaration);
+		}
+
+		return references;
+	}
+
+	public override DelegateDecl Rewrite(DelegateDecl declaration)
+	{
+		Write(declaration.Parameters);
+		Write(declaration.ReturnType);
+		return base.Rewrite(declaration);
+	}
+
+	public override FieldDecl Rewrite(FieldDecl declaration)
+	{
+		Write(declaration.Type);
+		return base.Rewrite(declaration);
+	}
+
+	public override ConstructorDecl Rewrite(ConstructorDecl declaration)
+	{
+		Write(declaration.Parameters);
+		return base.Rewrite(declaration);
+	}
+
+	public override MethodDecl Rewrite(MethodDecl declaration)
+	{
+		Write(declaration.Parameters);
+		Write(declaration.ReturnType);
+		return base.Rewrite(declaration);
+	}
+
+	public override Declare Rewrite(Declare node)
+	{
+		Write(node.Type);
+		return base.Rewrite(node);
+	}
+
+	public override Stmt Rewrite(StackAllocate node)
+	{
+		_allocations.Add(node);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(FieldRef node)
+	{
+		Member(node.Target, node.Owner);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(Call node)
+	{
+		Member(node.Target, node.Owner);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(MethodReference node)
+	{
+		Member(node.Target, node.Owner);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(Lambda node)
+	{
+		Write(node.Parameters);
+		Write(node.ReturnType);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(New node)
+	{
+		_types.Add(node.Owner);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(NewArray node)
+	{
+		Write(node.Type);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(ArrayLiteral node)
+	{
+		Write(node.Type);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(Intrinsic node)
+	{
+		_intrinsics.Add(node);
+		return base.Rewrite(node);
+	}
+
+	/// <summary>A member's class, which is written only when the member is static.</summary>
+	private void Member(Expr? target, TypeReference owner)
+	{
+		if (target is null)
+			_types.Add(owner);
+	}
+
+	private void Write(IReadOnlyList<Parameter> parameters)
+	{
+		foreach (var parameter in parameters)
+			Write(parameter.Type);
+	}
+
+	private void Write(IrType type)
+	{
+		_written.Add(type);
+		if (type.Reference is { } reference)
+			_types.Add(reference);
+	}
+}

@@ -46,6 +46,10 @@ over the ones it uses, as .NET projects do.
   `<unit>.ts` exports each type from its file. `<unit>.dart` is the library
   that holds the imports, and each type is a `part` of it, so the types share its scope. A TypeScript file imports
   each type it names from that type's file, in its unit or in one its unit uses.
+- **A file imports only what it writes**, as its tree is once its target's passes ran: each type it writes by name,
+  and each name of the runtime it uses. A file that uses no name of the runtime does not import the runtime. A Dart
+  library imports what its parts write, dart:math and dart:typed_data included. A Java file imports the runtime and
+  the types of other units, and a type of its own unit is in its package.
 - **A static field's value names no other type of its unit**, because TypeScript loads the files of a unit in the
   order of their imports. Two types of one unit may import each other, and one may not be loaded when the other's
   static fields are made. The transpiler refuses such a value with the rule `load`. A constant is folded, so it is

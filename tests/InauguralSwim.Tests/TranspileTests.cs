@@ -189,6 +189,42 @@ public sealed class TranspileTests
 		result.Files["java"]["swim/code/Sample.java"].Should().NotContain("Limit");
 	}
 
+	/// <summary>
+	/// A file imports the runtime names and the types its tree writes, and a Dart library what its parts write. A type that
+	/// an expression only has, as the object of a call, is not written.
+	/// </summary>
+	[VerifyTest]
+	public void EachFileImportsOnlyTheRuntimeNamesAndTheTypesItWrites()
+	{
+		var copier = new SourceFile("Copier.cs", "internal static class Copier\n{\n\tpublic static void Shift(int[] items) => Array.Copy(items, 0, items, 1, items.Length - 1);\n}\n");
+		var counter = new SourceFile(
+			"Counter.cs",
+			"internal static class Counter\n{\n\tpublic static int Count(int size)\n\t{\n\t\tSpan<int> scratch = stackalloc int[size];\n\t\treturn scratch.Length;\n\t}\n\n\tpublic static int None()\n\t{\n\t\tReadOnlySpan<double> none = default;\n\t\treturn none.Length;\n\t}\n}\n");
+		var box = new SourceFile("Box.cs", "internal sealed class Box\n{\n\tpublic int Value;\n}\n");
+		var maker = new SourceFile("Maker.cs", "internal static class Maker\n{\n\tpublic static Box Make() => new Box();\n}\n");
+		var user = new SourceFile("User.cs", "internal static class User\n{\n\tpublic static int Read() => Maker.Make().Value;\n}\n");
+		var plain = new SourceFile("Plain.cs", "internal static class Plain\n{\n\tpublic static int One() => 1;\n}\n");
+
+		var result = Transpile([copier, counter, box, maker, user]);
+		var alone = Transpile([plain]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		alone.Problems.Should().BeEmpty($"{string.Join('\n', alone.Problems)}");
+		var ts = result.Files["ts"];
+		Imports(ts["code/Copier.ts"]).Should().Equal(["import { arrayCopy } from '../swim_runtime.ts';"]);
+		Imports(ts["code/Counter.ts"]).Should().Equal(["import { Stack, emptyF64 } from '../swim_runtime.ts';"]);
+		Imports(ts["code/Maker.ts"]).Should().Equal(["import { Box } from './Box.ts';"]);
+		Imports(ts["code/User.ts"]).Should().Equal(["import { Maker } from './Maker.ts';"]);
+		Imports(ts["code/Box.ts"]).Should().BeEmpty();
+		Imports(alone.Files["ts"]["code/Plain.ts"]).Should().BeEmpty();
+		Imports(result.Files["dart"]["code.dart"]).Should().Equal(["import 'dart:typed_data';", "import 'swim_runtime.dart';"]);
+		Imports(alone.Files["dart"]["code.dart"]).Should().BeEmpty();
+		var java = result.Files["java"];
+		Imports(java["swim/code/Counter.java"]).Should().Equal(["import swim.runtime.SwimRuntime;"]);
+		Imports(java["swim/code/Copier.java"]).Should().BeEmpty();
+		Imports(java["swim/code/User.java"]).Should().BeEmpty();
+	}
+
 	[VerifyTest]
 	public void AUnitTakesTypesOnlyFromTheUnitsItUses()
 	{
@@ -475,6 +511,8 @@ public sealed class TranspileTests
 
 		lines.Should().Equal([.. Expected(), "java.util.Random true"]);
 	}
+
+	private static string[] Imports(string file) => [.. file.Split('\n').Where(line => line.StartsWith("import ", StringComparison.Ordinal))];
 
 	private static TranspileResult Subset() => Transpiler.Run(Units(), [.. SwimJson().Targets.Select(target => target.Target)]);
 

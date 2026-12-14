@@ -41,6 +41,6 @@ internal sealed class NameConstructors : Pass
 		}
 
 		public override Expr Rewrite(New node) =>
-			base.Rewrite(several.Contains(node.Owner) ? node with { Constructor = Of(node.Signature) } : node);
+			base.Rewrite(several.Contains(node.Owner.Name) ? node with { Constructor = Of(node.Signature) } : node);
 	}
 }

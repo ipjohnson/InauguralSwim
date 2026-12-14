@@ -7,10 +7,9 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed class TypeScriptEmitter : Emitter
 {
-	private string _emptyReturn = "return;";
+	private const string StackName = "Stack";
 
-	/// <summary>The names of swim_runtime.ts the file uses, which it imports.</summary>
-	private readonly SortedSet<string> _runtime = new(StringComparer.Ordinal);
+	private string _emptyReturn = "return;";
 
 	/// <summary>
 	/// The identifiers the member being written names. TypeScript's noUnusedParameters and noUnusedLocals refuse a
@@ -26,30 +25,30 @@ internal sealed class TypeScriptEmitter : Emitter
 		.. unit.Files().Select(file => $"export {(file.Delegates.Count > 0 ? "type " : "")}{{ {file.Identifier} }} from './{unit.Unit}/{file.Identifier}.ts';"),
 		""]);
 
+	/// <summary>The file imports each name of swim_runtime.ts it uses, and each type it names from the type's file.</summary>
 	protected override void Header(Module module)
 	{
 		Line(Written);
-		foreach (var import in module.Imports)
+		var references = References.Of([module]);
+		var runtime = references.Intrinsics.Select(RuntimeName).OfType<string>()
+			.Concat(references.Allocations.Select(_ => StackName)).Distinct().Order(StringComparer.Ordinal).ToList();
+		if (runtime.Count > 0)
+			Line($"import {{ {string.Join(", ", runtime)} }} from '../{TypeScriptTarget.RuntimePath}';");
+		foreach (var type in references.Types.Where(type => type.Name != module.Identifier))
 		{
-			var folder = import.Unit == module.Unit ? "." : "../" + import.Unit;
-			foreach (var type in import.Types)
-				Line($"import {{ {(import.Delegates.Contains(type) ? "type " : "")}{type} }} from '{folder}/{type}.ts';");
+			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
+			Line($"import {{ {(type.IsDelegate ? "type " : "")}{type.Name} }} from '{folder}/{type.Name}.ts';");
 		}
 	}
 
-	protected override string Finish(string text)
+	/// <summary>The name of swim_runtime.ts that an intrinsic is written with, or null when it is written without one.</summary>
+	private static string? RuntimeName(Intrinsic intrinsic) => intrinsic.Function switch
 	{
-		if (_runtime.Count == 0)
-			return text;
-		var header = text.IndexOf('\n') + 1;
-		return text[..header] + $"import {{ {string.Join(", ", _runtime)} }} from '../{TypeScriptTarget.RuntimePath}';\n" + text[header..];
-	}
-
-	private string Runtime(string name)
-	{
-		_runtime.Add(name);
-		return name;
-	}
+		IntrinsicKind.Copy => "arrayCopy",
+		IntrinsicKind.Chars => "chars",
+		IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
+		_ => null,
+	};
 
 	protected override string TypeName(IrType type)
 	{
@@ -59,13 +58,13 @@ internal sealed class TypeScriptEmitter : Emitter
 			Kind.Bool => "boolean",
 			Kind.String => "string",
 			Kind.Array => ArrayName(type),
-			Kind.Object or Kind.Delegate => type.Name!,
+			Kind.Object or Kind.Delegate => type.Reference!.Name,
 			_ => "number",
 		};
 		return type.Nullable ? name + " | null" : name;
 	}
 
-	private static string ArrayName(IrType array) => array.Element == Kind.Object ? $"({array.Name} | null)[]" : ArrayName(array.Element);
+	private static string ArrayName(IrType array) => array.Element == Kind.Object ? $"({array.Reference!.Name} | null)[]" : ArrayName(array.Element);
 
 	private static string ArrayName(Kind element) => element switch
 	{
@@ -164,15 +163,14 @@ internal sealed class TypeScriptEmitter : Emitter
 		// The arena's array is read after the allocation, which may have replaced it with a longer one.
 		var name = allocation.Identifier;
 		var suffix = Suffix(allocation.Element);
-		Runtime("Stack");
 		Line($"let {name}_n: number = {Expression(allocation.Count)};");
-		Line($"let {name}_o: number = Stack.alloc{suffix}({name}_n);");
-		Line($"let {name}_a: {ArrayName(allocation.Element)} = Stack.{suffix.ToLowerInvariant()};");
+		Line($"let {name}_o: number = {StackName}.alloc{suffix}({name}_n);");
+		Line($"let {name}_a: {ArrayName(allocation.Element)} = {StackName}.{suffix.ToLowerInvariant()};");
 		Line($"const {name}_ma = {name}_a, {name}_mo = {name}_o;");
 		Open("try");
 		Statements(allocation.Body);
 		Close(" finally {");
-		Line($"\tStack.free{suffix}({name}_ma, {name}_mo);");
+		Line($"\t{StackName}.free{suffix}({name}_ma, {name}_mo);");
 		Line("}");
 	}
 
@@ -201,7 +199,7 @@ internal sealed class TypeScriptEmitter : Emitter
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		Kind.Bool => $"new Array<boolean>({Expression(creation.Count)}).fill(false)",
-		Kind.Object => $"new Array<{creation.Type.Name} | null>({Expression(creation.Count)}).fill(null)",
+		Kind.Object => $"new Array<{creation.Type.Reference!.Name} | null>({Expression(creation.Count)}).fill(null)",
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
@@ -210,7 +208,7 @@ internal sealed class TypeScriptEmitter : Emitter
 		: $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])";
 
 	protected override string NewText(New creation) => creation.Constructor is { } name
-		? $"new {creation.Owner}().{name}({List(creation.Arguments)})"
+		? $"new {creation.Owner.Name}().{name}({List(creation.Arguments)})"
 		: base.NewText(creation);
 
 	// bind and not an arrow, so the object is read once, where C# makes the delegate.
@@ -249,13 +247,12 @@ internal sealed class TypeScriptEmitter : Emitter
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
-			IntrinsicKind.Copy => $"{Runtime("arrayCopy")}({arguments})",
+			IntrinsicKind.Copy or IntrinsicKind.Chars => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.Sqrt => $"Math.sqrt({arguments})",
 			IntrinsicKind.Abs => $"Math.abs({arguments})",
 			IntrinsicKind.Min => $"Math.min({arguments})",
 			IntrinsicKind.Max => $"Math.max({arguments})",
-			IntrinsicKind.Chars => $"{Runtime("chars")}({arguments})",
-			IntrinsicKind.EmptyArray => Runtime("empty" + Suffix(intrinsic.Type.Element)),
+			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",

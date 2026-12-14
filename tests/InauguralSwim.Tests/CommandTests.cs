@@ -191,12 +191,14 @@ public sealed class CommandTests
 	{
 		using var folder = new Scratch();
 		folder.Write("src/Calc.cs", Calc);
+		folder.Write("src/None.cs", "internal static class None\n{\n\tpublic static int Count()\n\t{\n\t\tReadOnlySpan<int> none = default;\n\t\treturn none.Length;\n\t}\n}\n");
 		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "package": "com.acme" } } }""");
 
 		var (code, _, error) = folder.Swim("build");
 
 		code.Should().Be(0, error);
-		folder.Read("out/java/com/acme/calc/Calc.java").Should().Contain("package com.acme.calc;\n\nimport com.acme.runtime.SwimRuntime;");
+		folder.Read("out/java/com/acme/calc/None.java").Should().Contain("package com.acme.calc;\n\nimport com.acme.runtime.SwimRuntime;");
+		folder.Read("out/java/com/acme/calc/Calc.java").Should().Contain("package com.acme.calc;").And.NotContain("import ");
 		folder.Read("out/java/com/acme/runtime/SwimRuntime.java").Should().Contain("package com.acme.runtime;\n\npublic final class SwimRuntime");
 		folder.Exists("out/java/swim").Should().BeFalse();
 	}

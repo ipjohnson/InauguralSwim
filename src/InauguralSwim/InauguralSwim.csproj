@@ -7,6 +7,9 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="InauguralSwim.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The hand-written part of each target, which the transpiler writes beside what it writes. Each file is a resource
          named by its file name. -->
     <EmbeddedResource Include="Runtime/**" LogicalName="%(Filename)%(Extension)" />

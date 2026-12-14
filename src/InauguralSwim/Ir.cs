@@ -1,8 +1,8 @@
 namespace InauguralSwim;
 
 /// <summary>
-/// The tree the front end lowers C# into and the three emitters print. A span is already three values here, an array,
-/// an offset and a length, so no emitter knows what a span is.
+/// The tree the front end lowers C# into, the passes rewrite per target and the emitters print. A span is already three
+/// values here, an array, an offset and a length, so no emitter knows what a span is.
 /// </summary>
 internal enum Kind
 {
@@ -143,8 +143,11 @@ internal sealed record MethodReference(Expr? Target, string Owner, string Method
 /// <summary>A lambda, which captures nothing but <c>this</c>.</summary>
 internal sealed record Lambda(IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IrType Type) : Expr(Type);
 
-/// <summary><see cref="Constructor"/> names the constructor of a type that has several.</summary>
-internal sealed record New(string Owner, string? Constructor, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
+/// <summary>
+/// <see cref="Signature"/> is the <see cref="ConstructorDecl.Signature"/> of the constructor C# calls.
+/// <see cref="Constructor"/> is that constructor's <see cref="ConstructorDecl.Name"/>.
+/// </summary>
+internal sealed record New(string Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments, IrType Type, string? Constructor = null) : Expr(Type);
 
 internal sealed record NewArray(Expr Count, IrType Type) : Expr(Type);
 
@@ -199,8 +202,13 @@ internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, 
 internal sealed record MethodDecl(
 	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, bool IsStatic, bool IsPrivate, bool IsGetter, IReadOnlyList<Stmt> Body);
 
-/// <summary><see cref="Name"/> is the name of one of a type's several constructors, and null for a type's one.</summary>
-internal sealed record ConstructorDecl(string? Name, IReadOnlyList<Parameter> Parameters, IReadOnlyList<Stmt> Body);
+/// <summary>
+/// A constructor as C# has it. <see cref="Signature"/> is the C# type of each parameter by name, which tells a type's
+/// constructors apart: <c>Int</c>, <c>Double</c>, <c>Char</c>, <c>Bool</c>, <c>String</c>, an array as <c>IntArray</c>,
+/// a span as <c>IntSpan</c>, and any other type by its own name. <see cref="Name"/> is null until a pass names the
+/// constructor for a target without constructor overloads.
+/// </summary>
+internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null);
 
 internal sealed record ClassDecl(
 	string Identifier, bool IsStatic, IReadOnlyList<FieldDecl> Fields, IReadOnlyList<ConstructorDecl> Constructors, IReadOnlyList<MethodDecl> Methods);
@@ -232,6 +240,9 @@ internal sealed record Module(string Unit, IReadOnlyList<ClassDecl> Classes, IRe
 {
 	public string Identifier => Delegates is [var declaration] ? declaration.Identifier : Classes[0].Identifier;
 }
+
+/// <summary>Where a declaration is in the C#, which a pass that refuses it reports.</summary>
+internal sealed record Place(string File, int Line);
 
 /// <summary>A construct the transpiler does not lower, with the place and the rule of docs/subset.md.</summary>
 public sealed record Problem(string File, int Line, string Rule, string Text)

@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace InauguralSwim;
 
 /// <summary>
-/// A language the transpiler writes. A target is one type that gives its emitter, the path of each file it writes and
-/// its runtime, and reads its own options from swim.json. docs/adding-a-target.md lists what a new target supplies.
+/// A language the transpiler writes. A target is one type that gives its profile, its emitter, the path of each file it
+/// writes and its runtime, and reads its own options from swim.json. docs/adding-a-target.md lists what a new target supplies.
 /// </summary>
 public abstract class Target
 {
@@ -17,6 +17,9 @@ public abstract class Target
 	/// <summary>The target's key in swim.json and its name for <c>--target</c>, such as <c>ts</c>.</summary>
 	public abstract string Name { get; }
 
+	/// <summary>What the target's language has, which selects the passes of <see cref="Pass.All"/> it takes.</summary>
+	internal abstract Profile Profile { get; }
+
 	/// <summary>The target with the options of its object in swim.json. A target without options gives itself.</summary>
 	internal virtual Target Configure(TargetOptions options) => this;
 
@@ -25,6 +28,13 @@ public abstract class Target
 
 	/// <summary>The target's hand-written runtime, each file by its path under the target's out folder.</summary>
 	internal abstract IEnumerable<(string Path, string Text)> Runtime();
+
+	/// <summary>
+	/// The units as the target's emitter prints them: taken through each pass that its profile selects, in order. What a
+	/// pass refuses is added to <paramref name="problems"/>.
+	/// </summary>
+	internal IReadOnlyList<LoweredUnit> Rewrite(IReadOnlyList<LoweredUnit> units, List<Problem> problems) =>
+		Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(units, (rewritten, pass) => pass.Run(rewritten, problems));
 
 	/// <summary>Every file of the target for the units, with its runtime, by the path under its out folder.</summary>
 	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units)

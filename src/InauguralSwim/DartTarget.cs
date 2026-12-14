@@ -11,6 +11,8 @@ internal sealed class DartTarget : Target
 
 	public override string Name => "dart";
 
+	internal override Profile Profile { get; } = new() { ConstructorOverloads = false };
+
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
 	{
 		yield return ($"{unit.Unit}.dart", DartEmitter.Library(unit));

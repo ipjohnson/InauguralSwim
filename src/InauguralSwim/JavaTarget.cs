@@ -22,6 +22,8 @@ internal sealed class JavaTarget(string package = JavaTarget.DefaultPackage) : T
 
 	public override string Name => "java";
 
+	internal override Profile Profile { get; } = new() { ConstructorOverloads = true };
+
 	/// <summary>The root package, which holds a package per unit and the package <c>runtime</c>.</summary>
 	public string Package => package;
 

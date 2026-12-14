@@ -11,6 +11,8 @@ internal sealed class TypeScriptTarget : Target
 
 	public override string Name => "ts";
 
+	internal override Profile Profile { get; } = new() { ConstructorOverloads = false };
+
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
 	{
 		yield return ($"{unit.Unit}.ts", TypeScriptEmitter.Index(unit));

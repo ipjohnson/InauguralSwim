@@ -155,28 +155,118 @@ public sealed class RuntimeTests
 
 	/// <summary>Each problem of a feature has the rule binding, at the line of the feature, of the folder or of the binding's target.</summary>
 	[VerifyTest]
-	[Row("{\n  \"features\": { \"cube\": {} }\n}\n", 2, "The binding file lists features and has no featureFolder, which holds their files.")]
-	[Row("{\n  \"featureFolder\": \"features\"\n}\n", 2, "The binding file has a featureFolder and lists no features.")]
-	[Row("{\n  \"features\": { \"cube\": {} },\n  \"featureFolder\": 1\n}\n", 3, "The featureFolder of the binding file is a string, the path of a folder relative to the file.")]
-	[Row("{\n  \"features\": [],\n  \"featureFolder\": \"features\"\n}\n", 2, "The features are an object with an entry for each feature, which has the key needs.")]
-	[Row("{\n  \"features\": {\n    \"Cube\": {}\n  },\n  \"featureFolder\": \"features\"\n}\n", 3, "The feature Cube is not a feature's name: lower case letters, digits and _, starting with a letter.")]
-	[Row("{\n  \"features\": {\n    \"cube\": { \"needs\": \"string_chars\" }\n  },\n  \"featureFolder\": \"features\"\n}\n", 3, "The needs of the feature cube are an array of the names of features.")]
-	[Row("{\n  \"features\": {\n    \"cube\": { \"uses\": [] }\n  },\n  \"featureFolder\": \"features\"\n}\n", 3, "The feature cube has the key uses, which it does not take. Its key is needs.")]
-	[Row("{\n  \"features\": {\n    \"cube\": {},\n    \"square\": {}\n  },\n  \"featureFolder\": \"features\"\n}\n", 4, "The feature square has no file in the featureFolder features: ts/square.ts, dart/square.dart, java/Square.java.")]
-	[Row("{\n  \"features\": {\n    \"cube\": { \"needs\": [\"square\"] }\n  },\n  \"featureFolder\": \"features\"\n}\n", 3, "The feature cube needs square, which is not a feature of the runtime or of a binding file.")]
-	[Row("{\n  \"features\": {\n    \"cube\": {},\n    \"stack_arena\": {}\n  },\n  \"featureFolder\": \"features\"\n}\n", 4, "The feature stack_arena is a feature of InauguralSwim's runtime.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"template\": \"cbrt({0})\", \"feature\": \"square\" },\n    \"dart\": { \"template\": \"cbrt({0})\" },\n    \"java\": { \"template\": \"Math.cbrt({0})\" }\n  }\n}\n", 3, "The binding of M:System.Math.Cbrt(System.Double) for ts needs the feature square, which is not a feature of the runtime or of a binding file.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"template\": \"Math.cbrt({0})\" },\n    \"dart\": { \"template\": \"cbrt({0})\" },\n    \"java\": { \"template\": \"Math.cbrt({0})\", \"feature\": \"string_chars\" }\n  }\n}\n", 5, "The binding of M:System.Math.Cbrt(System.Double) for java needs the feature string_chars, which has no file for java.")]
-	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"template\": \"Math.cbrt({0})\", \"feature\": 1 }\n  }\n}\n", 3, "The key feature of the binding of M:System.Math.Cbrt(System.Double) for ts is a string.")]
+	[RowSource(nameof(BrokenFeatures))]
 	public void AProblemOfAFeatureIsRefusedAtItsLineWithTheRuleBinding(string json, int line, string text)
 	{
 		var files = new Dictionary<string, string>(CubeFiles);
 
-		var result = Transpiler.Run([new Unit("code", [], [new SourceFile("Sample.cs", Cube)])], Target.All, [new BindingFile("bindings.json", json, files)]);
+		var result = Transpiler.Run([new Unit("code", [], [new SourceFile("Sample.cs", Cube)])], Target.All, [new BindingFile("bindings.json", json + "\n", files)]);
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Contain(new Problem("bindings.json", line, "binding", text), $"{string.Join('\n', result.Problems)}");
 	}
+
+	public static readonly (string Json, int Line, string Text)[] BrokenFeatures =
+	[
+		("""
+			{
+			  "features": { "cube": {} }
+			}
+			""", 2, "The binding file lists features and has no featureFolder, which holds their files."),
+		("""
+			{
+			  "featureFolder": "features"
+			}
+			""", 2, "The binding file has a featureFolder and lists no features."),
+		("""
+			{
+			  "features": { "cube": {} },
+			  "featureFolder": 1
+			}
+			""", 3, "The featureFolder of the binding file is a string, the path of a folder relative to the file."),
+		("""
+			{
+			  "features": [],
+			  "featureFolder": "features"
+			}
+			""", 2, "The features are an object with an entry for each feature, which has the key needs."),
+		("""
+			{
+			  "features": {
+			    "Cube": {}
+			  },
+			  "featureFolder": "features"
+			}
+			""", 3, "The feature Cube is not a feature's name: lower case letters, digits and _, starting with a letter."),
+		("""
+			{
+			  "features": {
+			    "cube": { "needs": "string_chars" }
+			  },
+			  "featureFolder": "features"
+			}
+			""", 3, "The needs of the feature cube are an array of the names of features."),
+		("""
+			{
+			  "features": {
+			    "cube": { "uses": [] }
+			  },
+			  "featureFolder": "features"
+			}
+			""", 3, "The feature cube has the key uses, which it does not take. Its key is needs."),
+		("""
+			{
+			  "features": {
+			    "cube": {},
+			    "square": {}
+			  },
+			  "featureFolder": "features"
+			}
+			""", 4, "The feature square has no file in the featureFolder features: ts/square.ts, dart/square.dart, java/Square.java."),
+		("""
+			{
+			  "features": {
+			    "cube": { "needs": ["square"] }
+			  },
+			  "featureFolder": "features"
+			}
+			""", 3, "The feature cube needs square, which is not a feature of the runtime or of a binding file."),
+		("""
+			{
+			  "features": {
+			    "cube": {},
+			    "stack_arena": {}
+			  },
+			  "featureFolder": "features"
+			}
+			""", 4, "The feature stack_arena is a feature of InauguralSwim's runtime."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "template": "cbrt({0})", "feature": "square" },
+			    "dart": { "template": "cbrt({0})" },
+			    "java": { "template": "Math.cbrt({0})" }
+			  }
+			}
+			""", 3,
+			"The binding of M:System.Math.Cbrt(System.Double) for ts needs the feature square, which is not a feature of the runtime or of a binding file."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "template": "Math.cbrt({0})" },
+			    "dart": { "template": "cbrt({0})" },
+			    "java": { "template": "Math.cbrt({0})", "feature": "string_chars" }
+			  }
+			}
+			""", 5, "The binding of M:System.Math.Cbrt(System.Double) for java needs the feature string_chars, which has no file for java."),
+		("""
+			{
+			  "M:System.Math.Cbrt(System.Double)": {
+			    "ts": { "template": "Math.cbrt({0})", "feature": 1 }
+			  }
+			}
+			""", 3, "The key feature of the binding of M:System.Math.Cbrt(System.Double) for ts is a string."),
+	];
 
 	/// <summary>A file of the feature folder that is no feature's, and a Java file that does not declare swim.runtime, are refused.</summary>
 	[VerifyTest]

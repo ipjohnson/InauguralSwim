@@ -100,4 +100,6 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
   `dotnet format InauguralSwim.slnx --verify-no-changes` enforces them.
 - `_camelCase` private instance fields, PascalCase static and constant fields.
 - VerificationGlue.Tests for tests and VerificationGlue for assertions. A test is a `[VerifyTest]` method, and its rows
-  are `[Row]` or `[RowSource]`.
+  are `[Row]` or `[RowSource]`. A test of more than 10 rows takes them from a `[RowSource]` member below it. Its rows
+  give only what each case tests, with a helper for the text they share, and a source or a JSON file over more than one
+  line is a raw string literal over as many lines.

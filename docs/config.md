@@ -108,9 +108,12 @@ the package's name. The runtime is inside the package. The manifests are written
 
 ## The command
 
+`dotnet tool install --global InauguralSwim.Tool --prerelease` installs the command `swim`, which needs the .NET 10
+SDK or a later one.
+
 ```text
-swim build [--config <path>] [--target <name>]
-swim check [--config <path>]
+swim build [--config <path>] [--target <name>] [--format text|msbuild]
+swim check [--config <path>] [--format text|msbuild]
 ```
 
 - `swim build` writes the files of each target to its `out` folder and prints the path of each file it wrote. It does
@@ -119,7 +122,30 @@ swim check [--config <path>]
   what another writes, and with no targets it checks only what every target refuses. It prints nothing when the units
   are in the subset.
 - On a problem both print each one as `file:line: rule: text` and exit with 1, and `swim build` writes nothing. A
-  problem of `swim.json` has the rule `config`, and the line 0 unless the file is not JSON.
+  problem of `swim.json` has the rule `config`, and the line 0 unless the file is not JSON. A problem has no column, so
+  two problems of one line and rule print the same line, which is printed once.
+- `--format msbuild` prints each problem as MSBuild's canonical error, `file(line): error SWIM<rule>: text`, with the
+  full path of the file. A problem of a unit or of a type's name has no file of its own, so it is at `swim.json`, and a
+  line of 0 is left out. `text`, the default, is the format above.
 - Wrong arguments, a `--target` that is not a target, and a `--target` that `swim.json` does not list exit with 2.
 
 From the repository, `dotnet run --project src/InauguralSwim.Cli -- build --config <path>` runs the command.
+
+## InauguralSwim.Build
+
+The package InauguralSwim.Build runs `swim check --format msbuild` after compile, when the folder of the project that
+references it holds `swim.json`. MSBuild logs each problem as an error at its file and line, so `dotnet build` fails and
+an editor shows the error at that line.
+
+```xml
+<ItemGroup>
+  <PackageReference Include="InauguralSwim.Build" Version="0.1.0-alpha" />
+</ItemGroup>
+```
+
+- The package carries the command, so the project needs no tool installed. It runs the command with the `dotnet` that
+  runs MSBuild, or the one on the path.
+- The check runs again when a `Compile` item, `swim.json` or the package changes, and not on a build that changes
+  none of them. A unit's folders outside the project are not `Compile` items, so a change there alone does not run it.
+- `<SwimCheck>false</SwimCheck>` in the project, or `-p:SwimCheck=false` on the command line, turns it off.
+- It is a development dependency, so a project that references the library does not take it.

@@ -1,0 +1,17 @@
+{
+  "units": [
+    { "name": "logic", "folders": ["src"] }
+  ],
+  "targets": {
+    "ts": { "out": "out/ts", "name": "quickstart", "version": "1.0.0" },
+    "dart": { "out": "out/dart", "name": "quickstart", "version": "1.0.0" },
+    "java": {
+      "out": "out/java",
+      "package": "com.example.quickstart",
+      "name": "Quickstart",
+      "version": "1.0.0",
+      "groupId": "com.example",
+      "artifactId": "quickstart"
+    }
+  }
+}

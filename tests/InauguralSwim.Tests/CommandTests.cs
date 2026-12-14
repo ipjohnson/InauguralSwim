@@ -143,6 +143,45 @@ public sealed class CommandTests
 		folder.Exists("out").Should().BeFalse();
 	}
 
+	/// <summary>Wide.cs names long three times on line 5, and the problems print the same line, which is printed once.</summary>
+	[VerifyTest]
+	public void CheckPrintsAProblemOfOneLineAndRuleOnce()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Wide.cs", Wide);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{AllTargets}} }""");
+
+		var (code, _, error) = folder.Swim("check");
+
+		code.Should().Be(1);
+		error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Should().Equal([$"{Path.Combine(folder.Path, "src", "Wide.cs")}:5: type: The type long has no lowering."]);
+	}
+
+	/// <summary>
+	/// With --format msbuild each problem is MSBuild's canonical error at its file and line, which InauguralSwim.Build
+	/// reads. A problem of a unit names no file and is at swim.json, without a line.
+	/// </summary>
+	[VerifyTest]
+	[Row("long", "src/Wide.cs", "(5): error SWIMtype: The type long has no lowering.")]
+	[Row("uses", "swim.json", ": error SWIMunit: The unit calc uses missing, which is not another unit.")]
+	[Row("not json", "swim.json", "(1): error SWIMconfig: ")]
+	public void CheckWithTheMSBuildFormatPrintsEachProblemAsAnMSBuildError(string problem, string file, string expected)
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("src/Wide.cs", problem == "long" ? Wide : Calc.Replace("Calc", "Other", StringComparison.Ordinal));
+		var uses = problem == "uses" ? """, "uses": ["missing"]""" : "";
+		folder.Write("swim.json", problem == "not json" ? "{ units" : $$"""{ "units": [{ "name": "calc", "folders": ["src"]{{uses}} }], {{AllTargets}} }""");
+
+		var (code, output, error) = folder.Swim("check", "--format", "msbuild");
+
+		code.Should().Be(1);
+		output.Should().BeEmpty();
+		var lines = error.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+		lines.Should().HaveCount(1);
+		lines[0].Should().StartWith(Path.Combine(folder.Path, file.Replace('/', Path.DirectorySeparatorChar)) + expected);
+	}
+
 	/// <summary>Java refuses two constructors that take the same types, which TypeScript and Dart name apart.</summary>
 	[VerifyTest]
 	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" }, "java": { "out": "out/java" } }""", 1)]
@@ -379,6 +418,7 @@ public sealed class CommandTests
 	[Row("check --target ts")]
 	[Row("build --config")]
 	[Row("build --out x")]
+	[Row("check --format json")]
 	public void WrongArgumentsPrintTheUsage(string arguments)
 	{
 		var output = new StringWriter();

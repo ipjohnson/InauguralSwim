@@ -1,0 +1,217 @@
+# Quickstart
+
+A small C# library of logic, which InauguralSwim writes as a TypeScript, a Dart and a Java package. `src/Luhn.cs` checks
+the Luhn digit of card numbers, and `src/RunningStats.cs` keeps the mean, the variance and the range of a run of numbers.
+`swim.json` lists the one unit `logic`, read from `src`, and the three targets, each with a package name.
+
+## The commands
+
+Install the command `swim`, then build the library and write its targets:
+
+```bash
+dotnet tool install --global InauguralSwim.Tool --prerelease
+cd samples/quickstart
+dotnet build
+swim build
+```
+
+`dotnet build` compiles the library. `Quickstart.csproj` references the package InauguralSwim.Build, which runs
+`swim check` after compile. A construct outside the subset fails the build with an error at its file and line, which an
+editor shows at that line:
+
+```text
+/path/to/quickstart/src/Wide.cs(7): error SWIMtype: The type long has no lowering.
+```
+
+`swim build` writes a package of each language under `out`, and each builds with its own tools:
+
+```bash
+cd out/ts && npm install && npx tsc
+cd out/dart && dart pub get && dart analyze
+cd out/java && mvn package
+```
+
+The TypeScript package exports `quickstart/logic`, the Dart package is imported as `package:quickstart/logic.dart`, and
+the Java classes are in the package `com.example.quickstart.logic` of the artifact `com.example:quickstart`.
+
+`Directory.Build.props` and `Directory.Packages.props` are empty. They keep the build settings of the InauguralSwim
+repository out of the sample, and a project of your own does not need them.
+
+## One type in each language
+
+`Luhn` in C#:
+
+```csharp
+namespace Quickstart;
+
+/// <summary>The Luhn checksum of card and account numbers.</summary>
+public static class Luhn
+{
+	/// <summary>Whether the number ends with its check digit. A character that is not a digit makes it invalid.</summary>
+	public static bool IsValid(ReadOnlySpan<char> number)
+	{
+		var sum = Sum(number, false);
+		return number.Length > 1 && sum >= 0 && sum % 10 == 0;
+	}
+
+	/// <summary>The digit that makes the payload valid when it is appended, or -1 when the payload holds a character that is not a digit.</summary>
+	public static int CheckDigit(ReadOnlySpan<char> payload)
+	{
+		var sum = Sum(payload, true);
+		return sum < 0 ? -1 : (10 - sum % 10) % 10;
+	}
+
+	private static int Sum(ReadOnlySpan<char> digits, bool doubleLast)
+	{
+		var sum = 0;
+		var twice = doubleLast;
+		for (var i = digits.Length - 1; i >= 0; i--)
+		{
+			var c = digits[i];
+			if (c < '0' || c > '9')
+				return -1;
+			var digit = c - '0';
+			if (twice)
+			{
+				digit *= 2;
+				if (digit > 9)
+					digit -= 9;
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+}
+```
+
+A span parameter is three in every target: the array, the offset into it and the length. A caller passes a string's
+UTF-16 units. [docs/subset.md](../../docs/subset.md#spans) gives the lowering of each construct.
+
+`out/ts/src/logic/Luhn.ts`:
+
+```ts
+// Written by InauguralSwim from C#. Do not edit.
+
+export class Luhn {
+
+	static isValid(number_a: Uint16Array, number_o: number, number_n: number): boolean {
+		let sum: number = Luhn.sum(number_a, number_o, number_n, false);
+		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) === 0);
+	}
+
+	static checkDigit(payload_a: Uint16Array, payload_o: number, payload_n: number): number {
+		let sum: number = Luhn.sum(payload_a, payload_o, payload_n, true);
+		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
+	}
+
+	private static sum(digits_a: Uint16Array, digits_o: number, digits_n: number, doubleLast: boolean): number {
+		let sum: number = 0;
+		let twice: boolean = doubleLast;
+		for (let i: number = digits_n - 1; i >= 0; i--) {
+			let c: number = digits_a[digits_o + i];
+			if ((c < 48) || (c > 57)) {
+				return -1;
+			}
+			let digit: number = c - 48;
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+}
+```
+
+`out/dart/lib/src/logic/luhn.dart`:
+
+```dart
+// Written by InauguralSwim from C#. Do not edit.
+// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion
+part of '../../logic.dart';
+
+abstract final class Luhn {
+
+	static bool isValid(Uint16List number_a, int number_o, int number_n) {
+		int sum = Luhn.sum(number_a, number_o, number_n, false);
+		return ((number_n > 1) && (sum >= 0)) && ((sum.remainder(10)) == 0);
+	}
+
+	static int checkDigit(Uint16List payload_a, int payload_o, int payload_n) {
+		int sum = Luhn.sum(payload_a, payload_o, payload_n, true);
+		return (sum < 0) ? (-1) : ((10 - (sum.remainder(10))).remainder(10));
+	}
+
+	static int sum(Uint16List digits_a, int digits_o, int digits_n, bool doubleLast) {
+		int sum = 0;
+		bool twice = doubleLast;
+		for (int i = digits_n - 1; i >= 0; i--) {
+			int c = digits_a[digits_o + i];
+			if ((c < 48) || (c > 57)) {
+				return -1;
+			}
+			int digit = c - 48;
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+}
+```
+
+`out/java/src/main/java/com/example/quickstart/logic/Luhn.java`:
+
+```java
+// Written by InauguralSwim from C#. Do not edit.
+package com.example.quickstart.logic;
+
+import com.example.quickstart.runtime.SwimRuntime;
+
+public final class Luhn {
+
+	private Luhn() {
+	}
+
+	public static boolean isValid(char[] number_a, int number_o, int number_n) {
+		int sum = Luhn.sum(number_a, number_o, number_n, false);
+		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) == 0);
+	}
+
+	public static int checkDigit(char[] payload_a, int payload_o, int payload_n) {
+		int sum = Luhn.sum(payload_a, payload_o, payload_n, true);
+		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
+	}
+
+	private static int sum(char[] digits_a, int digits_o, int digits_n, boolean doubleLast) {
+		int sum = 0;
+		boolean twice = doubleLast;
+		for (int i = digits_n - 1; i >= 0; i--) {
+			char c = digits_a[digits_o + i];
+			if ((c < (char) 48) || (c > (char) 57)) {
+				return -1;
+			}
+			int digit = c - (char) 48;
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+}
+```

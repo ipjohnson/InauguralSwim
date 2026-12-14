@@ -9,6 +9,7 @@
   <Folder Name="/src/">
     <Project Path="src/InauguralSwim/InauguralSwim.csproj" />
     <Project Path="src/InauguralSwim.Cli/InauguralSwim.Cli.csproj" />
+    <Project Path="src/InauguralSwim.Build/InauguralSwim.Build.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/InauguralSwim.Tests/InauguralSwim.Tests.csproj" />

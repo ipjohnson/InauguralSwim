@@ -1,0 +1,34 @@
+<Project>
+  <!-- Runs swim check after compile when the project's folder holds swim.json. swim prints each problem as MSBuild's
+       canonical error, file(line): error SWIM<rule>: text, which Exec logs as an error at that file and line. Set
+       SwimCheck to false to turn it off. -->
+  <PropertyGroup>
+    <SwimCheck Condition="'$(SwimCheck)' == ''">true</SwimCheck>
+    <_SwimConfig>$(MSBuildProjectDirectory)/swim.json</_SwimConfig>
+    <_SwimDll>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)../tools/swim/swim.dll'))</_SwimDll>
+    <!-- The dotnet that runs MSBuild, or the one on the path when MSBuild does not run under dotnet. -->
+    <_SwimHost Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</_SwimHost>
+    <_SwimHost Condition="'$(_SwimHost)' == ''">dotnet</_SwimHost>
+  </PropertyGroup>
+
+  <!-- The check runs again when a Compile item, swim.json or the command changes. It writes the stamp only when swim.json's
+       units are in the subset. -->
+  <Target Name="SwimCheck"
+          AfterTargets="CoreCompile"
+          Condition="'$(SwimCheck)' == 'true' and '$(DesignTimeBuild)' != 'true' and Exists('$(_SwimConfig)')"
+          Inputs="@(Compile);$(_SwimConfig);$(_SwimDll)"
+          Outputs="$(IntermediateOutputPath)swim.check.stamp">
+    <Exec Command="&quot;$(_SwimHost)&quot; &quot;$(_SwimDll)&quot; check --config &quot;$(_SwimConfig)&quot; --format msbuild"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          EchoOff="true"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_SwimExitCode" />
+    </Exec>
+    <!-- swim exits with 1 after it prints the errors, which fail the build. Another code is an exit without them. -->
+    <Error Condition="'$(_SwimExitCode)' != '0' and '$(_SwimExitCode)' != '1'" Text="swim check exited with $(_SwimExitCode)." />
+    <Touch Condition="'$(_SwimExitCode)' == '0'" Files="$(IntermediateOutputPath)swim.check.stamp" AlwaysCreate="true" />
+    <ItemGroup>
+      <FileWrites Include="$(IntermediateOutputPath)swim.check.stamp" />
+    </ItemGroup>
+  </Target>
+</Project>

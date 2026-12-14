@@ -89,7 +89,21 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override void Class(ClassDecl declaration)
 	{
-		Open($"public final class {declaration.Identifier}{(declaration.IsValue ? " implements Cloneable" : "")}");
+		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceName).Concat(declaration.IsValue ? ["Cloneable"] : []));
+		if (declaration.Kind == ClassKind.Interface)
+		{
+			Interface(declaration, implemented);
+			return;
+		}
+
+		var modifier = declaration.Kind switch
+		{
+			ClassKind.Open => "",
+			ClassKind.Abstract => "abstract ",
+			_ => "final ",
+		};
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : "";
+		Open($"public {modifier}class {declaration.Identifier}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
 		foreach (var field in declaration.Fields)
 		{
 			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "");
@@ -116,8 +130,16 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 		foreach (var method in declaration.Methods)
 		{
-			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "");
+			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "") + (method.IsAbstract ? "abstract " : "");
 			Line();
+			if (method.IsOverride)
+				Line("@Override");
+			if (method.IsAbstract)
+			{
+				Line($"{modifiers}{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)});");
+				continue;
+			}
+
 			Open($"{modifiers}{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)})");
 			Statements(method.Body);
 			Close();
@@ -189,6 +211,15 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		};
 	}
 
+	/// <summary>An interface, whose getters and setters are methods, as a class's are in Java.</summary>
+	private void Interface(ClassDecl declaration, string extended)
+	{
+		Open($"public interface {declaration.Identifier}{(extended.Length > 0 ? " extends " + extended : "")}");
+		foreach (var method in declaration.Methods)
+			Line($"{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)});");
+		Close();
+	}
+
 	private string Parameters(IReadOnlyList<Parameter> parameters) =>
 		ParameterList(parameters, parameter => $"{TypeName(parameter.Type)} {parameter.Identifier}");
 
@@ -246,6 +277,13 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	}
 
 	protected override string ThisCallText(ThisCall call) => $"this({List(call.Arguments)})";
+
+	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
+
+	protected override string TypeAsText(TypeAs test) =>
+		$"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? ({ReferenceName(test.Tested)}) {Operand(test.Operand)} : null";
+
+	protected override string CastText(Cast cast) => $"({TypeName(cast.Type)}) {Operand(cast.Operand)}";
 
 	protected override string LambdaText(Lambda lambda) => $"({Parameters(lambda.Parameters)}) -> {LambdaBody(lambda, out _)}";
 

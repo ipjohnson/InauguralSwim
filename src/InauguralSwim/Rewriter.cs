@@ -18,6 +18,8 @@ internal abstract class Rewriter
 
 	public virtual ClassDecl Rewrite(ClassDecl declaration) => declaration with
 	{
+		Base = declaration.Base is null ? null : Rewrite(declaration.Base),
+		Interfaces = [.. declaration.Interfaces.Select(Rewrite)],
 		Fields = [.. declaration.Fields.Select(Rewrite)],
 		Constructors = [.. declaration.Constructors.Select(Rewrite)],
 		Methods = [.. declaration.Methods.Select(Rewrite)],
@@ -66,6 +68,7 @@ internal abstract class Rewriter
 		Throw node => Rewrite(node),
 		StackAllocate node => Rewrite(node),
 		ThisCall node => Rewrite(node),
+		BaseCall node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {statement.GetType().Name}."),
 	};
 
@@ -103,6 +106,8 @@ internal abstract class Rewriter
 
 	public virtual Stmt Rewrite(ThisCall node) => node with { Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
 
+	public virtual Stmt Rewrite(BaseCall node) => node with { Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
+
 	// Expressions
 
 	/// <summary>An expression rewritten, with the type it has rewritten too.</summary>
@@ -120,6 +125,10 @@ internal abstract class Rewriter
 		NonNull node => Rewrite(node),
 		Name node => Rewrite(node),
 		ThisRef node => Rewrite(node),
+		BaseRef node => Rewrite(node),
+		TypeTest node => Rewrite(node),
+		TypeAs node => Rewrite(node),
+		Cast node => Rewrite(node),
 		FieldRef node => Rewrite(node),
 		Binary node => Rewrite(node),
 		Unary node => Rewrite(node),
@@ -156,6 +165,14 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(Name node) => node;
 
 	public virtual Expr Rewrite(ThisRef node) => node;
+
+	public virtual Expr Rewrite(BaseRef node) => node;
+
+	public virtual Expr Rewrite(TypeTest node) => node with { Operand = Expression(node.Operand), Tested = Rewrite(node.Tested) };
+
+	public virtual Expr Rewrite(TypeAs node) => node with { Operand = Expression(node.Operand), Tested = Rewrite(node.Tested) };
+
+	public virtual Expr Rewrite(Cast node) => node with { Operand = Expression(node.Operand) };
 
 	public virtual Expr Rewrite(FieldRef node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner) };
 

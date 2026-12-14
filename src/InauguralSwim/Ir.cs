@@ -37,11 +37,12 @@ internal enum Kind
 /// imports it from <see cref="Unit"/>. <see cref="IsNative"/> is a type each target takes from its native folder. A type
 /// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit. The class of a
 /// feature of C# that a binding calls has <see cref="Feature"/>, and a file imports it from the feature's file.
-/// <see cref="IsValue"/> is a record or a readonly struct, whose objects are compared by their fields.
+/// <see cref="IsInterface"/> is an interface of the sources, which TypeScript imports as a type only. <see cref="IsValue"/>
+/// is a record or a readonly struct, whose objects are compared by their fields.
 /// </summary>
 internal sealed record TypeReference(
 	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null,
-	bool IsValue = false);
+	bool IsInterface = false, bool IsValue = false);
 
 /// <summary>
 /// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
@@ -150,6 +151,24 @@ internal sealed record NonNull(Expr Operand, IrType Type) : Expr(Type);
 internal sealed record Name(string Identifier, IrType Type) : Expr(Type);
 
 internal sealed record ThisRef(IrType Type) : Expr(Type);
+
+/// <summary><c>base</c> as the object of a call of a method or of a getter or a setter, which each target writes as <c>super</c>.</summary>
+internal sealed record BaseRef(IrType Type) : Expr(Type);
+
+/// <summary>
+/// <c>x is T</c> of a class or an interface of the sources, which is false for null. <see cref="Place"/> is where it is in
+/// the C#, which a pass that refuses it reports.
+/// </summary>
+internal sealed record TypeTest(Expr Operand, TypeReference Tested, Place Place) : Expr(IrType.Bool);
+
+/// <summary>
+/// <c>x as T</c> of a class or an interface of the sources: <see cref="Operand"/> when it is a <c>T</c>, and null
+/// otherwise. The operand has no side effect, because a target may write it twice.
+/// </summary>
+internal sealed record TypeAs(Expr Operand, TypeReference Tested, IrType Type, Place Place) : Expr(Type);
+
+/// <summary><c>(T)x</c> from a class or an interface of the sources to one that derives from it.</summary>
+internal sealed record Cast(Expr Operand, IrType Type) : Expr(Type);
 
 /// <summary>A field. A static one has no <see cref="Target"/>.</summary>
 internal sealed record FieldRef(Expr? Target, TypeReference Owner, string Field, IrType Type) : Expr(Type);
@@ -274,6 +293,12 @@ internal sealed record StackAllocate(string Identifier, Kind Element, Expr Count
 /// </summary>
 internal sealed record ThisCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments, string? Constructor = null) : Stmt;
 
+/// <summary>
+/// <c>: base(...)</c>, the first statement of a constructor of a class whose base is a class of the sources. A constructor
+/// that names no other calls its base's as C# does, with the defaults of its optional parameters.
+/// </summary>
+internal sealed record BaseCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments) : Stmt;
+
 internal sealed record Parameter(string Identifier, IrType Type);
 
 /// <summary>A field. <see cref="Place"/> is where it is declared in the C#, which is null for a field a pass adds.</summary>
@@ -285,7 +310,14 @@ internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, 
 /// </summary>
 internal sealed record MethodDecl(
 	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, bool IsStatic, bool IsPrivate, bool IsGetter, IReadOnlyList<Stmt> Body,
-	bool IsSetter = false, IReadOnlyList<string>? Signature = null, Place? Place = null);
+	bool IsSetter = false, IReadOnlyList<string>? Signature = null, Place? Place = null)
+{
+	/// <summary>A member of an interface, or an abstract member of a class, which has no body.</summary>
+	public bool IsAbstract { get; init; }
+
+	/// <summary>A member that overrides one of its base class, as C#'s <c>override</c>.</summary>
+	public bool IsOverride { get; init; }
+}
 
 /// <summary>
 /// A constructor as C# has it. <see cref="Signature"/> is the C# type of each parameter by name, which tells a type's
@@ -295,13 +327,40 @@ internal sealed record MethodDecl(
 /// </summary>
 internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null);
 
-/// <summary>
-/// A class. <see cref="IsValue"/> is a record or a readonly struct, whose objects are equal when their instance fields
-/// are, and which each target gives the members <c>equals</c> and <c>copy</c>.
-/// </summary>
+/// <summary>What a class may be extended or made as.</summary>
+internal enum ClassKind
+{
+	/// <summary>A sealed class, a static class, a ref struct or an enum, which no class extends.</summary>
+	Sealed,
+
+	/// <summary>A class that is neither sealed nor abstract, which a class may extend.</summary>
+	Open,
+	Abstract,
+
+	/// <summary>An interface, whose members are all abstract.</summary>
+	Interface,
+}
+
 internal sealed record ClassDecl(
-	string Identifier, bool IsStatic, IReadOnlyList<FieldDecl> Fields, IReadOnlyList<ConstructorDecl> Constructors, IReadOnlyList<MethodDecl> Methods,
-	bool IsValue = false);
+	string Identifier, bool IsStatic, IReadOnlyList<FieldDecl> Fields, IReadOnlyList<ConstructorDecl> Constructors, IReadOnlyList<MethodDecl> Methods)
+{
+	public ClassKind Kind { get; init; }
+
+	/// <summary>The class of the sources it extends, or null.</summary>
+	public TypeReference? Base { get; init; }
+
+	/// <summary>The interfaces of the sources it implements, or that an interface extends.</summary>
+	public IReadOnlyList<TypeReference> Interfaces { get; init; } = [];
+
+	/// <summary>Where it is declared in the C#, which a pass that refuses it reports.</summary>
+	public Place? Place { get; init; }
+
+	/// <summary>
+	/// A record or a readonly struct, whose objects are equal when their instance fields are, and which each target gives
+	/// the members <c>equals</c> and <c>copy</c>.
+	/// </summary>
+	public bool IsValue { get; init; }
+}
 
 internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, Place? Place = null);
 

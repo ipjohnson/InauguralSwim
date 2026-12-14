@@ -305,52 +305,10 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
-	[Row("public static ulong Twice(ulong value) => value * 2;", "type", 3)]
-	[Row("public static long? Maybe() => null;", "type", 3)]
-	[Row("public static int Sum((int, int) pair) => pair.Item1;", "tuple", 3)]
-	[Row("private static readonly (int, int) Pair = (1, 2);", "tuple", 3)]
-	[Row("public static (int, int) Pair() => (1, 2);\n\tpublic static (long, long) Wide() => Pair();", "tuple", 4)]
-	[Row("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5)]
-	[Row("public static int Unset()\n\t{\n\t\t(int, int) pair;\n\t\tpair = (1, 2);\n\t\treturn pair.Item1;\n\t}", "tuple", 5)]
-	[Row("public static int? Add(int? a) => a + 1;", "nullable", 3)]
-	[Row("public static int Negate(int? a) => -a ?? 0;", "nullable", 3)]
-	[Row("public static double? Widen(int? a) => a;", "nullable", 3)]
-	[Row("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3)]
-	[Row("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3)]
-	[Row("public static double Sine(double value) => Math.Sin(value);", "call", 3)]
-	[Row("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3)]
-	[Row("public static int Count(params int[] values) => values.Length;", "member", 3)]
-	[Row("public static bool Name(out string text)\n\t{\n\t\ttext = \"\";\n\t\treturn true;\n\t}", "out", 3)]
-	[Row("public static void Fill(int[] values) => Set(out values[0]);\n\tpublic static void Set(out int value) => value = 1;", "out", 3)]
-	[Row("public static int Pick(int a, int b) => a - b;\n\tpublic static int Use() => Pick(b: 1, a: 2);", "call", 4)]
-	[Row("public static int Calls { get; set; }", "static-state", 3)]
-	[Row("private static readonly int count = 1;\n\tpublic static int Count { get; } = 2;", "member", 4)]
-	[Row("public static int Value\n\t{\n\t\tset { }\n\t}", "member", 3)]
-	[Row("private static int _calls;", "static-state", 3)]
-	[Row("public static string Join(string left, string right) => left + right;", "expression", 3)]
-	[Row("public static int Next(int value) => unchecked(value++);", "expression", 3)]
-	[Row("public static int Pick(int value)\n\t{\n\t\ttry\n\t\t{\n\t\t\treturn value;\n\t\t}\n\t\tfinally\n\t\t{\n\t\t}\n\t}", "statement", 5)]
-	[Row("public static int Pick(string value)\n\t{\n\t\tswitch (value)\n\t\t{\n\t\t\tdefault:\n\t\t\t\treturn 0;\n\t\t}\n\t}", "switch", 5)]
-	[Row("public static int Pick(int value)\n\t{\n\t\tvar result = 0;\n\t\tswitch (value)\n\t\t{\n\t\t\tcase 1:\n\t\t\t\tif (result == 0)\n\t\t\t\t\tbreak;\n\t\t\t\tresult = 2;\n\t\t\t\tbreak;\n\t\t}\n\t\treturn result;\n\t}", "switch", 10)]
-	[Row("public static int Pick(int value)\n\t{\n\t\tswitch (value)\n\t\t{\n\t\t\tcase 1:\n\t\t\t\tvar held = 2;\n\t\t\t\treturn held;\n\t\t\tdefault:\n\t\t\t\theld = 3;\n\t\t\t\treturn held;\n\t\t}\n\t}", "switch", 11)]
-	[Row("public static int Pick(int value) => value switch { 1 => 2, 2 => 3 };", "switch", 3)]
-	[Row("public static int Pick(int value) => value switch { > 1 => 2, _ => 3 };", "switch", 3)]
-	[Row("public static int Pick(int value) => value switch { 1 when value > 0 => 2, _ => 3 };", "switch", 3)]
-	[Row("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3)]
-	[Row("public static int[] Copy(int[] values) => [.. values];", "expression", 3)]
-	[Row("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3)]
-	[Row("public static bool Big(int value) => value is > 3;", "expression", 3)]
-	[Row("public static int Count(int[]? values) => values?.Length ?? 0;", "expression", 3)]
-	[Row("public static bool Infinite(double value) => double.IsInfinity(value);", "call", 3)]
-	[Row("public static int Broken() => missing;", "csharp", 3)]
-	[Row("public static int Count(ReadOnlySpan<char> text) => text.Length;\n\tpublic static int Use() => Count(\"abc\");", "span", 4)]
-	[Row("public static int Skip(ReadOnlySpan<char> text, int at)\n\t{\n\t\tvar rest = text.Slice(at++);\n\t\treturn rest.Length;\n\t}", "span", 5)]
-	[Row("public static int Sum(ReadOnlySpan<long> values) => values.Length;", "span", 3)]
-	[Row("public static ReadOnlySpan<char> Pick(ReadOnlySpan<char> left, ReadOnlySpan<char> right, bool first)\n\t{\n\t\tif (first)\n\t\t\treturn left;\n\t\treturn right;\n\t}", "span-return", 3)]
-	[Row("public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);\n\tpublic static int Use(ReadOnlySpan<char> text) => Rest(text).Length;", "span-return", 4)]
+	[RowSource(nameof(RefusedMembers))]
 	public void AConstructOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
 	{
-		var source = "internal static class Sample\n{\n\t" + member + "\n}\n";
+		var source = "internal static class Sample\n{\n" + member + "\n}\n";
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
@@ -359,37 +317,141 @@ public sealed partial class TranspileTests
 			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
+	public static readonly (string Member, string Rule, int Line)[] RefusedMembers =
+	[
+		("public static ulong Twice(ulong value) => value * 2;", "type", 3),
+		("public static long? Maybe() => null;", "type", 3),
+		("public static int Sum((int, int) pair) => pair.Item1;", "tuple", 3),
+		("private static readonly (int, int) Pair = (1, 2);", "tuple", 3),
+		("public static (int, int) Pair() => (1, 2);\n\tpublic static (long, long) Wide() => Pair();", "tuple", 4),
+		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
+		("public static int Unset()\n\t{\n\t\t(int, int) pair;\n\t\tpair = (1, 2);\n\t\treturn pair.Item1;\n\t}", "tuple", 5),
+		("public static int? Add(int? a) => a + 1;", "nullable", 3),
+		("public static int Negate(int? a) => -a ?? 0;", "nullable", 3),
+		("public static double? Widen(int? a) => a;", "nullable", 3),
+		("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3),
+		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
+		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
+		("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3),
+		("public static int Count(params int[] values) => values.Length;", "member", 3),
+		("""
+			public static bool Name(out string text)
+			{
+				text = "";
+				return true;
+			}
+			""", "out", 3),
+		("""
+			public static void Fill(int[] values) => Set(out values[0]);
+			public static void Set(out int value) => value = 1;
+			""", "out", 3),
+		("""
+			public static int Pick(int a, int b) => a - b;
+			public static int Use() => Pick(b: 1, a: 2);
+			""", "call", 4),
+		("public static int Calls { get; set; }", "static-state", 3),
+		("""
+			private static readonly int count = 1;
+			public static int Count { get; } = 2;
+			""", "member", 4),
+		("""
+			public static int Value
+			{
+				set { }
+			}
+			""", "member", 3),
+		("private static int _calls;", "static-state", 3),
+		("public static string Join(string left, string right) => left + right;", "expression", 3),
+		("public static int Next(int value) => unchecked(value++);", "expression", 3),
+		("""
+			public static int Pick(int value)
+			{
+				try
+				{
+					return value;
+				}
+				finally
+				{
+				}
+			}
+			""", "statement", 5),
+		("""
+			public static int Pick(string value)
+			{
+				switch (value)
+				{
+					default:
+						return 0;
+				}
+			}
+			""", "switch", 5),
+		("""
+			public static int Pick(int value)
+			{
+				var result = 0;
+				switch (value)
+				{
+					case 1:
+						if (result == 0)
+							break;
+						result = 2;
+						break;
+				}
+				return result;
+			}
+			""", "switch", 10),
+		("""
+			public static int Pick(int value)
+			{
+				switch (value)
+				{
+					case 1:
+						var held = 2;
+						return held;
+					default:
+						held = 3;
+						return held;
+				}
+			}
+			""", "switch", 11),
+		("public static int Pick(int value) => value switch { 1 => 2, 2 => 3 };", "switch", 3),
+		("public static int Pick(int value) => value switch { > 1 => 2, _ => 3 };", "switch", 3),
+		("public static int Pick(int value) => value switch { 1 when value > 0 => 2, _ => 3 };", "switch", 3),
+		("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3),
+		("public static int[] Copy(int[] values) => [.. values];", "expression", 3),
+		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
+		("public static bool Big(int value) => value is > 3;", "expression", 3),
+		("public static int Count(int[]? values) => values?.Length ?? 0;", "expression", 3),
+		("public static bool Infinite(double value) => double.IsInfinity(value);", "call", 3),
+		("public static int Broken() => missing;", "csharp", 3),
+		("""
+			public static int Count(ReadOnlySpan<char> text) => text.Length;
+			public static int Use() => Count("abc");
+			""", "span", 4),
+		("""
+			public static int Skip(ReadOnlySpan<char> text, int at)
+			{
+				var rest = text.Slice(at++);
+				return rest.Length;
+			}
+			""", "span", 5),
+		("public static int Sum(ReadOnlySpan<long> values) => values.Length;", "span", 3),
+		("""
+			public static ReadOnlySpan<char> Pick(ReadOnlySpan<char> left, ReadOnlySpan<char> right, bool first)
+			{
+				if (first)
+					return left;
+				return right;
+			}
+			""", "span-return", 3),
+		("""
+			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
+			public static int Use(ReadOnlySpan<char> text) => Rest(text).Length;
+			""", "span-return", 4),
+	];
+
 	[VerifyTest]
-	[Row("internal delegate int Step(int value);\n\ninternal static class Sample\n{\n\tpublic static Step Add(int by) => value => value + by;\n}\n", "lambda", 5)]
-	[Row(
-		"internal delegate int Step(int value);\n\ninternal sealed class Counter\n{\n\tpublic int Next(int value) => value + 1;\n\n\tpublic static Counter Make() => new Counter();\n\n\tpublic static Step Stepper() => Make().Next;\n}\n",
-		"expression", 9)]
-	[Row("internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n", "overload", 12)]
-	[Row("internal sealed class Sample\n{\n\tstatic Sample()\n\t{\n\t}\n}\n", "member", 3)]
-	[Row("internal sealed class Box\n{\n\tpublic int Value { get; set; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Box box) => box.Value;\n\n\tpublic static int Use() => Read(new Box { Value = 1 });\n}\n", "initializer", 10)]
-	[Row("internal sealed class Box\n{\n\tpublic Box? Inner { get; set; }\n\n\tpublic int Value { get; set; }\n\n\tpublic static Box Make() => new Box { Inner = { Value = 2 } };\n}\n", "initializer", 7)]
-	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Box?[] _boxes = new Box?[2];\n\tprivate int _n;\n\n\tprivate int Next() => _n++;\n\n\tpublic void Fill() => _boxes[Next()] = new Box { A = Next() };\n}\n", "initializer", 13)]
-	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic Box? Inner { get; set; }\n}\n\ninternal static class Sample\n{\n\tpublic static void Fill(Box box)\n\t{\n\t\tbox.Inner = new Box { A = 1 };\n\t}\n}\n", "initializer", 12)]
-	[Row("internal delegate bool Test(int value);\n\ninternal static class Sample\n{\n\tpublic static bool Parse(int value, out int digit)\n\t{\n\t\tdigit = value;\n\t\treturn true;\n\t}\n\n\tpublic static Test Make() => value => Parse(value, out var digit);\n}\n", "out", 11)]
-	[Row("internal sealed class Sample\n{\n\tpublic Sample()\n\t{\n\t}\n\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic int OfInt() => 1;\n}\n", "overload", 7)]
-	[Row("internal enum Wide : long\n{\n\tOne,\n}\n", "type", 1)]
-	[Row("internal sealed class Other\n{\n}\n\ninternal static class Sample\n{\n\tprivate static readonly Other Shared = new Other();\n}\n", "load", 7)]
-	[Row("internal static partial class Sample\n{\n\tstatic partial void Hook();\n}\n", "member", 3)]
-	[Row("internal ref struct Cursor\n{\n\tpublic int At;\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Cursor cursor) => cursor.At;\n}\n", "struct-copy", 8)]
-	[Row("internal static class Sample\n{\n\t[InauguralSwim.TargetName(\"scale\")]\n\tpublic static int Scale(int value) => value;\n\n\tpublic static double Scale(double value) => value;\n}\n", "target-name", 3)]
-	[Row("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal static class Sample\n{\n\tpublic static int Copy()\n\t{\n\t\tvar first = new Counter();\n\t\tvar second = first;\n\t\treturn second.Count;\n\t}\n}\n", "struct-copy", 11)]
-	[Row("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Counter _counter = new Counter();\n\n\tpublic Counter Read() => _counter;\n}\n", "struct-copy", 10)]
-	[Row("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair(1);\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15)]
-	[Row("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13)]
-	[Row("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3)]
-	[Row("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5)]
-	[Row("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Moved(Point p) => (p with { X = 1 }).X;\n}\n", "initializer", 5)]
-	[Row("internal sealed record Point(int X)\n{\n\tpublic int Twice { get; } = X * 2;\n}\n", "record", 3)]
-	[Row("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1)]
-	[Row("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7)]
-	[Row("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5)]
-	[Row("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n}\n", "type", 1)]
-	[Row("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5)]
+	[RowSource(nameof(RefusedSources))]
 	public void AConstructOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
@@ -398,6 +460,193 @@ public sealed partial class TranspileTests
 		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
 			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
 	}
+
+	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
+	[
+		("""
+			internal delegate int Step(int value);
+
+			internal static class Sample
+			{
+				public static Step Add(int by) => value => value + by;
+			}
+			""", "lambda", 5),
+		("""
+			internal delegate int Step(int value);
+
+			internal sealed class Counter
+			{
+				public int Next(int value) => value + 1;
+
+				public static Counter Make() => new Counter();
+
+				public static Step Stepper() => Make().Next;
+			}
+			""", "expression", 9),
+		("""
+			internal enum Side
+			{
+				North,
+			}
+
+			internal sealed class Sample
+			{
+				public Sample(int value)
+				{
+				}
+
+				public Sample(Side side)
+				{
+				}
+			}
+			""", "overload", 12),
+		("""
+			internal sealed class Sample
+			{
+				static Sample()
+				{
+				}
+			}
+			""", "member", 3),
+		("""
+			internal sealed class Box
+			{
+				public int Value { get; set; }
+			}
+
+			internal static class Sample
+			{
+				public static int Read(Box box) => box.Value;
+
+				public static int Use() => Read(new Box { Value = 1 });
+			}
+			""", "initializer", 10),
+		("""
+			internal sealed class Box
+			{
+				public Box? Inner { get; set; }
+
+				public int Value { get; set; }
+
+				public static Box Make() => new Box { Inner = { Value = 2 } };
+			}
+			""", "initializer", 7),
+		("""
+			internal sealed class Box
+			{
+				public int A { get; set; }
+			}
+
+			internal sealed class Sample
+			{
+				private readonly Box?[] _boxes = new Box?[2];
+				private int _n;
+
+				private int Next() => _n++;
+
+				public void Fill() => _boxes[Next()] = new Box { A = Next() };
+			}
+			""", "initializer", 13),
+		("""
+			internal sealed class Box
+			{
+				public int A { get; set; }
+
+				public Box? Inner { get; set; }
+			}
+
+			internal static class Sample
+			{
+				public static void Fill(Box box)
+				{
+					box.Inner = new Box { A = 1 };
+				}
+			}
+			""", "initializer", 12),
+		("""
+			internal delegate bool Test(int value);
+
+			internal static class Sample
+			{
+				public static bool Parse(int value, out int digit)
+				{
+					digit = value;
+					return true;
+				}
+
+				public static Test Make() => value => Parse(value, out var digit);
+			}
+			""", "out", 11),
+		("""
+			internal sealed class Sample
+			{
+				public Sample()
+				{
+				}
+
+				public Sample(int value)
+				{
+				}
+
+				public int OfInt() => 1;
+			}
+			""", "overload", 7),
+		("""
+			internal enum Wide : long
+			{
+				One,
+			}
+			""", "type", 1),
+		("""
+			internal sealed class Other
+			{
+			}
+
+			internal static class Sample
+			{
+				private static readonly Other Shared = new Other();
+			}
+			""", "load", 7),
+		("""
+			internal static partial class Sample
+			{
+				static partial void Hook();
+			}
+			""", "member", 3),
+		("""
+			internal ref struct Cursor
+			{
+				public int At;
+			}
+
+			internal static class Sample
+			{
+				public static int Read(Cursor cursor) => cursor.At;
+			}
+			""", "struct-copy", 8),
+		("""
+			internal static class Sample
+			{
+				[InauguralSwim.TargetName("scale")]
+				public static int Scale(int value) => value;
+
+				public static double Scale(double value) => value;
+			}
+			""", "target-name", 3),
+		("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal static class Sample\n{\n\tpublic static int Copy()\n\t{\n\t\tvar first = new Counter();\n\t\tvar second = first;\n\t\treturn second.Count;\n\t}\n}\n", "struct-copy", 11),
+		("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Counter _counter = new Counter();\n\n\tpublic Counter Read() => _counter;\n}\n", "struct-copy", 10),
+		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair(1);\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15),
+		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13),
+		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Moved(Point p) => (p with { X = 1 }).X;\n}\n", "initializer", 5),
+		("internal sealed record Point(int X)\n{\n\tpublic int Twice { get; } = X * 2;\n}\n", "record", 3),
+		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
+		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
+		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n}\n", "type", 1),
+		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
+	];
 
 	[VerifyTest]
 	[Row("public static int Top()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Max();\n\t}", 6)]
@@ -817,28 +1066,10 @@ public sealed partial class TranspileTests
 
 	/// <summary>A template and an import are checked when they are read, at the attribute's line, and the member at its name's line.</summary>
 	[VerifyTest]
-	[Row("[Bind(\"ts\", \"f({x})\")]\n\tpublic static int F(int a) => a;", 9)]
-	[Row("[Bind(\"ts\", \"f({1})\")]\n\tpublic static int F(int a) => a;", 9)]
-	[Row("[Bind(\"ts\", \"{this}.f()\")]\n\tpublic static int F() => 1;", 9)]
-	[Row("[Bind(\"go\", \"f()\")]\n\tpublic static int F() => 1;", 9)]
-	[Row("[Bind(\"ts\", \"f({0)\")]\n\tpublic static int F(int a) => a;", 9)]
-	[Row("[Bind(\"ts\", \"f(})\")]\n\tpublic static int F(int a) => a;", 9)]
-	[Row("[Bind(\"ts\", \" \")]\n\tpublic static int F(int a) => a;", 9)]
-	[Row("[Bind(\"ts\", \"sin({0})\", Import = \"mathjs\")]\n\tpublic static double F(double a) => a;", 9)]
-	[Row("[Bind(\"dart\", \"sin({0})\", Import = \"'dart:math'\")]\n\tpublic static double F(double a) => a;", 9)]
-	[Row("[Bind(\"java\", \"Trig.sin({0})\", Import = \"Trig\")]\n\tpublic static double F(double a) => a;", 9)]
-	[Row("[Bind(\"ts\", \"f({0})\")]\n\t[Bind(\"ts\", \"g({0})\")]\n\tpublic static int F(int a) => a;", 10)]
-	[Row("[Bind(\"ts\", \"f({0})\")]\n\tpublic static int F(ReadOnlySpan<char> a) => a.Length;", 10)]
-	[Row("[Bind(\"ts\", \"f({0})\")]\n\tpublic static long F(int a) => a;", 10)]
-	[Row("[Bind(\"ts\", \"f\")]\n\tpublic int F\n\t{\n\t\tget => 1;\n\t\tset { }\n\t}", 10)]
-	[Row("public int F\n\t{\n\t\t[Bind(\"ts\", \"f\")]\n\t\tget => 1;\n\t}", 11)]
-	[Row("[Bind(\"ts\", \"g({0}, {0})\")]\n\tpublic static int G(int a) => a;\n\n\tpublic int Loop()\n\t{\n\t\twhile (G(Next()) > 0)\n\t\t{\n\t\t}\n\n\t\treturn 0;\n\t}", 14)]
-	[Row("[Bind(\"ts\", \"g({0}, {0})\")]\n\tpublic static int G(int a) => a;\n\n\tpublic bool Both(bool a) => a && G(Next()) > 0;", 12)]
-	[Row("[Bind(\"ts\", \"{1} - {0}\")]\n\tpublic static int G(int a, int b) => a;\n\n\tpublic int Field = G(new Sample().Next(), 2);", 12)]
-	[Row("[Bind(\"ts\", \"g({0})\")]\n\tpublic int G(int a) => a;\n\n\tpublic Func<int, int> Make() => G;", 12)]
+	[RowSource(nameof(UnwritableBindings))]
 	public void ABindingThatCannotBeWrittenIsRefusedAtItsLineWithTheRuleBinding(string member, int line)
 	{
-		var source = "using InauguralSwim;\n\ninternal sealed class Sample\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t" + member + "\n}\n";
+		var source = "using InauguralSwim;\n\ninternal sealed class Sample\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n" + member + "\n}\n";
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
@@ -846,6 +1077,109 @@ public sealed partial class TranspileTests
 		result.Problems.Where(problem => problem.Rule == "binding" && problem.Line == line && problem.File == "Sample.cs")
 			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
 	}
+
+	public static readonly (string Member, int Line)[] UnwritableBindings =
+	[
+		("""
+			[Bind("ts", "f({x})")]
+			public static int F(int a) => a;
+			""", 9),
+		("""
+			[Bind("ts", "f({1})")]
+			public static int F(int a) => a;
+			""", 9),
+		("""
+			[Bind("ts", "{this}.f()")]
+			public static int F() => 1;
+			""", 9),
+		("""
+			[Bind("go", "f()")]
+			public static int F() => 1;
+			""", 9),
+		("""
+			[Bind("ts", "f({0)")]
+			public static int F(int a) => a;
+			""", 9),
+		("""
+			[Bind("ts", "f(})")]
+			public static int F(int a) => a;
+			""", 9),
+		("""
+			[Bind("ts", " ")]
+			public static int F(int a) => a;
+			""", 9),
+		("""
+			[Bind("ts", "sin({0})", Import = "mathjs")]
+			public static double F(double a) => a;
+			""", 9),
+		("""
+			[Bind("dart", "sin({0})", Import = "'dart:math'")]
+			public static double F(double a) => a;
+			""", 9),
+		("""
+			[Bind("java", "Trig.sin({0})", Import = "Trig")]
+			public static double F(double a) => a;
+			""", 9),
+		("""
+			[Bind("ts", "f({0})")]
+			[Bind("ts", "g({0})")]
+			public static int F(int a) => a;
+			""", 10),
+		("""
+			[Bind("ts", "f({0})")]
+			public static int F(ReadOnlySpan<char> a) => a.Length;
+			""", 10),
+		("""
+			[Bind("ts", "f({0})")]
+			public static long F(int a) => a;
+			""", 10),
+		("""
+			[Bind("ts", "f")]
+			public int F
+			{
+				get => 1;
+				set { }
+			}
+			""", 10),
+		("""
+			public int F
+			{
+				[Bind("ts", "f")]
+				get => 1;
+			}
+			""", 11),
+		("""
+			[Bind("ts", "g({0}, {0})")]
+			public static int G(int a) => a;
+
+			public int Loop()
+			{
+				while (G(Next()) > 0)
+				{
+				}
+
+				return 0;
+			}
+			""", 14),
+		("""
+			[Bind("ts", "g({0}, {0})")]
+			public static int G(int a) => a;
+
+			public bool Both(bool a) => a && G(Next()) > 0;
+			""", 12),
+		("""
+			[Bind("ts", "{1} - {0}")]
+			public static int G(int a, int b) => a;
+
+			public int Field = G(new Sample().Next(), 2);
+			""", 12),
+		("""
+			[Bind("ts", "g({0})")]
+			public int G(int a) => a;
+
+			public Func<int, int> Make() => G;
+			""", 12),
+	];
 
 	[VerifyTest]
 	public void ATemplateThatIsAValueTwiceAtAllOrOutOfOrderReadsEachValueOnceInCSharpsOrder()
@@ -893,15 +1227,6 @@ public sealed partial class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		result.Files["ts"]["code/Counter.ts"].Should().Contain("export class Counter {");
 		result.Files["java"]["swim/code/Counter.java"].Should().NotContain("Cloneable");
-	}
-
-	/// <summary>An interface is not a struct, a class or a record, which are the types the transpiler writes.</summary>
-	[VerifyTest]
-	public void AnInterfaceIsRefused()
-	{
-		var result = Transpile([new SourceFile("Shape.cs", "internal interface IShape\n{\n\tint Area();\n}\n")]);
-
-		Single(result.Problems).Rule.Should().Be("type");
 	}
 
 	/// <summary>

@@ -137,7 +137,7 @@ export class Luhn {
 
 ```dart
 // Written by InauguralSwim from C#. Do not edit.
-// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, dead_null_aware_expression, unnecessary_null_comparison
+// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast, dead_null_aware_expression, unnecessary_null_comparison
 part of '../../logic.dart';
 
 abstract final class Luhn {

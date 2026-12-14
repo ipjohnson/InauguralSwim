@@ -48,7 +48,7 @@ internal sealed partial class Lowerer
 				var name = Rename(symbol.Name);
 				return new Triple(new Name(name + "_a", IrType.ArrayOf(element)), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
 			case IFieldSymbol { IsStatic: false } field:
-				var target = Receiver(syntax);
+				var target = FieldTarget(Receiver(syntax));
 				var owner = Owner(field.ContainingType, syntax);
 				return new Triple(
 					new FieldRef(target, owner, ArrayField(field.Name), IrType.ArrayOf(element)), new FieldRef(target, owner, field.Name + "_o", IrType.Int),
@@ -254,7 +254,7 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
-		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke && result.Type.Nullable && !result.Type.IsNullableValue
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
 			&& info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
 		return Widen(result, info.ConvertedType, syntax);
@@ -276,6 +276,8 @@ internal sealed partial class Lowerer
 				return wrapped;
 			case ThisExpressionSyntax:
 				return new ThisRef(TypeOf(syntax));
+			case BaseExpressionSyntax:
+				return new BaseRef(TypeOf(syntax));
 			case IdentifierNameSyntax or MemberAccessExpressionSyntax:
 				return LowerName(syntax);
 			case ElementAccessExpressionSyntax element:
@@ -310,6 +312,12 @@ internal sealed partial class Lowerer
 			case IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } } } test
 				when constant.IsKind(SyntaxKind.NullLiteralExpression):
 				return new Binary(BinaryOp.NotEqual, LowerValue(test.Expression), new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
+			case IsPatternExpressionSyntax test:
+				return LowerPattern(test);
+			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax type } test:
+				return LowerTypeTest(test.Left, type, test);
+			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression, Right: TypeSyntax type } test:
+				return LowerTypeAs(test.Left, type, test);
 			case BinaryExpressionSyntax binary:
 				return LowerBinary(binary);
 			case PrefixUnaryExpressionSyntax unary:
@@ -364,7 +372,7 @@ internal sealed partial class Lowerer
 			case IPropertySymbol property when IsSource(property) && !IsSpan(property.Type):
 				var target = property.IsStatic ? null : receiver;
 				return IsAuto(property)
-					? new FieldRef(target, Owner(property.ContainingType, at), AutoName(property), Map(property.Type, at))
+					? new FieldRef(FieldTarget(target), Owner(property.ContainingType, at), AutoName(property), Map(property.Type, at))
 					: new Call(target, Owner(property.ContainingType, at), property.Name, [], true, Map(property.Type, at));
 		}
 
@@ -420,13 +428,15 @@ internal sealed partial class Lowerer
 			case IParameterSymbol { Type: var type }:
 				return new Name(Rename(symbol.Name), Map(type, syntax));
 			case IFieldSymbol field when IsSource(field):
-				return new FieldRef(field.IsStatic ? null : Receiver(syntax), Owner(field.ContainingType, syntax), field.Name, Map(field.Type, syntax));
+				return new FieldRef(field.IsStatic ? null : FieldTarget(Receiver(syntax)), Owner(field.ContainingType, syntax), field.Name, Map(field.Type, syntax));
 			case IPropertySymbol property when IsSource(property):
 				if (IsSpan(property.Type))
 					break;
 				return Member(property.IsStatic ? null : Receiver(syntax), property, syntax);
 			case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when IsSource(method):
-				if (!method.IsStatic && syntax is MemberAccessExpressionSyntax { Expression: var receiver } && !IsPure(receiver))
+				if (syntax is MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax })
+					Report(syntax, "expression", "A method of base as a delegate has no lowering.");
+				else if (!method.IsStatic && syntax is MemberAccessExpressionSyntax { Expression: var receiver } && !IsPure(receiver))
 					Report(syntax, "expression", "TypeScript writes the object of a method that becomes a delegate twice, so it has no side effect.");
 				return new MethodReference(
 					method.IsStatic ? null : Receiver(syntax), Owner(method.ContainingType, syntax), method.Name, Map(_model.GetTypeInfo(syntax).ConvertedType, syntax),

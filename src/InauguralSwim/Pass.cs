@@ -10,7 +10,7 @@ internal abstract class Pass
 	public static IReadOnlyList<Pass> All { get; } =
 	[
 		new TuplesAsClasses(), new CoalesceAsConditional(), new NameConstructors(), new NameMethods(), new CheckOverloads(), new NameSetters(),
-		new SplitConstructorCalls(),
+		new SplitConstructorCalls(), new CheckInterfaceTests(), new CheckBaseImports(),
 	];
 
 	/// <summary>What the pass does, in a word or two, such as <c>name-constructors</c>.</summary>

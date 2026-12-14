@@ -72,6 +72,18 @@ internal abstract class Emitter
 	/// </summary>
 	protected virtual string ThisCallText(ThisCall call) => throw new InvalidOperationException($"{GetType().Name} writes no constructor call.");
 
+	/// <summary><c>: base(...)</c> as the first statement of a constructor.</summary>
+	protected virtual string BaseCallText(BaseCall call) => $"super({List(call.Arguments)})";
+
+	/// <summary><c>x is T</c>, which is false for null.</summary>
+	protected abstract string TypeTestText(TypeTest test);
+
+	/// <summary><c>x as T</c>, the operand when it is a <c>T</c> and null otherwise.</summary>
+	protected abstract string TypeAsText(TypeAs test);
+
+	/// <summary><c>(T)x</c> to a type that derives from the operand's.</summary>
+	protected abstract string CastText(Cast cast);
+
 	/// <summary>A <c>return</c> without a value, which a constructor of TypeScript's writes as <c>return this</c>.</summary>
 	protected virtual string EmptyReturn => "return;";
 
@@ -190,6 +202,9 @@ internal abstract class Emitter
 			case ThisCall call:
 				Line(ThisCallText(call) + ";");
 				break;
+			case BaseCall call:
+				Line(BaseCallText(call) + ";");
+				break;
 		}
 	}
 
@@ -206,6 +221,10 @@ internal abstract class Emitter
 		NonNull nonNull => NonNullText(nonNull),
 		Name name => name.Identifier,
 		ThisRef => "this",
+		BaseRef => "super",
+		TypeTest test => TypeTestText(test),
+		TypeAs test => TypeAsText(test),
+		Cast cast => CastText(cast),
 		FieldRef { Target: null } field => $"{field.Owner.Name}.{field.Field}",
 		FieldRef { Target: { } target } field => $"{Operand(target)}.{field.Field}",
 		Binary binary => BinaryText(binary),
@@ -253,7 +272,7 @@ internal abstract class Emitter
 	protected string Operand(Expr expression)
 	{
 		var text = Expression(expression);
-		var isTerm = expression is Name or ThisRef or FieldRef or Call or Invoke or Element or Length or CharAt or NullLiteral or NonNull
+		var isTerm = expression is Name or ThisRef or BaseRef or FieldRef or Call or Invoke or Element or Length or CharAt or NullLiteral or NonNull
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)

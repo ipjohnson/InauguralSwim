@@ -361,6 +361,8 @@ internal sealed partial class Lowerer
 	private Expr LowerCast(CastExpressionSyntax cast)
 	{
 		var operand = LowerValue(cast.Expression);
+		if (LowerObjectCast(cast, operand) is { } converted)
+			return converted;
 		var castType = _model.GetTypeInfo(cast).Type;
 		if (NullableValue(castType) is { } nullable)
 		{

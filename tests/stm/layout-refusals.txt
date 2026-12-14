@@ -13,7 +13,7 @@ initializer 16
 lambda 35
 linq 74
 load 2
-member 34
+member 31
 nullable 8
 out 61
 record 61
@@ -23,5 +23,5 @@ statement 584
 struct-copy 23
 switch 8
 tuple 75
-type 3404
-total 5359
+type 3397
+total 5349

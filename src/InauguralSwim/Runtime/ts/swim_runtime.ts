@@ -1,4 +1,4 @@
-// The hand-written part of the TypeScript target. tools/SplashTheMusical.Transpile copies it beside what it writes.
+// The hand-written part of the TypeScript target. InauguralSwim copies it beside what it writes.
 
 export const emptyU16 = new Uint16Array(0);
 export const emptyI32 = new Int32Array(0);

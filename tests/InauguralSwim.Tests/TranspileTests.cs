@@ -7,7 +7,8 @@ namespace InauguralSwim.Tests;
 /// <summary>
 /// Holds the transpiler of docs/subset.md: the subset's sources lower without a problem, a construct outside the subset
 /// is refused with its line and rule, and the TypeScript, Dart and Java it writes give .NET's results. The sources are
-/// three units, one over the other: helpers, samples and probe.
+/// the three units of the tests' swim.json, one over the other: helpers, samples and probe. Its Java package is
+/// example.swim.
 /// </summary>
 public sealed class TranspileTests
 {
@@ -34,11 +35,11 @@ public sealed class TranspileTests
 	// The last line holds the transpiled JavaRandom to the JDK's own java.util.Random, nextLong and setSeed of a long
 	// included.
 	private const string JavaMain = """
-		package stm;
+		package example.swim;
 
-		import stm.helpers.JavaLong;
-		import stm.helpers.JavaRandom;
-		import stm.probe.TranspileProbe;
+		import example.swim.helpers.JavaLong;
+		import example.swim.helpers.JavaRandom;
+		import example.swim.probe.TranspileProbe;
 
 		public final class Main {
 			public static void main(String[] args) {
@@ -106,17 +107,21 @@ public sealed class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		foreach (var unit in new[] { "helpers", "samples", "probe" })
 		{
-			result.Files.Keys.Should().Contain($"ts/{unit}.ts");
-			result.Files.Keys.Should().Contain($"dart/{unit}.dart");
+			result.Files["ts"].Keys.Should().Contain($"{unit}.ts");
+			result.Files["dart"].Keys.Should().Contain($"{unit}.dart");
 		}
 
-		result.Files.Keys.Should().Contain("java/stm/helpers/JavaRandom.java");
-		result.Files.Keys.Should().Contain("java/stm/helpers/StableSort.java");
-		result.Files.Keys.Should().Contain("java/stm/samples/SortScratch.java");
-		result.Files.Keys.Should().Contain("java/stm/samples/SpanText.java");
-		result.Files.Keys.Should().Contain("java/stm/probe/TranspileProbe.java");
-		result.Files.Keys.Should().Contain("ts/samples/SortScratch.ts");
-		result.Files.Keys.Should().Contain("dart/samples/sort_scratch.dart");
+		result.Files["java"].Keys.Should().Contain("example/swim/helpers/JavaRandom.java");
+		result.Files["java"].Keys.Should().Contain("example/swim/helpers/StableSort.java");
+		result.Files["java"].Keys.Should().Contain("example/swim/samples/SortScratch.java");
+		result.Files["java"].Keys.Should().Contain("example/swim/samples/SpanText.java");
+		result.Files["java"].Keys.Should().Contain("example/swim/probe/TranspileProbe.java");
+		result.Files["java"]["example/swim/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
+		result.Files["java"]["example/swim/runtime/SwimRuntime.java"].Should().Contain("package example.swim.runtime;");
+		result.Files["ts"].Keys.Should().Contain("samples/SortScratch.ts");
+		result.Files["ts"].Keys.Should().Contain("swim_runtime.ts");
+		result.Files["dart"].Keys.Should().Contain("samples/sort_scratch.dart");
+		result.Files["dart"].Keys.Should().Contain("swim_runtime.dart");
 	}
 
 	[VerifyTest]
@@ -126,17 +131,17 @@ public sealed class TranspileTests
 			"Sample.cs",
 			"internal delegate int Step(int value);\n\ninternal static class Other\n{\n\tpublic static int One() => 1;\n}\n\ninternal static class Sample\n{\n\tpublic static int Two(Step step) => step(Other.One());\n}\n");
 
-		var result = Transpiler.Run([source]);
+		var result = Transpile([source]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts/stm.ts"].Should().Contain("export type { Step } from './stm/Step.ts';");
-		result.Files["ts/stm.ts"].Should().Contain("export { Sample } from './stm/Sample.ts';");
-		result.Files["ts/stm/Sample.ts"].Should().Contain("import { Other } from './Other.ts';");
-		result.Files["ts/stm/Sample.ts"].Should().Contain("import { type Step } from './Step.ts';");
-		result.Files["ts/stm/Other.ts"].Should().NotContain("import { Sample }");
-		result.Files["dart/stm.dart"].Should().Contain("part 'stm/sample.dart';");
-		result.Files["dart/stm/sample.dart"].Should().Contain("part of '../stm.dart';");
-		result.Files["java/stm/stm/Sample.java"].Should().NotContain("import stm.stm.");
+		result.Files["ts"]["code.ts"].Should().Contain("export type { Step } from './code/Step.ts';");
+		result.Files["ts"]["code.ts"].Should().Contain("export { Sample } from './code/Sample.ts';");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("import { Other } from './Other.ts';");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("import { type Step } from './Step.ts';");
+		result.Files["ts"]["code/Other.ts"].Should().NotContain("import { Sample }");
+		result.Files["dart"]["code.dart"].Should().Contain("part 'code/sample.dart';");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("part of '../code.dart';");
+		result.Files["java"]["swim/code/Sample.java"].Should().NotContain("import swim.code.");
 	}
 
 	/// <summary>
@@ -151,7 +156,7 @@ public sealed class TranspileTests
 			path,
 			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static long Twice(long value) => value * 2;\n}\n");
 
-		var result = Transpiler.Run(Units(wide));
+		var result = Transpiler.Run(Units(wide), Target.All);
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type long has no lowering."));
@@ -167,12 +172,12 @@ public sealed class TranspileTests
 			"internal static class Sample\n{\n\tprivate const int Limit = 7;\n\tpublic const int Shown = 3;\n\n\tpublic static int First(ReadOnlySpan<char> text) => text[0] + Limit;\n\n\tpublic static int Rest(ReadOnlySpan<char> text)\n\t{\n\t\tvar ignored = First(text);\n\t\tvar rest = text.Slice(1);\n\t\treturn rest.Length;\n\t}\n\n\tpublic static int Word()\n\t{\n\t\tReadOnlySpan<char> word = \"ab\";\n\t\treturn word.Length + Shown;\n\t}\n}\n");
 		var plain = new SourceFile("Plain.cs", "internal static class Plain\n{\n\tpublic static int One() => 1;\n}\n");
 
-		var result = Transpiler.Run([source, plain]);
+		var result = Transpile([source, plain]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		var sample = result.Files["ts/stm/Sample.ts"];
-		sample.Should().Contain("import { chars } from '../stm_runtime.ts';");
-		result.Files["ts/stm/Plain.ts"].Should().NotContain("stm_runtime");
+		var sample = result.Files["ts"]["code/Sample.ts"];
+		sample.Should().Contain("import { chars } from '../swim_runtime.ts';");
+		result.Files["ts"]["code/Plain.ts"].Should().NotContain("swim_runtime");
 		sample.Should().NotContain("Limit");
 		sample.Should().Contain("static readonly Shown: number = 3;");
 		sample.Should().Contain("first(text_a: Uint16Array, text_o: number, _text_n: number): number");
@@ -180,8 +185,8 @@ public sealed class TranspileTests
 		sample.Should().Contain("\tSample.first(text_a, text_o, text_n);\n");
 		sample.Should().NotContain("rest_a");
 		sample.Should().NotContain("rest_o");
-		result.Files["dart/stm/sample.dart"].Should().NotContain("Limit");
-		result.Files["java/stm/stm/Sample.java"].Should().NotContain("Limit");
+		result.Files["dart"]["code/sample.dart"].Should().NotContain("Limit");
+		result.Files["java"]["swim/code/Sample.java"].Should().NotContain("Limit");
 	}
 
 	[VerifyTest]
@@ -190,15 +195,15 @@ public sealed class TranspileTests
 		var below = new SourceFile("Below.cs", "internal static class Below\n{\n\tpublic static int One() => 1;\n}\n");
 		var above = new SourceFile("Above.cs", "internal static class Above\n{\n\tpublic static int Two() => Below.One() + 1;\n}\n");
 
-		var refused = Transpiler.Run([new Unit("below", [], [below]), new Unit("above", [], [above])]);
-		var allowed = Transpiler.Run([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
-		var circular = Transpiler.Run([new Unit("below", ["above"], [below]), new Unit("above", ["below"], [above])]);
+		var refused = Transpile([new Unit("below", [], [below]), new Unit("above", [], [above])]);
+		var allowed = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
+		var circular = Transpile([new Unit("below", ["above"], [below]), new Unit("above", ["below"], [above])]);
 
 		Single(refused.Problems).Should().Be(new Problem("Above.cs", 3, "unit", "Below is in the unit below, which the unit above does not use."));
 		allowed.Problems.Should().BeEmpty($"{string.Join('\n', allowed.Problems)}");
-		allowed.Files["ts/above/Above.ts"].Should().Contain("import { Below } from '../below/Below.ts';");
-		allowed.Files["dart/above.dart"].Should().Contain("import 'below.dart';");
-		allowed.Files["java/stm/above/Above.java"].Should().Contain("import stm.below.Below;");
+		allowed.Files["ts"]["above/Above.ts"].Should().Contain("import { Below } from '../below/Below.ts';");
+		allowed.Files["dart"]["above.dart"].Should().Contain("import 'below.dart';");
+		allowed.Files["java"]["swim/above/Above.java"].Should().Contain("import swim.below.Below;");
 		circular.Problems.Select(problem => problem.Rule).Should().Equal(["unit", "unit"]);
 		circular.Files.Should().BeEmpty();
 	}
@@ -209,7 +214,7 @@ public sealed class TranspileTests
 		var first = new SourceFile("First.cs", "namespace One;\n\ninternal static class Twice\n{\n}\n");
 		var second = new SourceFile("Second.cs", "namespace Two;\n\ninternal static class Twice\n{\n}\n");
 
-		var result = Transpiler.Run([new Unit("first", [], [first]), new Unit("second", [], [second])]);
+		var result = Transpile([new Unit("first", [], [first]), new Unit("second", [], [second])]);
 
 		Single(result.Problems).Rule.Should().Be("type");
 		result.Files.Should().BeEmpty();
@@ -247,7 +252,7 @@ public sealed class TranspileTests
 	{
 		var source = "internal static class Sample\n{\n\t" + member + "\n}\n";
 
-		var result = Transpiler.Run([new SourceFile("Sample.cs", source)]);
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
@@ -268,7 +273,7 @@ public sealed class TranspileTests
 	[Row("internal ref struct Cursor\n{\n\tpublic int At;\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Cursor cursor) => cursor.At;\n}\n", "struct-copy", 8)]
 	public void AConstructOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
-		var result = Transpiler.Run([new SourceFile("Sample.cs", source)]);
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
@@ -281,13 +286,13 @@ public sealed class TranspileTests
 		var first = new SourceFile("First.cs", "internal static partial class Both\n{\n\tpublic static int One() => 1;\n}\n");
 		var second = new SourceFile("Second.cs", "internal static partial class Both\n{\n\tpublic static int Two() => One() + 1;\n}\n");
 
-		var merged = Transpiler.Run([first, second]);
-		var split = Transpiler.Run([new Unit("below", [], [first]), new Unit("above", ["below"], [second])]);
+		var merged = Transpile([first, second]);
+		var split = Transpile([new Unit("below", [], [first]), new Unit("above", ["below"], [second])]);
 
 		merged.Problems.Should().BeEmpty($"{string.Join('\n', merged.Problems)}");
-		merged.Files["ts/stm/Both.ts"].Split("export class Both").Length.Should().Be(2);
-		merged.Files["dart/stm/both.dart"].Should().Contain("static int two()");
-		merged.Files["java/stm/stm/Both.java"].Should().Contain("public static int one()");
+		merged.Files["ts"]["code/Both.ts"].Split("export class Both").Length.Should().Be(2);
+		merged.Files["dart"]["code/both.dart"].Should().Contain("static int two()");
+		merged.Files["java"]["swim/code/Both.java"].Should().Contain("public static int one()");
 		split.Problems.Where(problem => problem.Rule == "unit").Should().NotBeEmpty($"{string.Join('\n', split.Problems)}");
 		split.Files.Should().BeEmpty();
 	}
@@ -295,7 +300,7 @@ public sealed class TranspileTests
 	[VerifyTest]
 	public void AStructThatIsNotARefStructIsRefused()
 	{
-		var result = Transpiler.Run([new SourceFile("Point.cs", "internal struct Point\n{\n\tpublic int X;\n}\n")]);
+		var result = Transpile([new SourceFile("Point.cs", "internal struct Point\n{\n\tpublic int X;\n}\n")]);
 
 		Single(result.Problems).Rule.Should().Be("type");
 	}
@@ -400,23 +405,35 @@ public sealed class TranspileTests
 		var javac = JavaTool("javac");
 		var java = JavaTool("java");
 		NeedTool(Runs(javac, "-version") && Runs(java, "-version"), "This needs a JDK on the path or in JAVA_HOME.");
-		var folder = Emit("java", Path.Combine("stm", "Main.java"), JavaMain);
-		var sources = Directory.GetFiles(Path.Combine(folder, "stm"), "*.java", SearchOption.AllDirectories);
+		var folder = Emit("java", Path.Combine("example", "swim", "Main.java"), JavaMain);
+		var sources = Directory.GetFiles(Path.Combine(folder, "example"), "*.java", SearchOption.AllDirectories);
 
 		Run(folder, javac, ["-Xlint:all", "-Werror", "-d", "classes", .. sources]);
-		var lines = Run(folder, java, "-cp", "classes", "stm.Main");
+		var lines = Run(folder, java, "-cp", "classes", "example.swim.Main");
 
 		lines.Should().Equal([.. Expected(), "java.util.Random true"]);
 	}
 
-	private static TranspileResult Subset() => Transpiler.Run(Units());
+	private static TranspileResult Subset() => Transpiler.Run(Units(), [.. SwimJson().Targets.Select(target => target.Target)]);
 
-	/// <summary>The tests' units, each over the folder it lists in place, with more sources in the helpers'.</summary>
+	/// <summary>Sources as the one unit <c>code</c>, written in every target with its default options.</summary>
+	private static TranspileResult Transpile(IReadOnlyList<SourceFile> sources) => Transpile([new Unit("code", [], sources)]);
+
+	private static TranspileResult Transpile(IReadOnlyList<Unit> units) => Transpiler.Run(units, Target.All);
+
+	/// <summary>The tests' swim.json, whose units list their folders in place.</summary>
+	private static Config SwimJson()
+	{
+		var problems = new List<Problem>();
+		var config = Config.Read(Path.Combine(TestsFolder(), Config.FileName), problems);
+		problems.Should().BeEmpty($"{string.Join('\n', problems)}");
+		return config!;
+	}
+
+	/// <summary>The units of the tests' swim.json, with more sources in the helpers'.</summary>
 	private static Unit[] Units(params SourceFile[] helpers) =>
 	[
-		new Unit("helpers", [], [.. Transpiler.Sources(HelpersFolder()), .. helpers]),
-		new Unit("samples", ["helpers"], Transpiler.Sources(Path.Combine(TestsFolder(), "Samples"))),
-		new Unit("probe", ["helpers", "samples"], Transpiler.Sources(Path.Combine(TestsFolder(), "Probe"))),
+		.. SwimJson().ReadUnits().Select(unit => unit.Name == "helpers" ? unit with { Sources = [.. unit.Sources, .. helpers] } : unit),
 	];
 
 	private static string TestsFolder() => Path.Combine(Repository(), "tests", "InauguralSwim.Tests");
@@ -425,16 +442,18 @@ public sealed class TranspileTests
 
 	private static string[] Expected() => [.. Enumerable.Range(0, TranspileProbe.Count).Select(index => $"{index} {TranspileProbe.Run(index)}")];
 
-	/// <summary>Writes one target's files and its main to a folder of its own under .artifacts, and gives the folder.</summary>
+	/// <summary>
+	/// Writes one target's files to its out folder of the tests' swim.json, under .artifacts, with its main, and gives the
+	/// folder.
+	/// </summary>
 	private static string Emit(string target, string mainPath, string main)
 	{
 		var result = Subset();
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		var root = Path.Combine(Repository(), ".artifacts", "transpile-tests", target);
-		if (Directory.Exists(root))
-			Directory.Delete(root, recursive: true);
-		Transpiler.Write(result, root);
-		var folder = Path.Combine(root, target);
+		var folder = SwimJson().Targets.Single(configured => configured.Target.Name == target).Out;
+		if (Directory.Exists(folder))
+			Directory.Delete(folder, recursive: true);
+		Transpiler.Write(result.Files[target], folder);
 		File.WriteAllText(Path.Combine(folder, mainPath), main);
 		return folder;
 	}

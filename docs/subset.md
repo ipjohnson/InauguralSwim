@@ -1,7 +1,7 @@
 # The transpiled subset of C#
 
 A library's C# is the one source of a TypeScript, a Dart and a Java package. `src/InauguralSwim` reads C# with
-Roslyn and writes the three. This document is the rule for what that C# may use, and it gives the lowering of each
+Roslyn and writes the three, as [swim.json](config.md) lists them. This document is the rule for what that C# may use, and it gives the lowering of each
 construct. The owner set the direction on 2026-12-10: C# stays the source and keeps its speed, and `Span` and
 `stackalloc` are in the subset.
 
@@ -31,17 +31,18 @@ A unit is what a target writes as one module, library or package, and it is the 
 over the ones it uses, as .NET projects do.
 
 - **A unit lists its folders in place.** The owner decided on 2026-12-10 that the transpiler enforces the subset where
-  the code is. A unit is the folders it names, read where they are, and no code moves between projects to be
-  transpiled. A project may hold folders outside its unit.
+  the code is. A unit is the folders it names in [swim.json](config.md), read where they are, and no code moves
+  between projects to be transpiled. A project may hold folders outside its unit.
 - **A unit takes types only from the units it uses**, and two units do not use each other. The transpiler refuses
   both with the rule `unit`.
 - **A type's name is its own in all the units.** The output has no namespaces, so the transpiler refuses two types of
   one name with the rule `type`, even in two namespaces.
-- **A unit is `ts/<unit>.ts`, `dart/<unit>.dart` and the Java package `stm.<unit>`.** What C# leaves `internal` is
-  `public` in Java, where another unit is another package.
+- **A unit is `<unit>.ts`, `<unit>.dart` and the Java package `<package>.<unit>`**, each under its target's out
+  folder. `<package>` is the root package of swim.json, `swim` by default. What C# leaves `internal` is `public` in
+  Java, where another unit is another package.
 - **Each type is a file of its own in every target**, so a reviewer reads the output a type at a time, as the C#. A
-  type `IntList` of `samples` is `ts/samples/IntList.ts`, `dart/samples/int_list.dart` and
-  `java/stm/samples/IntList.java`. `ts/<unit>.ts` exports each type from its file. `dart/<unit>.dart` is the library
+  type `IntList` of `samples` is `samples/IntList.ts`, `samples/int_list.dart` and `swim/samples/IntList.java`.
+  `<unit>.ts` exports each type from its file. `<unit>.dart` is the library
   that holds the imports, and each type is a `part` of it, so the types share its scope. A TypeScript file imports
   each type it names from that type's file, in its unit or in one its unit uses.
 - **A static field's value names no other type of its unit**, because TypeScript loads the files of a unit in the
@@ -53,11 +54,13 @@ Packages per language are not built yet.
 
 ## What is not transpiled
 
-A folder named `Platform` in a transpiled project is skipped. It is for what has no lowering and is written by hand in
-each language instead, such as the clock.
+A folder named `Platform` in a unit's folders is skipped, because `**/Platform/**` is the default of a unit's
+`exclude` in swim.json. It is for what has no lowering and is written by hand in each language instead, such as the
+clock. A unit's `exclude` leaves out other files too.
 
 `src/InauguralSwim/Runtime` is the hand-written part of each target today: the empty arrays, the copy
-of a string's UTF-16 units, and the arena that `stackalloc` lowers to.
+of a string's UTF-16 units, and the arena that `stackalloc` lowers to. Each target writes it beside its files, as
+`swim_runtime.ts`, `swim_runtime.dart` and the class `SwimRuntime` of the Java package `<package>.runtime`.
 
 ## Spans
 
@@ -74,7 +77,7 @@ one. The elements are `char`, `int` or `double`.
 | `s.Slice(a, n)`, `s[a..b]` | `s_a`, `s_o + a`, `n` or `b - a` | the same | the same |
 | an array as a span | the array, `0`, its length | the same | the same |
 | `a.AsSpan(i)`, `a.AsSpan(i, n)` | `a`, `i`, `a.length - i` or `n` | the same | the same |
-| `default` | `emptyU16`, `0`, `0` | the same | `StmRuntime.EMPTY_U16`, `0`, `0` |
+| `default` | `emptyU16`, `0`, `0` | the same | `SwimRuntime.EMPTY_U16`, `0`, `0` |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
@@ -263,13 +266,14 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 
 ## Running it
 
-`dotnet run --project src/InauguralSwim.Cli -- <output folder> <unit>[:<used unit>,...]=<folder>[,<folder>...] ...`
-writes the three targets and each target's runtime under the output folder, and prints the path of each file it
-wrote. When the transpiler refuses a construct, the command prints each problem as `file:line: rule: text`, exits with 1
-and writes nothing.
+`swim build` writes each target that [swim.json](config.md) lists, with its runtime, under the target's out folder, and
+prints the path of each file it wrote. `swim check` writes nothing. When the transpiler refuses a construct, both print
+each problem as `file:line: rule: text` and exit with 1, and `swim build` writes nothing. From the repository,
+`dotnet run --project src/InauguralSwim.Cli -- build --config <path>` runs it.
 
 `TranspileTests` runs each target and skips one whose tools are missing: a `node` of 22.6 or later, the Dart SDK, and
-a JDK on the path or in `JAVA_HOME`. With the environment variable `INAUGURALSWIM_REQUIRE_TARGETS` set to `true`, a
-missing tool fails the test instead. CI sets it, and then type-checks the files the tests wrote under
-`.artifacts/transpile-tests`: `tsc` with the settings of `.github/typecheck/tsconfig.json`, `dart analyze --fatal-infos`
+a JDK on the path or in `JAVA_HOME`. Its units and its Java package `example.swim` come from
+`tests/InauguralSwim.Tests/swim.json`. With the environment variable `INAUGURALSWIM_REQUIRE_TARGETS` set to `true`, a
+missing tool fails the test instead. CI sets it, and then type-checks the files the tests wrote to the out folders of
+that swim.json under `.artifacts/transpile-tests`: `tsc` with the settings of `.github/typecheck/tsconfig.json`, `dart analyze --fatal-infos`
 with `.github/typecheck/analysis_options.yaml`, and `javac -Xlint:all -Werror`.

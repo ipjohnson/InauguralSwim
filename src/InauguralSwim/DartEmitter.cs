@@ -7,7 +7,7 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed class DartEmitter : Emitter
 {
-	private const string Written = "// Written by tools/SplashTheMusical.Transpile from C#. Do not edit.";
+	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	/// <summary>
 	/// A unit's library, <c>dart/&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
@@ -19,7 +19,7 @@ internal sealed class DartEmitter : Emitter
 		"import 'dart:math' as math;",
 		"import 'dart:typed_data';",
 		"",
-		"import 'stm_runtime.dart';",
+		$"import '{DartTarget.RuntimePath}';",
 		.. unit.UsedUnits().Select(used => $"import '{used}.dart';"),
 		"",
 		.. unit.Files().Select(file => $"part '{unit.Unit}/{FileName(file.Identifier)}';"),

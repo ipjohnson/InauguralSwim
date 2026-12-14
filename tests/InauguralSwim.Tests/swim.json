@@ -1,0 +1,12 @@
+{
+  "units": [
+    { "name": "helpers", "folders": ["Helpers"] },
+    { "name": "samples", "uses": ["helpers"], "folders": ["Samples"] },
+    { "name": "probe", "uses": ["helpers", "samples"], "folders": ["Probe"] }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/transpile-tests/ts" },
+    "dart": { "out": "../../.artifacts/transpile-tests/dart" },
+    "java": { "out": "../../.artifacts/transpile-tests/java", "package": "example.swim" }
+  }
+}

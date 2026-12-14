@@ -1,4 +1,4 @@
-// The hand-written part of the Dart target. tools/SplashTheMusical.Transpile copies it beside what it writes.
+// The hand-written part of the Dart target. InauguralSwim copies it beside what it writes.
 import 'dart:typed_data';
 
 final Uint16List emptyU16 = Uint16List(0);

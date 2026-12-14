@@ -3,20 +3,20 @@ namespace InauguralSwim;
 /// <summary>
 /// Writes Java. Its int wraps and its char is a UTF-16 unit, as C#'s are, so arithmetic is written as it stands. A
 /// packed span is a long, and <c>stackalloc</c> is a new array, which the JVM's allocator makes cheap. A unit is a
-/// package, so what C# leaves internal is public here.
+/// package under the root package, so what C# leaves internal is public here.
 /// </summary>
-internal sealed class JavaEmitter : Emitter
+internal sealed class JavaEmitter(string package) : Emitter
 {
 	protected override void Header(Module module)
 	{
-		Line("// Written by tools/SplashTheMusical.Transpile from C#. Do not edit.");
-		Line($"package stm.{module.Unit};");
+		Line("// Written by InauguralSwim from C#. Do not edit.");
+		Line($"package {package}.{module.Unit};");
 		Line();
-		Line("import stm.runtime.StmRuntime;");
+		Line($"import {package}.runtime.SwimRuntime;");
 		foreach (var import in module.Imports.Where(import => import.Unit != module.Unit))
 		{
 			foreach (var type in import.Types)
-				Line($"import stm.{import.Unit}.{type};");
+				Line($"import {package}.{import.Unit}.{type};");
 		}
 	}
 
@@ -176,7 +176,7 @@ internal sealed class JavaEmitter : Emitter
 			IntrinsicKind.Min => $"Math.min({arguments})",
 			IntrinsicKind.Max => $"Math.max({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
-			IntrinsicKind.EmptyArray => "StmRuntime.EMPTY_" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.EmptyArray => "SwimRuntime.EMPTY_" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",

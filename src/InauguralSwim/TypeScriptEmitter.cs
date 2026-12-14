@@ -7,9 +7,10 @@ namespace InauguralSwim;
 /// int is a number: division truncates, and arithmetic inside <c>unchecked</c> wraps with <c>| 0</c> and
 /// <c>Math.imul</c>. <paramref name="features"/> are the features of the run by name, the built-in ones by default.
 /// <paramref name="runtime"/> is the name of the runtime package a file imports the features from, or null when it
-/// imports them from the runtime's folder.
+/// imports them from the runtime's folder. With <paramref name="feature"/> it writes the file of a feature of C#, which
+/// imports another feature from the file beside it.
 /// </summary>
-internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feature>? features = null, string? runtime = null) : Emitter
+internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feature>? features = null, string? runtime = null, bool feature = false) : Emitter
 {
 	private const string StackName = "Stack";
 
@@ -50,8 +51,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		var references = References.Of([module]);
 		foreach (var import in BindingImports(references.BindingImports(TargetKey)))
 			Line(import);
-		foreach (var (feature, names) in RuntimeNames(references))
-			Line(FeatureImport(feature, names));
+		foreach (var (used, names) in RuntimeNames(references).Where(pair => !feature || pair.Key != module.Unit))
+			Line(FeatureImport(used, names));
 		foreach (var type in references.Types.Where(type => type.Name != module.Identifier))
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
@@ -94,10 +95,11 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	/// <summary>
 	/// The import of names of a feature, which a file of a unit writes: from the feature's file in the runtime's folder, or
-	/// from the feature's subpath of the runtime package. Every import of the runtime is formed here.
+	/// from the feature's subpath of the runtime package. The file of a feature imports it from the file beside it. Every
+	/// import of the runtime is formed here.
 	/// </summary>
-	private string FeatureImport(string feature, IEnumerable<string> names) =>
-		$"import {{ {string.Join(", ", names)} }} from '{(runtime is null ? $"../{TypeScriptTarget.RuntimeFolderName}/{feature}.ts" : $"{runtime}/{feature}")}';";
+	private string FeatureImport(string used, IEnumerable<string> names) =>
+		$"import {{ {string.Join(", ", names)} }} from '{(feature ? $"./{used}.ts" : runtime is null ? $"../{TypeScriptTarget.RuntimeFolderName}/{used}.ts" : $"{runtime}/{used}")}';";
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them.</summary>
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, Feature.StackArena);
@@ -122,16 +124,17 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	/// <summary>
 	/// The names a tree uses of each feature, in the order of the features' names: those of its intrinsics and stack
-	/// allocations, and the names that a feature's file exports and that the template of a binding or the type of a bound
-	/// type for ts writes. A name a feature exports as a type is imported as one.
+	/// allocations, the names that a feature's file exports and that the template of a binding or the type of a bound
+	/// type for ts writes, and the class of a feature of C# whose member the tree calls. A name a feature exports as a type
+	/// is imported as one.
 	/// </summary>
 	private SortedDictionary<string, SortedSet<string>> RuntimeNames(References references)
 	{
 		var names = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
-		void Add(string feature, IEnumerable<string> used)
+		void Add(string name, IEnumerable<string> used)
 		{
-			if (!names.TryGetValue(feature, out var set))
-				names[feature] = set = new SortedSet<string>(StringComparer.Ordinal);
+			if (!names.TryGetValue(name, out var set))
+				names[name] = set = new SortedSet<string>(StringComparer.Ordinal);
 			set.UnionWith(used);
 		}
 
@@ -143,15 +146,17 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		if (references.Allocations.Count > 0)
 			Add(Feature.StackArena, [StackName]);
+		foreach (var type in references.FeatureTypes)
+			Add(type.Feature!, [type.Name]);
 		var written = references.Bound.Select(call => call.Bindings[TargetKey]).Select(binding => (binding.Feature, Text: string.Join(" ", binding.Segments.Select(segment => segment.Text))))
 			.Concat(references.BoundTypes.Select(type => type.Bound![TargetKey]).Select(binding => (binding.Feature, Text: binding.Type)));
-		foreach (var (feature, text) in written)
+		foreach (var (named, text) in written)
 		{
-			if (feature is null)
+			if (named is null || !(features ?? Feature.BuiltIn)[named].Files.TryGetValue(TargetKey, out var file))
 				continue;
-			var exports = Exports((features ?? Feature.BuiltIn)[feature].Files[TargetKey]);
+			var exports = Exports(file);
 			var used = Identifiers().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
-			Add(feature, exports.Where(export => used.Contains(export.Name)).Select(export => export.IsType ? "type " + export.Name : export.Name));
+			Add(named, exports.Where(export => used.Contains(export.Name)).Select(export => export.IsType ? "type " + export.Name : export.Name));
 		}
 
 		return names;

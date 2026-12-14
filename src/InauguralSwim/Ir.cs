@@ -23,11 +23,13 @@ internal enum Kind
 /// <summary>
 /// A type that the tree names. A type of the sources has its unit: an emitter writes its name, and a file that writes it
 /// imports it from <see cref="Unit"/>. <see cref="IsNative"/> is a type each target takes from its native folder. A type
-/// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit.
+/// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit. The class of a
+/// feature of C# that a binding calls has <see cref="Feature"/>, and a file imports it from the feature's file.
 /// <see cref="IsInterface"/> is an interface of the sources, which TypeScript imports as a type only.
 /// </summary>
 internal sealed record TypeReference(
-	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, bool IsInterface = false);
+	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null,
+	bool IsInterface = false);
 
 /// <summary>
 /// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
@@ -164,6 +166,12 @@ internal sealed record Call(
 /// <see cref="Target"/> is the receiver of an instance member. Each argument is one value.
 /// </summary>
 internal sealed record BoundCall(string Member, Expr? Target, IReadOnlyList<Expr> Arguments, IReadOnlyDictionary<string, Binding> Bindings, IrType Type) : Expr(Type);
+
+/// <summary>
+/// The static method of the class of a feature of C# that a binding calls in place of a member of .NET, with the
+/// <see cref="Call.Signature"/> of a call of it. <see cref="FeatureCalls"/> makes each call a <see cref="Call"/> of it.
+/// </summary>
+internal sealed record FeatureCall(TypeReference Owner, string Method, IReadOnlyList<string> Signature);
 
 internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 
@@ -317,6 +325,12 @@ internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes
 
 	/// <summary>The names TargetName gives the unit's types and their members.</summary>
 	public IReadOnlyList<OutputName> Names { get; init; } = [];
+
+	/// <summary>
+	/// Whether the unit is a feature of C#, whose <see cref="Unit"/> is the feature's name. Each target writes its one
+	/// class as the feature's file in its runtime.
+	/// </summary>
+	public bool IsFeature { get; init; }
 
 	/// <summary>Each type as the one declaration of a file, delegates first.</summary>
 	public IEnumerable<Module> Files() =>

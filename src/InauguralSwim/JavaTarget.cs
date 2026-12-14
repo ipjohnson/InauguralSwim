@@ -54,10 +54,12 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	private protected override string RuntimeFolder => $"{Folder}/{RuntimeFolderName}/";
 
 	/// <summary>The class of a feature, its name in Pascal case: <c>array_empty</c> is <c>ArrayEmpty</c>.</summary>
-	public static string FeatureClass(string feature) =>
-		string.Concat(feature.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+	public static string FeatureClass(string feature) => Feature.ClassName(feature);
 
 	internal override string FeatureFile(string feature) => FeatureClass(feature) + ".java";
+
+	private protected override string FeatureSource(Module module, IReadOnlyDictionary<string, Feature> features) =>
+		new JavaEmitter(package, RuntimePackageName, feature: true).Emit(module);
 
 	internal override IEnumerable<string> Features(References references) => JavaEmitter.Features(references);
 

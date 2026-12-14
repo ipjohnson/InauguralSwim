@@ -6,10 +6,17 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end: reads C# with Roslyn's semantic model and lowers it to the tree of Ir.cs. A construct it has no
-/// lowering for becomes a <see cref="Problem"/>, so what it accepts is the subset of docs/subset.md.
+/// lowering for becomes a <see cref="Problem"/>, so what it accepts is the subset of docs/subset.md. The sources of each
+/// feature of C# of <paramref name="features"/> are a unit of their own, named after the feature, that uses no unit, and
+/// <see cref="LowerFeature"/> lowers one with the same refusals.
 /// </summary>
 internal sealed partial class Lowerer(
-	CSharpCompilation compilation, IReadOnlyList<Unit> units, IReadOnlyList<BindingEntry> entries, Bindings bindings, List<Problem> problems)
+	CSharpCompilation compilation,
+	IReadOnlyList<Unit> units,
+	IReadOnlyDictionary<string, Feature> features,
+	IReadOnlyList<BindingEntry> entries,
+	Bindings bindings,
+	List<Problem> problems)
 {
 	private static readonly Literal Zero = new(0, IrType.Int);
 
@@ -31,7 +38,10 @@ internal sealed partial class Lowerer(
 
 	// The locals that out var declares in the member being lowered, which a statement declares before it runs.
 	private readonly HashSet<ILocalSymbol> _hoisted = new(SymbolEqualityComparer.Default);
-	private readonly Dictionary<string, string> _unitOfPath = units.SelectMany(unit => unit.Sources.Select(source => (source.Path, unit.Name)))
+	private readonly Dictionary<string, Unit> _featureUnits = features.Values.Where(feature => feature.IsCSharp)
+		.ToDictionary(feature => feature.Name, feature => new Unit(feature.Name, [], feature.Sources), StringComparer.Ordinal);
+	private readonly Dictionary<string, string> _unitOfPath = units.Concat(features.Values.Where(feature => feature.IsCSharp).Select(feature => new Unit(feature.Name, [], feature.Sources)))
+		.SelectMany(unit => unit.Sources.Select(source => (source.Path, unit.Name)))
 		.ToDictionary(pair => pair.Path, pair => pair.Name, StringComparer.Ordinal);
 	private Unit _unit = null!;
 	private string _declaring = null!;
@@ -63,6 +73,21 @@ internal sealed partial class Lowerer(
 	{
 		ReadBindings();
 		return [.. units.Select(LowerUnit)];
+	}
+
+	/// <summary>
+	/// The unit of a feature of C#, after <see cref="Lower"/>. Its sources declare one class, named after the feature in
+	/// Pascal case and with no TargetName, which each target writes as the feature's file and imports by that name. Anything
+	/// else is refused with the rule <c>feature</c>.
+	/// </summary>
+	public LoweredUnit LowerFeature(string feature)
+	{
+		var unit = _featureUnits[feature];
+		var lowered = LowerUnit(unit) with { IsFeature = true };
+		var name = Feature.ClassName(feature);
+		if (lowered is not { Classes: [{ } declaration], Delegates: [], Natives: [] } || declaration.Identifier != name || lowered.Names.Any(given => given.Member is null))
+			problems.Add(new Problem(unit.Sources[0].Path, 1, "feature", $"The feature {feature} is C#, so its sources declare one class, {name}, with no TargetName, and no other type."));
+		return lowered;
 	}
 
 	private LoweredUnit LowerUnit(Unit unit)

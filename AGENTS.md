@@ -54,7 +54,8 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
 | `src/InauguralSwim/Lowerer.Bindings.cs`, `Bindings.cs` | The attribute Bind and the binding files: `Bindings`, the table of what a call of a bound member is written as and what a bound class is, by the symbol and the target, and the front end that fills it and lowers each call to a `BoundCall`. |
-| `src/InauguralSwim/BindingFile.cs`, `bindings.json` | `BindingFile`, which reads a binding file of swim.json into its entries by documentation comment id and the features of the runtime it lists with their folder, and the built-in binding file of the seven functions of `Math` and `double.IsNaN`. |
+| `src/InauguralSwim/BindingFile.cs`, `bindings.json` | `BindingFile`, which reads a binding file of swim.json into its entries by documentation comment id and the features of the runtime it lists with their folder, and the built-in binding file of the seven functions of `Math`, `Math.Clamp` and `double.IsNaN`. |
+| `src/InauguralSwim/FeatureCalls.cs` | `FeatureCalls`, which makes each call whose binding for a target calls a member of a feature of C# a call of that member, before the target's passes. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
 | `src/InauguralSwim/Profile.cs` | `Profile`, the capabilities of a target's language, which select its passes. |
 | `src/InauguralSwim/Rewriter.cs` | `Rewriter`, which rebuilds a unit of the tree node by node. A pass overrides the nodes it changes. |
@@ -62,8 +63,8 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Pass.cs`, `Passes/` | `Pass` and `Pass.All`, and each pass in a file of its own. A target takes the units through the passes its profile selects. |
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
-| `src/InauguralSwim/Runtime` | The runtime, the hand-written part of each target: `features.json`, the manifest of the features and their needs, and the file of each feature in `<target>/`. The transpiler writes the features the units use. |
-| `src/InauguralSwim/Feature.cs` | `Feature`, a feature of the runtime with its files and needs: the built-in features of the manifest and the closure of the features a build uses. |
+| `src/InauguralSwim/Runtime` | The runtime, the part of each target beside the units: `features.json`, the manifest of the features, their needs and the C# sources of a feature of C#, the file of each feature written by hand in `<target>/`, and the sources of each feature of C# in `csharp/`. The transpiler writes the features the units use. |
+| `src/InauguralSwim/Feature.cs` | `Feature`, a feature of the runtime with its files or its C# sources and its needs: the built-in features of the manifest and the closure of the features a build uses. |
 | `src/InauguralSwim/RuntimeMode.cs` | `RuntimeMode`, the values of a target's key `runtime`, vendored or published, and the rule of the warning of a public member that names a type of the vendored runtime. |
 | `src/InauguralSwim.Annotations` | The source-only package `InauguralSwim.Annotations`: `Annotations.cs`, the attributes of the escape hatches as internal classes in the namespace `InauguralSwim`, each `[Conditional]`, which compiles into the author's project and in C# 7.3. The transpiler compiles the same file with the sources and finds the attributes by full name. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]`, `swim check [--config <path>]` and `swim runtime --target <name> --out <folder>`, which writes a target's runtime package. It packs as the .NET tool `InauguralSwim.Tool`. |
@@ -89,6 +90,9 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
 - A new member of the runtime goes in a feature's file, which the binding or the emitter that needs it names, as
   [docs/runtime.md](docs/runtime.md) says. A member that makes state at load is a feature of its own.
+- A new feature of the runtime is C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target transpiles,
+  unless it must call a target's own API that the subset has no lowering for. Then it is written by hand per target.
+  `CSharpFeatureTests` holds a feature of C# to the member of .NET it replaces, and a sample every target runs calls it.
 
 ## Conventions
 

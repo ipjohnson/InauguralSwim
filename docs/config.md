@@ -178,7 +178,7 @@ both are empty when left out. A path that does not exist is refused with its tex
 }
 ```
 
-The built-in binding file binds the seven functions of `Math` and `double.IsNaN` before them, and an entry of theirs
+The built-in binding file binds the seven functions of `Math`, `Math.Clamp` and `double.IsNaN` before them, and an entry of theirs
 replaces the built-in entry of its id. A binding file may list features of the runtime with their folder, which its
 bindings need, as [escape-hatches.md](escape-hatches.md#features-of-a-binding-file) gives.
 

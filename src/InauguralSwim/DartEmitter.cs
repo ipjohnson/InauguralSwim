@@ -4,11 +4,15 @@ namespace InauguralSwim;
 /// Writes Dart for the VM and for ahead-of-time compilation, where an int has 64 bits: arithmetic inside
 /// <c>unchecked</c> wraps with <c>toSigned(32)</c>, division is <c>~/</c>, and the remainder is <c>remainder</c>,
 /// because Dart's <c>%</c> never gives a negative number. <paramref name="parts"/> holds the parts' folders and
-/// the runtime's folder, relative to the libraries: empty, or <c>src/</c> in a package.
+/// the runtime's folder, relative to the libraries: empty, or <c>src/</c> in a package. With <paramref name="feature"/>
+/// it writes the file of a feature of C#, a library of its own that imports another feature from the file beside it.
 /// </summary>
-internal sealed class DartEmitter(string parts = "") : Emitter
+internal sealed class DartEmitter(string parts = "", bool feature = false) : Emitter
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
+
+	private const string Ignored =
+		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast";
 
 	private const string TypedDataLibrary = "dart:typed_data";
 
@@ -26,14 +30,8 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	public static string Library(LoweredUnit unit, string parts, string? runtime = null)
 	{
 		var references = References.Of(unit.Files());
-		var typedData = references.Allocations.Count > 0
-			|| references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double);
 		var bound = references.BindingImports(TargetKey).Select(ImportLine).ToList();
-		string[] platform =
-		[
-			.. (typedData ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>())
-				.Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal),
-		];
+		var platform = Platform(references, bound);
 		string[] packages =
 		[
 			.. bound.Where(line => !IsPlatform(line))
@@ -59,6 +57,14 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			.. natives.Length > 0 ? [""] : Array.Empty<string>(),
 			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 			""]);
+	}
+
+	/// <summary>The imports of the platform's libraries: dart:typed_data when the tree writes a typed list, and those of the bindings.</summary>
+	private static string[] Platform(References references, List<string> bound)
+	{
+		var typedData = references.Allocations.Count > 0
+			|| references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double);
+		return [.. (typedData ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>()).Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal)];
 	}
 
 	/// <summary>The import of a binding, its library and what follows it, as Dart writes it: <c>dart:math as math</c> is <c>import 'dart:math' as math;</c>.</summary>
@@ -106,11 +112,34 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		return name.Append(".dart").ToString();
 	}
 
+	/// <summary>
+	/// A type's part names its unit's library. The file of a feature of C# is a library, which imports the platform's
+	/// libraries, those of the bindings it calls, and each other feature it uses from the file beside it.
+	/// </summary>
 	protected override void Header(Module module)
 	{
 		Line(Written);
-		Line("// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast");
-		Line($"part of '{(parts.Length == 0 ? "" : "../")}../{module.Unit}.dart';");
+		Line(Ignored);
+		if (!feature)
+		{
+			Line($"part of '{(parts.Length == 0 ? "" : "../")}../{module.Unit}.dart';");
+			return;
+		}
+
+		var references = References.Of([module]);
+		var bound = references.BindingImports(TargetKey).Select(ImportLine).ToList();
+		string[][] groups =
+		[
+			Platform(references, bound),
+			[.. bound.Where(line => !IsPlatform(line)).Distinct().Order(StringComparer.Ordinal)],
+			[.. Features(references).Where(used => used != module.Unit).Order(StringComparer.Ordinal).Select(used => $"import '{used}.dart';")],
+		];
+		foreach (var group in groups.Where(group => group.Length > 0))
+		{
+			Line();
+			foreach (var line in group)
+				Line(line);
+		}
 	}
 
 	protected override string TypeName(IrType type)

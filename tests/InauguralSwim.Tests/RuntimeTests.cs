@@ -37,7 +37,10 @@ public sealed class RuntimeTests
 		["java/Cube.java"] = "package swim.runtime;\n\npublic final class Cube {\n\tpublic static double cbrt(double value) {\n\t\treturn Math.cbrt(value);\n\t}\n}\n",
 	};
 
-	/// <summary>Each file of src/InauguralSwim/Runtime is the file of a feature of the manifest in one target, and each feature has one.</summary>
+	/// <summary>
+	/// Each file of src/InauguralSwim/Runtime is the file of a feature of the manifest in one target or a C# source of a
+	/// feature of C#, and each feature has one or the other.
+	/// </summary>
 	[VerifyTest]
 	public void EachFileOfTheRuntimeIsAFeaturesFileOfTheManifest()
 	{
@@ -45,13 +48,14 @@ public sealed class RuntimeTests
 			.Where(name => name.StartsWith("runtime/", StringComparison.Ordinal) && name != "runtime/features.json")
 			.Order(StringComparer.Ordinal);
 		var files = Feature.BuiltIn.Values
-			.SelectMany(feature => feature.Files.Keys.Select(target => "runtime/" + Target.ByName[target].FeatureFile(feature.Name)))
+			.SelectMany(feature => feature.Files.Keys.Select(target => "runtime/" + Target.ByName[target].FeatureFile(feature.Name))
+				.Concat(feature.Sources.Select(source => "runtime/" + Path.GetFileName(source.Path))))
 			.Order(StringComparer.Ordinal);
 
 		resources.Should().Equal(files);
-		Feature.BuiltIn.Keys.Should().Equal(["array_empty", "array_copy", "string_chars", "stack_arena"]);
+		Feature.BuiltIn.Keys.Should().Equal(["array_empty", "array_copy", "string_chars", "stack_arena", "math_clamp"]);
 		foreach (var feature in Feature.BuiltIn.Values)
-			feature.Files.Should().NotBeEmpty(feature.Name);
+			(feature.Files.Count > 0 != feature.IsCSharp).Should().BeTrue(feature.Name);
 	}
 
 	/// <summary>

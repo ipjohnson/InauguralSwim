@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 23;
+	public const int Count = 24;
 
 	public static int Run(int index) => index switch
 	{
@@ -35,6 +35,7 @@ internal static class TranspileProbe
 		19 => Bound(),
 		20 => Formats(),
 		21 => FrameworkBound(),
+		22 => Clamps(),
 		_ => Inheritance(),
 	};
 
@@ -543,6 +544,53 @@ internal static class TranspileProbe
 		}
 
 		return Mix(sum, Framework.Rounded(1e17 + 0.5, 2) == 1e17 + 0.5 ? 1 : 0);
+	}
+
+	/// <summary>
+	/// Math.Clamp of int and of double for each value and pair of bounds in order, which the feature math_clamp of C# writes
+	/// and Dart's own clamp writes of int. NaN, -0.0 and the infinities are kept as .NET keeps them.
+	/// </summary>
+	private static int Clamps()
+	{
+		int[] ints = [int.MinValue, -7, 0, 3, 9, int.MaxValue];
+		var sum = 0;
+		for (var i = 0; i < ints.Length; i++)
+		{
+			for (var j = 0; j < ints.Length; j++)
+			{
+				for (var k = j; k < ints.Length; k++)
+					sum = Mix(sum, Framework.ClampedBetween(ints[i], ints[j], ints[k]));
+			}
+		}
+
+		double[] doubles = [double.NegativeInfinity, -2.5, -0.0, 0.0, 0.5, 3.0, double.PositiveInfinity, double.NaN];
+		for (var i = 0; i < doubles.Length; i++)
+		{
+			for (var j = 0; j < doubles.Length; j++)
+			{
+				for (var k = 0; k < doubles.Length; k++)
+				{
+					if (!(doubles[j] > doubles[k]))
+						sum = Mix(sum, ClampCode(Framework.ClampedBetween(doubles[i], doubles[j], doubles[k])));
+				}
+			}
+		}
+
+		return sum;
+	}
+
+	/// <summary>A double as an int that tells NaN, -0.0, 0.0 and the infinities apart.</summary>
+	private static int ClampCode(double value)
+	{
+		if (double.IsNaN(value))
+			return 1;
+		if (value == 0.0)
+			return 1.0 / value < 0.0 ? 2 : 3;
+		if (value > 1e9)
+			return 4;
+		if (value < -1e9)
+			return 5;
+		return (int)(value * 1000.0) * 8 + 6;
 	}
 
 	/// <summary>

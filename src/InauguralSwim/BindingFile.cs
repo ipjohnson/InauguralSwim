@@ -160,7 +160,7 @@ public sealed record BindingFile(string Path, string Text, IReadOnlyDictionary<s
 
 		var listed = Feature.Read(value, (index, text) => Refuse(index is { } at ? lines[at] : line, text));
 		var taken = new HashSet<string>(StringComparer.Ordinal);
-		foreach (var (name, needs, index) in listed)
+		foreach (var (name, needs, _, index) in listed)
 		{
 			var place = new Place(Path, lines[index]);
 			if (Feature.BuiltIn.ContainsKey(name))
@@ -231,10 +231,13 @@ public sealed record BindingFile(string Path, string Text, IReadOnlyDictionary<s
 			}
 		}
 
+		// A binding of a member that names a feature and no template calls the member of the feature of C# that replaces it.
+		if (!isType && !values.ContainsKey(required) && values.TryGetValue("feature", out var calls))
+			return valid ? new TargetEntry(target.Name, null, null, values.GetValueOrDefault("import"), calls, new Place("", 0)) : null;
 		if (!values.TryGetValue(required, out var text))
 		{
 			if (valid)
-				refuse($"The binding of {id} for {target.Name} has no {required}.");
+				refuse($"The binding of {id} for {target.Name} has no {required}{(isType ? "" : ", or a feature of C# whose member it calls")}.");
 			return null;
 		}
 
@@ -293,6 +296,7 @@ internal sealed record BindingEntry(string Id, Place Place, IReadOnlyList<Target
 
 /// <summary>
 /// A target's binding of an entry: the <see cref="Template"/> of a member or the <see cref="Type"/> of a type, what a
-/// file that writes it imports, and the <see cref="Feature"/> of the runtime it needs, if any.
+/// file that writes it imports, and the <see cref="Feature"/> of the runtime it needs, if any. A member's binding with a
+/// feature and no template calls the member of that feature of C# with the member's name and parameters.
 /// </summary>
 internal sealed record TargetEntry(string Target, string? Template, string? Type, string? Import, string? Feature, Place Place);

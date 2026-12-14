@@ -20,6 +20,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>A string as a span of its UTF-16 units.</summary>
 	public const string StringChars = "string_chars";
 
+	/// <summary>A new string of a run of an array of chars.</summary>
+	public const string StringFromChars = "string_from_chars";
+
 	/// <summary>The arena that <c>stackalloc</c> lowers to.</summary>
 	public const string StackArena = "stack_arena";
 

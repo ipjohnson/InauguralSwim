@@ -76,6 +76,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.Char => "char",
 		Kind.Int => "int",
 		Kind.Double => "double",
+		Kind.String => "String",
 		_ => "boolean",
 	};
 
@@ -320,6 +321,31 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		return binary.Op == BinaryOp.Equal ? equals : "!" + equals;
 	}
 
+	protected override bool ConcatIsTerm => false;
+
+	/// <summary>A <c>??</c> that <see cref="CoalesceAsConditional"/> leaves, whose right has no side effect and is not null.</summary>
+	protected override string CoalesceText(Coalesce coalesce) =>
+		$"java.util.Objects.requireNonNullElse({Expression(coalesce.Left)}, {Expression(coalesce.Right)})";
+
+	/// <summary>
+	/// Strings joined with +, which starts from a string, so a char is appended as its unit and not added as a number. A
+	/// bool is .NET's text, and a string that is null is empty.
+	/// </summary>
+	protected override string ConcatText(Concat concat)
+	{
+		var pieces = Pieces(concat);
+		var texts = pieces.Select(piece => piece.Text is { } constant ? Quote(constant) : piece.Value!.Type switch
+		{
+			{ Kind: Kind.Bool } => $"({Operand(piece.Value)} ? \"True\" : \"False\")",
+			{ Kind: Kind.String, Nullable: true } => $"java.util.Objects.toString({Expression(piece.Value)}, \"\")",
+			_ => Operand(piece.Value),
+		}).ToList();
+		var startsWithText = pieces is [{ Text: not null }, ..] or [{ Value.Type.Kind: Kind.String or Kind.Bool }, ..];
+		if (!startsWithText)
+			texts.Insert(0, "\"\"");
+		return string.Join(" + ", texts);
+	}
+
 	protected override string LengthText(Length length) =>
 		Operand(length.Operand) + (length.Operand.Type.Kind == Kind.String ? ".length()" : ".length");
 
@@ -350,6 +376,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 				$"java.util.Arrays.fill({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
+			IntrinsicKind.StringOf => $"new String({arguments})",
 			IntrinsicKind.EmptyArray => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",

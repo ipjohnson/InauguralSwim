@@ -82,8 +82,9 @@ a getter writes each call as the target's own expression, with its import, and t
 [escape-hatches.md](escape-hatches.md) gives each hatch and the rule `binding`.
 
 `src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
-of an array, the copy of a string's UTF-16 units, and the arena that `stackalloc` lowers to, which are written by hand,
-and `Math.Clamp`, which is C# of the subset that each target transpiles. Each target writes the
+of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to and
+TypeScript's `StringBuilder`, which are written by hand, and `Math.Clamp`, `Trim`, `Split`, `string.Join`, `int.Parse`
+and `int.TryParse`, which are C# of the subset that each target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
 features and where each target writes them.
@@ -232,6 +233,102 @@ A parser makes it once for its source.
   writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
   written, because nothing reads it.
 
+## Strings
+
+A string is a string in every target, of UTF-16 units, so an index and a length are .NET's. Its members are bindings of
+the built-in binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates. A member marked C#
+is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Every comparison and search is ordinal.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `a + b`, `$"{a}:{b}"`, `s += x` | a template literal: `` `${a}:${b}` `` | an interpolated string: `"${a}:${b}"` | `a + ":" + b` |
+| a char in a string | `${String.fromCharCode(c)}` | `${String.fromCharCode(c)}` | `c` |
+| a bool in a string | `${b ? "True" : "False"}` | the same | `(b ? "True" : "False")` |
+| a string that may be null in a string | `${s ?? ""}` | the same | `java.util.Objects.toString(s, "")` |
+| `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
+| `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
+| `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
+| `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
+| `s.IndexOf(c)`, `s.IndexOf(c, i)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
+| `s.IndexOf(t, StringComparison.Ordinal)`, `s.IndexOf(t, i, StringComparison.Ordinal)` | `s.indexOf(t, i)` | the same | the same |
+| `s.StartsWith(t, StringComparison.Ordinal)`, `s.EndsWith(...)` | `s.startsWith(t)`, `s.endsWith(t)` | the same | the same |
+| `s.StartsWith(c)`, `s.EndsWith(c)` | `s.startsWith(String.fromCharCode(c))` | the same | `s.startsWith(String.valueOf(c))` |
+| `s.Contains(t)`, `s.Contains(t, StringComparison.Ordinal)`, `s.Contains(c)` | `s.includes(t)` | `s.contains(t)` | `s.contains(t)`, `s.indexOf(c) >= 0` |
+| `s.Trim()` | `StringTrim` of the feature `string_trim`, C# | the same | the same |
+| `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
+| `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
+| `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
+| `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
+| `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
+| `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
+| `string[]`, `new string[n]` | `(string \| null)[]`, `new Array<string \| null>(n).fill(null)` | `List<String?>`, `List<String?>.filled(n, null)` | `String[]`, `new String[n]` |
+| `switch (s)`, `s switch { "a" => ... }` | an `if` chain of `===` | an `if` chain of `==` | an `if` chain of `java.util.Objects.equals` |
+| `a?.b` | `a === null ? null : a!.b` | `a == null ? null : a!.b` | `(a == null) ? null : a.b` |
+| `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](#nullable-values) gives it |
+
+- **A part of a string is a string, a char, an int or a bool**, of `+`, `+=` and an interpolation. A char is its UTF-16
+  unit, a bool is `True` or `False` as .NET writes it, and a string that is null is empty. `1 + 2 + s` adds before it
+  joins, as C# does. A hole of an interpolation has no alignment and no format. An enum's text is the name of its value,
+  which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
+  `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
+  strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
+- **A double's text is refused with the rule `format`**: `double.ToString()` in any form, a double in a string and a
+  double appended. .NET, V8, Dart and the JVM each write the shortest text that reads back as the double in a form of
+  their own, such as `1E+21`, `1e+21` and `1.0E21`, and Dart writes `1.0` where .NET writes `1`. Write the formatter in
+  the subset, from the digits of ints, or bind one with [Bind](escape-hatches.md#bind) or a binding file, as the native
+  `FixedText` of the tests' samples is.
+- **An int's text is its invariant text**: `-` and the digits 0 to 9. .NET writes the current culture's negative sign
+  for `ToString()` and in a string, which is `-` in the invariant culture and in most cultures.
+- **`int.Parse` and `int.TryParse` are .NET's with `NumberStyles.Integer` and the invariant culture**: white space of
+  .NET's at either end, one sign, the digits 0 to 9, and trailing `'\0'`. Every target's own parse differs: Java's
+  takes other digits, Dart's takes `0x`, white space of its own and 64 bits, and TypeScript's stops at the first char that
+  is not a digit. `int.Parse` throws the target's error of `throw` where .NET throws, which no target can catch, so the
+  probe does not reach it.
+- **A culture other than the invariant one and a comparison other than the ordinal one are refused with the rule
+  `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, and where
+  it takes an `IFormatProvider`, `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
+  current culture, as `StartsWith(string)` and `IndexOf(string)` do, is refused with a text that names the ordinal one.
+  `ToUpper`, `ToLower`, `CompareTo` and `string.Compare` have no binding and are refused with the rule `call`.
+- **`Split` splits on one char with `StringSplitOptions.None`**, and keeps every empty part, as .NET does. Another
+  option is refused with the rule `call`. Java's own split takes a regular expression and drops the empty parts at the
+  end, so Java writes the feature `string_split`.
+- **`Trim` takes .NET's white space**, the chars of Unicode's White_Space, which no target's own trim takes: TypeScript's
+  and Dart's take U+FEFF, TypeScript's leaves U+0085, and Java's takes each char up to U+0020. So every target writes the
+  feature `string_trim`.
+- **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
+  joins do not all do, so every target writes the feature `string_join`. Its array is passed whole. Elements given one by
+  one are refused with the rule `call`.
+- **A template that writes a value twice reads it into a local first**, as [escape-hatches.md](escape-hatches.md) gives:
+  `s.Substring(i, n)` writes `i` twice, so an `i` that is not a name is a local of its own, and in a loop's condition
+  it is refused with the rule `binding`.
+- **The output does not check an index or a length**, where .NET throws: `Substring` past the end and `IndexOf` from
+  past the end. TypeScript clamps them, Dart and Java throw. .NET's tests hold them.
+- **An array of strings holds null until it is written**, as an array of objects does, and a read is asserted with `!`
+  where C# knows it is not null. `Split` gives Dart a `List<String>`, which a `List<String?>` holds. `foreach` over an
+  array that is not a name, as `text.Split(',')`, reads it into a local once.
+- **`StringBuilder` is the target's own**, `StringBuffer` and `StringBuilder`, and in TypeScript the class of the
+  feature `string_builder` over a string, which appends with `+=`. `Append` of null appends nothing. An `Append` gives the
+  builder, so calls chain: Dart writes a cascade. `Length` is read and not assigned, and an assignment to it is refused
+  with the rule `binding`.
+- **`new string` of chars copies the run once**, as .NET does. TypeScript reads it 4096 units at a time with
+  `String.fromCharCode`, and a lone surrogate stays as it is in every target.
+- **A switch over a string compares ordinally**, and a case may be `null`.
+- **`a?.b` is `a == null ? null : a.b`** in every target, so `a` is written twice and has no side effect, and the
+  transpiler refuses one that may with the rule `expression`. `?.` reads a field, a property, a method's value or the
+  `Length` of a string or an array. A `?.` that gives a struct, as `text?.Length`, is the left of `??`, and then the two
+  are one conditional, `text == null ? 0 : text.length`. So is a `?.` whose member C# knows is not null, as
+  `text?.Trim() ?? ""`. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
+  a.M();`. `a?[i]` is refused.
+- **`a ?? b` of a string or an object is written as [Nullable values](#nullable-values) gives `??`.** `??=` is
+  refused.
+- **Dart's analyzer is told to ignore** `unnecessary_null_comparison`, `dead_null_aware_expression` and
+  `invalid_null_aware_operator` in every file, because a test or a `??` that C# writes of a value it knows is not null is
+  dead code in Dart.
+
+`tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every row above,
+and the probe's lines 23 and 24 give .NET's results in every target.
+
 ## Types, members and statements
 
 | C# | TypeScript | Dart | Java |
@@ -343,7 +440,7 @@ A parser makes it once for its source.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
   both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
   null, so the output types it so only when a value that may be null is assigned to it. Java's references may all be
-  null. `??` is written as [Nullable values](#nullable-values) gives it, and `?.` is not emitted yet.
+  null. [Strings](#strings) gives `?.`, and `??` is written as [Nullable values](#nullable-values) gives it.
 - **An array of objects holds null in every target until it is written**, as .NET's does. Its elements are typed as
   ones that may be null, so a read of `Foo[]` is asserted with `!`.
 - **An array with elements is made in any expression**, of `int`, `double`, `char`, `bool` or a class of the sources.
@@ -358,7 +455,7 @@ A parser makes it once for its source.
   parameter of the method around it is refused. Each target makes a new function each time a lambda runs, as .NET
   does for one that captures `this`. .NET caches a lambda that captures nothing and the targets do not, so code that
   makes one often holds it in a field.
-- **A switch is over an `int`, a `char` or an enum.** A case is a constant, constants joined by `or`, or `default`,
+- **A switch is over an `int`, a `char`, an enum or a string.** A case is a constant, constants joined by `or`, or `default`,
   without `when`. The value is read once, into a local unless it is a name. The `break` that ends a section is dropped,
   and another `break` out of the switch is refused. A local of a section is used in that section only, because the
   output scopes it there. An `if` chain costs a comparison per case before the one that matches, where .NET may jump.
@@ -366,7 +463,7 @@ A parser makes it once for its source.
   side effect, because each arm's test reads it again.
 - **The statements are** locals, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach` over a span or an
   array, `switch`, `return`, `break`, `continue`, `throw`, blocks and `unchecked` blocks.
-- **Arrays are `int[]`, `double[]`, `char[]` and `bool[]`, and arrays of the sources' classes**, of one dimension,
+- **Arrays are `int[]`, `double[]`, `char[]`, `bool[]` and `string[]`, and arrays of the sources' classes**, of one dimension,
   made with `new T[n]` or with their elements.
 
 ## Interfaces and inheritance
@@ -519,19 +616,21 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   other branch to meet a primitive. **The cost** is an allocation for each value that Java does not cache: an int
   outside -128 to 127, and every double. TypeScript allocates nothing, and Dart's VM may box a double that may be null.
   That was not measured.
-- **`??` reads its left once in TypeScript and Dart.** Java has no `??`, so `CoalesceAsConditional` writes a conditional
-  that reads the left twice. A left that is not a local, a parameter or a field, such as a call, is refused with the
-  rule `coalesce` when `java` is a target. `??` of a reference is written the same way. `??=` and `?.` are not emitted
-  yet.
+- **`??` evaluates its right only when its left is null**, of a nullable value and of a reference alike. TypeScript
+  and Dart write `??`, which reads the left once. Java has no `??`, so `CoalesceAsConditional` writes a conditional that
+  reads the left twice, `(x != null) ? x : y`, where `x` is a local, a parameter, `this`, a constant, a field, a property,
+  a length or an element of those, or a `?.` of those. Another left is written once, as
+  `java.util.Objects.requireNonNullElse(x, y)`, which evaluates `y` first, so `y` is such a value and is not null, as in
+  `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
+  is one conditional with it, as [Strings](#strings) gives. `??=` is refused.
 
 ## Allowed by the rule and not emitted yet
 
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
 
 - Pattern matching beyond the constants of a switch, `is null`, `is not null` and the type patterns of
-  [Interfaces and inheritance](#interfaces-and-inheritance), and a switch over a string.
-- String operators other than `==` and `!=`, interpolation and the formatting of numbers.
-- `?.` and `??=`.
+  [Interfaces and inheritance](#interfaces-and-inheritance).
+- `??=` and `a?[i]`.
 - `List<T>` and `Dictionary<TKey, TValue>`, and generics.
 - A lambda that captures a local or a parameter, which Java takes only when it does not change.
 - An out value of a string, a struct or an array.
@@ -546,6 +645,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
   `member`.
 - Reflection, `dynamic` and regex.
+- The text of a double, with the rule `format`, and a culture other than the invariant one or a comparison other than the
+  ordinal one, with the rule `culture`, as [Strings](#strings) gives.
 - A `Math` function outside the seven and `Clamp`. A binding file may bind one to each target's own, and a member with a binding
   may call one on .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq

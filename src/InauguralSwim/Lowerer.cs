@@ -28,7 +28,7 @@ internal sealed partial class Lowerer(
 		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async",
 
 		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
-		"chars", "stack", "math", "arrayCopy",
+		"chars", "stack", "math", "arrayCopy", "stringFromChars",
 	];
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
@@ -282,7 +282,7 @@ internal sealed partial class Lowerer(
 			return new IrType(Kind.String, Nullable: nullable);
 		if (primitive != Kind.Object)
 			return new IrType(primitive);
-		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool)
+		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String)
 			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
 		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } element } && IsSource(element))
 			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
@@ -304,7 +304,7 @@ internal sealed partial class Lowerer(
 		Primitive(type) != Kind.Object
 		|| NullableValue(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
-			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool
+			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String
 				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } element && IsSource(element))))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| bindings.TypeOf(type) is not null;
@@ -891,6 +891,9 @@ internal sealed partial class Lowerer(
 				when IsSpan(_model.GetTypeInfo(assignment.Left).Type):
 				AssignSpan(SpanOf(assignment.Left), assignment.Right, into);
 				break;
+			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
+				into.Add(LowerConditionalEffect(access));
+				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTuple(_model.GetTypeInfo(assignment.Left).Type):
 				Deconstruct(assignment, into);
@@ -1240,13 +1243,27 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		// The collection is read once, as C# reads it, so a body that assigns the span does not move the loop.
-		var span = SpanOf(loop.Expression);
-		var array = new Name(Fresh("a"), span.Array.Type);
+		// The collection is read once, as C# reads it, so a body that assigns the span does not move the loop. An array that
+		// is not a name, as a call's, is read into the loop's local first, so its length reads the local.
+		Name array;
+		Triple span;
+		if (type is IArrayTypeSymbol && !IsPure(loop.Expression))
+		{
+			var made = LowerValue(loop.Expression);
+			array = new Name(Fresh("a"), made.Type with { Nullable = false });
+			into.Add(new Declare(array.Identifier, array.Type, made));
+			span = new Triple(array, Zero, new Length(array));
+		}
+		else
+		{
+			span = SpanOf(loop.Expression);
+			array = new Name(Fresh("a"), span.Array.Type);
+			into.Add(new Declare(array.Identifier, array.Type, span.Array));
+		}
+
 		var offset = new Name(Fresh("o"), IrType.Int);
 		var count = new Name(Fresh("n"), IrType.Int);
 		var index = new Name(Fresh("i"), IrType.Int);
-		into.Add(new Declare(array.Identifier, array.Type, span.Array));
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
 		var elementType = span.Array.Type.ElementType();
@@ -1291,7 +1308,7 @@ internal sealed partial class Lowerer(
 			};
 			var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AnonymousFunctionExpressionSyntax) ?? declaration;
 			nullable = nullable || member.DescendantNodes().OfType<AssignmentExpressionSyntax>()
-				.Any(assignment => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(assignment.Left).Symbol, local) && MaybeNull(assignment.Right));
+				.Any(assignment => assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(assignment.Left).Symbol, local) && MaybeNull(assignment.Right));
 			_nullableLocals[local] = nullable;
 		}
 
@@ -1302,7 +1319,7 @@ internal sealed partial class Lowerer(
 
 	// Switch
 
-	private static bool IsSwitchable(ITypeSymbol? type) => Primitive(type) is Kind.Int or Kind.Char;
+	private static bool IsSwitchable(ITypeSymbol? type) => Primitive(type) is Kind.Int or Kind.Char or Kind.String;
 
 	/// <summary>
 	/// A switch statement as an if chain. The value is read once, and each section's test runs before any body, so a
@@ -1312,7 +1329,7 @@ internal sealed partial class Lowerer(
 	{
 		if (!IsSwitchable(_model.GetTypeInfo(statement.Expression).Type))
 		{
-			Report(statement.Expression, "switch", "A switch tests an int, a char or an enum.");
+			Report(statement.Expression, "switch", "A switch tests an int, a char, an enum or a string.");
 			return;
 		}
 
@@ -1403,7 +1420,7 @@ internal sealed partial class Lowerer(
 		var type = TypeOf(switching);
 		if (!IsSwitchable(_model.GetTypeInfo(switching.GoverningExpression).Type))
 		{
-			Report(switching.GoverningExpression, "switch", "A switch tests an int, a char or an enum.");
+			Report(switching.GoverningExpression, "switch", "A switch tests an int, a char, an enum or a string.");
 			return Zero;
 		}
 

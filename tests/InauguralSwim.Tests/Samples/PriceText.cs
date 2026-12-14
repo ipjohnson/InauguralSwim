@@ -10,7 +10,7 @@ internal static class PriceText
 	[TargetName("textOf", Target = "dart")]
 	public static string ToString(int cents) => new FixedText(2).Format(cents / 100.0);
 
-	/// <summary>The price as a log line, with string interpolation, which the subset refuses.</summary>
+	/// <summary>The price as a log line, which is for .NET only.</summary>
 	[DotNetOnly]
 	public static string LogLine(int cents) => $"{cents} cents are {ToString(cents)}";
 }

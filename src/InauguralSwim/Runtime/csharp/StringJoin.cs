@@ -1,0 +1,36 @@
+using System.Text;
+
+namespace InauguralSwim.Features;
+
+/// <summary>
+/// <c>string.Join</c> of an array as .NET has it: a separator or an element that is null is empty. TypeScript's join writes
+/// a separator that is null as <c>null</c>, and Dart's and Java's write an element that is null so.
+/// </summary>
+internal static class StringJoin
+{
+	public static string Join(string? separator, string?[] value)
+	{
+		var text = new StringBuilder();
+		for (var i = 0; i < value.Length; i++)
+		{
+			if (i > 0)
+				text.Append(separator);
+			text.Append(value[i]);
+		}
+
+		return text.ToString();
+	}
+
+	public static string Join(char separator, string?[] value)
+	{
+		var text = new StringBuilder();
+		for (var i = 0; i < value.Length; i++)
+		{
+			if (i > 0)
+				text.Append(separator);
+			text.Append(value[i]);
+		}
+
+		return text.ToString();
+	}
+}

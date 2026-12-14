@@ -136,21 +136,28 @@ public sealed partial class TranspileTests
 		result.Files["java"][$"{java}/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
 		result.Files["java"][$"{java}/runtime/MathRound.java"].Should().Contain("package example.swim.runtime;");
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathRound;");
-		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal([$"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java"]);
+		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal(
+			[$"{java}/runtime/IntParse.java", $"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java"]);
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
-			["src/runtime/array_copy.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts", "src/runtime/stack_arena.ts", "src/runtime/string_chars.ts"]);
+			[
+				"src/runtime/array_copy.ts", "src/runtime/int_parse.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts", "src/runtime/stack_arena.ts",
+				"src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts", "src/runtime/string_trim.ts",
+			]);
 		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/math_round.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/math_round.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
-			["lib/src/runtime/math_clamp.dart", "lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart", "lib/src/runtime/string_chars.dart"]);
+			[
+				"lib/src/runtime/int_parse.dart", "lib/src/runtime/math_clamp.dart", "lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart",
+				"lib/src/runtime/string_chars.dart", "lib/src/runtime/string_join.dart", "lib/src/runtime/string_trim.dart",
+			]);
 		result.Files["dart"]["lib/src/samples/framework.dart"].Should().Contain("return value.clamp(-3, 7);");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("dependencies:\n  meta: '^1.15.0'\n");
@@ -361,7 +368,27 @@ public sealed partial class TranspileTests
 			}
 			""", "member", 3),
 		("private static int _calls;", "static-state", 3),
-		("public static string Join(string left, string right) => left + right;", "expression", 3),
+		("public static string Show(double value) => \"x\" + value;", "format", 3),
+		("public static string Show(double value) => value.ToString();", "format", 3),
+		("public static string Show(double value) => $\"{value}\";", "format", 3),
+		("public static string Show(int value) => $\"{value:D2}\";", "format", 3),
+		("public static string Show(int value) => $\"{value,5}\";", "format", 3),
+		("public static string Show(object value) => \"x\" + value;", "expression", 3),
+		("public static bool Starts(string text) => text.StartsWith(\"a\");", "culture", 3),
+		("public static int Find(string text) => text.IndexOf(\"a\");", "culture", 3),
+		("public static bool Starts(string text) => text.StartsWith(\"a\", StringComparison.OrdinalIgnoreCase);", "culture", 3),
+		("public static int Read(string text) => int.Parse(text, System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
+		("public static string Upper(string text) => text.ToUpper();", "call", 3),
+		("public static string[] Parts(string text) => text.Split(',', StringSplitOptions.RemoveEmptyEntries);", "call", 3),
+		("public static string Joined(string a, string b) => string.Join(\",\", a, b);", "call", 3),
+		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
+		("""
+			public static void Size(string? text)
+			{
+				var size = text?.Length;
+			}
+			""", "expression", 5),
+		("public static int Size(string?[] texts, int at) => texts[at++]?.Length ?? 0;", "expression", 3),
 		("public static int Next(int value) => unchecked(value++);", "expression", 3),
 		("""
 			public static int Pick(int value)
@@ -376,7 +403,7 @@ public sealed partial class TranspileTests
 			}
 			""", "statement", 5),
 		("""
-			public static int Pick(string value)
+			public static int Pick(double value)
 			{
 				switch (value)
 				{
@@ -421,7 +448,7 @@ public sealed partial class TranspileTests
 		("public static int[] Copy(int[] values) => [.. values];", "expression", 3),
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
 		("public static bool Big(int value) => value is > 3;", "expression", 3),
-		("public static int Count(int[]? values) => values?.Length ?? 0;", "expression", 3),
+		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
 		("public static bool Infinite(double value) => double.IsInfinity(value);", "call", 3),
 		("public static int Broken() => missing;", "csharp", 3),
 		("""
@@ -597,6 +624,17 @@ public sealed partial class TranspileTests
 				One,
 			}
 			""", "type", 1),
+		("""
+			internal enum Side
+			{
+				North,
+			}
+
+			internal static class Sample
+			{
+				public static string Show(Side side) => $"{side}";
+			}
+			""", "expression", 8),
 		("""
 			internal sealed class Other
 			{
@@ -950,8 +988,13 @@ public sealed partial class TranspileTests
 		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int InitOfInt { get; set; }\n}\n",
 		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
 	[Row(
-		"internal sealed class Box\n{\n\tprivate int? _value;\n\n\tpublic int? Next() => _value;\n\n\tpublic int Read() => Next() ?? 0;\n}\n",
-		"java", 7, "coalesce", "The left of ?? is written twice in Java, which has no ??, so it is a local, a parameter or a field.")]
+		"internal static class Box\n{\n\tpublic static string? Make(string? text) => text;\n\n\tpublic static string? Pick(string? text, string? other) => Make(text) ?? other;\n}\n",
+		"java", 5, "coalesce",
+		"Java has no ??, so the output writes its left twice or evaluates its right first. The left or the right is a local, a parameter, a field or a constant, and such a right is not null.")]
+	[Row(
+		"internal sealed class Box\n{\n\tprivate int? _value;\n\n\tpublic int? Next() => _value;\n\n\tpublic int? Read() => Next() ?? _value;\n}\n",
+		"java", 7, "coalesce",
+		"Java has no ??, so the output writes its left twice or evaluates its right first. The left or the right is a local, a parameter, a field or a constant, and such a right is not null.")]
 	public void AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
 	{
 		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };

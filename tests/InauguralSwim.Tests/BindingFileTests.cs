@@ -222,11 +222,6 @@ public sealed class BindingFileTests
 			""", 3, "The import 'dart:math' of a binding for dart is a library"),
 		("""
 			{
-			  "P:System.Text.StringBuilder.Length": {}
-			}
-			""", 2, "The property P:System.Text.StringBuilder.Length has a binding, so it has a getter and no setter."),
-		("""
-			{
 			  "M:System.Exception.ToString": {}
 			}
 			""", 2, "M:System.Exception.ToString has a binding, so it is not virtual, abstract or override."),

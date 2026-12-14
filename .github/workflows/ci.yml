@@ -57,3 +57,43 @@ jobs:
 
       - name: Check formatting
         run: dotnet format InauguralSwim.slnx --verify-no-changes
+
+  # Transpiles SplashTheMusical's four units at the commit of tests/stm/commit.txt and runs the probe on every target
+  # against .NET. tests/stm/run.sh is the whole run.
+  stm:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # tests/stm/run.sh fails, instead of skipping, a target whose tool does not run.
+      INAUGURALSWIM_REQUIRE_TARGETS: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Transpile SplashTheMusical and run its probe
+        run: tests/stm/run.sh
+
+      # SplashTheMusical's folder Rrk is under EPL-2.0 OR GPL-3.0-or-later, so no file of it may land outside .artifacts.
+      - name: Check that the run left the repository clean
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"

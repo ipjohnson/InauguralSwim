@@ -65,4 +65,10 @@ output in each language.
 - [docs/adding-a-target.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/adding-a-target.md): what a new
   target language supplies.
 
+## Testing
+
+[SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical) is the test target, and CI transpiles its units at a
+pinned commit and runs them on every target against .NET. `tests/stm/run.sh` does the same run on a laptop, and
+`tests/stm/run.sh <commit or branch>` runs another commit than the pin.
+
 The library is MIT licensed.

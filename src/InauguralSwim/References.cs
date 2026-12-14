@@ -22,8 +22,9 @@ internal sealed class References : Rewriter
 
 	/// <summary>
 	/// The types of the sources the files write by name, in a declared type, a created object or array, the class of a
-	/// static member, a base class, an interface, a type test or a cast. A type an expression only has, such as the
-	/// object a call is made on, is not written.
+	/// static member, a base class, an interface, a type test, a cast, a type argument or a constraint. A type an
+	/// expression only has, such as the object a call is made on, is not written. A generic type is here once, without its
+	/// arguments.
 	/// </summary>
 	public IEnumerable<TypeReference> Types => _types.OrderBy(type => type.Unit, StringComparer.Ordinal).ThenBy(type => type.Name, StringComparer.Ordinal);
 
@@ -84,8 +85,10 @@ internal sealed class References : Rewriter
 	public override ClassDecl Rewrite(ClassDecl declaration)
 	{
 		if (declaration.Base is { } extended)
-			_types.Add(extended);
-		_types.UnionWith(declaration.Interfaces);
+			Name(extended);
+		foreach (var implemented in declaration.Interfaces)
+			Name(implemented);
+		Write(declaration.TypeParameters);
 		return base.Rewrite(declaration);
 	}
 
@@ -93,6 +96,7 @@ internal sealed class References : Rewriter
 	{
 		Write(declaration.Parameters);
 		Write(declaration.ReturnType);
+		Write(declaration.TypeParameters);
 		return base.Rewrite(declaration);
 	}
 
@@ -112,6 +116,7 @@ internal sealed class References : Rewriter
 	{
 		Write(declaration.Parameters);
 		Write(declaration.ReturnType);
+		Write(declaration.TypeParameters);
 		return base.Rewrite(declaration);
 	}
 
@@ -136,6 +141,8 @@ internal sealed class References : Rewriter
 	public override Expr Rewrite(Call node)
 	{
 		Member(node.Target, node.Owner);
+		foreach (var argument in node.TypeArguments)
+			Write(argument);
 		return base.Rewrite(node);
 	}
 
@@ -160,13 +167,13 @@ internal sealed class References : Rewriter
 
 	public override Expr Rewrite(TypeTest node)
 	{
-		_types.Add(node.Tested);
+		Name(node.Tested);
 		return base.Rewrite(node);
 	}
 
 	public override Expr Rewrite(TypeAs node)
 	{
-		_types.Add(node.Tested);
+		Name(node.Tested);
 		return base.Rewrite(node);
 	}
 
@@ -178,7 +185,7 @@ internal sealed class References : Rewriter
 
 	public override Expr Rewrite(New node)
 	{
-		_types.Add(node.Owner);
+		Name(node.Owner);
 		return base.Rewrite(node);
 	}
 
@@ -206,9 +213,23 @@ internal sealed class References : Rewriter
 		if (target is not null)
 			return;
 		if (owner.Feature is null)
-			_types.Add(owner);
+			Name(owner);
 		else
 			_featureTypes.Add(owner);
+	}
+
+	/// <summary>A type of the sources written by name, without its arguments, and the types its arguments write.</summary>
+	private void Name(TypeReference reference)
+	{
+		_types.Add(reference.Erased());
+		foreach (var argument in reference.Arguments)
+			Write(argument);
+	}
+
+	private void Write(IReadOnlyList<TypeParameter> parameters)
+	{
+		foreach (var constraint in parameters.Select(parameter => parameter.Constraint).OfType<IrType>())
+			Write(constraint);
 	}
 
 	private void Write(IReadOnlyList<Parameter> parameters)
@@ -217,6 +238,10 @@ internal sealed class References : Rewriter
 			Write(parameter.Type);
 	}
 
+	/// <summary>
+	/// A type the files write. A type parameter names no type, and a delegate of .NET names only the types of its
+	/// arguments.
+	/// </summary>
 	private void Write(IrType type)
 	{
 		_written.Add(type);
@@ -229,9 +254,20 @@ internal sealed class References : Rewriter
 			return;
 		}
 
-		if (type.Reference is { Bound: null } reference)
-			_types.Add(reference);
-		else if (type.Reference is { } bound)
-			_boundTypes.Add(bound);
+		if (type.Reference is not { } reference)
+			return;
+		if (type.Kind is Kind.Parameter or Kind.Function)
+		{
+			foreach (var argument in reference.Arguments)
+				Write(argument);
+		}
+		else if (reference.Bound is null)
+		{
+			Name(reference);
+		}
+		else
+		{
+			_boundTypes.Add(reference);
+		}
 	}
 }

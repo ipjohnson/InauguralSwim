@@ -20,13 +20,18 @@ internal abstract class Rewriter
 	{
 		Base = declaration.Base is null ? null : Rewrite(declaration.Base),
 		Interfaces = [.. declaration.Interfaces.Select(Rewrite)],
+		TypeParameters = TypeParameters(declaration.TypeParameters),
 		Fields = [.. declaration.Fields.Select(Rewrite)],
 		Constructors = [.. declaration.Constructors.Select(Rewrite)],
 		Methods = [.. declaration.Methods.Select(Rewrite)],
 	};
 
-	public virtual DelegateDecl Rewrite(DelegateDecl declaration) =>
-		declaration with { Parameters = Parameters(declaration.Parameters), ReturnType = Rewrite(declaration.ReturnType) };
+	public virtual DelegateDecl Rewrite(DelegateDecl declaration) => declaration with
+	{
+		Parameters = Parameters(declaration.Parameters),
+		ReturnType = Rewrite(declaration.ReturnType),
+		TypeParameters = TypeParameters(declaration.TypeParameters),
+	};
 
 	public virtual FieldDecl Rewrite(FieldDecl declaration) => declaration with { Type = Rewrite(declaration.Type), Initializer = Optional(declaration.Initializer) };
 
@@ -38,6 +43,7 @@ internal abstract class Rewriter
 		Parameters = Parameters(declaration.Parameters),
 		ReturnType = Rewrite(declaration.ReturnType),
 		Body = Statements(declaration.Body),
+		TypeParameters = TypeParameters(declaration.TypeParameters),
 	};
 
 	// Types
@@ -49,7 +55,8 @@ internal abstract class Rewriter
 		return type.Elements is { } elements ? type with { Elements = [.. elements.Select(Rewrite)] } : type;
 	}
 
-	public virtual TypeReference Rewrite(TypeReference reference) => reference;
+	public virtual TypeReference Rewrite(TypeReference reference) =>
+		reference.Arguments.Count == 0 ? reference : reference with { Arguments = [.. reference.Arguments.Select(Rewrite)] };
 
 	// Statements
 
@@ -138,6 +145,7 @@ internal abstract class Rewriter
 		Conditional node => Rewrite(node),
 		Concat node => Rewrite(node),
 		Call node => Rewrite(node),
+		Unbox node => Rewrite(node),
 		BoundCall node => Rewrite(node),
 		Invoke node => Rewrite(node),
 		MethodReference node => Rewrite(node),
@@ -192,7 +200,15 @@ internal abstract class Rewriter
 
 	public virtual Expr Rewrite(Concat node) => node with { Parts = Expressions(node.Parts) };
 
-	public virtual Expr Rewrite(Call node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
+	public virtual Expr Rewrite(Call node) => node with
+	{
+		Target = Optional(node.Target),
+		Owner = Rewrite(node.Owner),
+		Arguments = Expressions(node.Arguments),
+		TypeArguments = [.. node.TypeArguments.Select(Rewrite)],
+	};
+
+	public virtual Expr Rewrite(Unbox node) => node with { Operand = Expression(node.Operand) };
 
 	public virtual Expr Rewrite(BoundCall node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
 
@@ -218,6 +234,9 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(Convert node) => node with { Operand = Expression(node.Operand) };
 
 	public virtual Expr Rewrite(Intrinsic node) => node with { Arguments = Expressions(node.Arguments) };
+
+	private List<TypeParameter> TypeParameters(IEnumerable<TypeParameter> parameters) =>
+		[.. parameters.Select(parameter => parameter.Constraint is { } constraint ? parameter with { Constraint = Rewrite(constraint) } : parameter)];
 
 	public virtual Expr Rewrite(TupleNew node) => node with { Elements = Expressions(node.Elements) };
 

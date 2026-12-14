@@ -152,10 +152,19 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.String => "String",
 			Kind.Array => type.Element == Kind.Object ? $"List<{type.Reference!.Name}?>" : ArrayName(type.Element),
 			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
-			Kind.Object or Kind.Delegate => ReferenceName(type.Reference!),
+			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
+			Kind.Parameter => type.Reference!.Name,
+			Kind.Function => FunctionName(type.Reference!),
 			_ => "int",
 		};
 		return type.Nullable ? name + "?" : name;
+	}
+
+	/// <summary>A delegate of .NET as a function type.</summary>
+	private string FunctionName(TypeReference function)
+	{
+		var (parameters, returned) = FunctionSignature(function);
+		return $"{TypeName(returned)} Function({string.Join(", ", parameters.Select(TypeName))})";
 	}
 
 	private static string ArrayName(Kind element) => element switch
@@ -168,7 +177,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	};
 
 	protected override void Delegate(DelegateDecl declaration) =>
-		Line($"typedef {declaration.Identifier} = {TypeName(declaration.ReturnType)} Function({Parameters(declaration.Parameters)});");
+		Line($"typedef {declaration.Identifier}{TypeParameters(declaration.TypeParameters)} = {TypeName(declaration.ReturnType)} Function({Parameters(declaration.Parameters)});");
 
 	protected override void Class(ClassDecl declaration)
 	{
@@ -179,9 +188,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			ClassKind.Interface => "abstract interface",
 			_ => "final",
 		};
-		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : "";
-		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
-		Open($"{modifier} class {declaration.Identifier}{extends}{implements}");
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : "";
+		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceText)) : "";
+		Open($"{modifier} class {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}{implements}");
 		foreach (var field in declaration.Fields)
 		{
 			var type = TypeName(field.Type);
@@ -227,7 +236,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 				? $"{TypeName(method.ReturnType)} get {method.Identifier}"
 				: method.IsSetter
 					? $"set {method.Identifier}({Parameters(method.Parameters)})"
-					: $"{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)})";
+					: $"{TypeName(method.ReturnType)} {method.Identifier}{TypeParameters(method.TypeParameters)}({Parameters(method.Parameters)})";
 			Line();
 			if (method.IsOverride)
 				Line("@override");
@@ -379,7 +388,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 
 	protected override string NewText(New creation) =>
-		$"{creation.Owner.Name}{(creation.Constructor is null ? "" : "." + creation.Constructor)}({List(creation.Arguments)})";
+		$"{ReferenceText(creation.Owner)}{(creation.Constructor is null ? "" : "." + creation.Constructor)}({List(creation.Arguments)})";
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.codeUnitAt({Expression(at.Index)})";
 

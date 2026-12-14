@@ -959,7 +959,7 @@ public sealed partial class TranspileTests
 	[VerifyTest]
 	[Row(
 		"internal enum Side\n{\n\tNorth,\n}\n\ninternal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(Side side) => 1;\n}\n",
-		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int and an out parameter is an array, and a target with overloads cannot tell them apart.")]
+		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int, an out parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
 	[Row(
 		"internal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(double value) => 1;\n\n\tpublic static int PickInt() => 2;\n}\n",
 		"ts", 3, "overload", "The overload PickInt of Sample has the name of another member in the output.")]

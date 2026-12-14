@@ -22,7 +22,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The class of the sources a type extends and the interfaces of the sources it implements. A class or an interface of
-	/// .NET, a native or generic one and one for .NET only are refused, and so is an interface's member whose
+	/// .NET, a native one, a generic one of a type argument that Java boxes and one for .NET only are refused, and so is an interface's member whose
 	/// implementation the targets do not have as a member that the interface's call reaches.
 	/// </summary>
 	private (TypeReference? Base, List<TypeReference> Interfaces) Hierarchy(INamedTypeSymbol symbol, IReadOnlyList<TypeDeclarationSyntax> parts)
@@ -67,8 +67,8 @@ internal sealed partial class Lowerer
 	{
 		if (!IsSource(type))
 			Report(at, "type", $"The {what} {Display(type)} is of .NET, which has no lowering as a base or an interface.");
-		else if (type.IsGenericType)
-			Report(at, "type", $"The {what} {Display(type)} is generic, and a generic type has no lowering.");
+		else if (type.TypeArguments.Any(argument => Primitive(argument) is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool))
+			Report(at, "type", $"The {what} {Display(type)} has a type argument of int, long, uint, double, char, bool or an enum, which Java boxes, so a member that implements or overrides one of its members would take the box. A type argument of a base or an interface is of a class, an interface, a delegate, a string, an array or a type parameter.");
 		else if (IsNative(type))
 			Report(at, "type", $"The {what} {type.Name} is native, and a type of the sources extends or implements a type of the sources only.");
 		else if (DotNetOnly(type) is not null)

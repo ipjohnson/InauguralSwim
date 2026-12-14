@@ -8,7 +8,7 @@ public sealed record SourceFile(string Path, string Text);
 
 /// <summary>
 /// A unit: the sources each target writes as one module, library or package, and the units it may take types from.
-/// docs/transpile/subset.md names STM's three. The units are the same in every language.
+/// The units are the same in every language.
 /// </summary>
 public sealed record Unit(string Name, IReadOnlyList<string> Uses, IReadOnlyList<SourceFile> Sources);
 
@@ -19,7 +19,7 @@ public sealed record Unit(string Name, IReadOnlyList<string> Uses, IReadOnlyList
 public sealed record TranspileResult(IReadOnlyList<Problem> Problems, IReadOnlyDictionary<string, string> Files);
 
 /// <summary>
-/// Turns C# of the subset of docs/transpile/subset.md into TypeScript, Dart and Java. The C# is the one source: what
+/// Turns C# of the subset of docs/subset.md into TypeScript, Dart and Java. The C# is the one source: what
 /// it cannot lower it reports, and it writes nothing until every construct has a lowering.
 /// </summary>
 public static class Transpiler

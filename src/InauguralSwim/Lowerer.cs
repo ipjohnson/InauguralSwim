@@ -6,7 +6,7 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end: reads C# with Roslyn's semantic model and lowers it to the tree of Ir.cs. A construct it has no
-/// lowering for becomes a <see cref="Problem"/>, so what it accepts is the subset of docs/transpile/subset.md.
+/// lowering for becomes a <see cref="Problem"/>, so what it accepts is the subset of docs/subset.md.
 /// </summary>
 internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyList<Unit> units, List<Problem> problems)
 {

@@ -7,4 +7,10 @@
          SplashTheMusical's version. -->
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Test dependencies, at SplashTheMusical's versions -->
+    <PackageVersion Include="VerificationGlue.Tests" Version="1.0.0-rc.2" />
+    <PackageVersion Include="VerificationGlue" Version="1.0.0-rc.2" />
+    <PackageVersion Include="VerificationGlue.Mocks" Version="1.0.0-rc.2" />
+  </ItemGroup>
 </Project>

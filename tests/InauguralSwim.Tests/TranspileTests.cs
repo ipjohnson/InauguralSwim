@@ -181,7 +181,7 @@ public sealed class TranspileTests
 			path,
 			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static long Twice(long value) => value * 2;\n}\n");
 
-		var result = Transpiler.Run(Units(wide), Target.All);
+		var result = Transpiler.Run(Units(wide), Target.All, SwimJson().ReadBindings());
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type long has no lowering."));

@@ -281,6 +281,68 @@ public sealed class TranspileTests
 	}
 
 	[VerifyTest]
+	public void ConstructorsAreNamedByAPassThatOnlyTheTargetsWithoutConstructorOverloadsSelect()
+	{
+		var naming = Pass.All.OfType<NameConstructors>().Single();
+
+		var result = Subset();
+
+		naming.Selects(Target.ByName["ts"].Profile).Should().BeTrue();
+		naming.Selects(Target.ByName["dart"].Profile).Should().BeTrue();
+		naming.Selects(Target.ByName["java"].Profile).Should().BeFalse();
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["samples/IntList.ts"].Should().Contain("\tofIntArrayInt(items: Int32Array, count: number): IntList {");
+		result.Files["ts"]["probe/TranspileProbe.ts"].Should().Contain("new IntList().ofInt(0)");
+		result.Files["dart"]["samples/int_list.dart"].Should().Contain("\tIntList.ofIntArrayInt(Int32List items, int count) {");
+		result.Files["dart"]["probe/transpile_probe.dart"].Should().Contain("IntList.ofInt(0)");
+		result.Files["java"]["example/swim/samples/IntList.java"].Should().Contain("\tpublic IntList(int[] items, int count) {");
+		result.Files["java"]["example/swim/samples/IntList.java"].Should().NotContain("ofInt");
+		result.Files["java"]["example/swim/probe/TranspileProbe.java"].Should().Contain("new IntList(0)");
+	}
+
+	[VerifyTest]
+	public void TwoConstructorsOfTheSameTypesInJavaAreRefusedOnlyWhenJavaIsATarget()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n\n\tpublic static Sample Make() => new Sample(Side.North);\n}\n");
+		var units = new[] { new Unit("code", [], [source]) };
+
+		var withJava = Transpiler.Run(units, Target.All);
+		var withoutJava = Transpiler.Run(units, [Target.ByName["ts"], Target.ByName["dart"]]);
+
+		withJava.Files.Should().BeEmpty();
+		withJava.Problems.Should().Equal(
+		[
+			new Problem(
+				"Sample.cs", 12, "overload",
+				"Two constructors of Sample take the same types in the output, where an enum is an int, and a target with constructor overloads cannot tell them apart."),
+		]);
+		withoutJava.Problems.Should().BeEmpty($"{string.Join('\n', withoutJava.Problems)}");
+		withoutJava.Files["ts"]["code/Sample.ts"].Should().Contain("\tofSide(_side: number): Sample {");
+		withoutJava.Files["ts"]["code/Sample.ts"].Should().Contain("new Sample().ofSide(0)");
+		withoutJava.Files["dart"]["code/sample.dart"].Should().Contain("\tSample.ofSide(int side) {");
+		withoutJava.Files["dart"]["code/sample.dart"].Should().Contain("Sample.ofSide(0)");
+	}
+
+	[VerifyTest]
+	public void AConstructorNamedAsAMethodIsRefusedOnceAndOnlyForTheTargetsThatNameIt()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"internal sealed class Sample\n{\n\tpublic Sample()\n\t{\n\t}\n\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic int OfInt() => 1;\n}\n");
+		var units = new[] { new Unit("code", [], [source]) };
+
+		var named = Transpiler.Run(units, Target.All);
+		var java = Transpiler.Run(units, [Target.ByName["java"]]);
+
+		named.Files.Should().BeEmpty();
+		named.Problems.Should().Equal([new Problem("Sample.cs", 7, "overload", "The constructor ofInt has the name of a method of Sample.")]);
+		java.Problems.Should().BeEmpty($"{string.Join('\n', java.Problems)}");
+		java.Files["java"]["swim/code/Sample.java"].Should().Contain("\tpublic Sample(int value) {");
+	}
+
+	[VerifyTest]
 	public void APartialTypeIsMergedFromItsPartsInOneUnit()
 	{
 		var first = new SourceFile("First.cs", "internal static partial class Both\n{\n\tpublic static int One() => 1;\n}\n");

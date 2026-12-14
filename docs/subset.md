@@ -18,7 +18,8 @@ and the transpiler emits it.
 - **C# is never written slower for a target.** What .NET's speed rests on stays in the source: spans, `stackalloc` and
   structs. Where a target cannot match .NET, the cost is the target's, and this document names it.
 - **The transpiler is the ban list.** It refuses a construct it has no lowering for, with the file, the line and a
-  rule, and then writes nothing. No second list has to agree with it.
+  rule, and then writes nothing. No second list has to agree with it. A construct that one target cannot write is
+  refused only when that target is listed, as [adding-a-target.md](adding-a-target.md) says.
 - **The subset grows by a lowering.** A pull request that needs a construct adds its lowering here, its emitting to
   the three emitters, and a sample that every target runs.
 
@@ -198,9 +199,10 @@ A parser makes it once for its source.
 - **A type with several constructors is made by name** in TypeScript and Dart, which have one constructor each. The name
   is `of` and the name of each parameter's type, such as `ofIntArrayInt` for `(int[] items, int count)`. TypeScript
   makes the object with its field initializers, then calls the constructor's method, which returns `this`, so a field
-  that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so two constructors whose parameters are
-  the same types in the output are refused, as `(int)` and `(NodeKind)` are. A constructor does not call another with
-  `: this(...)`, and its name is not a method's.
+  that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so when `java` is a target two
+  constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. A
+  constructor does not call another with `: this(...)`. When `ts` or `dart` is a target, a constructor's name is not a
+  method's.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
   both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
   null, so the output types it so only when a value that may be null is assigned to it. Java's references may all be

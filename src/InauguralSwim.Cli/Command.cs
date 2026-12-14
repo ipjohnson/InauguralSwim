@@ -2,7 +2,7 @@ namespace InauguralSwim.Cli;
 
 /// <summary>
 /// The command <c>swim</c>. <c>build</c> writes the targets of swim.json, or the one <c>--target</c> names, and
-/// <c>check</c> prints the problems and writes nothing.
+/// <c>check</c> prints the problems of the targets of swim.json and writes nothing.
 /// </summary>
 internal static class Command
 {
@@ -38,11 +38,7 @@ internal static class Command
 			return Refuse(error, problems);
 
 		var targets = config.Targets;
-		if (verb == "check")
-		{
-			targets = [];
-		}
-		else if (only is not null)
+		if (only is not null)
 		{
 			if (!Target.ByName.ContainsKey(only))
 				return Wrong(error, $"{only} is not a target. The targets are {string.Join(", ", Target.All.SkipLast(1).Select(target => target.Name))} and {Target.All[^1].Name}.");
@@ -50,7 +46,7 @@ internal static class Command
 			if (targets.Count == 0)
 				return Wrong(error, $"{path} lists no target {only}.");
 		}
-		else if (targets.Count == 0)
+		else if (targets.Count == 0 && verb == "build")
 		{
 			return Refuse(error, [new Problem(path, 0, "config", "swim.json lists no targets.")]);
 		}
@@ -58,6 +54,9 @@ internal static class Command
 		var result = Transpiler.Run(config.ReadUnits(), [.. targets.Select(target => target.Target)]);
 		if (result.Problems.Count > 0)
 			return Refuse(error, result.Problems);
+
+		if (verb == "check")
+			return 0;
 
 		foreach (var target in targets)
 		{

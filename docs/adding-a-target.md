@@ -1,14 +1,42 @@
 # Adding a target
 
 A target is a language the transpiler writes. Each target is one type in `src/InauguralSwim` that derives from
-`Target`. Only that type, its emitter and the list `Target.All` name the target in code. The front end names a
-language only in the text of a refusal, to say why the subset leaves a construct out. `Transpiler.Run` writes the
+`Target`. Only that type, its emitter and the list `Target.All` name the target in code. The front end and the passes
+name a language only in the text of a refusal, to say why the subset leaves a construct out. `Transpiler.Run` writes the
 targets it is given, `swim.json` configures them, and `swim build --target` picks one, all by the target's name.
+
+## One tree, profiles and passes
+
+The owner decided on 2026-12-14 that the languages share one tree and differ by profiles and passes. A run goes:
+
+1. `Lowerer` lowers C# into the tree of `Ir.cs` once for every target. It keeps C#'s meaning and does not choose for a
+   target. A type's several constructors stay as C# has them, each with its `Signature`, and a `New` names the
+   constructor it calls by that signature.
+2. Each target takes the units through the passes of `Pass.All` that its `Profile` selects, in that order. A pass is one
+   class in `src/InauguralSwim/Passes` with one job, a `Name`, and `Selects`, which reads the capability that selects
+   it. A pass derives a `Rewriter` that overrides only the nodes it changes, and it may refuse what its targets cannot
+   write. Its refusal is reported only when a target that takes it is listed.
+3. The target's emitter prints the rewritten units.
+
+The rule for where a difference between languages goes:
+
+- **A difference of shape is a capability and a pass.** When a target needs another construct, not other words, add a
+  capability to `Profile` with a comment that says what it means, and a pass that it selects. Add a capability only
+  when a pass reads it.
+- **An emitter's override is for different text only.** It prints the node it is given in its language's words, and
+  does not change the shape of the tree.
+- **A new language is a profile, an emitter and the passes it reuses.** It sets each capability of `Profile`, and so
+  takes the passes that the other targets with the same capability take.
+
+`NameConstructors` is the example. Java has `ConstructorOverloads`, and TypeScript and Dart do not. `NameConstructors`
+is selected without it and names each constructor of a type with several, such as `ofIntArrayInt`.
+`CheckConstructorOverloads` is selected with it and refuses two constructors that take the same types in the output.
 
 ## What a target supplies
 
 | What | Where | Example |
 |---|---|---|
+| Its profile | `Target.Profile`, a `Profile` with each capability set. It selects the passes the target takes. | `JavaTarget` has `ConstructorOverloads`. |
 | Its name | `Target.Name`. The key of `targets` in swim.json and the value of `--target`. | `TypeScriptTarget.Name` is `ts`. |
 | Its emitter | A class that derives from `Emitter` and writes one type's file from a `Module`. | `TypeScriptEmitter` |
 | Its file paths | `Target.Files(LoweredUnit)` gives each file of a unit by its path under the out folder, with its text. A file per unit that imports the types, as TypeScript's index and Dart's library, comes from here too. | `DartTarget` writes `<unit>.dart` and `<unit>/<type>.dart`. |
@@ -21,7 +49,7 @@ targets it is given, `swim.json` configures them, and `swim build --target` pick
 The subset grows only by a lowering every target has, as [subset.md](subset.md) says, and a new target is held to
 every construct the subset has today.
 
-- The target's type, its emitter and its runtime, as above.
+- The target's type, its profile, its emitter and its runtime, as above, and any pass it needs that no target has yet.
 - A column for the target in each table of [subset.md](subset.md), with the cost of each lowering in it.
 - Its options in [config.md](config.md).
 - A test in `TranspileTests` that runs the target's output of the tests' units and compares it to .NET's, as

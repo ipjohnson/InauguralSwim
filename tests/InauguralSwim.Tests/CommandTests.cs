@@ -13,6 +13,9 @@ public sealed class CommandTests
 
 	private const string Wide = "internal static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static long Twice(long value) => value * 2;\n}\n";
 
+	private const string Sides =
+		"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n";
+
 	private const string AllTargets = """
 		"targets": {
 		    "ts": { "out": "out/ts" },
@@ -84,6 +87,27 @@ public sealed class CommandTests
 		code.Should().Be(0, error);
 		output.Should().BeEmpty();
 		error.Should().BeEmpty();
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	/// <summary>Java refuses two constructors that take the same types, which TypeScript and Dart name apart.</summary>
+	[VerifyTest]
+	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" }, "java": { "out": "out/java" } }""", 1)]
+	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" } }""", 0)]
+	public void CheckPrintsTheProblemsOfTheTargetsSwimJsonLists(string targets, int expected)
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Sides.cs", Sides);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": {{targets}} }""");
+
+		var (code, output, error) = folder.Swim("check");
+
+		code.Should().Be(expected, error);
+		output.Should().BeEmpty();
+		if (expected == 0)
+			error.Should().BeEmpty();
+		else
+			error.Should().Contain($"{Path.Combine(folder.Path, "src", "Sides.cs")}:12: overload: Two constructors of Sample take the same types in the output");
 		folder.Exists("out").Should().BeFalse();
 	}
 

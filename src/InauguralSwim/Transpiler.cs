@@ -27,8 +27,9 @@ public static class Transpiler
 	private const string Usings = "global using System;\nglobal using System.Collections.Generic;\n";
 
 	/// <summary>
-	/// Checks and lowers the units, and when nothing is refused writes the files of each target. With no targets it only
-	/// checks.
+	/// Checks and lowers the units, takes them through the passes of each target, and when nothing is refused writes the
+	/// files of each target. A target's passes may refuse what another target writes, so a run with no targets checks only
+	/// what every target refuses.
 	/// </summary>
 	public static TranspileResult Run(IReadOnlyList<Unit> units, IReadOnlyList<Target> targets)
 	{
@@ -78,8 +79,13 @@ public static class Transpiler
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 
+		// Two targets may take one pass, and its refusal is reported once.
+		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite(lowered, problems));
+		if (problems.Count > 0)
+			return new TranspileResult([.. problems.Distinct()], files);
+
 		foreach (var target in targets)
-			files[target.Name] = target.Write(lowered);
+			files[target.Name] = target.Write(rewritten[target.Name]);
 		return new TranspileResult(problems, files);
 	}
 

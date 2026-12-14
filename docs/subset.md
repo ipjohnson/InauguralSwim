@@ -20,6 +20,12 @@ and the transpiler emits it.
 - **The transpiler is the ban list.** It refuses a construct it has no lowering for, with the file, the line and a
   rule, and then writes nothing. No second list has to agree with it. A construct that one target cannot write is
   refused only when that target is listed, as [adding-a-target.md](adding-a-target.md) says.
+- **A construct is refused once.** What is done with a value whose type has no lowering, such as `cents.Count` of a
+  `List<int>`, is refused with the rule `type` at its line, and one line holds one refusal of a type. A `var` local
+  whose value is refused is not refused for its type too.
+- **The sources compile as in their project.** The transpiler compiles them with the implicit usings of an SDK
+  project: `System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Net.Http`, `System.Threading`
+  and `System.Threading.Tasks`.
 - **The subset grows by a lowering.** A pull request that needs a construct adds its lowering here, its emitting to
   the three emitters, and a sample that every target runs.
 
@@ -257,7 +263,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - Reflection, `dynamic` and regex.
 - A `Math` function outside the seven.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
-  it's out". The sources write loops.
+  it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query
+  expression with the rule `linq`.
 
 ## What was measured, and what was not
 

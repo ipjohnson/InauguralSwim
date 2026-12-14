@@ -113,7 +113,9 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private void Report(SyntaxNode node, string rule, string text)
 	{
 		var span = node.GetLocation().GetLineSpan();
-		problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, rule, text));
+		var problem = new Problem(span.Path, span.StartLinePosition.Line + 1, rule, text);
+		if (!problems.Contains(problem))
+			problems.Add(problem);
 	}
 
 	private static string Rename(string name) => Reserved.Contains(name) ? name + "_" : name;
@@ -170,8 +172,32 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		if (IsSpan(type))
 			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
 		else
-			Report(at, "type", $"The type {type?.ToDisplayString() ?? "?"} has no lowering.");
+			Report(at, "type", $"The type {type?.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString() ?? "?"} has no lowering.");
 		return IrType.Int;
+	}
+
+	/// <summary>Whether <see cref="Map"/> lowers the type without a problem.</summary>
+	private static bool Lowers(ITypeSymbol? type) =>
+		Primitive(type) != Kind.Object
+		|| (type is IArrayTypeSymbol { Rank: 1 } array
+			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool
+				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class } element && IsSource(element))))
+		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct } named && IsSource(named));
+
+	/// <summary>
+	/// Refuses the type of a value that a member, an index or a creation is used on, when the value is not a span and
+	/// its type has no lowering, and gives whether it did. What is done with such a value follows from its type, so it
+	/// has no problem of its own, and the refusal is the type's, once on a line.
+	/// </summary>
+	private bool RefuseTypeOf(ExpressionSyntax value, SyntaxNode at)
+	{
+		if (_model.GetSymbolInfo(value).Symbol is ITypeSymbol or INamespaceSymbol)
+			return false;
+		var type = _model.GetTypeInfo(value).Type;
+		if (type is null or IErrorTypeSymbol || IsSpan(type) || Lowers(type))
+			return false;
+		Map(type, at);
+		return true;
 	}
 
 	private Kind SpanElement(ITypeSymbol type, SyntaxNode at)
@@ -525,7 +551,13 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		{
 			if (value is not null)
 				RefuseCopy(value);
-			into.Add(new Declare(name, LocalType(local, variable), value is null ? null : LowerValue(value)));
+
+			// The type of a var local follows from its value, so a value that is refused stands for both.
+			var reported = problems.Count;
+			var lowered = value is null ? null : LowerValue(value);
+			if (variable.Parent is VariableDeclarationSyntax { Type.IsVar: true } && !Lowers(local.Type) && problems.Count > reported)
+				return;
+			into.Add(new Declare(name, LocalType(local, variable), lowered));
 			return;
 		}
 

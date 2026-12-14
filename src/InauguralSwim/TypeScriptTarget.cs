@@ -4,14 +4,14 @@ namespace InauguralSwim;
 
 /// <summary>
 /// TypeScript: a module per unit, <c>&lt;unit&gt;.ts</c>, that exports each type from its file
-/// <c>&lt;unit&gt;/&lt;type&gt;.ts</c>, and the runtime <c>swim_runtime.ts</c> beside them. With a package name in
-/// swim.json the files go under <c>src</c>, beside a package.json that exports each unit and a tsconfig.json that
-/// compiles them to <c>dist</c>.
+/// <c>&lt;unit&gt;/&lt;type&gt;.ts</c>, and each feature of the runtime the units use in <c>runtime/&lt;feature&gt;.ts</c>
+/// beside them. With a package name in swim.json the files go under <c>src</c>, beside a package.json that exports each
+/// unit and a tsconfig.json that compiles them to <c>dist</c>.
 /// </summary>
 internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Target
 {
-	/// <summary>The runtime's file beside the units, which a type's file imports as <c>../swim_runtime.ts</c>.</summary>
-	public const string RuntimePath = "swim_runtime.ts";
+	/// <summary>The runtime's folder beside the units, whose feature a type's file imports as <c>../runtime/&lt;feature&gt;.ts</c>.</summary>
+	public const string RuntimeFolderName = "runtime";
 
 	/// <summary>The version of TypeScript a package builds with, its one dependency.</summary>
 	public const string TypeScriptVersion = "7.0.2";
@@ -51,6 +51,12 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 
 	private protected override string UnitsFolder => Source;
 
+	private protected override string RuntimeFolder => $"{Source}{RuntimeFolderName}/";
+
+	internal override string FeatureFile(string feature) => feature + ".ts";
+
+	internal override IEnumerable<string> Features(References references) => TypeScriptEmitter.Features(references);
+
 	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.ts";
 
 	internal override Target Configure(TargetOptions options)
@@ -72,21 +78,16 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 		return valid ? new TypeScriptTarget(new PackageInfo(name, version, dependencies)) : this;
 	}
 
-	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
+	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features)
 	{
 		yield return ($"{Source}{unit.Unit}.ts", TypeScriptEmitter.Index(unit));
 		foreach (var file in unit.Files())
-			yield return ($"{Source}{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter().Emit(file));
+			yield return ($"{Source}{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter(features).Emit(file));
 	}
 
 	internal override string? ImportProblem(string import) => TypeScriptEmitter.ImportClause().IsMatch(import)
 		? null
 		: $"The import {import} of a binding for ts is what TypeScript writes after import: {{ names }} from 'module', * as name from 'module', or name from 'module'.";
-
-	internal override IEnumerable<(string Path, string Text)> Runtime()
-	{
-		yield return ($"{Source}{RuntimePath}", RuntimeFile("swim_runtime.ts"));
-	}
 
 	internal override IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units)
 	{
@@ -106,6 +107,7 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 			  "name": "{{package.Name}}",
 			  "version": "{{package.Version}}",
 			  "type": "module",
+			  "sideEffects": false,
 			  "exports": {
 			{{string.Join(",\n", exports)}}
 			  },

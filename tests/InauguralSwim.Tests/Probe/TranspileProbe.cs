@@ -531,7 +531,17 @@ internal static class TranspileProbe
 		var joined = Framework.Joined([3, -12, 40]);
 		sum = Mix(sum, joined.Length);
 		sum = Mix(sum, joined == "3, -12, 40" ? 1 : 0);
-		return Mix(sum, Framework.Joined([]).Length);
+		sum = Mix(sum, Framework.Joined([]).Length);
+
+		// A half rounds to the even neighbour, and 2.675 is a little under its half in a double.
+		double[] values = [2.5, 3.5, -2.5, 0.125, 2.675, 1.005, -0.0049, 12345.6789, 0.1 + 0.2];
+		for (var digits = 0; digits <= 4; digits++)
+		{
+			for (var i = 0; i < values.Length; i++)
+				sum = Mix(sum, (int)(Framework.Rounded(values[i], digits) * 100000.0));
+		}
+
+		return Mix(sum, Framework.Rounded(1e17 + 0.5, 2) == 1e17 + 0.5 ? 1 : 0);
 	}
 }
 

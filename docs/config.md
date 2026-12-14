@@ -41,11 +41,13 @@ as a package of its language:
 `swim build` then writes, among others:
 
 - `out/ts/package.json`, `out/ts/tsconfig.json`, `out/ts/src/layout.ts`, `out/ts/src/layout/<Type>.ts` and
-  `out/ts/src/swim_runtime.ts`.
+  `out/ts/src/runtime/<feature>.ts`.
 - `out/dart/pubspec.yaml`, `out/dart/analysis_options.yaml`, `out/dart/lib/layout.dart`,
-  `out/dart/lib/src/layout/<type>.dart` and `out/dart/lib/src/swim_runtime.dart`.
+  `out/dart/lib/src/layout/<type>.dart` and `out/dart/lib/src/runtime/<feature>.dart`.
 - `out/java/pom.xml`, `out/java/src/main/java/com/example/layout/layout/<Type>.java`, in the package
-  `com.example.layout.layout`, and `out/java/src/main/java/com/example/layout/runtime/SwimRuntime.java`.
+  `com.example.layout.layout`, and `out/java/src/main/java/com/example/layout/runtime/<Feature>.java`.
+
+A `<feature>` is a feature of the [runtime](runtime.md) that the units use, and a build writes no other.
 
 Without `name`, a target writes the same files without the manifests, straight under its out folder:
 `out/ts/layout.ts`, `out/dart/layout.dart` and `out/java/com/example/layout/layout/<Type>.java`.
@@ -131,7 +133,8 @@ both are empty when left out. A path that does not exist is refused with its tex
 ```
 
 The built-in binding file binds the seven functions of `Math` and `double.IsNaN` before them, and an entry of theirs
-replaces the built-in entry of its id.
+replaces the built-in entry of its id. A binding file may list features of the runtime with their folder, which its
+bindings need, as [escape-hatches.md](escape-hatches.md#features-of-a-binding-file) gives.
 
 ### The packages
 
@@ -141,8 +144,8 @@ the package's name. The runtime is inside the package. The manifests are written
 
 | Target | Files | Build |
 |---|---|---|
-| `ts` | `package.json`, an ES module with an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. It depends on TypeScript 7.0.2, for development, and on the `dependencies` of swim.json. `tsconfig.json` has `strict` and the other strict checks, and compiles `src` to `dist`. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
-| `dart` | `pubspec.yaml`, for a Dart SDK of 3.0 or later. Each unit is the library `lib/<unit>.dart`, which another package imports as `package:<name>/<unit>.dart`. The parts of its types are under `lib/src/<unit>` and the runtime is `lib/src/swim_runtime.dart`. `analysis_options.yaml` turns on the analyzer's strict casts, inference and raw types. | `dart pub get`, then `dart analyze`. |
+| `ts` | `package.json`, an ES module with `"sideEffects": false` and an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. It depends on TypeScript 7.0.2, for development, and on the `dependencies` of swim.json. `tsconfig.json` has `strict` and the other strict checks, and compiles `src` to `dist`. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
+| `dart` | `pubspec.yaml`, for a Dart SDK of 3.0 or later. Each unit is the library `lib/<unit>.dart`, which another package imports as `package:<name>/<unit>.dart`. The parts of its types are under `lib/src/<unit>` and the runtime's features are under `lib/src/runtime`. `analysis_options.yaml` turns on the analyzer's strict casts, inference and raw types. | `dart pub get`, then `dart analyze`. |
 | `java` | `pom.xml`, a jar for Java 17 or later. The sources are under `src/main/java`. Its compiler runs with `-Xlint:all -Werror`. | `mvn package`, which writes `target/<artifactId>-<version>.jar`. |
 
 ## The command

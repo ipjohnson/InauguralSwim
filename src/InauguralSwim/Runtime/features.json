@@ -1,0 +1,6 @@
+{
+  "array_empty": { "needs": [] },
+  "array_copy": { "needs": [] },
+  "string_chars": { "needs": [] },
+  "stack_arena": { "needs": [] }
+}

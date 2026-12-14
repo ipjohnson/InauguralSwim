@@ -1,0 +1,151 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace InauguralSwim;
+
+/// <summary>
+/// A feature of the runtime: a named piece of the hand-written code beside what is transpiled, with its file in each
+/// target that has one, by the target's name, and the features it needs. A target without a file for it writes what
+/// needs it with the target's own API. docs/runtime.md gives what a feature is.
+/// </summary>
+internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs, IReadOnlyDictionary<string, string> Files, Place Place)
+{
+	/// <summary>The empty array of each element type, which <c>default</c> of a span is.</summary>
+	public const string ArrayEmpty = "array_empty";
+
+	/// <summary><c>Array.Copy</c> and <c>CopyTo</c> of a span.</summary>
+	public const string ArrayCopy = "array_copy";
+
+	/// <summary>A string as a span of its UTF-16 units.</summary>
+	public const string StringChars = "string_chars";
+
+	/// <summary>The arena that <c>stackalloc</c> lowers to.</summary>
+	public const string StackArena = "stack_arena";
+
+	/// <summary>The manifest of the built-in features, a resource of the assembly.</summary>
+	private const string Manifest = "runtime/features.json";
+
+	/// <summary>
+	/// The built-in features of src/InauguralSwim/Runtime/features.json, by name, each with the file of each target that
+	/// has one, which the assembly holds as the resource <c>runtime/&lt;file&gt;</c>.
+	/// </summary>
+	public static IReadOnlyDictionary<string, Feature> BuiltIn { get; } = LoadBuiltIn();
+
+	/// <summary>Lower case letters, digits and _, starting with a letter, which every target takes in a file's name.</summary>
+	public static bool IsName(string name) => FeatureName().IsMatch(name);
+
+	/// <summary>The features and each feature they need, each once, in the order of their names.</summary>
+	public static IReadOnlyList<Feature> Closure(IEnumerable<string> used, IReadOnlyDictionary<string, Feature> features)
+	{
+		var found = new SortedDictionary<string, Feature>(StringComparer.Ordinal);
+		var next = new Stack<string>(used);
+		while (next.TryPop(out var name))
+		{
+			if (found.ContainsKey(name))
+				continue;
+			var feature = features[name];
+			found[name] = feature;
+			foreach (var need in feature.Needs)
+				next.Push(need);
+		}
+
+		return [.. found.Values];
+	}
+
+	/// <summary>
+	/// The features of an object of features, as features.json and the key <c>features</c> of a binding file give it: each
+	/// feature's name with an object whose key <c>needs</c> lists the names of the features it needs. A problem is given
+	/// to <paramref name="refuse"/> with the index of its feature in the object, and the feature is left out.
+	/// </summary>
+	public static List<(string Name, IReadOnlyList<string> Needs, int Index)> Read(JsonElement features, Action<int?, string> refuse)
+	{
+		var read = new List<(string Name, IReadOnlyList<string> Needs, int Index)>();
+		if (features.ValueKind != JsonValueKind.Object)
+		{
+			refuse(null, "The features are an object with an entry for each feature, which has the key needs.");
+			return read;
+		}
+
+		foreach (var (property, index) in features.EnumerateObject().Select((property, index) => (property, index)))
+		{
+			void Refuse(string text) => refuse(index, text);
+
+			var name = property.Name;
+			if (!IsName(name))
+			{
+				Refuse($"The feature {name} is not a feature's name: lower case letters, digits and _, starting with a letter.");
+				continue;
+			}
+
+			if (read.Any(feature => feature.Name == name))
+			{
+				Refuse($"The feature {name} is listed twice.");
+				continue;
+			}
+
+			if (property.Value.ValueKind != JsonValueKind.Object)
+			{
+				Refuse($"The feature {name} is an object with the key needs.");
+				continue;
+			}
+
+			var needs = new List<string>();
+			var valid = true;
+			foreach (var key in property.Value.EnumerateObject())
+			{
+				if (key.Name != "needs")
+				{
+					Refuse($"The feature {name} has the key {key.Name}, which it does not take. Its key is needs.");
+					valid = false;
+				}
+				else if (key.Value.ValueKind != JsonValueKind.Array || key.Value.EnumerateArray().Any(need => need.ValueKind != JsonValueKind.String))
+				{
+					Refuse($"The needs of the feature {name} are an array of the names of features.");
+					valid = false;
+				}
+				else
+				{
+					needs.AddRange(key.Value.EnumerateArray().Select(need => need.GetString()!));
+				}
+			}
+
+			if (valid)
+				read.Add((name, needs, index));
+		}
+
+		return read;
+	}
+
+	/// <summary>The built-in features. A feature that needs a feature the manifest does not list is a fault of the assembly.</summary>
+	private static Dictionary<string, Feature> LoadBuiltIn()
+	{
+		using var document = JsonDocument.Parse(Resource(Manifest) ?? throw new InvalidOperationException($"The manifest {Manifest} is not a resource of the assembly."));
+		var listed = Read(document.RootElement, (_, text) => throw new InvalidOperationException($"{Manifest}: {text}"));
+		var features = new Dictionary<string, Feature>(StringComparer.Ordinal);
+		foreach (var (name, needs, _) in listed)
+		{
+			if (needs.FirstOrDefault(need => listed.All(feature => feature.Name != need)) is { } unknown)
+				throw new InvalidOperationException($"{Manifest}: The feature {name} needs {unknown}, which the manifest does not list.");
+			var files = Target.All
+				.Select(target => (target.Name, Text: Resource("runtime/" + target.FeatureFile(name))))
+				.Where(file => file.Text is not null)
+				.ToDictionary(file => file.Name, file => file.Text!, StringComparer.Ordinal);
+			features.Add(name, new Feature(name, needs, files, new Place("InauguralSwim/" + Manifest, 0)));
+		}
+
+		return features;
+	}
+
+	/// <summary>A resource of the assembly, or null when it has none of the name.</summary>
+	private static string? Resource(string name)
+	{
+		using var stream = typeof(Feature).Assembly.GetManifestResourceStream(name);
+		if (stream is null)
+			return null;
+		using var reader = new StreamReader(stream);
+		return reader.ReadToEnd();
+	}
+
+	[GeneratedRegex("^[a-z][a-z0-9_]*$")]
+	private static partial Regex FeatureName();
+}

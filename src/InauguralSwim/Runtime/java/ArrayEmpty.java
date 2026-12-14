@@ -1,0 +1,12 @@
+// The feature array_empty of InauguralSwim's runtime: the empty array of each element type, which default of a span is.
+// InauguralSwim writes it in the package runtime under the root package.
+package swim.runtime;
+
+public final class ArrayEmpty {
+	public static final char[] EMPTY_U16 = new char[0];
+	public static final int[] EMPTY_I32 = new int[0];
+	public static final double[] EMPTY_F64 = new double[0];
+
+	private ArrayEmpty() {
+	}
+}

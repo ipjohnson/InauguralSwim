@@ -4,7 +4,7 @@ namespace InauguralSwim;
 /// Writes Dart for the VM and for ahead-of-time compilation, where an int has 64 bits: arithmetic inside
 /// <c>unchecked</c> wraps with <c>toSigned(32)</c>, division is <c>~/</c>, and the remainder is <c>remainder</c>,
 /// because Dart's <c>%</c> never gives a negative number. <paramref name="parts"/> holds the parts' folders and
-/// the runtime, relative to the libraries: empty, or <c>src/</c> in a package.
+/// the runtime's folder, relative to the libraries: empty, or <c>src/</c> in a package.
 /// </summary>
 internal sealed class DartEmitter(string parts = "") : Emitter
 {
@@ -17,29 +17,26 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	/// <summary>
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
 	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
-	/// imports what its parts use: dart:typed_data, what the bindings they call and the bound types they write import, the
-	/// runtime, each unit whose types they name, and each native type of its own. An import is written once, so the
+	/// imports what its parts use: dart:typed_data, what the bindings they call and the bound types they write import, each
+	/// feature of the runtime, each unit whose types they name, and each native type of its own. An import is written once, so the
 	/// bindings that import dart:math as math share one. A native type's file is a library of its own beside the parts,
 	/// which the unit exports.
 	/// </summary>
 	public static string Library(LoweredUnit unit, string parts)
 	{
 		var references = References.Of(unit.Files());
-		var libraries = references.Intrinsics.Select(LibraryOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
-		if (references.Allocations.Count > 0)
-			libraries.UnionWith([TypedDataLibrary, DartTarget.RuntimeName]);
-		if (references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double))
-			libraries.Add(TypedDataLibrary);
+		var typedData = references.Allocations.Count > 0
+			|| references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double);
 		var bound = references.BindingImports(TargetKey).Select(ImportLine).ToList();
 		string[] platform =
 		[
-			.. (libraries.Contains(TypedDataLibrary) ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>())
+			.. (typedData ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>())
 				.Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal),
 		];
 		string[] packages = [.. bound.Where(line => !IsPlatform(line)).Distinct().Order(StringComparer.Ordinal)];
 		string[] own =
 		[
-			.. libraries.Contains(DartTarget.RuntimeName) ? [parts + DartTarget.RuntimeName] : Array.Empty<string>(),
+			.. Features(references).Order(StringComparer.Ordinal).Select(feature => FeatureImport(parts, feature)),
 			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
 			.. references.Types.Where(type => type.IsNative && type.Unit == unit.Unit).Select(type => $"{parts}{unit.Unit}/{FileName(type.Name)}"),
 		];
@@ -69,10 +66,20 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 
 	protected override string TargetName => TargetKey;
 
-	/// <summary>The library other than the unit's own that an intrinsic is written with, or null when it needs none.</summary>
-	private static string? LibraryOf(Intrinsic intrinsic) => intrinsic.Function switch
+	/// <summary>
+	/// The library of a feature's file, which a unit's library imports, relative to it. Every import of the runtime is
+	/// formed here.
+	/// </summary>
+	private static string FeatureImport(string parts, string feature) => $"{parts}{DartTarget.RuntimeFolderName}/{feature}.dart";
+
+	/// <summary>The features of the runtime that a tree uses, as this emitter writes them.</summary>
+	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, Feature.StackArena);
+
+	/// <summary>The feature an intrinsic is written with, or null when Dart's own API writes it.</summary>
+	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
-		IntrinsicKind.Chars or IntrinsicKind.EmptyArray => DartTarget.RuntimeName,
+		IntrinsicKind.Chars => Feature.StringChars,
+		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
 		_ => null,
 	};
 

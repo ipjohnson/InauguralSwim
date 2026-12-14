@@ -1,12 +1,5 @@
-// The hand-written part of the Dart target. InauguralSwim copies it beside what it writes.
+// The feature stack_arena of InauguralSwim's runtime: the arena that stackalloc lowers to.
 import 'dart:typed_data';
-
-final Uint16List emptyU16 = Uint16List(0);
-final Int32List emptyI32 = Int32List(0);
-final Float64List emptyF64 = Float64List(0);
-
-/// The UTF-16 units of a string, which is the one copy a span over a string costs.
-Uint16List chars(String text) => Uint16List.fromList(text.codeUnits);
 
 /// What stackalloc lowers to: one list per element type that calls take zeroed runs from and give back in order, so
 /// a call allocates nothing. A run that does not fit starts a longer list, and the runs handed out before it stay in

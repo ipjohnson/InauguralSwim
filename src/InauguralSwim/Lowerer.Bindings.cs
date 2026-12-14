@@ -121,7 +121,7 @@ internal sealed partial class Lowerer
 			if (given.Import is not null && Target.ByName[given.Target].ImportProblem(given.Import) is { } refused)
 				problems.Add(new Problem(given.Place.File, given.Place.Line, "binding", refused));
 			else
-				bindings.AddType(type, given.Target, new TypeBinding(given.Type!, given.Import));
+				bindings.AddType(type, given.Target, new TypeBinding(given.Type!, given.Import, given.Feature));
 		}
 	}
 
@@ -150,7 +150,7 @@ internal sealed partial class Lowerer
 			else if (given.Import is not null && Target.ByName[given.Target].ImportProblem(given.Import) is { } refused)
 				Refuse(given.Place, refused);
 			else
-				bindings.Add(member, given.Target, binding);
+				bindings.Add(member, given.Target, binding with { Feature = given.Feature });
 		}
 	}
 

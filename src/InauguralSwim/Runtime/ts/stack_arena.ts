@@ -1,32 +1,4 @@
-// The hand-written part of the TypeScript target. InauguralSwim copies it beside what it writes.
-
-export const emptyU16 = new Uint16Array(0);
-export const emptyI32 = new Int32Array(0);
-export const emptyF64 = new Float64Array(0);
-
-/** The UTF-16 units of a string, which is the one copy a span over a string costs. */
-export function chars(text: string): Uint16Array {
-	const units = new Uint16Array(text.length);
-	for (let i = 0; i < text.length; i++) {
-		units[i] = text.charCodeAt(i);
-	}
-	return units;
-}
-
-/**
- * Copies a run of one array into another, or within one array as memmove does, and allocates nothing: `set` of a
- * `subarray` would allocate the view.
- */
-export function arrayCopy<T extends Uint16Array | Int32Array | Float64Array | unknown[]>(
-	source: T, sourceOffset: number, target: T, targetOffset: number, count: number): void {
-	if (source === target) {
-		target.copyWithin(targetOffset, sourceOffset, sourceOffset + count);
-		return;
-	}
-	for (let i = 0; i < count; i++) {
-		target[targetOffset + i] = source[sourceOffset + i];
-	}
-}
+// The feature stack_arena of InauguralSwim's runtime: the arena that stackalloc lowers to.
 
 /**
  * What stackalloc lowers to: one array per element type that calls take zeroed runs from and give back in order, so
@@ -93,4 +65,4 @@ class StackArena {
 	}
 }
 
-export const Stack = new StackArena();
+export const Stack = /* @__PURE__ */ new StackArena();

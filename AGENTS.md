@@ -53,7 +53,7 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
 | `src/InauguralSwim/Lowerer.Bindings.cs`, `Bindings.cs` | The attribute Bind and the binding files: `Bindings`, the table of what a call of a bound member is written as and what a bound class is, by the symbol and the target, and the front end that fills it and lowers each call to a `BoundCall`. |
-| `src/InauguralSwim/BindingFile.cs`, `bindings.json` | `BindingFile`, which reads a binding file of swim.json into its entries by documentation comment id, and the built-in binding file of the seven functions of `Math` and `double.IsNaN`. |
+| `src/InauguralSwim/BindingFile.cs`, `bindings.json` | `BindingFile`, which reads a binding file of swim.json into its entries by documentation comment id and the features of the runtime it lists with their folder, and the built-in binding file of the seven functions of `Math` and `double.IsNaN`. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
 | `src/InauguralSwim/Profile.cs` | `Profile`, the capabilities of a target's language, which select its passes. |
 | `src/InauguralSwim/Rewriter.cs` | `Rewriter`, which rebuilds a unit of the tree node by node. A pass overrides the nodes it changes. |
@@ -61,7 +61,8 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Pass.cs`, `Passes/` | `Pass` and `Pass.All`, and each pass in a file of its own. A target takes the units through the passes its profile selects. |
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
-| `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
+| `src/InauguralSwim/Runtime` | The runtime, the hand-written part of each target: `features.json`, the manifest of the features and their needs, and the file of each feature in `<target>/`. The transpiler writes the features the units use. |
+| `src/InauguralSwim/Feature.cs` | `Feature`, a feature of the runtime with its files and needs: the built-in features of the manifest and the closure of the features a build uses. |
 | `src/InauguralSwim.Annotations` | The package `InauguralSwim.Annotations`, netstandard2.0 with no dependency: the attributes of the escape hatches. The transpiler finds them by full name and compiles their source when the sources do not declare them. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile, and the command under `tools/swim`. |
@@ -69,6 +70,7 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
+| `docs/runtime.md` | The runtime: the three levels a member of .NET is written at, what a feature is, where each target writes it, and who trims in each target. |
 | `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each, what the transpiler checks and what each costs. |
 | `docs/adding-a-target.md` | What a new target supplies. |
 
@@ -83,6 +85,8 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 - SplashTheMusical's sources are fetched for a test run and never committed. A change that breaks the job `stm` is
   fixed in the transpiler, not by moving the pin of `tests/stm/commit.txt` back.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
+- A new member of the runtime goes in a feature's file, which the binding or the emitter that needs it names, as
+  [docs/runtime.md](docs/runtime.md) says. A member that makes state at load is a feature of its own.
 
 ## Conventions
 

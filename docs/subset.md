@@ -54,9 +54,10 @@ over the ones it uses, as .NET projects do.
   that holds the imports, and each type is a `part` of it, so the types share its scope. A TypeScript file imports
   each type it names from that type's file, in its unit or in one its unit uses.
 - **A file imports only what it writes**, as its tree is once its target's passes ran: each type it writes by name,
-  and each name of the runtime it uses. A file that uses no name of the runtime does not import the runtime. A Dart
-  library imports what its parts write, dart:math and dart:typed_data included. A Java file imports the runtime and
-  the types of other units, and a type of its own unit is in its package.
+  and each name of the runtime it uses from its feature's file. A file that uses no name of the runtime does not import
+  the runtime. A Dart library imports what its parts write, dart:math, dart:typed_data and the runtime's features
+  included. A Java file imports the class of each feature it uses and the types of other units, and a type of its own
+  unit is in its package.
 - **A static field's value names no other type of its unit**, because TypeScript loads the files of a unit in the
   order of their imports. Two types of one unit may import each other, and one may not be loaded when the other's
   static fields are made. The transpiler refuses such a value with the rule `load`. A constant is folded, so it is
@@ -80,10 +81,11 @@ An escape hatch keeps a member in C# and writes something else in the targets. `
 a getter writes each call as the target's own expression, with its import, and the member's body runs on .NET only.
 [escape-hatches.md](escape-hatches.md) gives each hatch and the rule `binding`.
 
-`src/InauguralSwim/Runtime` is the hand-written part of each target today: the empty arrays, the copy
-of a string's UTF-16 units, and the arena that `stackalloc` lowers to. Each target writes it beside its files, as
-`swim_runtime.ts`, `swim_runtime.dart` and the class `SwimRuntime` of the Java package `<package>.runtime`. In a Dart
-package it is `lib/src/swim_runtime.dart`, beside the parts.
+`src/InauguralSwim/Runtime` is the hand-written part of each target, in features: the empty arrays, the copy of a run
+of an array, the copy of a string's UTF-16 units, and the arena that `stackalloc` lowers to. Each target writes the
+features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
+`runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
+features and where each target writes them.
 
 ## Spans
 
@@ -100,7 +102,7 @@ one. The elements are `char`, `int` or `double`.
 | `s.Slice(a, n)`, `s[a..b]` | `s_a`, `s_o + a`, `n` or `b - a` | the same | the same |
 | an array as a span | the array, `0`, its length | the same | the same |
 | `a.AsSpan(i)`, `a.AsSpan(i, n)` | `a`, `i`, `a.length - i` or `n` | the same | the same |
-| `default` | `emptyU16`, `0`, `0` | the same | `SwimRuntime.EMPTY_U16`, `0`, `0` |
+| `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.

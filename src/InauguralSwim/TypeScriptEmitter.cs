@@ -5,9 +5,9 @@ namespace InauguralSwim;
 /// <summary>
 /// Writes TypeScript that Node runs with its types stripped, so it uses no enum, namespace or parameter property. An
 /// int is a number: division truncates, and arithmetic inside <c>unchecked</c> wraps with <c>| 0</c> and
-/// <c>Math.imul</c>.
+/// <c>Math.imul</c>. <paramref name="features"/> are the features of the run by name, the built-in ones by default.
 /// </summary>
-internal sealed partial class TypeScriptEmitter : Emitter
+internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feature>? features = null) : Emitter
 {
 	private const string StackName = "Stack";
 
@@ -36,8 +36,8 @@ internal sealed partial class TypeScriptEmitter : Emitter
 	protected override string TargetName => TargetKey;
 
 	/// <summary>
-	/// The file imports what the bindings it calls import, each name of swim_runtime.ts it uses, and each type it names
-	/// from the type's file.
+	/// The file imports what the bindings it calls import, the names it uses of each feature of the runtime, and each type
+	/// it names from the type's file.
 	/// </summary>
 	protected override void Header(Module module)
 	{
@@ -45,10 +45,8 @@ internal sealed partial class TypeScriptEmitter : Emitter
 		var references = References.Of([module]);
 		foreach (var import in BindingImports(references.BindingImports(TargetKey)))
 			Line(import);
-		var runtime = references.Intrinsics.Select(RuntimeName).OfType<string>()
-			.Concat(references.Allocations.Select(_ => StackName)).Distinct().Order(StringComparer.Ordinal).ToList();
-		if (runtime.Count > 0)
-			Line($"import {{ {string.Join(", ", runtime)} }} from '../{TypeScriptTarget.RuntimePath}';");
+		foreach (var (feature, names) in RuntimeNames(references))
+			Line(FeatureImport(feature, names));
 		foreach (var type in references.Types.Where(type => type.Name != module.Identifier))
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
@@ -89,7 +87,23 @@ internal sealed partial class TypeScriptEmitter : Emitter
 	[GeneratedRegex(@"\s+")]
 	private static partial Regex Spaces();
 
-	/// <summary>The name of swim_runtime.ts that an intrinsic is written with, or null when it is written without one.</summary>
+	/// <summary>The import of names of a feature's file, which a file of a unit writes. Every import of the runtime is formed here.</summary>
+	private static string FeatureImport(string feature, IEnumerable<string> names) =>
+		$"import {{ {string.Join(", ", names)} }} from '../{TypeScriptTarget.RuntimeFolderName}/{feature}.ts';";
+
+	/// <summary>The features of the runtime that a tree uses, as this emitter writes them.</summary>
+	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, Feature.StackArena);
+
+	/// <summary>The feature an intrinsic is written with, or null when TypeScript's own API writes it.</summary>
+	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
+	{
+		IntrinsicKind.Copy => Feature.ArrayCopy,
+		IntrinsicKind.Chars => Feature.StringChars,
+		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
+		_ => null,
+	};
+
+	/// <summary>The name of the runtime that an intrinsic is written with, or null when it is written without one.</summary>
 	private static string? RuntimeName(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Copy => "arrayCopy",
@@ -97,6 +111,54 @@ internal sealed partial class TypeScriptEmitter : Emitter
 		IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
 		_ => null,
 	};
+
+	/// <summary>
+	/// The names a tree uses of each feature, in the order of the features' names: those of its intrinsics and stack
+	/// allocations, and the names that a feature's file exports and that the template of a binding or the type of a bound
+	/// type for ts writes. A name a feature exports as a type is imported as one.
+	/// </summary>
+	private SortedDictionary<string, SortedSet<string>> RuntimeNames(References references)
+	{
+		var names = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+		void Add(string feature, IEnumerable<string> used)
+		{
+			if (!names.TryGetValue(feature, out var set))
+				names[feature] = set = new SortedSet<string>(StringComparer.Ordinal);
+			set.UnionWith(used);
+		}
+
+		foreach (var intrinsic in references.Intrinsics)
+		{
+			if (RuntimeName(intrinsic) is { } name)
+				Add(FeatureOf(intrinsic)!, [name]);
+		}
+
+		if (references.Allocations.Count > 0)
+			Add(Feature.StackArena, [StackName]);
+		var written = references.Bound.Select(call => call.Bindings[TargetKey]).Select(binding => (binding.Feature, Text: string.Join(" ", binding.Segments.Select(segment => segment.Text))))
+			.Concat(references.BoundTypes.Select(type => type.Bound![TargetKey]).Select(binding => (binding.Feature, Text: binding.Type)));
+		foreach (var (feature, text) in written)
+		{
+			if (feature is null)
+				continue;
+			var exports = Exports((features ?? Feature.BuiltIn)[feature].Files[TargetKey]);
+			var used = Identifiers().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
+			Add(feature, exports.Where(export => used.Contains(export.Name)).Select(export => export.IsType ? "type " + export.Name : export.Name));
+		}
+
+		return names;
+	}
+
+	/// <summary>The names a feature's file exports where it declares them, each with whether it is only a type.</summary>
+	private static IEnumerable<(string Name, bool IsType)> Exports(string text) =>
+		Export().Matches(text).Select(match => (match.Groups["name"].Value, match.Groups["kind"].Value is "interface" or "type"));
+
+	[GeneratedRegex(@"^export\s+(?:declare\s+)?(?<kind>(?:abstract\s+)?class|function\*?|const|let|var|enum|interface|type)\s+(?<name>[A-Za-z_$][\w$]*)", RegexOptions.Multiline)]
+	private static partial Regex Export();
+
+	/// <summary>An identifier that is not a member of what is before it.</summary>
+	[GeneratedRegex(@"(?<![\w$.])[A-Za-z_$][\w$]*")]
+	private static partial Regex Identifiers();
 
 	protected override string TypeName(IrType type)
 	{

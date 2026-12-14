@@ -4,14 +4,14 @@ namespace InauguralSwim;
 
 /// <summary>
 /// Dart: a library per unit, <c>&lt;unit&gt;.dart</c>, whose parts are its types, each in
-/// <c>&lt;unit&gt;/&lt;type in snake case&gt;.dart</c>, and the runtime <c>swim_runtime.dart</c> beside them. With a
-/// package name in swim.json the libraries go under <c>lib</c>, their parts and the runtime under <c>lib/src</c>, beside
-/// a pubspec.yaml and an analysis_options.yaml.
+/// <c>&lt;unit&gt;/&lt;type in snake case&gt;.dart</c>, and each feature of the runtime the units use in
+/// <c>runtime/&lt;feature&gt;.dart</c> beside them. With a package name in swim.json the libraries go under <c>lib</c>,
+/// their parts and the runtime under <c>lib/src</c>, beside a pubspec.yaml and an analysis_options.yaml.
 /// </summary>
 internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 {
-	/// <summary>The runtime's file, beside the parts' folders, which a unit's library imports.</summary>
-	public const string RuntimeName = "swim_runtime.dart";
+	/// <summary>The runtime's folder, beside the parts' folders, whose features a unit's library imports.</summary>
+	public const string RuntimeFolderName = "runtime";
 
 	/// <summary>The lowest Dart SDK a package takes.</summary>
 	public const string Sdk = "^3.0.0";
@@ -39,10 +39,16 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 
 	private string Library => package is null ? "" : "lib/";
 
-	/// <summary>The folder of the parts and the runtime, relative to the libraries.</summary>
+	/// <summary>The folder of the parts and the runtime's folder, relative to the libraries.</summary>
 	private string Parts => package is null ? "" : "src/";
 
 	private protected override string UnitsFolder => Library + Parts;
+
+	private protected override string RuntimeFolder => $"{Library}{Parts}{RuntimeFolderName}/";
+
+	internal override string FeatureFile(string feature) => feature + ".dart";
+
+	internal override IEnumerable<string> Features(References references) => DartEmitter.Features(references);
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{DartEmitter.FileName(type)}";
 
@@ -65,7 +71,7 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 		return valid ? new DartTarget(new PackageInfo(name, version, dependencies)) : this;
 	}
 
-	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
+	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features)
 	{
 		yield return ($"{Library}{unit.Unit}.dart", DartEmitter.Library(unit, Parts));
 		foreach (var file in unit.Files())
@@ -75,11 +81,6 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 	internal override string? ImportProblem(string import) => DartImport().IsMatch(import)
 		? null
 		: $"The import {import} of a binding for dart is a library, dart:name or a path that ends in .dart, and then as a prefix, or show or hide and names, as dart:math as math.";
-
-	internal override IEnumerable<(string Path, string Text)> Runtime()
-	{
-		yield return ($"{Library}{Parts}{RuntimeName}", RuntimeFile(RuntimeName));
-	}
 
 	internal override IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units)
 	{

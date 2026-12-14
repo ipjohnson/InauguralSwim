@@ -34,12 +34,28 @@ internal sealed class References : Rewriter
 
 	public IReadOnlyList<BoundCall> Bound => _bound;
 
+	/// <summary>The bound types of .NET the files write, in the order of their use.</summary>
+	public IReadOnlyList<TypeReference> BoundTypes => _boundTypes;
+
 	/// <summary>
 	/// The imports of the bindings for the target that the files call and of the bound types they write, each once, in the
 	/// order of their first use.
 	/// </summary>
 	public IEnumerable<string> BindingImports(string target) =>
 		_bound.Select(call => call.Bindings[target].Import).Concat(_boundTypes.Select(type => type.Bound![target].Import)).OfType<string>().Distinct(StringComparer.Ordinal);
+
+	/// <summary>
+	/// The features of the runtime the files use in a target, each once: <paramref name="intrinsic"/> gives the feature
+	/// of an intrinsic and <paramref name="allocation"/> that of a stack allocation as the target writes them, and the
+	/// bindings for the target that the files call and the bound types they write give their own.
+	/// </summary>
+	public IEnumerable<string> Features(string target, Func<Intrinsic, string?> intrinsic, string? allocation) =>
+		_intrinsics.Select(intrinsic)
+			.Concat(_allocations.Select(_ => allocation))
+			.Concat(_bound.Select(call => call.Bindings[target].Feature))
+			.Concat(_boundTypes.Select(type => type.Bound![target].Feature))
+			.OfType<string>()
+			.Distinct(StringComparer.Ordinal);
 
 	public static References Of(IEnumerable<Module> files)
 	{

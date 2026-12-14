@@ -52,10 +52,10 @@ public sealed class CommandTests
 		code.Should().Be(0, error);
 		folder.Exists("out/ts/calc.ts").Should().BeTrue();
 		folder.Exists("out/ts/calc/Calc.ts").Should().BeTrue();
-		folder.Exists("out/ts/swim_runtime.ts").Should().BeTrue();
+		folder.Exists("out/ts/runtime").Should().BeFalse();
 		folder.Exists("out/dart/calc.dart").Should().BeTrue();
 		folder.Exists("out/dart/calc/calc.dart").Should().BeTrue();
-		folder.Exists("out/dart/swim_runtime.dart").Should().BeTrue();
+		folder.Exists("out/dart/runtime").Should().BeFalse();
 		folder.Files("*.java").Should().BeEmpty();
 		folder.Exists("out/ts/package.json").Should().BeFalse();
 		folder.Exists("out/ts/src").Should().BeFalse();
@@ -86,12 +86,13 @@ public sealed class CommandTests
 		code.Should().Be(0, error);
 		folder.Exists("out/ts/src/calc.ts").Should().BeTrue();
 		folder.Exists("out/ts/src/calc/Calc.ts").Should().BeTrue();
-		folder.Exists("out/ts/src/swim_runtime.ts").Should().BeTrue();
+		folder.Exists("out/ts/src/runtime/array_empty.ts").Should().BeTrue();
 		folder.Exists("out/ts/calc.ts").Should().BeFalse();
 		folder.Read("out/ts/package.json").Should().Contain("""
 			  "name": "@acme/calc",
 			  "version": "1.2.0-beta.1",
 			  "type": "module",
+			  "sideEffects": false,
 			  "exports": {
 			    "./calc": {
 			      "types": "./dist/calc.d.ts",
@@ -100,14 +101,14 @@ public sealed class CommandTests
 			  },
 			""");
 		folder.Read("out/ts/tsconfig.json").Should().Contain("\"strict\": true");
-		folder.Read("out/dart/lib/calc.dart").Should().Contain("import 'src/swim_runtime.dart';");
+		folder.Read("out/dart/lib/calc.dart").Should().Contain("import 'src/runtime/array_empty.dart';");
 		folder.Read("out/dart/lib/calc.dart").Should().Contain("part 'src/calc/calc.dart';");
 		folder.Read("out/dart/lib/src/calc/calc.dart").Should().Contain("part of '../../calc.dart';");
-		folder.Exists("out/dart/lib/src/swim_runtime.dart").Should().BeTrue();
+		folder.Exists("out/dart/lib/src/runtime/array_empty.dart").Should().BeTrue();
 		folder.Read("out/dart/pubspec.yaml").Should().Contain("name: acme_calc\nversion: 1.2.0\n");
 		folder.Exists("out/dart/analysis_options.yaml").Should().BeTrue();
 		folder.Read("out/java/src/main/java/com/acme/calc/Calc.java").Should().Contain("package com.acme.calc;");
-		folder.Exists("out/java/src/main/java/com/acme/runtime/SwimRuntime.java").Should().BeTrue();
+		folder.Exists("out/java/src/main/java/com/acme/runtime/ArrayEmpty.java").Should().BeTrue();
 		folder.Exists("out/java/com").Should().BeFalse();
 		folder.Read("out/java/pom.xml").Should().Contain("<groupId>com.acme</groupId>\n  <artifactId>calc</artifactId>\n  <version>1.2-SNAPSHOT</version>");
 		folder.Read("out/java/pom.xml").Should().Contain("<name>Calc &amp; Co</name>");
@@ -442,9 +443,9 @@ public sealed class CommandTests
 		var (code, _, error) = folder.Swim("build");
 
 		code.Should().Be(0, error);
-		folder.Read("out/java/com/acme/calc/None.java").Should().Contain("package com.acme.calc;\n\nimport com.acme.runtime.SwimRuntime;");
+		folder.Read("out/java/com/acme/calc/None.java").Should().Contain("package com.acme.calc;\n\nimport com.acme.runtime.ArrayEmpty;");
 		folder.Read("out/java/com/acme/calc/Calc.java").Should().Contain("package com.acme.calc;").And.NotContain("import ");
-		folder.Read("out/java/com/acme/runtime/SwimRuntime.java").Should().Contain("package com.acme.runtime;\n\npublic final class SwimRuntime");
+		folder.Read("out/java/com/acme/runtime/ArrayEmpty.java").Should().Contain("package com.acme.runtime;\n\npublic final class ArrayEmpty");
 		folder.Exists("out/java/swim").Should().BeFalse();
 	}
 
@@ -453,13 +454,14 @@ public sealed class CommandTests
 	{
 		using var folder = new Scratch();
 		folder.Write("src/Calc.cs", Calc);
+		folder.Write("src/None.cs", None);
 		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java" } } }""");
 
 		var (code, _, error) = folder.Swim("build");
 
 		code.Should().Be(0, error);
 		folder.Read("out/java/swim/calc/Calc.java").Should().Contain("package swim.calc;");
-		folder.Read("out/java/swim/runtime/SwimRuntime.java").Should().Contain("package swim.runtime;");
+		folder.Read("out/java/swim/runtime/ArrayEmpty.java").Should().Contain("package swim.runtime;");
 	}
 
 	[VerifyTest]

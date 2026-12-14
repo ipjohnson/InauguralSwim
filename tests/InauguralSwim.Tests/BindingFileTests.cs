@@ -10,13 +10,13 @@ namespace InauguralSwim.Tests;
 /// </summary>
 public sealed class BindingFileTests
 {
-	private const string Clamp = "internal static class Sample\n{\n\tpublic static int One() => 1;\n\n\tpublic static int Clamped(int value) => Math.Clamp(value, 0, 9) + Math.Abs(value);\n}\n";
+	private const string Clamp = "internal static class Sample\n{\n\tpublic static int One() => 1;\n\n\tpublic static int Clamped(int value) => int.Clamp(value, 0, 9) + Math.Abs(value);\n}\n";
 
 	private const string Plain = "internal static class Sample\n{\n\tpublic static int One() => 1;\n}\n";
 
 	private const string ClampBinding = """
 		{
-		  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
+		  "M:System.Int32.Clamp(System.Int32,System.Int32,System.Int32)": {
 		    "ts": { "template": "Math.min(Math.max({0}, {1}), {2})" },
 		    "dart": { "template": "math.min(math.max({0}, {1}), {2})", "import": "dart:math as math" },
 		    "java": { "template": "Math.min(Math.max({0}, {1}), {2})" }
@@ -93,7 +93,7 @@ public sealed class BindingFileTests
 		bound.Files["java"]["swim/code/Sample.java"].Should().Contain("return Math.min(Math.max(value, 0), 9) + Math.abs(value);");
 		Imports(bound.Files["dart"]["code.dart"]).Should().Equal(["import 'dart:math' as math;"]);
 		unbound.Files.Should().BeEmpty();
-		unbound.Problems.Should().Equal([new Problem("Sample.cs", 5, "call", "System.Math.Clamp has no lowering.")]);
+		unbound.Problems.Should().Equal([new Problem("Sample.cs", 5, "call", "int.Clamp has no lowering.")]);
 	}
 
 	[VerifyTest]
@@ -188,7 +188,7 @@ public sealed class BindingFileTests
 		var result = Run(Clamp, [new BindingFile("a.json", ClampBinding), new BindingFile("b.json", ClampBinding)]);
 
 		result.Files.Should().BeEmpty();
-		result.Problems.Should().Equal([new Problem("b.json", 2, "binding", "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32) is bound in a.json at line 2 too.")]);
+		result.Problems.Should().Equal([new Problem("b.json", 2, "binding", "M:System.Int32.Clamp(System.Int32,System.Int32,System.Int32) is bound in a.json at line 2 too.")]);
 	}
 
 	[VerifyTest]

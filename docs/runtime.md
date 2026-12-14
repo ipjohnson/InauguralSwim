@@ -1,7 +1,8 @@
 # The runtime
 
-The runtime is the hand-written code each target needs beside what is transpiled. It replaces the parts of .NET's base
-class library that the sources use and the target's own library lacks. A written package holds only the parts of the
+The runtime is the code each target needs beside the units. It replaces the parts of .NET's base class library that the
+sources use and the target's own library lacks. A feature of the runtime is C# of the subset, which every target
+transpiles, or a file written by hand in each target. A written package holds only the parts of the
 runtime its C# uses, because the transpiler writes the file of each feature the lowered code uses and of each feature
 those need, and no other.
 
@@ -13,7 +14,7 @@ target.
 | Level | What the target writes | Example |
 |---|---|---|
 | A template | The target's own API, with nothing of the runtime. | `Math.Floor(x)` is `Math.floor(x)` in TypeScript and `x.floorToDouble()` in Dart, as the built-in binding file gives it. |
-| A helper function | A function of a feature over the target's own types. | `Array.Copy` is `arrayCopy(...)` of the feature `array_copy` in TypeScript, and `setRange` and `System.arraycopy` in Dart and Java. |
+| A helper function | A function of a feature over the target's own types. | `Array.Copy` is `arrayCopy(...)` of the feature `array_copy` in TypeScript, and `setRange` and `System.arraycopy` in Dart and Java. `Math.Clamp` is `MathClamp.clamp(...)` of the feature `math_clamp` of C# in Java. |
 | A runtime type | A type of a feature that the target lacks. | `stackalloc` takes a run of the `StackArena` of the feature `stack_arena` in TypeScript and Dart, and is a new array in Java. |
 
 Prefer the first level and then the second. A template costs nothing at run time and adds no file. A helper function
@@ -24,10 +25,17 @@ feature is a file of its own so a build that does not use it does not hold it.
 
 A feature is a named piece of the runtime. It has one file in each target that needs one, and the list of the
 features it needs. A target without a file for a feature writes what uses it with its own API. A feature is named
-after the .NET type it replaces where there is one, in lower case words joined by `_`.
+after the .NET type or member it replaces where there is one, in lower case words joined by `_`.
 
-`src/InauguralSwim/Runtime/features.json` is the manifest of the built-in features and their needs. Each feature's
-file is in `src/InauguralSwim/Runtime/<target>`:
+`src/InauguralSwim/Runtime/features.json` is the manifest of the built-in features and their needs. A feature written
+by hand has its file in `src/InauguralSwim/Runtime/<target>`. A feature of C# lists its C# files under `sources`, which
+are in `src/InauguralSwim/Runtime/csharp`:
+
+```json
+{
+  "math_clamp": { "needs": [], "sources": ["MathClamp.cs"] }
+}
+```
 
 | Feature | Replaces | TypeScript | Dart | Java |
 |---|---|---|---|---|
@@ -35,10 +43,52 @@ file is in `src/InauguralSwim/Runtime/<target>`:
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `string_chars` | a string as a `ReadOnlySpan<char>` | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `Stack` | `stack_arena.dart`: `stack` | none, a new array |
+| `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
-with the key `feature` of its target, and a binding whose template is the target's own API names none. The entries of
-the built-in binding file name none.
+with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
+feature of C# names the feature and no template, as [A feature of C#](#a-feature-of-c) gives.
+
+## A feature of C# or written by hand
+
+A new feature is C# of the subset unless it must call a target's own API that the subset has no lowering for. One C#
+source serves every target, so the targets do not drift apart, and `CSharpFeatureTests` holds it to the member of .NET
+it replaces on .NET. A feature is written by hand per target when it needs what only the target has, such as the typed
+arrays and the arena of `stack_arena` or the `chars` of `string_chars`, or a cost the subset cannot write.
+
+A binding may choose per target. Where a target's own API gives .NET's results, its template is that API. Where it
+does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's own `clamp`, and the feature
+`math_clamp` in TypeScript and Java. Of `double`, Dart's `clamp` gives the most for NaN, so Dart takes the feature too.
+
+### A feature of C#
+
+- **Its sources declare one class**, named after the feature in Pascal case, as `MathClamp` of `math_clamp`, with no
+  `[TargetName]` and no other type. The transpiler refuses anything else with the rule `feature`. The namespace is
+  `InauguralSwim.Features`, which the output does not write.
+- **It is lowered with the build's units**, in the same compilation, with the same bindings, through the same passes
+  and with the same refusals as an author's code. A construct outside the subset is refused at its file and line. The
+  file of `math_clamp` is named `InauguralSwim/runtime/MathClamp.cs` there. It is a unit of its own that uses no other unit, so it names no type of
+  the author's.
+- **A build lowers it only when one of its targets uses it**, and a target writes it only when that target uses it. A
+  build that does not call `Math.Clamp` writes none of `math_clamp`, and a build that calls it of `int` writes no
+  `math_clamp.dart`.
+- **A binding calls its member** with the key `feature` and no `template` or `import`. The binding calls the static
+  method of the feature's class of the bound member's name, the same types of parameters and the same return, as
+  `MathClamp.Clamp(int, int, int)` of `Math.Clamp(int, int, int)`. Before a target's passes, each such call is a call
+  of that method, so the target names it as it names the class's method: `MathClamp.clampIntIntInt` in TypeScript and
+  Dart, and `MathClamp.clamp` in Java.
+- **It may use other features through their bindings**, those written by hand included. A call of a bound member or a
+  `stackalloc` in it uses its feature as in a unit, and the target writes the features it uses with it. Its file
+  imports them from the files beside it.
+- **Each target writes it as the feature's file**: `math_clamp.ts`, which exports the class; `math_clamp.dart`, a
+  library of its own that imports what it uses; and `MathClamp.java` in the package of the runtime. `swim runtime`
+  transpiles every feature of C# into the runtime package.
+- **A binding file's features are written by hand.** A feature of C# is a built-in feature, and a binding file's
+  bindings may call it.
+
+`CSharpFeatureTests` calls each feature of C# and the member of .NET it replaces with the same arguments and compares
+the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`, and every target
+runs it and gives .NET's results.
 
 ### Where the features are written
 
@@ -158,6 +208,8 @@ written types, each target's own tools drop what a program does not reach:
 ## Adding to the runtime
 
 A new member of the runtime goes in the file of a feature, which the binding or the emitter that needs it names. It
-goes in a new feature when no feature replaces the same .NET type, or when it makes state at load. A new feature has
-its line in `features.json`, its file in each target that needs one, its line in the table above, and a sample that
-every target runs.
+goes in a new feature when no feature replaces the same .NET type, or when it makes state at load. A new feature is C#
+of the subset unless it must call a target's own API, as [A feature of C# or written by hand](#a-feature-of-c-or-written-by-hand)
+says. A new feature has its line in `features.json`, its C# sources or its file in each target that needs one, its line
+in the table above, and a sample that every target runs. A feature of C# also has its test against .NET in
+`CSharpFeatureTests`.

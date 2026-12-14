@@ -144,7 +144,14 @@ internal sealed partial class Lowerer
 		var parameters = ParametersOf(member);
 		foreach (var given in entry.Targets)
 		{
-			var binding = Binding.Read(given.Template!, given.Import, HasThis(member), parameters.Length, out var problem);
+			if (given.Template is null)
+			{
+				if (FeatureCallOf(entry.Id, member, given) is { } call)
+					bindings.Add(member, given.Target, new Binding([], null, true, given.Feature, call));
+				continue;
+			}
+
+			var binding = Binding.Read(given.Template, given.Import, HasThis(member), parameters.Length, out var problem);
 			if (binding is null)
 				Refuse(given.Place, $"The binding of {entry.Id} for {given.Target}: {problem}");
 			else if (given.Import is not null && Target.ByName[given.Target].ImportProblem(given.Import) is { } refused)
@@ -152,6 +159,39 @@ internal sealed partial class Lowerer
 			else
 				bindings.Add(member, given.Target, binding with { Feature = given.Feature });
 		}
+	}
+
+	/// <summary>
+	/// The static method of the class of a feature of C# that a binding with no template calls in place of a static method
+	/// of .NET: the method of the same name, the same types of parameters and the same return. Null when the member or the
+	/// feature has none, which is refused at the line of the binding's target.
+	/// </summary>
+	private FeatureCall? FeatureCallOf(string id, ISymbol member, TargetEntry given)
+	{
+		void Refuse(string text) => problems.Add(new Problem(given.Place.File, given.Place.Line, "binding", text));
+
+		var feature = given.Feature!;
+		var name = Feature.ClassName(feature);
+		if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: true } method)
+		{
+			Refuse($"The binding of {id} for {given.Target} calls a member of the feature {feature}, which replaces a static method and not {id}.");
+			return null;
+		}
+
+		var type = compilation.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
+			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
+		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
+			candidate is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: false }
+			&& SymbolEqualityComparer.Default.Equals(candidate.ReturnType, method.ReturnType)
+			&& candidate.Parameters.Length == method.Parameters.Length
+			&& candidate.Parameters.Zip(method.Parameters).All(pair => pair.First.RefKind == pair.Second.RefKind && SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+		if (type is null || found is null)
+		{
+			Refuse($"The binding of {id} for {given.Target} calls {name}.{method.Name} of the feature {feature}, which has no static method of that name with the parameters and the return of {id}.");
+			return null;
+		}
+
+		return new FeatureCall(new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, Signature(found));
 	}
 
 	/// <summary>

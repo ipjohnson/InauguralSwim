@@ -8,11 +8,6 @@
     "dart": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
     "java": { "template": "MathRound.round({0}, {1})", "feature": "math_round" }
   },
-  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
-    "ts": { "template": "Math.min(Math.max({0}, {1}), {2})" },
-    "dart": { "template": "math.min(math.max({0}, {1}), {2})", "import": "dart:math as math" },
-    "java": { "template": "Math.min(Math.max({0}, {1}), {2})" }
-  },
   "T:System.Text.StringBuilder": {
     "ts": { "type": "string[]" },
     "dart": { "type": "StringBuffer" },

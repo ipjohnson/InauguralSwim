@@ -27,17 +27,18 @@ Build output goes to `.artifacts/`.
 | Path | Purpose |
 |---|---|
 | `src/InauguralSwim` | The library, namespace `InauguralSwim`, a package of its own. |
-| `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles them with Roslyn and writes each target's files. |
+| `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles them with Roslyn and writes the files of the targets it is given. |
+| `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
+| `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its emitter, its file paths, its runtime and its options. |
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into and the emitters print. |
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
 | `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
-| `src/InauguralSwim.Cli` | The command: `<output folder> <unit>[:<used unit>,...]=<folder>[,<folder>...] ...`. |
+| `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
-
-The runtime names `stm_runtime`, `StmRuntime` and the Java package `stm` are SplashTheMusical's. They stay until they
-become options, so the output stays the same as SplashTheMusical's.
+| `docs/config.md` | swim.json and the command. |
+| `docs/adding-a-target.md` | What a new target supplies. |
 
 ## Rules
 

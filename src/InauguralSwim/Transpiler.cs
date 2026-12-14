@@ -13,24 +13,30 @@ public sealed record SourceFile(string Path, string Text);
 public sealed record Unit(string Name, IReadOnlyList<string> Uses, IReadOnlyList<SourceFile> Sources);
 
 /// <summary>
-/// What a run gives: the problems, and when there are none each written file by its path under the output folder,
-/// such as <c>ts/layout/JavaRandom.ts</c>.
+/// What a run gives: the problems, and when there are none the files of each target by the target's name. A target's
+/// files are by their path under its out folder, such as <c>layout/JavaRandom.ts</c>, and hold its runtime.
 /// </summary>
-public sealed record TranspileResult(IReadOnlyList<Problem> Problems, IReadOnlyDictionary<string, string> Files);
+public sealed record TranspileResult(IReadOnlyList<Problem> Problems, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Files);
 
 /// <summary>
-/// Turns C# of the subset of docs/subset.md into TypeScript, Dart and Java. The C# is the one source: what
+/// Turns C# of the subset of docs/subset.md into the languages of <see cref="Target"/>. The C# is the one source: what
 /// it cannot lower it reports, and it writes nothing until every construct has a lowering.
 /// </summary>
 public static class Transpiler
 {
 	private const string Usings = "global using System;\nglobal using System.Collections.Generic;\n";
 
-	/// <summary>Sources as the one unit <c>stm</c>.</summary>
-	public static TranspileResult Run(IReadOnlyList<SourceFile> sources) => Run([new Unit("stm", [], sources)]);
-
-	public static TranspileResult Run(IReadOnlyList<Unit> units)
+	/// <summary>
+	/// Checks and lowers the units, and when nothing is refused writes the files of each target. With no targets it only
+	/// checks.
+	/// </summary>
+	public static TranspileResult Run(IReadOnlyList<Unit> units, IReadOnlyList<Target> targets)
 	{
+		ArgumentNullException.ThrowIfNull(units);
+		ArgumentNullException.ThrowIfNull(targets);
+		if (targets.GroupBy(target => target.Name).FirstOrDefault(group => group.Count() > 1) is { } twice)
+			throw new ArgumentException($"The target {twice.Key} is given {twice.Count()} times.", nameof(targets));
+
 		var problems = new List<Problem>();
 		foreach (var unit in units)
 		{
@@ -60,7 +66,7 @@ public static class Transpiler
 			problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, "csharp", diagnostic.GetMessage()));
 		}
 
-		var files = new Dictionary<string, string>();
+		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 		var lowered = new Lowerer(compilation, units, problems).Lower();
@@ -72,45 +78,43 @@ public static class Transpiler
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 
-		// Each type is a file of its own in every target, beside a file per unit that TypeScript and Dart import.
-		foreach (var unit in lowered)
-		{
-			files[$"ts/{unit.Unit}.ts"] = TypeScriptEmitter.Index(unit);
-			files[$"dart/{unit.Unit}.dart"] = DartEmitter.Library(unit);
-			foreach (var file in unit.Files())
-			{
-				files[$"ts/{unit.Unit}/{file.Identifier}.ts"] = new TypeScriptEmitter().Emit(file);
-				files[$"dart/{unit.Unit}/{DartEmitter.FileName(file.Identifier)}"] = new DartEmitter().Emit(file);
-				files[$"java/stm/{unit.Unit}/{file.Identifier}.java"] = new JavaEmitter().Emit(file);
-			}
-		}
-
+		foreach (var target in targets)
+			files[target.Name] = target.Write(lowered);
 		return new TranspileResult(problems, files);
 	}
 
-	/// <summary>Writes a result's files under <paramref name="folder"/>, with each target's hand-written runtime beside them.</summary>
-	public static void Write(TranspileResult result, string folder)
+	/// <summary>Writes one target's files under its out folder, and gives the path of each file it wrote.</summary>
+	public static IReadOnlyList<string> Write(IReadOnlyDictionary<string, string> files, string folder)
 	{
-		foreach (var (path, text) in result.Files)
-			WriteFile(Path.Combine(folder, path), text);
-		var runtime = Path.Combine(AppContext.BaseDirectory, "Runtime");
-		foreach (var file in Directory.EnumerateFiles(runtime, "*", SearchOption.AllDirectories))
-			WriteFile(Path.Combine(folder, Path.GetRelativePath(runtime, file)), File.ReadAllText(file));
+		ArgumentNullException.ThrowIfNull(files);
+		var written = new List<string>();
+		foreach (var (path, text) in files)
+		{
+			var full = Path.Combine(folder, path);
+			Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+			File.WriteAllText(full, text);
+			written.Add(full);
+		}
+
+		return written;
 	}
 
-	/// <summary>The C# files of a folder, without build output and without a Platform folder, which is written by hand per target.</summary>
-	public static IReadOnlyList<SourceFile> Sources(string folder) =>
-	[
-		.. Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
-			.Where(path => !Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj" or "Platform"))
-			.Order(StringComparer.Ordinal)
-			.Select(path => new SourceFile(path, File.ReadAllText(path))),
-	];
-
-	private static void WriteFile(string path, string text)
+	/// <summary>
+	/// The C# files of a folder, without build output and without those that an exclude glob matches. A glob matches a
+	/// file's path relative to <paramref name="root"/>, written with <c>/</c>.
+	/// </summary>
+	public static IReadOnlyList<SourceFile> Sources(string folder, IReadOnlyList<string> exclude, string root)
 	{
-		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-		File.WriteAllText(path, text);
+		ArgumentNullException.ThrowIfNull(exclude);
+		var globs = exclude.Select(Glob.Of).ToList();
+		return
+		[
+			.. Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)
+				.Where(path => !Path.GetRelativePath(folder, path).Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj"))
+				.Where(path => !globs.Any(glob => glob.IsMatch(Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'))))
+				.Order(StringComparer.Ordinal)
+				.Select(path => new SourceFile(path, File.ReadAllText(path))),
+		];
 	}
 
 	private static List<MetadataReference> References() =>

@@ -9,4 +9,8 @@ It is not a general port of C#. It accepts a documented subset of the language a
 its file, line and rule. It does not carry the .NET base class library over as a whole, and it refuses reflection,
 `dynamic`, regex and async code.
 
+An author lists the library's folders in `swim.json` and runs `swim build`, which writes each target the file lists.
+`swim check` prints what the transpiler refuses and writes nothing. [docs/config.md](docs/config.md) documents both, and
+[docs/subset.md](docs/subset.md) gives the subset.
+
 The library is MIT licensed.

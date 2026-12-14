@@ -9,7 +9,7 @@ internal sealed class TypeScriptEmitter : Emitter
 {
 	private string _emptyReturn = "return;";
 
-	/// <summary>The names of stm_runtime.ts the file uses, which it imports.</summary>
+	/// <summary>The names of swim_runtime.ts the file uses, which it imports.</summary>
 	private readonly SortedSet<string> _runtime = new(StringComparer.Ordinal);
 
 	/// <summary>
@@ -18,7 +18,7 @@ internal sealed class TypeScriptEmitter : Emitter
 	/// </summary>
 	private HashSet<string> _named = [];
 
-	private const string Written = "// Written by tools/SplashTheMusical.Transpile from C#. Do not edit.";
+	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	/// <summary>A unit's module, <c>ts/&lt;unit&gt;.ts</c>, which exports each type from its file <c>ts/&lt;unit&gt;/&lt;type&gt;.ts</c>.</summary>
 	public static string Index(LoweredUnit unit) => string.Join('\n', [
@@ -42,7 +42,7 @@ internal sealed class TypeScriptEmitter : Emitter
 		if (_runtime.Count == 0)
 			return text;
 		var header = text.IndexOf('\n') + 1;
-		return text[..header] + $"import {{ {string.Join(", ", _runtime)} }} from '../stm_runtime.ts';\n" + text[header..];
+		return text[..header] + $"import {{ {string.Join(", ", _runtime)} }} from '../{TypeScriptTarget.RuntimePath}';\n" + text[header..];
 	}
 
 	private string Runtime(string name)

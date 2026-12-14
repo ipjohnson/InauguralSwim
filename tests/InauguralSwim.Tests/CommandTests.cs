@@ -1,0 +1,336 @@
+using InauguralSwim.Cli;
+
+namespace InauguralSwim.Tests;
+
+/// <summary>
+/// Holds the command swim and swim.json of docs/config.md: build writes the targets swim.json lists or the one
+/// <c>--target</c> names, check prints the problems and writes nothing, and swim.json is refused with the name of a key or
+/// a target it does not take. Each test works in a folder of its own under the temporary folder.
+/// </summary>
+public sealed class CommandTests
+{
+	private const string Calc = "internal static class Calc\n{\n\tpublic static int Twice(int value) => value * 2;\n}\n";
+
+	private const string Wide = "internal static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static long Twice(long value) => value * 2;\n}\n";
+
+	private const string AllTargets = """
+		"targets": {
+		    "ts": { "out": "out/ts" },
+		    "dart": { "out": "out/dart" },
+		    "java": { "out": "out/java" }
+		  }
+		""";
+
+	[VerifyTest]
+	public void BuildWritesOnlyTheTargetsSwimJsonLists()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" } } }""");
+
+		var (code, output, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Exists("out/ts/calc.ts").Should().BeTrue();
+		folder.Exists("out/ts/calc/Calc.ts").Should().BeTrue();
+		folder.Exists("out/ts/swim_runtime.ts").Should().BeTrue();
+		folder.Exists("out/dart/calc.dart").Should().BeTrue();
+		folder.Exists("out/dart/calc/calc.dart").Should().BeTrue();
+		folder.Exists("out/dart/swim_runtime.dart").Should().BeTrue();
+		folder.Files("*.java").Should().BeEmpty();
+		output.Should().Contain(Path.Combine(folder.Path, "out", "ts", "calc", "Calc.ts"));
+	}
+
+	[VerifyTest]
+	public void BuildWithATargetWritesOnlyThatTarget()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{AllTargets}} }""");
+
+		var (code, _, error) = folder.Swim("build", "--target", "dart");
+
+		code.Should().Be(0, error);
+		folder.Exists("out/dart/calc/calc.dart").Should().BeTrue();
+		folder.Exists("out/ts").Should().BeFalse();
+		folder.Exists("out/java").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void CheckPrintsEachProblemAndWritesNothing()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("src/Wide.cs", Wide);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{AllTargets}} }""");
+
+		var (code, output, error) = folder.Swim("check");
+
+		code.Should().Be(1);
+		output.Should().BeEmpty();
+		error.Should().Contain($"{Path.Combine(folder.Path, "src", "Wide.cs")}:5: type: The type long has no lowering.");
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void CheckOfSourcesInTheSubsetPrintsNothingAndWritesNothing()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{AllTargets}} }""");
+
+		var (code, output, error) = folder.Swim("check");
+
+		code.Should().Be(0, error);
+		output.Should().BeEmpty();
+		error.Should().BeEmpty();
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void BuildOfASourceOutsideTheSubsetWritesNothing()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Wide.cs", Wide);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{AllTargets}} }""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(1);
+		error.Should().Contain(": type: The type long has no lowering.");
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "colour": 1 }""", "swim.json has the key colour")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out and package.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "kotlin": { "out": "out/kotlin" } } }""", "The target kotlin is not one InauguralSwim writes.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": {} } }""", "The target ts has no out folder.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["lib"] }] }""", "The folder lib of the unit calc does not exist.")]
+	[Row("""{ "units": [{ "folders": ["src"] }] }""", "The unit units[0] has no name.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }, { "name": "calc", "folders": ["src"] }] }""", "The unit calc is listed 2 times.")]
+	[Row("""{ "units": [] }""", "swim.json lists no units.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "package": 7 } } }""", "The key package of the target java is a string.")]
+	public void SwimJsonIsRefusedWithTheNameOfWhatItDoesNotTake(string json, string text)
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", json);
+
+		var (code, _, error) = folder.Swim("check");
+
+		code.Should().Be(1);
+		error.Should().Contain($"{folder.Config}:0: config: {text}");
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void SwimJsonThatIsNotJsonIsRefusedAtItsLine()
+	{
+		using var folder = new Scratch();
+		folder.Write("swim.json", "{\n  \"units\": [\n    { \"name\": \"calc\", }\n  ]\n}\n");
+
+		var (code, _, error) = folder.Swim("check");
+
+		code.Should().Be(1);
+		error.Should().StartWith($"{folder.Config}:3: config: ");
+	}
+
+	[VerifyTest]
+	public void AMissingSwimJsonIsRefused()
+	{
+		using var folder = new Scratch();
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(1);
+		error.Should().Contain($"{folder.Config}:0: config: The file does not exist.");
+	}
+
+	[VerifyTest]
+	public void BuildOfASwimJsonWithoutTargetsIsRefused()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }] }""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(1);
+		error.Should().Contain("swim.json lists no targets.");
+	}
+
+	[VerifyTest]
+	public void TheJavaPackageIsTakenFromSwimJson()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "package": "com.acme" } } }""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Read("out/java/com/acme/calc/Calc.java").Should().Contain("package com.acme.calc;\n\nimport com.acme.runtime.SwimRuntime;");
+		folder.Read("out/java/com/acme/runtime/SwimRuntime.java").Should().Contain("package com.acme.runtime;\n\npublic final class SwimRuntime");
+		folder.Exists("out/java/swim").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void TheJavaPackageIsSwimWhenSwimJsonGivesNone()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java" } } }""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Read("out/java/swim/calc/Calc.java").Should().Contain("package swim.calc;");
+		folder.Read("out/java/swim/runtime/SwimRuntime.java").Should().Contain("package swim.runtime;");
+	}
+
+	[VerifyTest]
+	[Row("java.util")]
+	[Row("Com.acme")]
+	[Row("com..acme")]
+	[Row("com.class")]
+	[Row("com.9lives")]
+	[Row("")]
+	public void AJavaPackageThatIsNotARootPackageIsRefused(string package)
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "package": "{{package}}" } } }""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(1);
+		error.Should().Contain($"config: The package {package} of the target java is not a root package");
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void AFolderNamedPlatformIsSkippedWhenAUnitGivesNoExclude()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("src/Platform/Wide.cs", Wide);
+		folder.Write("src/Deep/Platform/Wide2.cs", Wide.Replace("class Wide", "class Wide2", StringComparison.Ordinal));
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts" } } }""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Exists("out/ts/calc/Calc.ts").Should().BeTrue();
+		folder.Exists("out/ts/calc/Wide.ts").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	public void AUnitsExcludeReplacesTheDefault()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("src/Generated/Wide.cs", Wide);
+		folder.Write("src/Platform/Wide2.cs", Wide.Replace("class Wide", "class Wide2", StringComparison.Ordinal));
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"], "exclude": ["src/Generated/*.cs"] }] }""");
+
+		var (code, _, error) = folder.Swim("check");
+
+		code.Should().Be(1);
+		error.Should().Contain(Path.Combine("src", "Platform", "Wide2.cs"));
+		error.Should().NotContain(Path.Combine("src", "Generated", "Wide.cs"));
+	}
+
+	[VerifyTest]
+	public void AUnitTakesTypesFromTheUnitsItUsesInSwimJson()
+	{
+		using var folder = new Scratch();
+		folder.Write("below/Below.cs", "internal static class Below\n{\n\tpublic static int One() => 1;\n}\n");
+		folder.Write("above/Above.cs", "internal static class Above\n{\n\tpublic static int Two() => Below.One() + 1;\n}\n");
+		folder.Write("swim.json", """
+			{
+			  "units": [
+			    { "name": "below", "folders": ["below"] },
+			    { "name": "above", "uses": ["below"], "folders": ["above"] }
+			  ],
+			  "targets": { "ts": { "out": "out/ts" } }
+			}
+			""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Read("out/ts/above/Above.ts").Should().Contain("import { Below } from '../below/Below.ts';");
+	}
+
+	[VerifyTest]
+	public void BuildWithATargetThatIsNotOneIsRefused()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", """{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts" } } }""");
+
+		var unknown = folder.Swim("build", "--target", "kotlin");
+		var unlisted = folder.Swim("build", "--target", "java");
+
+		unknown.Code.Should().Be(2);
+		unknown.Error.Should().Contain("kotlin is not a target. The targets are ts, dart and java.");
+		unlisted.Code.Should().Be(2);
+		unlisted.Error.Should().Contain("lists no target java.");
+		folder.Exists("out").Should().BeFalse();
+	}
+
+	[VerifyTest]
+	[Row("")]
+	[Row("make")]
+	[Row("check --target ts")]
+	[Row("build --config")]
+	[Row("build --out x")]
+	public void WrongArgumentsPrintTheUsage(string arguments)
+	{
+		var output = new StringWriter();
+		var error = new StringWriter();
+
+		var code = Command.Run(arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), output, error);
+
+		code.Should().Be(2);
+		error.ToString().Should().StartWith("usage: swim build");
+	}
+
+	/// <summary>A folder of its own under the temporary folder, which holds a test's swim.json, sources and output.</summary>
+	private sealed class Scratch : IDisposable
+	{
+		public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "inauguralswim-tests", Guid.NewGuid().ToString("N"));
+
+		public string Config => System.IO.Path.Combine(Path, "swim.json");
+
+		public void Write(string path, string text)
+		{
+			var full = System.IO.Path.Combine(Path, path);
+			Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
+			File.WriteAllText(full, text);
+		}
+
+		public bool Exists(string path) => File.Exists(System.IO.Path.Combine(Path, path)) || Directory.Exists(System.IO.Path.Combine(Path, path));
+
+		public string Read(string path) => File.ReadAllText(System.IO.Path.Combine(Path, path));
+
+		public string[] Files(string pattern) => Directory.Exists(Path) ? Directory.GetFiles(Path, pattern, SearchOption.AllDirectories) : [];
+
+		public (int Code, string Output, string Error) Swim(params string[] arguments)
+		{
+			var output = new StringWriter();
+			var error = new StringWriter();
+			var code = Command.Run([.. arguments, "--config", Config], output, error);
+			return (code, output.ToString(), error.ToString());
+		}
+
+		public void Dispose()
+		{
+			if (Directory.Exists(Path))
+				Directory.Delete(Path, recursive: true);
+		}
+	}
+}

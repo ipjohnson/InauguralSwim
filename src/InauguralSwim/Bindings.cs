@@ -27,7 +27,7 @@ internal sealed class Bindings
 	public void DeclareType(INamedTypeSymbol type, string name, Place place)
 	{
 		var targets = new Dictionary<string, TypeBinding>(StringComparer.Ordinal);
-		_types.TryAdd(type.OriginalDefinition, new BoundType(name, place, targets, new TypeReference(type.Name, "", false, targets)));
+		_types.TryAdd(type.OriginalDefinition, new BoundType(name, place, targets, new TypeReference(type.Name, "", false, Bound: targets)));
 	}
 
 	public void AddType(INamedTypeSymbol type, string target, TypeBinding binding) => _types[type.OriginalDefinition].Targets.Add(target, binding);

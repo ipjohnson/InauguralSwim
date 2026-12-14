@@ -26,6 +26,7 @@ internal sealed partial class Lowerer(
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
+	private readonly List<OutputName> _names = [];
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
 
 	// The locals that out var declares in the member being lowered, which a statement declares before it runs.
@@ -67,39 +68,63 @@ internal sealed partial class Lowerer(
 	private LoweredUnit LowerUnit(Unit unit)
 	{
 		_unit = unit;
+		_names.Clear();
 		var classes = new List<ClassDecl>();
 		var delegates = new List<DelegateDecl>();
+		var natives = new List<NativeType>();
 		var merged = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 		foreach (var tree in compilation.SyntaxTrees.Where(tree => _unitOfPath.GetValueOrDefault(tree.FilePath) == unit.Name))
 		{
 			_model = compilation.GetSemanticModel(tree);
-			foreach (var node in tree.GetRoot().DescendantNodes())
+
+			// The front end does not read inside a native type or a type for .NET only, which may use anything.
+			foreach (var node in tree.GetRoot().DescendantNodes(node => !IsEscaped(node)))
 			{
 				switch (node)
 				{
+					case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax when _model.GetDeclaredSymbol(node) is { } escaped && Has(escaped, DotNetOnlyAttribute):
+						break;
+					case BaseTypeDeclarationSyntax type when _model.GetDeclaredSymbol(type) is { } native && IsNative(native):
+						if (merged.Add(native))
+						{
+							natives.Add(LowerNative(native));
+							NamesOf(native);
+						}
+
+						break;
 					case TypeDeclarationSyntax type:
 						// A partial type is lowered once, from all its parts, where its first part is.
 						var symbol = _model.GetDeclaredSymbol(type)!;
 						_declaring = Joined(symbol);
 						if (merged.Add(symbol) && LowerType(symbol) is { } lowered)
+						{
 							classes.Add(lowered);
+							NamesOf(symbol);
+						}
+
 						break;
 					case DelegateDeclarationSyntax declaration:
 						var function = _model.GetDeclaredSymbol(declaration)!;
 						_declaring = Joined(function);
+						RefuseDotNetOnly(declaration);
 						var invoke = function.DelegateInvokeMethod!;
 						delegates.Add(new DelegateDecl(_declaring, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration)));
+						Names(function, _declaring, null);
 						break;
 					case EnumDeclarationSyntax declaration:
 						_declaring = Joined(_model.GetDeclaredSymbol(declaration)!);
 						if (LowerEnum(declaration) is { } constants)
+						{
 							classes.Add(constants);
+							NamesOf(_model.GetDeclaredSymbol(declaration)!);
+						}
+
 						break;
 				}
 			}
 		}
 
-		return new LoweredUnit(unit.Name, classes, delegates);
+		return new LoweredUnit(unit.Name, classes, delegates) { Natives = natives, Names = [.. _names] };
 	}
 
 	/// <summary>
@@ -108,7 +133,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
-		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate);
+		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type));
 		if (reference.Name == _declaring)
 			return reference;
 		RefuseUnit(type, at);
@@ -144,9 +169,11 @@ internal sealed partial class Lowerer(
 		return new Place(span.Path, span.StartLinePosition.Line + 1);
 	}
 
-	private void Report(SyntaxNode node, string rule, string text)
+	private void Report(SyntaxNode node, string rule, string text) => Report(node.GetLocation(), rule, text);
+
+	private void Report(Location location, string rule, string text)
 	{
-		var span = node.GetLocation().GetLineSpan();
+		var span = location.GetLineSpan();
 		var problem = new Problem(span.Path, span.StartLinePosition.Line + 1, rule, text);
 		if (!problems.Contains(problem))
 			problems.Add(problem);
@@ -279,6 +306,12 @@ internal sealed partial class Lowerer(
 			_model = compilation.GetSemanticModel(type.SyntaxTree);
 			foreach (var member in type.Members)
 			{
+				// A member for .NET only and a bound member are not lowered, and so may use anything. A nested type is lowered
+				// as a type of its own.
+				if (member is BaseTypeDeclarationSyntax || IsDotNetOnly(member)
+					|| (member is MethodDeclarationSyntax or PropertyDeclarationSyntax && bindings.Of(_model.GetDeclaredSymbol(member)!) is not null))
+					continue;
+				RefuseDotNetOnly(member);
 				switch (member)
 				{
 					case FieldDeclarationSyntax field:
@@ -288,15 +321,11 @@ internal sealed partial class Lowerer(
 						if (LowerConstructor(declaration) is { } constructor)
 							constructors.Add(constructor);
 						break;
-					case MethodDeclarationSyntax or PropertyDeclarationSyntax when bindings.Of(_model.GetDeclaredSymbol(member)!) is not null:
-						break;
 					case MethodDeclarationSyntax declaration:
 						methods.Add(LowerMethod(declaration));
 						break;
 					case PropertyDeclarationSyntax declaration:
 						LowerProperty(declaration, fields, methods);
-						break;
-					case BaseTypeDeclarationSyntax:
 						break;
 					default:
 						Report(member, "member", $"{member.Kind()} has no lowering.");
@@ -363,7 +392,7 @@ internal sealed partial class Lowerer(
 			return null;
 		}
 
-		var constants = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue)
+		var constants = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue && !Has(field, DotNetOnlyAttribute))
 			.Select(field => new FieldDecl(field.Name, IrType.Int, true, true, false, new Literal((int)field.ConstantValue!, IrType.Int)));
 		return new ClassDecl(Joined(symbol), true, [.. constants], [], []);
 	}
@@ -479,9 +508,13 @@ internal sealed partial class Lowerer(
 			IsSetter: true, Place: PlaceOf(setter)));
 	}
 
-	/// <summary>Whether a property of the sources is an auto-property, whose accessors have no bodies.</summary>
+	/// <summary>
+	/// Whether a property of the sources is an auto-property, whose accessors have no bodies, which the output writes as a
+	/// field. A native type's property is a getter in the files written by hand, whatever its accessors are in C#.
+	/// </summary>
 	private static bool IsAuto(IPropertySymbol property) =>
-		property.DeclaringSyntaxReferences is [var reference, ..]
+		!IsNative(property.ContainingType)
+		&& property.DeclaringSyntaxReferences is [var reference, ..]
 		&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
 		&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null);
 

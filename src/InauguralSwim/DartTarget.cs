@@ -42,6 +42,10 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 	/// <summary>The folder of the parts and the runtime, relative to the libraries.</summary>
 	private string Parts => package is null ? "" : "src/";
 
+	private protected override string UnitsFolder => Library + Parts;
+
+	internal override string NativeFile(string unit, string type) => $"{unit}/{DartEmitter.FileName(type)}";
+
 	internal override Target Configure(TargetOptions options)
 	{
 		var package = options.Package("version");

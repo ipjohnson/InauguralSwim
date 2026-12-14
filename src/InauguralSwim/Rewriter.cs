@@ -2,12 +2,19 @@ namespace InauguralSwim;
 
 /// <summary>
 /// Rebuilds a unit of the tree of Ir.cs node by node. Each <c>Rewrite</c> gives a node with its children rewritten, so a
-/// pass overrides only the nodes it changes. The tree stays immutable: a rewrite gives a new node and leaves the old one.
+/// pass overrides only the nodes it changes. The types a node writes are children too, down to each
+/// <see cref="TypeReference"/>. The tree stays immutable: a rewrite gives a new node and leaves the old one.
 /// </summary>
 internal abstract class Rewriter
 {
-	public virtual LoweredUnit Rewrite(LoweredUnit unit) =>
-		unit with { Classes = [.. unit.Classes.Select(Rewrite)], Delegates = [.. unit.Delegates.Select(Rewrite)] };
+	public virtual LoweredUnit Rewrite(LoweredUnit unit) => unit with
+	{
+		Classes = [.. unit.Classes.Select(Rewrite)],
+		Delegates = [.. unit.Delegates.Select(Rewrite)],
+		Natives = [.. unit.Natives.Select(Rewrite)],
+	};
+
+	public virtual NativeType Rewrite(NativeType native) => native;
 
 	public virtual ClassDecl Rewrite(ClassDecl declaration) => declaration with
 	{
@@ -16,13 +23,26 @@ internal abstract class Rewriter
 		Methods = [.. declaration.Methods.Select(Rewrite)],
 	};
 
-	public virtual DelegateDecl Rewrite(DelegateDecl declaration) => declaration;
+	public virtual DelegateDecl Rewrite(DelegateDecl declaration) =>
+		declaration with { Parameters = Parameters(declaration.Parameters), ReturnType = Rewrite(declaration.ReturnType) };
 
-	public virtual FieldDecl Rewrite(FieldDecl declaration) => declaration with { Initializer = Optional(declaration.Initializer) };
+	public virtual FieldDecl Rewrite(FieldDecl declaration) => declaration with { Type = Rewrite(declaration.Type), Initializer = Optional(declaration.Initializer) };
 
-	public virtual ConstructorDecl Rewrite(ConstructorDecl declaration) => declaration with { Body = Statements(declaration.Body) };
+	public virtual ConstructorDecl Rewrite(ConstructorDecl declaration) =>
+		declaration with { Parameters = Parameters(declaration.Parameters), Body = Statements(declaration.Body) };
 
-	public virtual MethodDecl Rewrite(MethodDecl declaration) => declaration with { Body = Statements(declaration.Body) };
+	public virtual MethodDecl Rewrite(MethodDecl declaration) => declaration with
+	{
+		Parameters = Parameters(declaration.Parameters),
+		ReturnType = Rewrite(declaration.ReturnType),
+		Body = Statements(declaration.Body),
+	};
+
+	// Types
+
+	public virtual IrType Rewrite(IrType type) => type.Reference is { } reference ? type with { Reference = Rewrite(reference) } : type;
+
+	public virtual TypeReference Rewrite(TypeReference reference) => reference;
 
 	// Statements
 
@@ -44,7 +64,7 @@ internal abstract class Rewriter
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {statement.GetType().Name}."),
 	};
 
-	public virtual Declare Rewrite(Declare node) => node with { Value = Optional(node.Value) };
+	public virtual Declare Rewrite(Declare node) => node with { Type = Rewrite(node.Type), Value = Optional(node.Value) };
 
 	public virtual Stmt Rewrite(Evaluate node) => node with { Expression = Expression(node.Expression) };
 
@@ -76,11 +96,19 @@ internal abstract class Rewriter
 
 	public virtual Stmt Rewrite(StackAllocate node) => node with { Count = Expression(node.Count), Body = Statements(node.Body) };
 
-	public virtual Stmt Rewrite(ThisCall node) => node with { Arguments = Expressions(node.Arguments) };
+	public virtual Stmt Rewrite(ThisCall node) => node with { Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
 
 	// Expressions
 
-	public Expr Expression(Expr expression) => expression switch
+	/// <summary>An expression rewritten, with the type it has rewritten too.</summary>
+	public Expr Expression(Expr expression)
+	{
+		var rewritten = Node(expression);
+		var type = Rewrite(rewritten.Type);
+		return type == rewritten.Type ? rewritten : rewritten with { Type = type };
+	}
+
+	private Expr Node(Expr expression) => expression switch
 	{
 		Literal node => Rewrite(node),
 		NullLiteral node => Rewrite(node),
@@ -120,7 +148,7 @@ internal abstract class Rewriter
 
 	public virtual Expr Rewrite(ThisRef node) => node;
 
-	public virtual Expr Rewrite(FieldRef node) => node with { Target = Optional(node.Target) };
+	public virtual Expr Rewrite(FieldRef node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner) };
 
 	public virtual Expr Rewrite(Binary node) => node with { Left = Expression(node.Left), Right = Expression(node.Right) };
 
@@ -135,17 +163,18 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(Conditional node) =>
 		node with { Test = Expression(node.Test), WhenTrue = Expression(node.WhenTrue), WhenFalse = Expression(node.WhenFalse) };
 
-	public virtual Expr Rewrite(Call node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
+	public virtual Expr Rewrite(Call node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
 
 	public virtual Expr Rewrite(BoundCall node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
 
 	public virtual Expr Rewrite(Invoke node) => node with { Delegate = Expression(node.Delegate), Arguments = Expressions(node.Arguments) };
 
-	public virtual Expr Rewrite(MethodReference node) => node with { Target = Optional(node.Target) };
+	public virtual Expr Rewrite(MethodReference node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner) };
 
-	public virtual Expr Rewrite(Lambda node) => node with { Body = Statements(node.Body) };
+	public virtual Expr Rewrite(Lambda node) =>
+		node with { Parameters = Parameters(node.Parameters), ReturnType = Rewrite(node.ReturnType), Body = Statements(node.Body) };
 
-	public virtual Expr Rewrite(New node) => node with { Arguments = Expressions(node.Arguments) };
+	public virtual Expr Rewrite(New node) => node with { Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
 
 	public virtual Expr Rewrite(NewArray node) => node with { Count = Expression(node.Count) };
 
@@ -160,6 +189,8 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(Convert node) => node with { Operand = Expression(node.Operand) };
 
 	public virtual Expr Rewrite(Intrinsic node) => node with { Arguments = Expressions(node.Arguments) };
+
+	private List<Parameter> Parameters(IEnumerable<Parameter> parameters) => [.. parameters.Select(parameter => parameter with { Type = Rewrite(parameter.Type) })];
 
 	private List<Stmt> Statements(IEnumerable<Stmt> statements) => [.. statements.Select(Statement)];
 

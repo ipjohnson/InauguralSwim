@@ -50,6 +50,8 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
 | `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its profile, its emitter, its file paths, its runtime and its options. |
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
+| `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
+| `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
 | `src/InauguralSwim/Lowerer.Bindings.cs`, `Bindings.cs` | The attribute Bind and the binding files: `Bindings`, the table of what a call of a bound member is written as and what a bound class is, by the symbol and the target, and the front end that fills it and lowers each call to a `BoundCall`. |
 | `src/InauguralSwim/BindingFile.cs`, `bindings.json` | `BindingFile`, which reads a binding file of swim.json into its entries by documentation comment id, and the built-in binding file of the seven functions of `Math` and `double.IsNaN`. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
@@ -67,7 +69,7 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
-| `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations, such as Bind, with what the transpiler checks and what each costs. |
+| `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each, what the transpiler checks and what each costs. |
 | `docs/adding-a-target.md` | What a new target supplies. |
 
 ## Rules

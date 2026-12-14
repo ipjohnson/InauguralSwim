@@ -18,8 +18,9 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
 	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
 	/// imports what its parts use: dart:typed_data, what the bindings they call and the bound types they write import, the
-	/// runtime, and each unit whose types they name. An import is written once, so the bindings that import dart:math as
-	/// math share one.
+	/// runtime, each unit whose types they name, and each native type of its own. An import is written once, so the
+	/// bindings that import dart:math as math share one. A native type's file is a library of its own beside the parts,
+	/// which the unit exports.
 	/// </summary>
 	public static string Library(LoweredUnit unit, string parts)
 	{
@@ -40,7 +41,9 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		[
 			.. libraries.Contains(DartTarget.RuntimeName) ? [parts + DartTarget.RuntimeName] : Array.Empty<string>(),
 			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
+			.. references.Types.Where(type => type.IsNative && type.Unit == unit.Unit).Select(type => $"{parts}{unit.Unit}/{FileName(type.Name)}"),
 		];
+		string[] natives = [.. unit.Natives.Select(native => $"{parts}{unit.Unit}/{FileName(native.Identifier)}")];
 		return string.Join('\n', [
 			Written,
 			.. platform,
@@ -49,6 +52,8 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			.. packages.Length > 0 ? [""] : Array.Empty<string>(),
 			.. own.Select(library => $"import '{library}';"),
 			.. own.Length > 0 ? [""] : Array.Empty<string>(),
+			.. natives.Select(library => $"export '{library}';"),
+			.. natives.Length > 0 ? [""] : Array.Empty<string>(),
 			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 			""]);
 	}
@@ -153,10 +158,10 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		{
 			var modifiers = method.IsStatic ? "static " : "";
 			var signature = method.IsGetter
-				? $"{TypeName(method.ReturnType)} get {Camel(method.Identifier)}"
+				? $"{TypeName(method.ReturnType)} get {method.Identifier}"
 				: method.IsSetter
-					? $"set {Camel(method.Identifier)}({Parameters(method.Parameters)})"
-					: $"{TypeName(method.ReturnType)} {Camel(method.Identifier)}({Parameters(method.Parameters)})";
+					? $"set {method.Identifier}({Parameters(method.Parameters)})"
+					: $"{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)})";
 			Line();
 			Open($"{modifiers}{signature}");
 			Statements(method.Body);

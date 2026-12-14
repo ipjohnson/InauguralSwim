@@ -36,6 +36,14 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 
 	private string Folder => (pom is null ? "" : "src/main/java/") + package.Replace('.', '/');
 
+	private protected override string UnitsFolder => Folder + "/";
+
+	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.java";
+
+	/// <summary>A native type is in its unit's package, which its file declares.</summary>
+	private protected override string? NativeProblem(string unit, string path, string text) =>
+		text.Contains($"package {package}.{unit};", StringComparison.Ordinal) ? null : $"The native file {path} of the target java does not declare package {package}.{unit};, the package of its unit.";
+
 	internal override Target Configure(TargetOptions options)
 	{
 		var configured = options.Text("package");

@@ -70,7 +70,9 @@ A glob of `exclude` matches the path of a file relative to the folder of `swim.j
 number of folders, `**` anything, `*` any run of characters within a name, and `?` one character of a name.
 
 `exclude` replaces its default. A folder named `Platform` holds what is written by hand in each language, so a unit that
-gives `exclude` lists `**/Platform/**` too, unless it means to transpile that folder.
+gives `exclude` lists `**/Platform/**` too, unless it means to transpile that folder. An excluded file is not compiled,
+so transpiled code cannot name its types. A type that transpiled code calls and each target writes by hand is
+`[Native]` instead, as [escape-hatches.md](escape-hatches.md) says.
 
 [subset.md](subset.md) says what a unit may hold and how the units are written in each target.
 
@@ -82,6 +84,7 @@ writes only the one named. A target is an object with these keys:
 | Target | Key | Value |
 |---|---|---|
 | every target | `out` | Required. The folder the target's files are written in, with its runtime. |
+| every target | `native` | The target's native folder, which holds the file written by hand of each native type, in a folder per unit. `swim build` copies it into the folder of the units. [escape-hatches.md](escape-hatches.md#native) gives the file of each target. A target without it refuses a native type. |
 | every target | `name` | The name of the package the target writes. Without it the target writes no manifest, and its files go straight under `out`. |
 | every target | `version` | The version of the package. Required with `name`, and refused without it. |
 | every target | `dependencies` | An object of the packages the target's package depends on, each name with its version as a string, which the manifest lists. Refused without `name`. Empty when left out. |

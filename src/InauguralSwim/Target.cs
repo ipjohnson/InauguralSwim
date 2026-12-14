@@ -10,6 +10,21 @@ internal sealed record PackageInfo(string Name, string Version, IReadOnlyList<De
 internal sealed record Dependency(string Name, string Version);
 
 /// <summary>
+/// A target's native folder of swim.json, which holds the files written by hand for its native types: its full path, and
+/// each file by its path under it, written with <c>/</c>.
+/// </summary>
+internal sealed record NativeFolder(string Path, IReadOnlyDictionary<string, string> Files)
+{
+	/// <summary>The files of a folder and its subfolders, less those in a folder or of a name that starts with a dot.</summary>
+	public static NativeFolder Read(string path) => new(path, new SortedDictionary<string, string>(
+		Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+			.Select(file => System.IO.Path.GetRelativePath(path, file).Replace(System.IO.Path.DirectorySeparatorChar, '/'))
+			.Where(relative => !relative.Split('/').Any(part => part.StartsWith('.')))
+			.ToDictionary(relative => relative, relative => File.ReadAllText(System.IO.Path.Combine(path, relative))),
+		StringComparer.Ordinal));
+}
+
+/// <summary>
 /// A language the transpiler writes. A target is one type that gives its profile, its emitter, the path of each file it
 /// writes and its runtime, and reads its own options from swim.json. docs/adding-a-target.md lists what a new target supplies.
 /// </summary>
@@ -27,8 +42,31 @@ public abstract partial class Target
 	/// <summary>What the target's language has, which selects the passes of <see cref="Pass.All"/> it takes.</summary>
 	internal abstract Profile Profile { get; }
 
+	/// <summary>The target's native folder, or null when swim.json gives it none.</summary>
+	internal NativeFolder? Native { get; private set; }
+
+	/// <summary>
+	/// The folder under the out folder that holds the folder of each unit, such as <c>src/</c>. The native folder is copied
+	/// into it, so a native type's file is beside the files of its unit's types.
+	/// </summary>
+	private protected abstract string UnitsFolder { get; }
+
 	/// <summary>The target with the options of its object in swim.json. A target without options gives itself.</summary>
 	internal virtual Target Configure(TargetOptions options) => this;
+
+	/// <summary>The target with the native folder that swim.json gives it.</summary>
+	internal Target WithNative(NativeFolder native)
+	{
+		var target = (Target)MemberwiseClone();
+		target.Native = native;
+		return target;
+	}
+
+	/// <summary>The path of a native type's file under the native folder, such as <c>layout/Clock.ts</c>.</summary>
+	internal abstract string NativeFile(string unit, string type);
+
+	/// <summary>Why the target refuses the file of a native type, or null when it takes it.</summary>
+	private protected virtual string? NativeProblem(string unit, string path, string text) => null;
 
 	/// <summary>The files of one unit, each by its path under the target's out folder.</summary>
 	internal abstract IEnumerable<(string Path, string Text)> Files(LoweredUnit unit);
@@ -47,7 +85,7 @@ public abstract partial class Target
 	/// pass refuses is added to <paramref name="problems"/>.
 	/// </summary>
 	internal IReadOnlyList<LoweredUnit> Rewrite(IReadOnlyList<LoweredUnit> units, List<Problem> problems) =>
-		Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(units, (rewritten, pass) => pass.Run(rewritten, problems));
+		OutputNames.Run(Name, Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(units, (rewritten, pass) => pass.Run(rewritten, problems)), problems);
 
 	/// <summary>
 	/// The files that make the target's output a package of its language, such as its manifest, by their path under the
@@ -55,12 +93,35 @@ public abstract partial class Target
 	/// </summary>
 	internal virtual IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units) => [];
 
-	/// <summary>Every file of the target for the units, with its runtime and its package, by the path under its out folder.</summary>
-	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units)
+	/// <summary>
+	/// Every file of the target for the units, with its runtime, its package and its native folder, by the path under its
+	/// out folder. A native type whose file the native folder does not hold is refused at the type, and a native file in
+	/// the place of a file the transpiler writes is refused at the file.
+	/// </summary>
+	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
 		foreach (var (path, text) in units.SelectMany(Files).Concat(Runtime()).Concat(Manifest(units)))
 			files.Add(path, text);
+		foreach (var unit in units)
+		{
+			foreach (var native in unit.Natives)
+			{
+				var path = NativeFile(unit.Unit, native.Identifier);
+				var problem = Native is null ? $"{native.Identifier} is native, and swim.json gives the target {Name} no native folder to take it from as {path}."
+					: !Native.Files.TryGetValue(path, out var text) ? $"The native folder of the target {Name} has no file {path} for {native.Identifier}."
+					: NativeProblem(unit.Unit, path, text);
+				if (problem is not null)
+					problems.Add(new Problem(native.Place.File, native.Place.Line, "native", problem));
+			}
+		}
+
+		foreach (var (path, text) in Native?.Files ?? new Dictionary<string, string>())
+		{
+			if (!files.TryAdd(UnitsFolder + path, text))
+				problems.Add(new Problem(Path.Combine(Native!.Path, path), 0, "native", $"The native file {path} of the target {Name} is in the place of a file the transpiler writes."));
+		}
+
 		return files;
 	}
 

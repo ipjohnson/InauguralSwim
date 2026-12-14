@@ -22,6 +22,10 @@ changes, and a `Math` function whose result IEEE 754 does not fix. Generics, int
 [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset and the lowering
 of each construct to every target.
 
+What does not port stays in C# behind an escape hatch. A member marked `[Bind]` is written as each target's own
+expression, a class marked `[Native]` is written by hand in each target, a type or a member marked `[DotNetOnly]` is left
+out of every target, and `[TargetName]` gives a type or a member another name in the output.
+
 ## Install
 
 The packages need the .NET 10 SDK.
@@ -30,7 +34,7 @@ The packages need the .NET 10 SDK.
 |---|---|
 | `InauguralSwim.Tool` | The command `swim`, a .NET tool: `dotnet tool install --global InauguralSwim.Tool --prerelease`. |
 | `InauguralSwim.Build` | MSBuild targets that run `swim check` after compile when the project's folder holds `swim.json`, so a construct outside the subset fails `dotnet build` with an error at its file and line. |
-| `InauguralSwim.Annotations` | The attributes of the escape hatches, such as `[Bind]`, which writes a call of a member as a target's own expression. netstandard2.0, with no dependency. |
+| `InauguralSwim.Annotations` | The attributes of the escape hatches: `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`. netstandard2.0, with no dependency. |
 | `InauguralSwim` | The library the command runs, for a program that transpiles without the command. |
 
 A library references InauguralSwim.Build in its project file:
@@ -64,7 +68,8 @@ output in each language.
 - [docs/config.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/config.md): `swim.json`, the command and
   InauguralSwim.Build.
 - [docs/escape-hatches.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/escape-hatches.md): the
-  attributes that bind a member to a target's own library.
+  attributes that bind a member to a target's own library, write a type by hand per target, keep a member for .NET
+  only and name a member in the output.
 - [docs/adding-a-target.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/adding-a-target.md): what a new
   target language supplies.
 

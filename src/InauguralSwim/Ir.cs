@@ -22,10 +22,10 @@ internal enum Kind
 
 /// <summary>
 /// A type that the tree names. A type of the sources has its unit: an emitter writes its name, and a file that writes it
-/// imports it from <see cref="Unit"/>. A type of .NET with a binding has <see cref="Bound"/>, the type each target writes
-/// and its import, and no unit.
+/// imports it from <see cref="Unit"/>. <see cref="IsNative"/> is a type each target takes from its native folder. A type
+/// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit.
 /// </summary>
-internal sealed record TypeReference(string Name, string Unit, bool IsDelegate, IReadOnlyDictionary<string, TypeBinding>? Bound = null);
+internal sealed record TypeReference(string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null);
 
 /// <summary>
 /// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
@@ -236,12 +236,35 @@ internal sealed record ClassDecl(
 
 internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType);
 
+/// <summary>
+/// A class each target takes from its native folder, written by hand, at <see cref="Place"/> in the C#. The transpiler
+/// does not lower its body.
+/// </summary>
+internal sealed record NativeType(string Identifier, Place Place);
+
+/// <summary>
+/// A name of a TargetName attribute: the name <see cref="Name"/> of the type <see cref="Type"/>, or of its member
+/// <see cref="Member"/>, in the target <see cref="Target"/>, or in every target when it is null. Types and members are
+/// by their names in C#.
+/// </summary>
+internal sealed record OutputName(string Type, string? Member, string? Target, string Name);
+
 /// <summary>What one unit declares.</summary>
 internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates)
 {
+	/// <summary>The unit's native types, which the targets write no file for.</summary>
+	public IReadOnlyList<NativeType> Natives { get; init; } = [];
+
+	/// <summary>The names TargetName gives the unit's types and their members.</summary>
+	public IReadOnlyList<OutputName> Names { get; init; } = [];
+
 	/// <summary>Each type as the one declaration of a file, delegates first.</summary>
 	public IEnumerable<Module> Files() =>
 		Delegates.Select(declaration => new Module(Unit, [], [declaration])).Concat(Classes.Select(declaration => new Module(Unit, [declaration], [])));
+
+	/// <summary>The name of each type the unit declares, its native types included.</summary>
+	public IEnumerable<string> TypeNames() =>
+		Classes.Select(declaration => declaration.Identifier).Concat(Delegates.Select(declaration => declaration.Identifier)).Concat(Natives.Select(native => native.Identifier));
 }
 
 /// <summary>What one file holds: one type of a unit.</summary>

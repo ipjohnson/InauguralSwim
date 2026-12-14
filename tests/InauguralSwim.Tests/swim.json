@@ -8,18 +8,21 @@
   "targets": {
     "ts": {
       "out": "../../.artifacts/transpile-tests/ts",
+      "native": "Native/ts",
       "name": "swim-example",
       "version": "1.0.0",
       "dependencies": { "tslib": "^2.8.1" }
     },
     "dart": {
       "out": "../../.artifacts/transpile-tests/dart",
+      "native": "Native/dart",
       "name": "swim_example",
       "version": "1.0.0",
       "dependencies": { "meta": "^1.15.0" }
     },
     "java": {
       "out": "../../.artifacts/transpile-tests/java",
+      "native": "Native/java",
       "package": "example.swim",
       "name": "Swim example",
       "version": "1.0.0",

@@ -1,0 +1,116 @@
+namespace InauguralSwim.Tests;
+
+/// <summary>Interfaces, abstract and open classes, base constructors, overrides, base calls, type tests and casts.</summary>
+public sealed partial class TranspileTests
+{
+	[VerifyTest]
+	public void InterfacesAndInheritanceAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		var dart = result.Files["dart"];
+		var java = result.Files["java"];
+		var javaSamples = "src/main/java/example/swim/samples";
+
+		// An interface is a type only in TypeScript, an abstract interface class in Dart and an interface in Java.
+		ts["src/samples.ts"].Should().Contain("export type { IShape } from './samples/IShape.ts';");
+		ts["src/samples/IShape.ts"].Should().Contain("export interface IShape {\n\treadonly name: string;\n\tlabel: number;\n\tarea(): number;\n\tscaled(by: number): number;\n}");
+		ts["src/samples/ICornered.ts"].Should().Contain("import { type IShape } from './IShape.ts';\n\nexport interface ICornered extends IShape {");
+		dart["lib/src/samples/i_shape.dart"].Should().Contain("abstract interface class IShape {\n\n\tString get name;\n\n\tint get label;\n\n\tset label(int value);\n\n\tint area();\n\n\tint scaled(int by);\n}");
+		dart["lib/src/samples/i_cornered.dart"].Should().Contain("abstract interface class ICornered implements IShape {");
+		java[$"{javaSamples}/IShape.java"].Should().Contain("public interface IShape {\n\tString name();\n\tint label();\n\tvoid setLabel(int value);\n\tint area();\n\tint scaled(int by);\n}");
+		java[$"{javaSamples}/ICornered.java"].Should().Contain("public interface ICornered extends IShape {");
+
+		// Abstract, open and sealed classes, with abstract members.
+		ts["src/samples/Shape.ts"].Should().Contain("export abstract class Shape implements IShape {");
+		ts["src/samples/Shape.ts"].Should().Contain("\tabstract area(): number;\n");
+		ts["src/samples/Rect.ts"].Should().Contain("export class Rect extends Shape implements ICornered {");
+		dart["lib/src/samples/shape.dart"].Should().Contain("abstract base class Shape implements IShape {");
+		dart["lib/src/samples/shape.dart"].Should().Contain("\tint area();\n");
+		dart["lib/src/samples/rect.dart"].Should().Contain("base class Rect extends Shape implements ICornered {");
+		dart["lib/src/samples/square.dart"].Should().Contain("final class Square extends Rect {");
+		java[$"{javaSamples}/Shape.java"].Should().Contain("public abstract class Shape implements IShape {");
+		java[$"{javaSamples}/Shape.java"].Should().Contain("\tpublic abstract int area();\n");
+		java[$"{javaSamples}/Rect.java"].Should().Contain("public class Rect extends Shape implements ICornered {");
+		java[$"{javaSamples}/Square.java"].Should().Contain("public final class Square extends Rect {");
+
+		// The call of the base's constructor, with the default of an optional parameter, and an implicit one.
+		ts["src/samples/Square.ts"].Should().Contain("\tconstructor(side: number) {\n\t\tsuper(side, side, 0);\n\t}");
+		dart["lib/src/samples/square.dart"].Should().Contain("\tSquare(int side) : super(side, side, 0) {\n\t}");
+		java[$"{javaSamples}/Square.java"].Should().Contain("\tpublic Square(int side) {\n\t\tsuper(side, side, 0);\n\t}");
+		ts["src/samples/Doubler.ts"].Should().Contain("\tconstructor(start: number) {\n\t\tsuper();\n");
+		dart["lib/src/samples/doubler.dart"].Should().Contain("\tDoubler(int start) {\n");
+		java[$"{javaSamples}/Doubler.java"].Should().Contain("\tpublic Doubler(int start) {\n\t\tsuper();\n");
+
+		// Overrides, and base calls of a getter, a setter and a method.
+		ts["src/samples/Square.ts"].Should().Contain("\toverride set label(value: number) {\n\t\tsuper.label = value + 1;\n\t}");
+		ts["src/samples/Rect.ts"].Should().Contain("\toverride scaled(by: number): number {\n\t\treturn super.scaled(by) + 1;\n\t}");
+		dart["lib/src/samples/square.dart"].Should().Contain("\t@override\n\tset label(int value) {\n\t\tsuper.label = value + 1;\n\t}");
+		java[$"{javaSamples}/Square.java"].Should().Contain("\t@Override\n\tpublic void setLabel(int value) {\n\t\tsuper.setLabel(value + 1);\n\t}");
+		java[$"{javaSamples}/Square.java"].Should().Contain("return super.label() * 2;");
+
+		// An override of one overload of a virtual method has the overload's name where the target names overloads.
+		ts["src/samples/Shape.ts"].Should().Contain("\tfitInt(size: number): number {");
+		ts["src/samples/Shape.ts"].Should().Contain("\tfitIntInt(width: number, height: number): number {");
+		ts["src/samples/Rect.ts"].Should().Contain("\toverride fitInt(size: number): number {");
+		dart["lib/src/samples/circle.dart"].Should().Contain("\t@override\n\tint fitInt(int size) {");
+		java[$"{javaSamples}/Rect.java"].Should().Contain("\t@Override\n\tpublic int fit(int size) {");
+
+		// Type tests, patterns, as and casts.
+		var tsShapes = ts["src/samples/Shapes.ts"];
+		var dartShapes = dart["lib/src/samples/shapes.dart"];
+		var javaShapes = java[$"{javaSamples}/Shapes.java"];
+		tsShapes.Should().Contain("\t\tlet circle: Circle | null = null;\n\t\tif ((circle = shape instanceof Circle ? shape : null) === null) {\n\t\t\treturn -1;\n\t\t}\n\t\treturn circle!.radius;");
+		dartShapes.Should().Contain("\t\tCircle? circle = null;\n\t\tif ((circle = shape is Circle ? shape as Circle : null) == null) {");
+		javaShapes.Should().Contain("\t\tCircle circle = null;\n\t\tif ((circle = shape instanceof Circle ? (Circle) shape : null) == null) {");
+		tsShapes.Should().Contain("return (shape instanceof Square) ? (shape as Square).width : (-2);");
+		dartShapes.Should().Contain("return (shape is Square) ? (shape as Square).width : (-2);");
+		javaShapes.Should().Contain("return (shape instanceof Square) ? ((Square) shape).width : (-2);");
+		tsShapes.Should().Contain("return (shape as Shape).weight;");
+		tsShapes.Should().Contain("return (shape instanceof Circle) && (!(shape instanceof Rect));");
+	}
+
+	[VerifyTest]
+	[Row("internal interface IShape\n{\n\tint Area() => 1;\n}\n", "member", 3)]
+	[Row("internal interface IShape\n{\n\tstatic abstract int Make();\n}\n", "member", 3)]
+	[Row("internal interface IShape\n{\n\tint Area();\n}\n\ninternal sealed class Dot : IShape\n{\n\tint IShape.Area() => 0;\n}\n", "member", 8)]
+	[Row("internal interface IShape\n{\n\tint Size { get; }\n}\n\ninternal sealed class Dot : IShape\n{\n\tpublic int Size { get; } = 1;\n}\n", "member", 6)]
+	[Row("internal class Base\n{\n\tpublic int Size() => 1;\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic new int Size() => 2;\n}\n", "member", 8)]
+	[Row("internal class Base\n{\n\tprivate readonly int _count = 1;\n\n\tpublic int Count() => _count;\n}\n\ninternal sealed class Derived : Base\n{\n\tprivate readonly int _count = 2;\n\n\tpublic int More() => _count;\n}\n", "member", 10)]
+	[Row("internal class Base\n{\n\tpublic int Size() => 1;\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic int size;\n}\n", "member", 8)]
+	[Row("internal class Base\n{\n\tpublic virtual int Size { get; set; }\n}\n", "member", 3)]
+	[Row("internal class Base\n{\n\tprivate int _size;\n\n\tpublic virtual int Size\n\t{\n\t\tget => _size;\n\t\tset => _size = value;\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic override int Size => 2;\n}\n", "member", 14)]
+	[Row("internal abstract class Base\n{\n\tprotected Base()\n\t{\n\t\tSize = Area();\n\t}\n\n\tpublic int Size { get; }\n\n\tpublic abstract int Area();\n}\n", "member", 5)]
+	[Row("internal abstract class Base\n{\n\tpublic abstract int Area();\n}\n\ninternal abstract class Middle : Base\n{\n\tpublic abstract override int Area();\n}\n", "member", 8)]
+	[Row("internal sealed class Failure : Exception\n{\n}\n", "type", 1)]
+	[Row("internal class Box<T>\n{\n}\n\ninternal sealed class IntBox : Box<int>\n{\n}\n", "type", 5)]
+	[Row("internal class Base\n{\n\t[InauguralSwim.TargetName(\"other\")]\n\tpublic virtual int Size() => 1;\n}\n", "target-name", 3)]
+	[Row("internal class Base\n{\n\t[InauguralSwim.DotNetOnly]\n\tpublic virtual int Size() => 1;\n}\n", "dotnet-only", 3)]
+	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: > 1 };\n}\n", "expression", 5)]
+	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal delegate bool Test(Box box);\n\ninternal static class Sample\n{\n\tpublic static Test Make() => box => box is Tin tin && tin.A > 1;\n}\n", "expression", 14)]
+	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static Tin? Pick(Box[] boxes, int at) => boxes[at++] as Tin;\n}\n", "expression", 11)]
+	public void AConstructOfInheritanceOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
+			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	/// <summary>A construct of inheritance that one target cannot write is refused only when that target is listed.</summary>
+	[VerifyTest]
+	[Row(
+		"internal interface IShape\n{\n\tint Area();\n}\n\ninternal class Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static bool IsShape(Box box) => box is IShape;\n}\n",
+		"ts", 12, "expression", "IShape is an interface, which TypeScript erases, so an object is not tested for it. Test for a class.")]
+	[Row(
+		"internal abstract class Shape\n{\n\tpublic static Shape Unit() => new Dot();\n}\n\ninternal sealed class Dot : Shape\n{\n}\n",
+		"ts", 6, "load", "Shape names Dot, directly or through the types it names, and TypeScript would run Dot, which extends Shape, before Shape is defined.")]
+	[Row(
+		"internal class Base\n{\n\tpublic Base()\n\t{\n\t}\n\n\tpublic Base(int size)\n\t{\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n}\n",
+		"ts", 3, "overload", "Base has several constructors and a class extends it. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call.")]
+	public void AConstructOfInheritanceOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text) =>
+		AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(source, target, line, rule, text);
+}

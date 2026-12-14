@@ -109,7 +109,7 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	protected override void Header(Module module)
 	{
 		Line(Written);
-		Line("// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion");
+		Line("// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast");
 		Line($"part of '{(parts.Length == 0 ? "" : "../")}../{module.Unit}.dart';");
 	}
 
@@ -141,7 +141,16 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 
 	protected override void Class(ClassDecl declaration)
 	{
-		Open($"{(declaration.IsStatic ? "abstract final" : "final")} class {declaration.Identifier}");
+		var modifier = declaration.IsStatic ? "abstract final" : declaration.Kind switch
+		{
+			ClassKind.Open => "base",
+			ClassKind.Abstract => "abstract base",
+			ClassKind.Interface => "abstract interface",
+			_ => "final",
+		};
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : "";
+		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
+		Open($"{modifier} class {declaration.Identifier}{extends}{implements}");
 		foreach (var field in declaration.Fields)
 		{
 			var type = TypeName(field.Type);
@@ -160,11 +169,20 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			}
 		}
 
+		// A call of the base's constructor is in the initializer list, and one without arguments is implicit.
 		foreach (var constructor in declaration.Constructors)
 		{
 			Line();
-			Open($"{declaration.Identifier}{(constructor.Name is null ? "" : "." + constructor.Name)}({Parameters(constructor.Parameters)})");
-			Statements(constructor.Body);
+			var body = constructor.Body;
+			var initializer = "";
+			if (body is [BaseCall call, ..])
+			{
+				body = body.Skip(1).ToList();
+				initializer = call.Arguments.Count > 0 ? $" : super({List(call.Arguments)})" : "";
+			}
+
+			Open($"{declaration.Identifier}{(constructor.Name is null ? "" : "." + constructor.Name)}({Parameters(constructor.Parameters)}){initializer}");
+			Statements(body);
 			Close();
 		}
 
@@ -177,6 +195,14 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 					? $"set {method.Identifier}({Parameters(method.Parameters)})"
 					: $"{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)})";
 			Line();
+			if (method.IsOverride)
+				Line("@override");
+			if (method.IsAbstract)
+			{
+				Line($"{signature};");
+				continue;
+			}
+
 			Open($"{modifiers}{signature}");
 			Statements(method.Body);
 			Close();
@@ -239,6 +265,14 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 
 	protected override string UnaryText(Unary unary) =>
 		unary is { Op: UnaryOp.Negate, Wrap: true } ? $"(-{Operand(unary.Operand)}).toSigned(32)" : base.UnaryText(unary);
+
+	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} is {ReferenceName(test.Tested)}";
+
+	// Dart promotes a local after a test and not a field or a getter, so the cast is written, and unnecessary_cast is ignored.
+	protected override string TypeAsText(TypeAs test) =>
+		$"{Operand(test.Operand)} is {ReferenceName(test.Tested)} ? {Operand(test.Operand)} as {ReferenceName(test.Tested)} : null";
+
+	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 
 	protected override string NewText(New creation) =>
 		$"{creation.Owner.Name}{(creation.Constructor is null ? "" : "." + creation.Constructor)}({List(creation.Arguments)})";

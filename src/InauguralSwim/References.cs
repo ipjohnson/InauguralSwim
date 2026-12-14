@@ -20,12 +20,13 @@ internal sealed class References : Rewriter
 	}
 
 	/// <summary>
-	/// The types of the sources the files write by name, in a declared type, a created object or array, or the class of a
-	/// static member. A type an expression only has, such as the object a call is made on, is not written.
+	/// The types of the sources the files write by name, in a declared type, a created object or array, the class of a
+	/// static member, a base class, an interface, a type test or a cast. A type an expression only has, such as the
+	/// object a call is made on, is not written.
 	/// </summary>
 	public IEnumerable<TypeReference> Types => _types.OrderBy(type => type.Unit, StringComparer.Ordinal).ThenBy(type => type.Name, StringComparer.Ordinal);
 
-	/// <summary>The types the files write: of fields, parameters, returns, locals, and created arrays.</summary>
+	/// <summary>The types the files write: of fields, parameters, returns, locals, created arrays and casts.</summary>
 	public IReadOnlyCollection<IrType> Written => _written;
 
 	public IReadOnlyList<Intrinsic> Intrinsics => _intrinsics;
@@ -69,6 +70,14 @@ internal sealed class References : Rewriter
 		}
 
 		return references;
+	}
+
+	public override ClassDecl Rewrite(ClassDecl declaration)
+	{
+		if (declaration.Base is { } extended)
+			_types.Add(extended);
+		_types.UnionWith(declaration.Interfaces);
+		return base.Rewrite(declaration);
 	}
 
 	public override DelegateDecl Rewrite(DelegateDecl declaration)
@@ -137,6 +146,24 @@ internal sealed class References : Rewriter
 	{
 		Write(node.Parameters);
 		Write(node.ReturnType);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(TypeTest node)
+	{
+		_types.Add(node.Tested);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(TypeAs node)
+	{
+		_types.Add(node.Tested);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(Cast node)
+	{
+		Write(node.Type);
 		return base.Rewrite(node);
 	}
 

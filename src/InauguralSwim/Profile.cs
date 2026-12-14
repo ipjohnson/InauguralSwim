@@ -24,4 +24,17 @@ internal sealed record Profile
 	/// constructors may. Without it the body of a constructor that another calls is a method that both call.
 	/// </summary>
 	public required bool ConstructorCalls { get; init; }
+
+	/// <summary>
+	/// An interface is a type when the program runs, so an object can be tested for one, as Dart's and Java's are. Without
+	/// it, as in TypeScript, which erases an interface, a type test and <c>as</c> of an interface are refused.
+	/// </summary>
+	public required bool InterfaceTypes { get; init; }
+
+	/// <summary>
+	/// A class's base is defined before the class whatever the order its files load in, as in a Dart library and on the
+	/// JVM. Without it, as in TypeScript, whose modules run their imports first, a base class does not name a class that
+	/// extends it, directly or through the types it names.
+	/// </summary>
+	public required bool BaseImportCycles { get; init; }
 }

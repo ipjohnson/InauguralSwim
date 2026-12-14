@@ -31,9 +31,12 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	public static string Index(LoweredUnit unit) => string.Join('\n', [
 		Written,
-		.. unit.Files().Select(file => $"export {(file.Delegates.Count > 0 ? "type " : "")}{{ {file.Identifier} }} from './{unit.Unit}/{file.Identifier}.ts';"),
+		.. unit.Files().Select(file => $"export {(IsTypeOnly(file) ? "type " : "")}{{ {file.Identifier} }} from './{unit.Unit}/{file.Identifier}.ts';"),
 		.. unit.Natives.Select(native => $"export {{ {native.Identifier} }} from './{unit.Unit}/{native.Identifier}.ts';"),
 		""]);
+
+	/// <summary>Whether a file declares only a type, a delegate or an interface, which TypeScript erases.</summary>
+	private static bool IsTypeOnly(Module file) => file.Delegates.Count > 0 || file.Classes is [{ Kind: ClassKind.Interface }];
 
 	protected override string TargetName => TargetKey;
 
@@ -52,7 +55,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		foreach (var type in references.Types.Where(type => type.Name != module.Identifier))
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
-			Line($"import {{ {(type.IsDelegate ? "type " : "")}{type.Name} }} from '{folder}/{type.Name}.ts';");
+			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name} }} from '{folder}/{type.Name}.ts';");
 		}
 	}
 
@@ -194,7 +197,15 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override void Class(ClassDecl declaration)
 	{
-		Open($"export class {declaration.Identifier}");
+		if (declaration.Kind == ClassKind.Interface)
+		{
+			Interface(declaration);
+			return;
+		}
+
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : "";
+		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
+		Open($"export {(declaration.Kind == ClassKind.Abstract ? "abstract " : "")}class {declaration.Identifier}{extends}{implements}");
 
 		// A type with several constructors is made by one of its methods, which writes the fields that are readonly in C#.
 		var isNamed = declaration.Constructors is [{ Name: not null }, ..];
@@ -230,13 +241,41 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		foreach (var method in declaration.Methods)
 		{
-			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
+			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsOverride ? "override " : "") + (method.IsAbstract ? "abstract " : "")
+				+ (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
 			Line();
-			_named = Names.Of(method.Body);
+			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
+			if (method.IsAbstract)
+			{
+				Line($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}){returns};");
+				continue;
+			}
+
 			Open($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}){returns}");
 			Statements(method.Body);
 			Close();
+		}
+
+		Close();
+	}
+
+	/// <summary>An interface: a getter is a property, which is readonly without a setter, and a method is its signature.</summary>
+	private void Interface(ClassDecl declaration)
+	{
+		var extends = declaration.Interfaces.Count > 0 ? " extends " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
+		Open($"export interface {declaration.Identifier}{extends}");
+		foreach (var method in declaration.Methods.Where(method => !method.IsSetter))
+		{
+			if (method.IsGetter)
+			{
+				var isReadOnly = !declaration.Methods.Any(setter => setter.IsSetter && setter.Identifier == method.Identifier);
+				Line($"{(isReadOnly ? "readonly " : "")}{method.Identifier}: {TypeName(method.ReturnType)};");
+				continue;
+			}
+
+			_named = [.. method.Parameters.Select(parameter => parameter.Identifier)];
+			Line($"{method.Identifier}({Parameters(method.Parameters)}): {TypeName(method.ReturnType)};");
 		}
 
 		Close();
@@ -324,6 +363,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		: $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])";
 
 	protected override string ThisCallText(ThisCall call) => $"this.{call.Constructor}({List(call.Arguments)})";
+
+	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
+
+	// TypeScript narrows the operand to the class in the branch that the test takes.
+	protected override string TypeAsText(TypeAs test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
+
+	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 
 	protected override string NewText(New creation) => creation.Constructor is { } name
 		? $"new {creation.Owner.Name}().{name}({List(creation.Arguments)})"
@@ -439,6 +485,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				case ThisCall call:
 					AddAll(call.Arguments, names);
 					break;
+				case BaseCall call:
+					AddAll(call.Arguments, names);
+					break;
 			}
 		}
 
@@ -525,6 +574,15 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case Convert conversion:
 					Add(conversion.Operand, names);
+					break;
+				case TypeTest test:
+					Add(test.Operand, names);
+					break;
+				case TypeAs test:
+					Add(test.Operand, names);
+					break;
+				case Cast cast:
+					Add(cast.Operand, names);
 					break;
 				case Intrinsic intrinsic:
 					AddAll(intrinsic.Arguments, names);

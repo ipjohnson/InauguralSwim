@@ -55,15 +55,18 @@ internal sealed class Bindings
 	private sealed record BoundType(string Name, Place Place, Dictionary<string, TypeBinding> Targets, TypeReference Reference);
 }
 
-/// <summary>What a bound type of .NET is in one target: the type the target writes, and what a file that writes it imports.</summary>
-internal sealed record TypeBinding(string Type, string? Import);
+/// <summary>
+/// What a bound type of .NET is in one target: the type the target writes, what a file that writes it imports, and the
+/// feature of the runtime it needs, if any.
+/// </summary>
+internal sealed record TypeBinding(string Type, string? Import, string? Feature = null);
 
 /// <summary>
 /// What a call of a member with a binding is written as in one target: its template, cut into text and the places of the
-/// receiver and the arguments, and what a file that calls it imports. <see cref="IsTerm"/> is whether the template is one
-/// term, which another expression takes without brackets.
+/// receiver and the arguments, what a file that calls it imports, and the feature of the runtime it needs, if any.
+/// <see cref="IsTerm"/> is whether the template is one term, which another expression takes without brackets.
 /// </summary>
-internal sealed record Binding(IReadOnlyList<Segment> Segments, string? Import, bool IsTerm)
+internal sealed record Binding(IReadOnlyList<Segment> Segments, string? Import, bool IsTerm, string? Feature = null)
 {
 	/// <summary>The slot of the receiver. An argument's slot is its index.</summary>
 	public const int This = -1;

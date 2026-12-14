@@ -68,8 +68,11 @@ public abstract partial class Target
 	/// <summary>Why the target refuses the file of a native type, or null when it takes it.</summary>
 	private protected virtual string? NativeProblem(string unit, string path, string text) => null;
 
-	/// <summary>The files of one unit, each by its path under the target's out folder.</summary>
-	internal abstract IEnumerable<(string Path, string Text)> Files(LoweredUnit unit);
+	/// <summary>
+	/// The files of one unit, each by its path under the target's out folder. <paramref name="features"/> are the features
+	/// of the run by name, whose files the unit's files may import.
+	/// </summary>
+	internal abstract IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features);
 
 	/// <summary>
 	/// The text of the problem with the <c>Import</c> of a binding for the target, or null when the target takes it. Its
@@ -77,8 +80,29 @@ public abstract partial class Target
 	/// </summary>
 	internal abstract string? ImportProblem(string import);
 
-	/// <summary>The target's hand-written runtime, each file by its path under the target's out folder.</summary>
-	internal abstract IEnumerable<(string Path, string Text)> Runtime();
+	/// <summary>The folder under the out folder that holds the file of each feature of the runtime the units use, such as <c>src/runtime/</c>.</summary>
+	private protected abstract string RuntimeFolder { get; }
+
+	/// <summary>The name of a feature's file in the target, such as <c>array_empty.ts</c>, which is its name in a feature folder too.</summary>
+	internal abstract string FeatureFile(string feature);
+
+	/// <summary>The features of the runtime that the files of a tree use in the target, as its emitter writes them.</summary>
+	internal abstract IEnumerable<string> Features(References references);
+
+	/// <summary>Why the target refuses the file of a feature of a binding file, or null when it takes it.</summary>
+	internal virtual string? FeatureProblem(string feature, string text) => null;
+
+	/// <summary>A feature's file as the target writes it in its runtime folder.</summary>
+	private protected virtual string FeatureText(string text) => text;
+
+	/// <summary>
+	/// The file of each feature of the runtime the units use in the target, and of each feature those need, by its path
+	/// under the out folder. A feature without a file in the target writes none.
+	/// </summary>
+	internal IEnumerable<(string Path, string Text)> Runtime(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features) =>
+		Feature.Closure(Features(References.Of(units.SelectMany(unit => unit.Files()))), features)
+			.Where(feature => feature.Files.ContainsKey(Name))
+			.Select(feature => (RuntimeFolder + FeatureFile(feature.Name), FeatureText(feature.Files[Name])));
 
 	/// <summary>
 	/// The units as the target's emitter prints them: taken through each pass that its profile selects, in order. What a
@@ -94,14 +118,14 @@ public abstract partial class Target
 	internal virtual IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units) => [];
 
 	/// <summary>
-	/// Every file of the target for the units, with its runtime, its package and its native folder, by the path under its
-	/// out folder. A native type whose file the native folder does not hold is refused at the type, and a native file in
-	/// the place of a file the transpiler writes is refused at the file.
+	/// Every file of the target for the units, with the features of its runtime they use, its package and its native
+	/// folder, by the path under its out folder. A native type whose file the native folder does not hold is refused at
+	/// the type, and a native file in the place of a file the transpiler writes is refused at the file.
 	/// </summary>
-	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
+	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features, List<Problem> problems)
 	{
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-		foreach (var (path, text) in units.SelectMany(Files).Concat(Runtime()).Concat(Manifest(units)))
+		foreach (var (path, text) in units.SelectMany(unit => Files(unit, features)).Concat(Runtime(units, features)).Concat(Manifest(units)))
 			files.Add(path, text);
 		foreach (var unit in units)
 		{
@@ -127,15 +151,6 @@ public abstract partial class Target
 
 	/// <summary>A version of Semantic Versioning 2.0.0, such as <c>1.2.0</c> or <c>1.2.0-beta.1</c>, as npm and pub take it.</summary>
 	private protected static bool IsSemanticVersion(string version) => SemanticVersion().IsMatch(version);
-
-	/// <summary>A file of src/InauguralSwim/Runtime, which the assembly holds as a resource named by its file name.</summary>
-	private protected static string RuntimeFile(string name)
-	{
-		using var stream = typeof(Target).Assembly.GetManifestResourceStream(name)
-			?? throw new InvalidOperationException($"The runtime file {name} is not a resource of {typeof(Target).Assembly.GetName().Name}.");
-		using var reader = new StreamReader(stream);
-		return reader.ReadToEnd();
-	}
 
 	[GeneratedRegex(@"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")]
 	private static partial Regex SemanticVersion();

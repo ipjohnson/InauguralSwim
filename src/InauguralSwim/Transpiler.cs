@@ -52,7 +52,7 @@ public static class Transpiler
 			throw new ArgumentException($"The target {twice.Key} is given {twice.Count()} times.", nameof(targets));
 
 		var problems = new List<Problem>();
-		var entries = Entries(bindingFiles ?? [], problems);
+		var (entries, features) = Entries(bindingFiles ?? [], problems);
 		foreach (var missing in (references ?? []).Where(path => !File.Exists(path)))
 			problems.Add(new Problem(missing, 0, "csharp", "The assembly that the sources reference does not exist."));
 		foreach (var unit in units)
@@ -105,7 +105,7 @@ public static class Transpiler
 
 		// A target refuses a native type whose file its native folder does not hold.
 		foreach (var target in targets)
-			files[target.Name] = target.Write(rewritten[target.Name], problems);
+			files[target.Name] = target.Write(rewritten[target.Name], features, problems);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal));
 		return new TranspileResult(problems, files);
@@ -146,26 +146,62 @@ public static class Transpiler
 	}
 
 	/// <summary>
-	/// The entries of the built-in binding file and of the author's, by id. An author's entry replaces the built-in one of
-	/// its id, and an id that two of the author's files bind is refused at the second.
+	/// The entries of the built-in binding file and of the author's, and the features of the runtime with those the
+	/// author's list, each by its name. An author's entry replaces the built-in one of its id, and an id that two of the
+	/// author's files bind is refused at the second. A feature that another file lists is refused at its line, and so is
+	/// a feature a feature needs that is not one. A binding that needs a feature that is
+	/// not one, or that has no file for the binding's target, is refused at the target's line.
 	/// </summary>
-	private static List<BindingEntry> Entries(IReadOnlyList<BindingFile> files, List<Problem> problems)
+	private static (List<BindingEntry> Entries, Dictionary<string, Feature> Features) Entries(IReadOnlyList<BindingFile> files, List<Problem> problems)
 	{
-		var entries = BindingFile.BuiltIn.Read(problems).ToDictionary(entry => entry.Id, StringComparer.Ordinal);
+		var entries = BindingFile.BuiltIn.Read(problems).Entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
+		var features = new Dictionary<string, Feature>(Feature.BuiltIn, StringComparer.Ordinal);
 		var given = new Dictionary<string, Place>(StringComparer.Ordinal);
-		foreach (var entry in files.SelectMany(file => file.Read(problems)))
+		foreach (var file in files)
 		{
-			if (given.TryGetValue(entry.Id, out var first))
+			var read = file.Read(problems);
+			foreach (var entry in read.Entries)
 			{
-				problems.Add(new Problem(entry.Place.File, entry.Place.Line, "binding", $"{entry.Id} is bound in {first.File} at line {first.Line} too."));
-				continue;
+				if (given.TryGetValue(entry.Id, out var first))
+				{
+					problems.Add(new Problem(entry.Place.File, entry.Place.Line, "binding", $"{entry.Id} is bound in {first.File} at line {first.Line} too."));
+					continue;
+				}
+
+				given[entry.Id] = entry.Place;
+				entries[entry.Id] = entry;
 			}
 
-			given[entry.Id] = entry.Place;
-			entries[entry.Id] = entry;
+			foreach (var feature in read.Features)
+			{
+				if (features.TryGetValue(feature.Name, out var first))
+					problems.Add(new Problem(feature.Place.File, feature.Place.Line, "binding", $"The feature {feature.Name} is listed in {first.Place.File} at line {first.Place.Line} too."));
+				else
+					features.Add(feature.Name, feature);
+			}
 		}
 
-		return [.. entries.Values];
+		foreach (var feature in features.Values)
+		{
+			foreach (var need in feature.Needs.Where(need => !features.ContainsKey(need)))
+				problems.Add(new Problem(feature.Place.File, feature.Place.Line, "binding", $"The feature {feature.Name} needs {need}, which is not a feature of the runtime or of a binding file."));
+		}
+
+		foreach (var entry in entries.Values)
+		{
+			foreach (var target in entry.Targets.Where(target => target.Feature is not null))
+			{
+				var problem = !features.TryGetValue(target.Feature!, out var feature)
+					? $"The binding of {entry.Id} for {target.Target} needs the feature {target.Feature}, which is not a feature of the runtime or of a binding file."
+					: !feature.Files.ContainsKey(target.Target)
+					? $"The binding of {entry.Id} for {target.Target} needs the feature {target.Feature}, which has no file for {target.Target}."
+					: null;
+				if (problem is not null)
+					problems.Add(new Problem(target.Place.File, target.Place.Line, "binding", problem));
+			}
+		}
+
+		return ([.. entries.Values], features);
 	}
 
 	/// <summary>The sources of the attributes of InauguralSwim.Annotations, each with its full name and its resource name as a path.</summary>

@@ -33,6 +33,9 @@ public sealed class TranspileTests
 
 		""";
 
+	/// <summary>The version of esbuild that bundles the TypeScript of a test.</summary>
+	private const string EsbuildVersion = "0.28.2";
+
 	private const string DartMain = """
 		import 'package:swim_example/probe.dart';
 
@@ -131,17 +134,22 @@ public sealed class TranspileTests
 		result.Files["java"].Keys.Should().Contain($"{java}/samples/SpanText.java");
 		result.Files["java"].Keys.Should().Contain($"{java}/probe/TranspileProbe.java");
 		result.Files["java"][$"{java}/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
-		result.Files["java"][$"{java}/runtime/SwimRuntime.java"].Should().Contain("package example.swim.runtime;");
+		result.Files["java"][$"{java}/runtime/MathRound.java"].Should().Contain("package example.swim.runtime;");
+		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathRound;");
+		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal([$"{java}/runtime/MathRound.java"]);
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
-		result.Files["ts"].Keys.Should().Contain("src/swim_runtime.ts");
-		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",");
+		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
+			["src/runtime/array_copy.ts", "src/runtime/math_round.ts", "src/runtime/stack_arena.ts", "src/runtime/string_chars.ts"]);
+		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
+		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/swim_runtime.dart';");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/math_round.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
-		result.Files["dart"].Keys.Should().Contain("lib/src/swim_runtime.dart");
+		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
+			["lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart", "lib/src/runtime/string_chars.dart"]);
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("dependencies:\n  meta: '^1.15.0'\n");
 		result.Files["ts"]["package.json"].Should().Contain("\"dependencies\": {\n    \"tslib\": \"^2.8.1\"\n  },");
@@ -214,8 +222,8 @@ public sealed class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var sample = result.Files["ts"]["code/Sample.ts"];
-		sample.Should().Contain("import { chars } from '../swim_runtime.ts';");
-		result.Files["ts"]["code/Plain.ts"].Should().NotContain("swim_runtime");
+		sample.Should().Contain("import { chars } from '../runtime/string_chars.ts';");
+		result.Files["ts"]["code/Plain.ts"].Should().NotContain("runtime");
 		sample.Should().NotContain("Limit");
 		sample.Should().Contain("static readonly Shown: number = 3;");
 		sample.Should().Contain("first(text_a: Uint16Array, text_o: number, _text_n: number): number");
@@ -249,16 +257,16 @@ public sealed class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		alone.Problems.Should().BeEmpty($"{string.Join('\n', alone.Problems)}");
 		var ts = result.Files["ts"];
-		Imports(ts["code/Copier.ts"]).Should().Equal(["import { arrayCopy } from '../swim_runtime.ts';"]);
-		Imports(ts["code/Counter.ts"]).Should().Equal(["import { Stack, emptyF64 } from '../swim_runtime.ts';"]);
+		Imports(ts["code/Copier.ts"]).Should().Equal(["import { arrayCopy } from '../runtime/array_copy.ts';"]);
+		Imports(ts["code/Counter.ts"]).Should().Equal(["import { emptyF64 } from '../runtime/array_empty.ts';", "import { Stack } from '../runtime/stack_arena.ts';"]);
 		Imports(ts["code/Maker.ts"]).Should().Equal(["import { Box } from './Box.ts';"]);
 		Imports(ts["code/User.ts"]).Should().Equal(["import { Maker } from './Maker.ts';"]);
 		Imports(ts["code/Box.ts"]).Should().BeEmpty();
 		Imports(alone.Files["ts"]["code/Plain.ts"]).Should().BeEmpty();
-		Imports(result.Files["dart"]["code.dart"]).Should().Equal(["import 'dart:typed_data';", "import 'swim_runtime.dart';"]);
+		Imports(result.Files["dart"]["code.dart"]).Should().Equal(["import 'dart:typed_data';", "import 'runtime/array_empty.dart';", "import 'runtime/stack_arena.dart';"]);
 		Imports(alone.Files["dart"]["code.dart"]).Should().BeEmpty();
 		var java = result.Files["java"];
-		Imports(java["swim/code/Counter.java"]).Should().Equal(["import swim.runtime.SwimRuntime;"]);
+		Imports(java["swim/code/Counter.java"]).Should().Equal(["import swim.runtime.ArrayEmpty;"]);
 		Imports(java["swim/code/Copier.java"]).Should().BeEmpty();
 		Imports(java["swim/code/User.java"]).Should().BeEmpty();
 	}
@@ -1154,6 +1162,58 @@ public sealed class TranspileTests
 		var lines = Run(folder, "node", "--input-type=module", "-e", TypeScriptPackageMain);
 
 		lines.Should().Equal(Expected());
+	}
+
+	/// <summary>
+	/// esbuild bundles the package from a main that calls one method, and the bundle holds the one feature of the runtime
+	/// that method uses and none of the others, which the unit's other types use.
+	/// </summary>
+	[VerifyTest]
+	public void AnEsbuildBundleOfOneMethodHoldsOnlyTheFeatureItUses()
+	{
+		NeedTool(Runs("npm", "--version") && Runs("node", "--version"), "This needs node and npm on the path.");
+		string[] sources =
+		[
+			"internal static class Text\n{\n\tpublic static int First(string text)\n\t{\n\t\tReadOnlySpan<char> units = text;\n\t\treturn units[0];\n\t}\n}\n",
+			"internal static class Scratch\n{\n\tpublic static int Count(int size)\n\t{\n\t\tSpan<int> scratch = stackalloc int[size];\n\t\treturn scratch.Length;\n\t}\n}\n",
+			"internal static class Copier\n{\n\tpublic static void Shift(int[] items) => Array.Copy(items, 0, items, 1, items.Length - 1);\n}\n",
+			"internal static class None\n{\n\tpublic static int Count()\n\t{\n\t\tReadOnlySpan<double> none = default;\n\t\treturn none.Length;\n\t}\n}\n",
+		];
+		var result = Transpiler.Run(
+			[new Unit("code", [], [.. sources.Select((source, index) => new SourceFile($"Source{index}.cs", source))])],
+			[new TypeScriptTarget(new PackageInfo("bundle-test", "1.0.0", []))]);
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().HaveCount(4);
+		var artifacts = Path.GetDirectoryName(SwimJson().Targets.Single(configured => configured.Target.Name == "ts").Out)!;
+		var folder = Path.Combine(artifacts, "bundle");
+		if (Directory.Exists(folder))
+			Directory.Delete(folder, recursive: true);
+		Transpiler.Write(result.Files["ts"], folder);
+		File.WriteAllText(Path.Combine(folder, "main.ts"), "import { Text } from './src/code.ts';\n\nconsole.log(Text.first('A'));\n");
+
+		Run(folder, Esbuild(artifacts), "main.ts", "--bundle", "--format=esm", "--outfile=bundle.js", "--log-level=warning");
+		var bundle = File.ReadAllText(Path.Combine(folder, "bundle.js"));
+		var lines = Run(folder, "node", "bundle.js");
+
+		lines.Should().Equal(["65"]);
+		bundle.Should().Contain("charCodeAt");
+		foreach (var unused in new[] { "StackArena", "allocI32", "arrayCopy", "copyWithin", "emptyF64", "Float64Array(0)", "Scratch", "Copier" })
+			bundle.Should().NotContain(unused, $"the bundle of Text.first holds no {unused}");
+	}
+
+	/// <summary>The path of esbuild, which npm installs at <see cref="EsbuildVersion"/> once under the artifacts' folder.</summary>
+	private static string Esbuild(string artifacts)
+	{
+		var folder = Path.Combine(artifacts, "esbuild-" + EsbuildVersion);
+		var tool = Path.Combine(folder, "node_modules", ".bin", OperatingSystem.IsWindows() ? "esbuild.cmd" : "esbuild");
+		if (!File.Exists(tool))
+		{
+			Directory.CreateDirectory(folder);
+			File.WriteAllText(Path.Combine(folder, "package.json"), "{ \"private\": true }\n");
+			Run(folder, "npm", "install", $"esbuild@{EsbuildVersion}", "--no-audit", "--no-fund", "--no-save");
+		}
+
+		return tool;
 	}
 
 	/// <summary>The package resolves with pub and passes the analyzer under the strict modes of its analysis_options.yaml.</summary>

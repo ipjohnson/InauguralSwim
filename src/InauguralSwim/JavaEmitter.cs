@@ -7,13 +7,13 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed class JavaEmitter(string package) : Emitter
 {
-	private const string RuntimeClass = "SwimRuntime";
+	private const string TargetKey = "java";
 
-	protected override string TargetName => "java";
+	protected override string TargetName => TargetKey;
 
 	/// <summary>
-	/// The file imports the classes the bindings it calls import, the runtime when it uses it, and each type it names of
-	/// another unit, which is another package. Each is imported once.
+	/// The file imports the classes the bindings it calls import, the class of each feature of the runtime it uses, and
+	/// each type it names of another unit, which is another package. Each is imported once.
 	/// </summary>
 	protected override void Header(Module module)
 	{
@@ -23,7 +23,7 @@ internal sealed class JavaEmitter(string package) : Emitter
 		string[] imports =
 		[
 			.. references.BindingImports(TargetName).Order(StringComparer.Ordinal),
-			.. references.Intrinsics.Any(intrinsic => intrinsic.Function == IntrinsicKind.EmptyArray) ? [$"{package}.runtime.{RuntimeClass}"] : Array.Empty<string>(),
+			.. Features(references).Order(StringComparer.Ordinal).Select(FeatureImport),
 			.. references.Types.Where(type => type.Unit != module.Unit).Select(type => $"{package}.{type.Unit}.{type.Name}"),
 		];
 		imports = [.. imports.Distinct(StringComparer.Ordinal)];
@@ -32,6 +32,15 @@ internal sealed class JavaEmitter(string package) : Emitter
 		foreach (var import in imports)
 			Line($"import {import};");
 	}
+
+	/// <summary>The class of a feature, which a file imports from the package runtime under the root package. Every import of the runtime is formed here.</summary>
+	private string FeatureImport(string feature) => $"{package}.{JavaTarget.RuntimeFolderName}.{JavaTarget.FeatureClass(feature)}";
+
+	/// <summary>The features of the runtime that a tree uses, as this emitter writes them. A stack allocation is a new array.</summary>
+	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, null);
+
+	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
+	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function == IntrinsicKind.EmptyArray ? Feature.ArrayEmpty : null;
 
 	protected override string TypeName(IrType type) => type.Kind switch
 	{
@@ -181,7 +190,7 @@ internal sealed class JavaEmitter(string package) : Emitter
 				$"java.util.Arrays.fill({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
-			IntrinsicKind.EmptyArray => $"{RuntimeClass}.EMPTY_{Suffix(intrinsic.Type.Element)}",
+			IntrinsicKind.EmptyArray => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",

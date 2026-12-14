@@ -4,10 +4,10 @@ using System.Text.RegularExpressions;
 namespace InauguralSwim;
 
 /// <summary>
-/// Java: a package per unit, <c>&lt;package&gt;.&lt;unit&gt;</c>, with each type in its file, and the runtime
-/// <c>SwimRuntime</c> in <c>&lt;package&gt;.runtime</c>. The root package is the option <c>package</c>, and
-/// <c>swim</c> without it. With a package name in swim.json the sources go under <c>src/main/java</c>, beside a
-/// pom.xml that Maven builds.
+/// Java: a package per unit, <c>&lt;package&gt;.&lt;unit&gt;</c>, with each type in its file, and a class for each
+/// feature of the runtime the units use in <c>&lt;package&gt;.runtime</c>, so two libraries on one classpath do not
+/// share it. The root package is the option <c>package</c>, and <c>swim</c> without it. With a package name in swim.json
+/// the sources go under <c>src/main/java</c>, beside a pom.xml that Maven builds.
 /// </summary>
 internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPackage, JavaTarget.Pom? pom = null) : Target
 {
@@ -16,7 +16,11 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	/// <summary>The Java release a package compiles for.</summary>
 	public const int Release = 17;
 
-	private const string RuntimeName = "SwimRuntime.java";
+	/// <summary>The package of the runtime under the root package.</summary>
+	public const string RuntimeFolderName = "runtime";
+
+	/// <summary>The package a feature's file declares, which the target writes as the runtime's package under the root package.</summary>
+	private const string FeaturePackage = $"package {DefaultPackage}.{RuntimeFolderName};";
 
 	// The words Java reserves, which no part of a package name may be.
 	private static readonly HashSet<string> Keywords =
@@ -37,6 +41,23 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	private string Folder => (pom is null ? "" : "src/main/java/") + package.Replace('.', '/');
 
 	private protected override string UnitsFolder => Folder + "/";
+
+	private protected override string RuntimeFolder => $"{Folder}/{RuntimeFolderName}/";
+
+	/// <summary>The class of a feature, its name in Pascal case: <c>array_empty</c> is <c>ArrayEmpty</c>.</summary>
+	public static string FeatureClass(string feature) =>
+		string.Concat(feature.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+
+	internal override string FeatureFile(string feature) => FeatureClass(feature) + ".java";
+
+	internal override IEnumerable<string> Features(References references) => JavaEmitter.Features(references);
+
+	/// <summary>A feature's file declares the package swim.runtime, which the target writes as its runtime's package.</summary>
+	internal override string? FeatureProblem(string feature, string text) =>
+		text.Contains(FeaturePackage, StringComparison.Ordinal) ? null : $"The file {FeatureFile(feature)} of the feature {feature} for java does not declare {FeaturePackage}";
+
+	private protected override string FeatureText(string text) =>
+		text.Replace(FeaturePackage, $"package {package}.{RuntimeFolderName};", StringComparison.Ordinal);
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.java";
 
@@ -71,18 +92,12 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 		return new JavaTarget(root, valid ? new Pom(name, version, groupId, artifactId, dependencies) : null);
 	}
 
-	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit) =>
+	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features) =>
 		unit.Files().Select(file => ($"{Folder}/{unit.Unit}/{file.Identifier}.java", new JavaEmitter(package).Emit(file)));
 
 	internal override string? ImportProblem(string import) => JavaImport().IsMatch(import)
 		? null
 		: $"The import {import} of a binding for java is the full name of a class, such as java.util.Locale.";
-
-	internal override IEnumerable<(string Path, string Text)> Runtime()
-	{
-		yield return ($"{Folder}/runtime/{RuntimeName}",
-			RuntimeFile(RuntimeName).Replace($"package {DefaultPackage}.runtime;", $"package {package}.runtime;", StringComparison.Ordinal));
-	}
 
 	internal override IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units)
 	{

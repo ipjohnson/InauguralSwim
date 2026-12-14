@@ -36,9 +36,9 @@ public sealed class RewriterTests
 		var after = new TypeScriptEmitter().Emit(new DropEveryNew().Rewrite(unit).Files().Single());
 
 		before.Should().Contain("import { Other } from '../below/Other.ts';");
-		before.Should().Contain("import { arrayCopy } from '../swim_runtime.ts';");
+		before.Should().Contain("import { arrayCopy } from '../runtime/array_copy.ts';");
 		after.Should().NotContain("Other");
-		after.Should().Contain("import { arrayCopy } from '../swim_runtime.ts';");
+		after.Should().Contain("import { arrayCopy } from '../runtime/array_copy.ts';");
 	}
 
 	private sealed class DropEveryNew : Rewriter

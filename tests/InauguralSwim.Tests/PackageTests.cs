@@ -46,14 +46,17 @@ public sealed class PackageTests
 		var written = new[]
 		{
 			"out/ts/package.json", "out/ts/tsconfig.json", "out/ts/src/logic.ts", "out/ts/src/logic/Luhn.ts", "out/ts/src/logic/RunningStats.ts",
-			"out/ts/src/swim_runtime.ts", "out/dart/pubspec.yaml", "out/dart/analysis_options.yaml", "out/dart/lib/logic.dart",
-			"out/dart/lib/src/logic/luhn.dart", "out/dart/lib/src/logic/running_stats.dart", "out/dart/lib/src/swim_runtime.dart",
+			"out/dart/pubspec.yaml", "out/dart/analysis_options.yaml", "out/dart/lib/logic.dart",
+			"out/dart/lib/src/logic/luhn.dart", "out/dart/lib/src/logic/running_stats.dart",
 			"out/java/pom.xml", "out/java/src/main/java/com/example/quickstart/logic/Luhn.java",
 			"out/java/src/main/java/com/example/quickstart/logic/RunningStats.java",
-			"out/java/src/main/java/com/example/quickstart/runtime/SwimRuntime.java",
 		};
 		foreach (var path in written)
 			File.Exists(Path.Combine(folder.Path, path)).Should().BeTrue(path);
+
+		// The quickstart's spans are parameters, which use no feature of the runtime.
+		foreach (var path in new[] { "out/ts/src/runtime", "out/dart/lib/src/runtime", "out/java/src/main/java/com/example/quickstart/runtime" })
+			Directory.Exists(Path.Combine(folder.Path, path)).Should().BeFalse(path);
 
 		var readme = File.ReadAllText(Path.Combine(folder.Path, "README.md")).ReplaceLineEndings("\n");
 		foreach (var path in new[] { "out/ts/src/logic/Luhn.ts", "out/dart/lib/src/logic/luhn.dart", "out/java/src/main/java/com/example/quickstart/logic/Luhn.java" })

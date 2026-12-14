@@ -163,10 +163,10 @@ then, so a call has its least first.
 
 | Id | What it binds | Keys of a target |
 |---|---|---|
-| `M:Namespace.Type.Method(Type,Type)` | a method, or one overload of it | `template` and `import` |
-| `M:Namespace.Type.#ctor(Type)` | a constructor, whose call `new Type(...)` is the template | `template` and `import` |
-| `P:Namespace.Type.Property` | the getter of a property | `template` and `import` |
-| `T:Namespace.Type` | a class, which a field, a parameter, a return or a local is written as | `type` and `import` |
+| `M:Namespace.Type.Method(Type,Type)` | a method, or one overload of it | `template`, `import` and `feature` |
+| `M:Namespace.Type.#ctor(Type)` | a constructor, whose call `new Type(...)` is the template | `template`, `import` and `feature` |
+| `P:Namespace.Type.Property` | the getter of a property | `template`, `import` and `feature` |
+| `T:Namespace.Type` | a class, which a field, a parameter, a return or a local is written as | `type`, `import` and `feature` |
 
 - **A template is the template of [Bind](#the-template)**, with `{this}` the receiver of an instance member, and an
   import has the form of [its target](#what-a-file-imports). A constructor has no `{this}`.
@@ -175,6 +175,9 @@ then, so a call has its least first.
   only calls a member of the class does not. A member of the class that returns it or takes it is in the subset once
   the class is bound.
 - **Each value once and in C#'s order** holds as for Bind.
+- **`feature` names the feature of the runtime the binding needs**, a built-in one or one the file lists, as
+  [Features of a binding file](#features-of-a-binding-file) gives. A binding whose template is the target's own API
+  names none.
 
 The tests' `tests/InauguralSwim.Tests/bindings.json` binds `Math.Clamp` and `StringBuilder`, its constructor, two
 overloads of `Append` and `ToString`:
@@ -209,6 +212,33 @@ Dart and `StringBuilder text = new StringBuilder();` in Java. `Samples/Framework
 it in `TranspileTests` and gives .NET's results. The TypeScript `push` returns a number where `Append` returns the
 builder, so the sample calls `Append` as a statement and does not chain it.
 
+### Features of a binding file
+
+A binding file may list features of the runtime of its own, with their files, so it is a pack:
+[runtime.md](runtime.md#a-pack) gives what a feature is and how its files are written. The key `features` lists them
+in the form of `src/InauguralSwim/Runtime/features.json`, each with the features it needs. The key `featureFolder` is
+the path of their folder, relative to the binding file. It holds a folder per target, and each feature's file in it is
+named as the target writes it: `ts/<feature>.ts`, `dart/<feature>.dart` and `java/<Feature>.java`.
+
+```json
+{
+  "features": {
+    "math_round": { "needs": [] }
+  },
+  "featureFolder": "Features",
+  "M:System.Math.Round(System.Double,System.Int32)": {
+    "ts": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
+    "dart": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
+    "java": { "template": "MathRound.round({0}, {1})", "feature": "math_round" }
+  }
+}
+```
+
+A file that calls `Math.Round(value, 2)` writes `roundDigits(value, 2)` and imports `roundDigits` from
+`../runtime/math_round.ts` in TypeScript, its unit's library imports `runtime/math_round.dart` in Dart, and it imports
+`<package>.runtime.MathRound` in Java. The transpiler writes the feature's file only in a build that calls the member.
+The tests' `bindings.json` is this pack, and every target runs it and gives .NET's results.
+
 ### The built-in binding file
 
 `src/InauguralSwim/bindings.json` ships with the transpiler. It binds the seven functions of `Math` of
@@ -237,11 +267,20 @@ import.
   An id that matches none is refused with its text, as `M:System.Math.Nope matches no symbol of the compilation.`
 - **An id is not of a symbol of the sources**, which Bind binds.
 - **An id starts with `M:`, `P:` or `T:`**, and names a method, a constructor, a property that is not an indexer, or a
-  class that is not generic or static. A getter is bound by the id of its property.
+  class that is not generic or static. A getter is bound by the id of its property. The keys `features` and
+  `featureFolder` are not ids.
 - **A target is one of `ts`, `dart` and `java`**, with the keys of the table above and no other, each a string.
 - **An id is bound once.** A file that binds an id twice, and two files of swim.json that bind one id, are refused at
   the second.
 - **The file is a JSON object.** A file that is not JSON is refused at the line of its error.
+- **A binding's feature is a feature with a file for the binding's target**, refused at the target's line.
+- **A feature's name is lower case letters, digits and `_`, starting with a letter**, and is not the name of a
+  built-in feature or of a feature another binding file lists. Its only key is `needs`, the names of features. Each is
+  refused at the feature's line.
+- **A feature has a file in the feature folder for one target at least**, and a target takes the file: a Java file
+  declares `package swim.runtime;`. Each is refused at the feature's line.
+- **`features` and `featureFolder` go together, and the folder exists.** A file of the folder that is no feature's file is
+  refused at the line of `featureFolder`.
 
 ### What it costs
 
@@ -253,6 +292,11 @@ What Bind costs, a binding file costs. And:
 - **An assembly of `references` is compiled against, not transpiled.** Its members that the sources call need a
   binding each, and a call of one without a binding is refused with the rule `call` or `type`, as any member of .NET
   is.
+- **A feature of a binding file is written by hand per target**, as a native type is. The transpiler does not check
+  that its files give .NET's results or declare the names the templates write, and the author's tests and the
+  targets' compilers do.
+- **The names a feature exports share the scope of the files that use it.** In TypeScript and Dart a local or a
+  parameter of the C# with one of those names hides it in the member that declares it.
 
 ## Native
 

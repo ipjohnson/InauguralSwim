@@ -127,7 +127,7 @@ public sealed class Config
 			}
 
 			var options = new TargetOptions(name, entry?.Options ?? [], Report);
-			target = target.Configure(options);
+			target = target.Configure(options).ConfigureRuntime(options);
 			foreach (var key in options.Unknown)
 				Report($"The target {name} has the key {key}, which it does not take. Its keys are {Join(["out", "native", .. options.Keys])}.");
 			if (entry?.Native is { } native)
@@ -171,7 +171,8 @@ public sealed class Config
 
 	private static IEnumerable<string> Keys(IEnumerable<KeyValuePair<string, JsonElement>>? unknown) => unknown?.Select(pair => pair.Key) ?? [];
 
-	private static string Join(IEnumerable<string> words)
+	/// <summary>The words joined by commas, the last two by and.</summary>
+	internal static string Join(IEnumerable<string> words)
 	{
 		var list = words.ToList();
 		return list.Count < 2 ? string.Concat(list) : string.Join(", ", list[..^1]) + " and " + list[^1];

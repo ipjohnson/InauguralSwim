@@ -7,7 +7,7 @@ namespace InauguralSwim.Tests;
 /// <c>--target</c> names, check prints the problems and writes nothing, and swim.json is refused with the name of a key or
 /// a target it does not take. Each test works in a folder of its own under the temporary folder.
 /// </summary>
-public sealed class CommandTests
+public sealed partial class CommandTests
 {
 	private const string Calc = "internal static class Calc\n{\n\tpublic static int Twice(int value) => value * 2;\n}\n";
 
@@ -294,8 +294,8 @@ public sealed class CommandTests
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc", "dependencies": { "jspecify": "1.0.0" } } } }""", "The dependency jspecify of the target java is not groupId:artifactId")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc", "dependencies": { "org.jspecify:jspecify": "1 0" } } } }""", "The version 1 0 of the dependency org.jspecify:jspecify of the target java is not a Maven version or range")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, native, name, version and dependencies.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, native, package, name, version, groupId, artifactId and dependencies.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, native, name, version, dependencies, runtime and runtimePackage.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, native, package, name, version, groupId, artifactId, dependencies, runtime and runtimePackage.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "version": "1.0.0" } } }""", "The target ts has the key version and no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "groupId": "com.acme" } } }""", "The target java has the key groupId and no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc" } } }""", "The target dart has a name and no version, which its package needs.")]

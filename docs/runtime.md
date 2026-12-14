@@ -42,7 +42,7 @@ the built-in binding file name none.
 
 ### Where the features are written
 
-A build's units share one runtime folder. The transpiler writes the file of each feature the units use, and of each
+Under the runtime vendored, the default, a build's units share one runtime folder. The transpiler writes the file of each feature the units use, and of each
 feature that one needs, as each target names it:
 
 | Target | Feature `array_empty` | Without a package name |
@@ -72,6 +72,53 @@ uses, as `import com.example.runtime.ArrayEmpty;`. Each emitter forms these impo
 - **Java** is one public final class named after the feature in Pascal case, `ArrayEmpty` for `array_empty`, in the
   package `swim.runtime`. The transpiler writes it in `<package>.runtime`.
 
+## Vendored or published
+
+The key `runtime` of a target in [swim.json](config.md#the-runtime) chooses where its files take the features from. A
+library starts vendored and can switch to published later. The two modes write the same code. They differ only in the
+specifiers of the imports of the runtime, in the manifest, and in whether the output holds the runtime's files.
+
+| | Vendored, the default | Published |
+|---|---|---|
+| The runtime's files | The file of each feature the units use, in the runtime's folder of the output. | None. |
+| A TypeScript file imports | `'../runtime/string_chars.ts'` | `'<runtime package>/string_chars'` |
+| A Dart library imports | `'src/runtime/string_chars.dart'` | `'package:<runtime package>/string_chars.dart'` |
+| A Java file imports | `<package>.runtime.StringChars` | `swim.runtime.StringChars` |
+| The manifest | The dependencies of swim.json. | The dependencies of swim.json and the runtime package of `runtimePackage`. |
+
+What each mode costs:
+
+- **Vendored** copies the features a library uses into the library. Two libraries built separately each hold their own
+  copy. In Java each copy is in its library's own package, so the classes do not clash, and a type of the runtime of one
+  library is not the type of the other. A public member whose signature names a type of the runtime, such as the type of
+  a bound class with a feature, therefore cannot take a value from another library's copy. `swim check` and `swim build`
+  warn of each such member, with the rule `runtime`, at its line. A warning does not stop the build.
+- **Published** shares one runtime package between the libraries that depend on it, and its types with it. The package
+  holds every feature, not only those a library uses. In TypeScript and Dart the bundler or the compiler drops the
+  features a program does not reach, as [Who trims](#who-trims) says. In Java the whole runtime jar is on the classpath
+  unless a shrinker such as ProGuard or R8 runs. The runtime package is a dependency that the library's owner versions
+  and publishes beside the library.
+
+A feature of a [pack](#a-pack) is in the runtime too. Under published, a file imports it from the runtime package, so
+that package is written with the binding files of the library's swim.json.
+
+### The runtime package
+
+`swim runtime --target <name> --out <folder>` writes a target's runtime package from the same feature files: every
+feature with a file in the target, a file each, and its manifest. `--config <path>` adds the features of the binding
+files of that swim.json. `--name` and `--version` name the package, and are the default name below and the version of
+InauguralSwim when they are left out. The command publishes nothing to a registry.
+
+| Target | Default name | Files |
+|---|---|---|
+| `ts` | `inauguralswim-runtime` | `package.json`, an ES module with `"sideEffects": false` that exports each feature as a subpath, `./<feature>`, which gives `dist/<feature>.js` and its types. `tsconfig.json` compiles `src/<feature>.ts` to `dist`. `npm install`, then `npx tsc`. |
+| `dart` | `inauguralswim_runtime` | `pubspec.yaml`, `analysis_options.yaml`, and `lib/<feature>.dart`, which a library imports as `package:<name>/<feature>.dart`. |
+| `java` | `inauguralswim:inauguralswim-runtime` | `pom.xml` of the group and the artifact of `--name`, given as `groupId:artifactId`, and `src/main/java/swim/runtime/<Feature>.java` in the package `swim.runtime`. `mvn install` or `mvn deploy`. |
+
+`TranspileTests` writes each target's runtime package with `swim runtime`, depends on it by path, and runs the probe:
+a `file:` dependency for npm, a `pubspec_overrides.yaml` with a path for pub, and `mvn install` into a local repository
+of the test's own for Maven.
+
 ## A pack
 
 A pack is a binding file, the features its bindings need, and the dependencies those need. The binding file lists the
@@ -99,14 +146,14 @@ this pack, and every target runs `Samples/Framework.cs`, which calls `Math.Round
 
 ## Who trims
 
-The transpiler leaves out each feature the units do not use, in every target. Within a written feature, and within the
+Under the runtime vendored, the transpiler leaves out each feature the units do not use, in every target. Within a written feature, and within the
 written types, each target's own tools drop what a program does not reach:
 
 | Target | Who trims | What it needs |
 |---|---|---|
 | TypeScript | The bundler of the program that imports the package, such as esbuild, drops unused types, functions and modules. | The written `package.json` has `"sideEffects": false`. State made at load is marked `/* @__PURE__ */`. `TranspileTests.AnEsbuildBundleOfOneMethodHoldsOnlyTheFeatureItUses` bundles one method and holds the bundle to the one feature it uses. |
 | Dart | The compiler, `dart compile` or Flutter's build, drops unused members. | Nothing. |
-| Java | Nothing by default. A shrinker such as ProGuard or R8 drops unused classes. | Each feature is a class of its own, so the jar holds only the classes of the features the units use. |
+| Java | Nothing by default. A shrinker such as ProGuard or R8 drops unused classes. | Each feature is a class of its own, so under the runtime vendored the jar holds only the classes of the features the units use. Under published the runtime jar holds every feature. |
 
 ## Adding to the runtime
 

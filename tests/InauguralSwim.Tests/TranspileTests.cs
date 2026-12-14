@@ -12,7 +12,7 @@ namespace InauguralSwim.Tests;
 /// example.swim, and it names a package in each target: swim-example, swim_example and the Maven artifact
 /// example.swim:swim-example.
 /// </summary>
-public sealed class TranspileTests
+public sealed partial class TranspileTests
 {
 	private const string TypeScriptMain = """
 		import { TranspileProbe } from './src/probe.ts';

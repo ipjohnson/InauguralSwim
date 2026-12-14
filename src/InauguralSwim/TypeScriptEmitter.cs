@@ -6,8 +6,10 @@ namespace InauguralSwim;
 /// Writes TypeScript that Node runs with its types stripped, so it uses no enum, namespace or parameter property. An
 /// int is a number: division truncates, and arithmetic inside <c>unchecked</c> wraps with <c>| 0</c> and
 /// <c>Math.imul</c>. <paramref name="features"/> are the features of the run by name, the built-in ones by default.
+/// <paramref name="runtime"/> is the name of the runtime package a file imports the features from, or null when it
+/// imports them from the runtime's folder.
 /// </summary>
-internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feature>? features = null) : Emitter
+internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feature>? features = null, string? runtime = null) : Emitter
 {
 	private const string StackName = "Stack";
 
@@ -87,9 +89,12 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	[GeneratedRegex(@"\s+")]
 	private static partial Regex Spaces();
 
-	/// <summary>The import of names of a feature's file, which a file of a unit writes. Every import of the runtime is formed here.</summary>
-	private static string FeatureImport(string feature, IEnumerable<string> names) =>
-		$"import {{ {string.Join(", ", names)} }} from '../{TypeScriptTarget.RuntimeFolderName}/{feature}.ts';";
+	/// <summary>
+	/// The import of names of a feature, which a file of a unit writes: from the feature's file in the runtime's folder, or
+	/// from the feature's subpath of the runtime package. Every import of the runtime is formed here.
+	/// </summary>
+	private string FeatureImport(string feature, IEnumerable<string> names) =>
+		$"import {{ {string.Join(", ", names)} }} from '{(runtime is null ? $"../{TypeScriptTarget.RuntimeFolderName}/{feature}.ts" : $"{runtime}/{feature}")}';";
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them.</summary>
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, Feature.StackArena);

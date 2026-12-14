@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -14,9 +15,14 @@ public sealed record Unit(string Name, IReadOnlyList<string> Uses, IReadOnlyList
 
 /// <summary>
 /// What a run gives: the problems, and when there are none the files of each target by the target's name. A target's
-/// files are by their path under its out folder, such as <c>layout/JavaRandom.ts</c>, and hold its runtime.
+/// files are by their path under its out folder, such as <c>layout/JavaRandom.ts</c>, and hold its runtime when it is
+/// vendored.
 /// </summary>
-public sealed record TranspileResult(IReadOnlyList<Problem> Problems, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Files);
+public sealed record TranspileResult(IReadOnlyList<Problem> Problems, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Files)
+{
+	/// <summary>What a run that has no problem warns of, which does not stop it writing the files.</summary>
+	public IReadOnlyList<Problem> Warnings { get; init; } = [];
+}
 
 /// <summary>
 /// Turns C# of the subset of docs/subset.md into the languages of <see cref="Target"/>. The C# is the one source: what
@@ -108,6 +114,35 @@ public static class Transpiler
 			files[target.Name] = target.Write(rewritten[target.Name], features, problems);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal));
+		return new TranspileResult(problems, files) { Warnings = [.. targets.SelectMany(target => target.Warnings(lowered)).Distinct().OrderBy(warning => warning.File, StringComparer.Ordinal).ThenBy(warning => warning.Line)] };
+	}
+
+	/// <summary>
+	/// The version of InauguralSwim, such as <c>0.1.0-alpha</c>, which is the version of the runtime package that
+	/// <see cref="Runtime"/> writes when it is given none.
+	/// </summary>
+	public static string Version { get; } =
+		typeof(Transpiler).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+	/// <summary>
+	/// The runtime package of a target, which a target whose runtime is published depends on: every feature of the runtime
+	/// that has a file in the target, a file each, and the package's manifest, by the path under its folder. Its name is
+	/// the target's <see cref="Target.DefaultRuntimeName"/> and its version <see cref="Version"/> when they are not given.
+	/// <paramref name="bindingFiles"/> add their features, which the problems of the result refuse as a run does.
+	/// </summary>
+	public static TranspileResult Runtime(Target target, string? name = null, string? version = null, IReadOnlyList<BindingFile>? bindingFiles = null)
+	{
+		ArgumentNullException.ThrowIfNull(target);
+		name ??= target.DefaultRuntimeName;
+		version ??= Version;
+		if (target.RuntimePackageProblem(name, version) is { } problem)
+			throw new ArgumentException(problem, nameof(name));
+
+		var problems = new List<Problem>();
+		var (_, features) = Entries(bindingFiles ?? [], problems);
+		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+		if (problems.Count == 0)
+			files[target.Name] = target.RuntimePackage(features, new Dependency(name, version));
 		return new TranspileResult(problems, files);
 	}
 

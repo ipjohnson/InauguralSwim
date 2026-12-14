@@ -1,0 +1,24 @@
+# The problems of swim check on SplashTheMusical's layout project, src/SplashTheMusical.Layout with
+# src/SplashTheMusical.Common, as the one unit of tests/stm/layout.swim.json, at the commit of tests/stm/commit.txt.
+# Each line is a rule and its count, and the last line is the total.
+#
+# tests/stm/run.sh --layout fails when a count or the total is not its line, and prints the line to set. A pull request
+# that widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --layout --write writes
+# them from a run at the pin and keeps these comments.
+#
+# When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
+call 261
+expression 766
+initializer 10
+lambda 35
+linq 74
+load 2
+member 120
+out 61
+span 138
+span-return 42
+statement 584
+struct-copy 350
+switch 8
+type 3525
+total 5976

@@ -59,7 +59,8 @@ jobs:
         run: dotnet format InauguralSwim.slnx --verify-no-changes
 
   # Transpiles SplashTheMusical's four units at the commit of tests/stm/commit.txt and runs the probe on every target
-  # against .NET. tests/stm/run.sh is the whole run.
+  # against .NET. Then it counts the refusals of SplashTheMusical's layout project by rule against
+  # tests/stm/layout-refusals.txt. tests/stm/run.sh is the whole run, and writes both results to the job summary.
   stm:
     runs-on: ubuntu-latest
     env:
@@ -91,6 +92,11 @@ jobs:
 
       - name: Transpile SplashTheMusical and run its probe
         run: tests/stm/run.sh
+
+      # Runs after a failed probe too, so the summary shows the counts of every run.
+      - name: Count the refusals of SplashTheMusical's layout project
+        if: ${{ !cancelled() }}
+        run: tests/stm/run.sh --layout
 
       # SplashTheMusical's folder Rrk is under EPL-2.0 OR GPL-3.0-or-later, so no file of it may land outside .artifacts.
       - name: Check that the run left the repository clean

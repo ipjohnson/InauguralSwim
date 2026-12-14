@@ -35,6 +35,7 @@ packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag 
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
 | `src/InauguralSwim/Profile.cs` | `Profile`, the capabilities of a target's language, which select its passes. |
 | `src/InauguralSwim/Rewriter.cs` | `Rewriter`, which rebuilds a unit of the tree node by node. A pass overrides the nodes it changes. |
+| `src/InauguralSwim/References.cs` | `References`, the types and the runtime nodes a file's tree writes after its target's passes, from which its emitter writes its imports. |
 | `src/InauguralSwim/Pass.cs`, `Passes/` | `Pass` and `Pass.All`, and each pass in a file of its own. A target takes the units through the passes its profile selects. |
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |

@@ -21,10 +21,16 @@ internal enum Kind
 }
 
 /// <summary>
-/// <see cref="Name"/> is the class or delegate of an object, a delegate, or an array of objects. <see cref="Nullable"/>
-/// is a reference that may be null, which TypeScript and Dart write in the type.
+/// A type of the sources that the tree names, with its unit. An emitter writes its name, and a file that writes it
+/// imports it from <see cref="Unit"/>.
 /// </summary>
-internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, string? Name = null, bool Nullable = false)
+internal sealed record TypeReference(string Name, string Unit, bool IsDelegate);
+
+/// <summary>
+/// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
+/// <see cref="Nullable"/> is a reference that may be null, which TypeScript and Dart write in the type.
+/// </summary>
+internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, TypeReference? Reference = null, bool Nullable = false)
 {
 	public static readonly IrType Void = new(Kind.Void);
 	public static readonly IrType Bool = new(Kind.Bool);
@@ -37,7 +43,7 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, stri
 	public static IrType ArrayOf(Kind element) => new(Kind.Array, element);
 
 	/// <summary>What an element of an array holds. An array of objects holds null until it is written, in every target.</summary>
-	public IrType ElementType() => Element == Kind.Object ? new IrType(Kind.Object, Name: Name, Nullable: true) : new IrType(Element);
+	public IrType ElementType() => Element == Kind.Object ? new IrType(Kind.Object, Reference: Reference, Nullable: true) : new IrType(Element);
 }
 
 internal enum BinaryOp
@@ -117,7 +123,7 @@ internal sealed record Name(string Identifier, IrType Type) : Expr(Type);
 internal sealed record ThisRef(IrType Type) : Expr(Type);
 
 /// <summary>A field. A static one has no <see cref="Target"/>.</summary>
-internal sealed record FieldRef(Expr? Target, string Owner, string Field, IrType Type) : Expr(Type);
+internal sealed record FieldRef(Expr? Target, TypeReference Owner, string Field, IrType Type) : Expr(Type);
 
 /// <summary><see cref="Wrap"/> is int arithmetic inside <c>unchecked</c>, which a target must wrap to 32 bits.</summary>
 internal sealed record Binary(BinaryOp Op, Expr Left, Expr Right, bool Wrap, IrType Type) : Expr(Type);
@@ -133,12 +139,12 @@ internal sealed record CompoundAssign(BinaryOp Op, Expr Target, Expr Value, IrTy
 internal sealed record Conditional(Expr Test, Expr WhenTrue, Expr WhenFalse, IrType Type) : Expr(Type);
 
 /// <summary>A call of a method or of a getter. A static one has no <see cref="Target"/>.</summary>
-internal sealed record Call(Expr? Target, string Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type) : Expr(Type);
+internal sealed record Call(Expr? Target, TypeReference Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type) : Expr(Type);
 
 internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 
 /// <summary>A method as a delegate. A static one has no <see cref="Target"/>.</summary>
-internal sealed record MethodReference(Expr? Target, string Owner, string Method, IrType Type) : Expr(Type);
+internal sealed record MethodReference(Expr? Target, TypeReference Owner, string Method, IrType Type) : Expr(Type);
 
 /// <summary>A lambda, which captures nothing but <c>this</c>.</summary>
 internal sealed record Lambda(IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IrType Type) : Expr(Type);
@@ -147,7 +153,7 @@ internal sealed record Lambda(IReadOnlyList<Parameter> Parameters, IrType Return
 /// <see cref="Signature"/> is the <see cref="ConstructorDecl.Signature"/> of the constructor C# calls.
 /// <see cref="Constructor"/> is that constructor's <see cref="ConstructorDecl.Name"/>.
 /// </summary>
-internal sealed record New(string Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments, IrType Type, string? Constructor = null) : Expr(Type);
+internal sealed record New(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments, IrType Type, string? Constructor = null) : Expr(Type);
 
 internal sealed record NewArray(Expr Count, IrType Type) : Expr(Type);
 
@@ -215,28 +221,16 @@ internal sealed record ClassDecl(
 
 internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType);
 
-/// <summary>
-/// The types one type takes from a unit, its own or one its unit uses. <see cref="Delegates"/> are those of them that
-/// are delegates, which TypeScript imports as types only.
-/// </summary>
-internal sealed record Import(string Unit, IReadOnlyList<string> Types, IReadOnlyList<string> Delegates);
-
-/// <summary>What one unit declares, and the imports of each of its types by the type's name.</summary>
-internal sealed record LoweredUnit(
-	string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates, IReadOnlyDictionary<string, IReadOnlyList<Import>> Imports)
+/// <summary>What one unit declares.</summary>
+internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates)
 {
 	/// <summary>Each type as the one declaration of a file, delegates first.</summary>
 	public IEnumerable<Module> Files() =>
-		Delegates.Select(declaration => new Module(Unit, [], [declaration], Imports[declaration.Identifier]))
-			.Concat(Classes.Select(declaration => new Module(Unit, [declaration], [], Imports[declaration.Identifier])));
-
-	/// <summary>The units other than this one that its types import from, in order.</summary>
-	public IEnumerable<string> UsedUnits() =>
-		Imports.Values.SelectMany(imports => imports).Select(import => import.Unit).Where(unit => unit != Unit).Distinct().Order(StringComparer.Ordinal);
+		Delegates.Select(declaration => new Module(Unit, [], [declaration])).Concat(Classes.Select(declaration => new Module(Unit, [declaration], [])));
 }
 
-/// <summary>What one file holds: one type of a unit, and the types it imports.</summary>
-internal sealed record Module(string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates, IReadOnlyList<Import> Imports)
+/// <summary>What one file holds: one type of a unit.</summary>
+internal sealed record Module(string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates)
 {
 	public string Identifier => Delegates is [var declaration] ? declaration.Identifier : Classes[0].Identifier;
 }

@@ -10,21 +10,46 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
+	private const string MathLibrary = "dart:math";
+
+	private const string TypedDataLibrary = "dart:typed_data";
+
 	/// <summary>
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
-	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names.
+	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
+	/// imports what its parts use: dart:math, dart:typed_data, the runtime, and each unit whose types they name.
 	/// </summary>
-	public static string Library(LoweredUnit unit, string parts) => string.Join('\n', [
-		Written,
-		"// ignore_for_file: unused_import",
-		"import 'dart:math' as math;",
-		"import 'dart:typed_data';",
-		"",
-		$"import '{parts}{DartTarget.RuntimeName}';",
-		.. unit.UsedUnits().Select(used => $"import '{used}.dart';"),
-		"",
-		.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
-		""]);
+	public static string Library(LoweredUnit unit, string parts)
+	{
+		var references = References.Of(unit.Files());
+		var libraries = references.Intrinsics.Select(LibraryOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
+		if (references.Allocations.Count > 0)
+			libraries.UnionWith([TypedDataLibrary, DartTarget.RuntimeName]);
+		if (references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double))
+			libraries.Add(TypedDataLibrary);
+		string[] platform = [.. new[] { MathLibrary, TypedDataLibrary }.Where(libraries.Contains)];
+		string[] own =
+		[
+			.. libraries.Contains(DartTarget.RuntimeName) ? [parts + DartTarget.RuntimeName] : Array.Empty<string>(),
+			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
+		];
+		return string.Join('\n', [
+			Written,
+			.. platform.Select(library => library == MathLibrary ? $"import '{library}' as math;" : $"import '{library}';"),
+			.. platform.Length > 0 ? [""] : Array.Empty<string>(),
+			.. own.Select(library => $"import '{library}';"),
+			.. own.Length > 0 ? [""] : Array.Empty<string>(),
+			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
+			""]);
+	}
+
+	/// <summary>The library other than the unit's own that an intrinsic is written with, or null when it needs none.</summary>
+	private static string? LibraryOf(Intrinsic intrinsic) => intrinsic.Function switch
+	{
+		IntrinsicKind.Sqrt or IntrinsicKind.Min or IntrinsicKind.Max => MathLibrary,
+		IntrinsicKind.Chars or IntrinsicKind.EmptyArray => DartTarget.RuntimeName,
+		_ => null,
+	};
 
 	/// <summary>A type's file in snake case, as Dart names files: <c>RrkScratch</c> is <c>rrk_scratch.dart</c>.</summary>
 	public static string FileName(string type)
@@ -57,8 +82,8 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			Kind.Bool => "bool",
 			Kind.Double => "double",
 			Kind.String => "String",
-			Kind.Array => type.Element == Kind.Object ? $"List<{type.Name}?>" : ArrayName(type.Element),
-			Kind.Object or Kind.Delegate => type.Name!,
+			Kind.Array => type.Element == Kind.Object ? $"List<{type.Reference!.Name}?>" : ArrayName(type.Element),
+			Kind.Object or Kind.Delegate => type.Reference!.Name,
 			_ => "int",
 		};
 		return type.Nullable ? name + "?" : name;
@@ -173,14 +198,14 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		unary is { Op: UnaryOp.Negate, Wrap: true } ? $"(-{Operand(unary.Operand)}).toSigned(32)" : base.UnaryText(unary);
 
 	protected override string NewText(New creation) =>
-		$"{creation.Owner}{(creation.Constructor is null ? "" : "." + creation.Constructor)}({List(creation.Arguments)})";
+		$"{creation.Owner.Name}{(creation.Constructor is null ? "" : "." + creation.Constructor)}({List(creation.Arguments)})";
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.codeUnitAt({Expression(at.Index)})";
 
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
-		Kind.Object => $"List<{creation.Type.Name}?>.filled({Expression(creation.Count)}, null)",
+		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 

@@ -29,6 +29,7 @@ internal static class TranspileProbe
 		13 => Tables(),
 		14 => Bulk(),
 		15 => Sorts(),
+		16 => JavaMaths(),
 		_ => RandomLongs(),
 	};
 

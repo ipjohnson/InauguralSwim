@@ -27,8 +27,11 @@ internal abstract class Emitter
 			Class(declaration);
 		}
 
-		return _text.ToString();
+		return Finish(_text.ToString());
 	}
+
+	/// <summary>Gives the file from the text written, which a target may change once it has seen the whole file.</summary>
+	protected virtual string Finish(string text) => text;
 
 	protected abstract void Header(Module module);
 
@@ -105,7 +108,7 @@ internal abstract class Emitter
 		switch (statement)
 		{
 			case Declare declaration:
-				Line(Declaration(declaration) + ";");
+				DeclareStatement(declaration);
 				break;
 			case Evaluate evaluate:
 				Line(Expression(evaluate.Expression) + ";");
@@ -175,6 +178,8 @@ internal abstract class Emitter
 				break;
 		}
 	}
+
+	protected virtual void DeclareStatement(Declare declaration) => Line(Declaration(declaration) + ";");
 
 	/// <summary>The locals a for statement declares, which C# gives one type.</summary>
 	protected virtual string ForDeclarations(IReadOnlyList<Declare> declarations) =>

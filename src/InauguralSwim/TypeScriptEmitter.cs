@@ -9,6 +9,15 @@ internal sealed class TypeScriptEmitter : Emitter
 {
 	private string _emptyReturn = "return;";
 
+	/// <summary>The names of stm_runtime.ts the file uses, which it imports.</summary>
+	private readonly SortedSet<string> _runtime = new(StringComparer.Ordinal);
+
+	/// <summary>
+	/// The identifiers the member being written names. TypeScript's noUnusedParameters and noUnusedLocals refuse a
+	/// parameter or a local that is never read, and a span that is lowered to three values may leave one of them unread.
+	/// </summary>
+	private HashSet<string> _named = [];
+
 	private const string Written = "// Written by tools/SplashTheMusical.Transpile from C#. Do not edit.";
 
 	/// <summary>A unit's module, <c>ts/&lt;unit&gt;.ts</c>, which exports each type from its file <c>ts/&lt;unit&gt;/&lt;type&gt;.ts</c>.</summary>
@@ -20,13 +29,26 @@ internal sealed class TypeScriptEmitter : Emitter
 	protected override void Header(Module module)
 	{
 		Line(Written);
-		Line("import { Stack, arrayCopy, chars, emptyF64, emptyI32, emptyU16 } from '../stm_runtime.ts';");
 		foreach (var import in module.Imports)
 		{
 			var folder = import.Unit == module.Unit ? "." : "../" + import.Unit;
 			foreach (var type in import.Types)
 				Line($"import {{ {(import.Delegates.Contains(type) ? "type " : "")}{type} }} from '{folder}/{type}.ts';");
 		}
+	}
+
+	protected override string Finish(string text)
+	{
+		if (_runtime.Count == 0)
+			return text;
+		var header = text.IndexOf('\n') + 1;
+		return text[..header] + $"import {{ {string.Join(", ", _runtime)} }} from '../stm_runtime.ts';\n" + text[header..];
+	}
+
+	private string Runtime(string name)
+	{
+		_runtime.Add(name);
+		return name;
 	}
 
 	protected override string TypeName(IrType type)
@@ -54,7 +76,7 @@ internal sealed class TypeScriptEmitter : Emitter
 	};
 
 	protected override void Delegate(DelegateDecl declaration) =>
-		Line($"export type {declaration.Identifier} = ({Parameters(declaration.Parameters)}) => {TypeName(declaration.ReturnType)};");
+		Line($"export type {declaration.Identifier} = ({ParameterList(declaration.Parameters, ParameterText)}) => {TypeName(declaration.ReturnType)};");
 
 	protected override void Class(ClassDecl declaration)
 	{
@@ -66,6 +88,7 @@ internal sealed class TypeScriptEmitter : Emitter
 		{
 			var isReadOnly = field.IsReadOnly && (field.IsStatic || !isNamed);
 			var modifiers = (field.IsPrivate ? "private " : "") + (field.IsStatic ? "static " : "") + (isReadOnly ? "readonly " : "");
+			_named = field.Initializer is null ? [] : Names.Of([], field.Initializer);
 			var value = field.Initializer is null ? Default(field.Type) : Expression(field.Initializer);
 			Line(value is null ? $"{modifiers}{field.Identifier}!: {TypeName(field.Type)};" : $"{modifiers}{field.Identifier}: {TypeName(field.Type)} = {value};");
 		}
@@ -73,6 +96,7 @@ internal sealed class TypeScriptEmitter : Emitter
 		foreach (var constructor in declaration.Constructors)
 		{
 			Line();
+			_named = Names.Of(constructor.Body);
 			if (constructor.Name is null)
 			{
 				Open($"constructor({Parameters(constructor.Parameters)})");
@@ -94,6 +118,7 @@ internal sealed class TypeScriptEmitter : Emitter
 		{
 			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsGetter ? "get " : "");
 			Line();
+			_named = Names.Of(method.Body);
 			Open($"{modifiers}{Camel(method.Identifier)}({Parameters(method.Parameters)}): {TypeName(method.ReturnType)}");
 			Statements(method.Body);
 			Close();
@@ -102,8 +127,11 @@ internal sealed class TypeScriptEmitter : Emitter
 		Close();
 	}
 
+	/// <summary>The parameters of a body, where one the body never names is written with a leading _, which TypeScript allows.</summary>
 	private string Parameters(IReadOnlyList<Parameter> parameters) =>
-		ParameterList(parameters, parameter => $"{parameter.Identifier}: {TypeName(parameter.Type)}");
+		ParameterList(parameters, parameter => (_named.Contains(parameter.Identifier) ? "" : "_") + ParameterText(parameter));
+
+	private string ParameterText(Parameter parameter) => $"{parameter.Identifier}: {TypeName(parameter.Type)}";
 
 	private static string? Default(IrType type) => type.Kind switch
 	{
@@ -114,6 +142,15 @@ internal sealed class TypeScriptEmitter : Emitter
 	};
 
 	protected override string EmptyReturn => _emptyReturn;
+
+	/// <summary>A local the member never names is not declared, and a value that may do something is still evaluated.</summary>
+	protected override void DeclareStatement(Declare declaration)
+	{
+		if (_named.Contains(declaration.Identifier))
+			base.DeclareStatement(declaration);
+		else if (declaration.Value is { } value && !Names.IsPure(value))
+			Line(Expression(value) + ";");
+	}
 
 	protected override string Declaration(Declare declaration) => declaration.Value is null
 		? $"let {declaration.Identifier}: {TypeName(declaration.Type)}"
@@ -127,6 +164,7 @@ internal sealed class TypeScriptEmitter : Emitter
 		// The arena's array is read after the allocation, which may have replaced it with a longer one.
 		var name = allocation.Identifier;
 		var suffix = Suffix(allocation.Element);
+		Runtime("Stack");
 		Line($"let {name}_n: number = {Expression(allocation.Count)};");
 		Line($"let {name}_o: number = Stack.alloc{suffix}({name}_n);");
 		Line($"let {name}_a: {ArrayName(allocation.Element)} = Stack.{suffix.ToLowerInvariant()};");
@@ -211,16 +249,173 @@ internal sealed class TypeScriptEmitter : Emitter
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
-			IntrinsicKind.Copy => $"arrayCopy({arguments})",
+			IntrinsicKind.Copy => $"{Runtime("arrayCopy")}({arguments})",
 			IntrinsicKind.Sqrt => $"Math.sqrt({arguments})",
 			IntrinsicKind.Abs => $"Math.abs({arguments})",
 			IntrinsicKind.Min => $"Math.min({arguments})",
 			IntrinsicKind.Max => $"Math.max({arguments})",
-			IntrinsicKind.Chars => $"chars({arguments})",
-			IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.Chars => $"{Runtime("chars")}({arguments})",
+			IntrinsicKind.EmptyArray => Runtime("empty" + Suffix(intrinsic.Type.Element)),
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
+	}
+
+	/// <summary>The identifiers a body names, read or written, with those of its lambdas.</summary>
+	private static class Names
+	{
+		public static HashSet<string> Of(IReadOnlyList<Stmt> body, Expr? expression = null)
+		{
+			var names = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var statement in body)
+				Add(statement, names);
+			Add(expression, names);
+			return names;
+		}
+
+		/// <summary>Whether evaluating the expression in TypeScript does nothing but give its value.</summary>
+		public static bool IsPure(Expr expression) => expression switch
+		{
+			Literal or NullLiteral or Name or ThisRef => true,
+			NonNull nonNull => IsPure(nonNull.Operand),
+			Binary binary => IsPure(binary.Left) && IsPure(binary.Right),
+			Unary unary => IsPure(unary.Operand),
+			Convert conversion => IsPure(conversion.Operand),
+			Intrinsic { Function: IntrinsicKind.Pack or IntrinsicKind.PackedOffset or IntrinsicKind.PackedLength } intrinsic => intrinsic.Arguments.All(IsPure),
+			_ => false,
+		};
+
+		private static void Add(Stmt? statement, HashSet<string> names)
+		{
+			switch (statement)
+			{
+				case Declare declaration:
+					Add(declaration.Value, names);
+					break;
+				case Evaluate evaluate:
+					Add(evaluate.Expression, names);
+					break;
+				case IfElse branch:
+					Add(branch.Test, names);
+					Add(branch.Then, names);
+					Add(branch.Else, names);
+					break;
+				case WhileLoop loop:
+					Add(loop.Test, names);
+					Add(loop.Body, names);
+					break;
+				case DoLoop loop:
+					Add(loop.Body, names);
+					Add(loop.Test, names);
+					break;
+				case ForLoop loop:
+					foreach (var declaration in loop.Declarations)
+						Add(declaration, names);
+					AddAll(loop.Initializers, names);
+					Add(loop.Test, names);
+					AddAll(loop.Incrementors, names);
+					Add(loop.Body, names);
+					break;
+				case ReturnValue returned:
+					Add(returned.Value, names);
+					break;
+				case Block block:
+					foreach (var inner in block.Statements)
+						Add(inner, names);
+					break;
+				case StackAllocate allocation:
+					Add(allocation.Count, names);
+					foreach (var inner in allocation.Body)
+						Add(inner, names);
+					break;
+			}
+		}
+
+		private static void AddAll(IEnumerable<Expr> expressions, HashSet<string> names)
+		{
+			foreach (var expression in expressions)
+				Add(expression, names);
+		}
+
+		private static void Add(Expr? expression, HashSet<string> names)
+		{
+			switch (expression)
+			{
+				case Name name:
+					names.Add(name.Identifier);
+					break;
+				case NonNull nonNull:
+					Add(nonNull.Operand, names);
+					break;
+				case FieldRef field:
+					Add(field.Target, names);
+					break;
+				case Binary binary:
+					Add(binary.Left, names);
+					Add(binary.Right, names);
+					break;
+				case Unary unary:
+					Add(unary.Operand, names);
+					break;
+				case Step step:
+					Add(step.Target, names);
+					break;
+				case Assign assign:
+					Add(assign.Target, names);
+					Add(assign.Value, names);
+					break;
+				case CompoundAssign assign:
+					Add(assign.Target, names);
+					Add(assign.Value, names);
+					break;
+				case Conditional conditional:
+					Add(conditional.Test, names);
+					Add(conditional.WhenTrue, names);
+					Add(conditional.WhenFalse, names);
+					break;
+				case Call call:
+					Add(call.Target, names);
+					AddAll(call.Arguments, names);
+					break;
+				case Invoke invoke:
+					Add(invoke.Delegate, names);
+					AddAll(invoke.Arguments, names);
+					break;
+				case MethodReference reference:
+					Add(reference.Target, names);
+					break;
+				case Lambda lambda:
+					foreach (var statement in lambda.Body)
+						Add(statement, names);
+					break;
+				case New creation:
+					AddAll(creation.Arguments, names);
+					break;
+				case NewArray creation:
+					Add(creation.Count, names);
+					break;
+				case ArrayLiteral literal:
+					AddAll(literal.Elements, names);
+					break;
+				case Element element:
+					Add(element.Array, names);
+					Add(element.Index, names);
+					break;
+				case Length length:
+					Add(length.Operand, names);
+					break;
+				case CharAt charAt:
+					Add(charAt.Text, names);
+					Add(charAt.Index, names);
+					break;
+				case Convert conversion:
+					Add(conversion.Operand, names);
+					break;
+				case Intrinsic intrinsic:
+					AddAll(intrinsic.Arguments, names);
+					break;
+			}
+		}
 	}
 }

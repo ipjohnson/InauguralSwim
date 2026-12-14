@@ -78,6 +78,9 @@ one. The elements are `char`, `int` or `double`.
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
+- **TypeScript writes no value it never reads**, as `tsc` with `noUnusedParameters` and `noUnusedLocals` asks. A
+  parameter that a method's body never names, such as the length of a span it only indexes, is written `_s_n`. A local
+  that the body never names is not declared, and its value is evaluated as a statement when it may do something.
 - **The argument of a slice has no side effect**, because the output writes it twice.
 - **The output does not check an index against the span's length.** An index past the span's end and inside its array
   reads the neighbour, where .NET throws. .NET's tests hold the bounds.
@@ -153,7 +156,8 @@ A parser makes it once for its source.
 - **`Math.Sign` is of a number that is not NaN.** .NET and Dart throw on NaN, TypeScript gives NaN and Java gives 0.
   TypeScript gives -0 for -0.0, which is 0 as an int.
 - **A constant is folded** by Roslyn and written as a literal. An infinity and NaN have no literal, so each target
-  writes its own name for them. A value of an enum is a constant, so it is folded too.
+  writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
+  written, because nothing reads it.
 
 ## Types, members and statements
 
@@ -263,4 +267,7 @@ wrote. When the transpiler refuses a construct, the command prints each problem 
 and writes nothing.
 
 `TranspileTests` runs each target and skips one whose tools are missing: a `node` of 22.6 or later, the Dart SDK, and
-a JDK on the path or in `JAVA_HOME`.
+a JDK on the path or in `JAVA_HOME`. With the environment variable `INAUGURALSWIM_REQUIRE_TARGETS` set to `true`, a
+missing tool fails the test instead. CI sets it, and then type-checks the files the tests wrote under
+`.artifacts/transpile-tests`: `tsc` with the settings of `.github/typecheck/tsconfig.json`, `dart analyze --fatal-infos`
+with `.github/typecheck/analysis_options.yaml`, and `javac -Xlint:all -Werror`.

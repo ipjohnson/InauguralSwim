@@ -341,7 +341,10 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			_staticInitializer = field.IsStatic;
 			var value = initializer is null ? null : LowerValue(initializer);
 			_staticInitializer = false;
-			fields.Add(new FieldDecl(field.Name, type, field.IsStatic || field.IsConst, field.IsReadOnly || field.IsConst, isPrivate, value));
+
+			// A constant is folded where it is read, so no target reads a private one.
+			if (!(field.IsConst && isPrivate))
+				fields.Add(new FieldDecl(field.Name, type, field.IsStatic || field.IsConst, field.IsReadOnly || field.IsConst, isPrivate, value));
 			_arrayData = false;
 		}
 	}

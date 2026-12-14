@@ -158,6 +158,32 @@ public sealed class TranspileTests
 		result.Problems.Where(problem => problem.File != path).Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
+	/// <summary>The TypeScript passes tsc's noUnusedLocals and noUnusedParameters, which CI checks it with.</summary>
+	[VerifyTest]
+	public void TypeScriptImportsTheRuntimeItUsesAndWritesNoNameItNeverReads()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"internal static class Sample\n{\n\tprivate const int Limit = 7;\n\tpublic const int Shown = 3;\n\n\tpublic static int First(ReadOnlySpan<char> text) => text[0] + Limit;\n\n\tpublic static int Rest(ReadOnlySpan<char> text)\n\t{\n\t\tvar ignored = First(text);\n\t\tvar rest = text.Slice(1);\n\t\treturn rest.Length;\n\t}\n\n\tpublic static int Word()\n\t{\n\t\tReadOnlySpan<char> word = \"ab\";\n\t\treturn word.Length + Shown;\n\t}\n}\n");
+		var plain = new SourceFile("Plain.cs", "internal static class Plain\n{\n\tpublic static int One() => 1;\n}\n");
+
+		var result = Transpiler.Run([source, plain]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var sample = result.Files["ts/stm/Sample.ts"];
+		sample.Should().Contain("import { chars } from '../stm_runtime.ts';");
+		result.Files["ts/stm/Plain.ts"].Should().NotContain("stm_runtime");
+		sample.Should().NotContain("Limit");
+		sample.Should().Contain("static readonly Shown: number = 3;");
+		sample.Should().Contain("first(text_a: Uint16Array, text_o: number, _text_n: number): number");
+		sample.Should().NotContain("let ignored");
+		sample.Should().Contain("\tSample.first(text_a, text_o, text_n);\n");
+		sample.Should().NotContain("rest_a");
+		sample.Should().NotContain("rest_o");
+		result.Files["dart/stm/sample.dart"].Should().NotContain("Limit");
+		result.Files["java/stm/stm/Sample.java"].Should().NotContain("Limit");
+	}
+
 	[VerifyTest]
 	public void AUnitTakesTypesOnlyFromTheUnitsItUses()
 	{
@@ -349,7 +375,7 @@ public sealed class TranspileTests
 	[VerifyTest]
 	public void TypeScriptGivesDotNetsResults()
 	{
-		Skip.Unless(Runs("node", "--experimental-strip-types", "-e", "0"), "This needs a node that strips types, 22.6 or later.");
+		NeedTool(Runs("node", "--experimental-strip-types", "-e", "0"), "This needs a node that strips types, 22.6 or later.");
 		var folder = Emit("ts", "main.ts", TypeScriptMain);
 
 		var lines = Run(folder, "node", "--experimental-strip-types", "--no-warnings", "main.ts");
@@ -360,7 +386,7 @@ public sealed class TranspileTests
 	[VerifyTest]
 	public void DartGivesDotNetsResults()
 	{
-		Skip.Unless(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
+		NeedTool(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
 		var folder = Emit("dart", "main.dart", DartMain);
 
 		var lines = Run(folder, "dart", "run", "main.dart");
@@ -373,7 +399,7 @@ public sealed class TranspileTests
 	{
 		var javac = JavaTool("javac");
 		var java = JavaTool("java");
-		Skip.Unless(Runs(javac, "-version") && Runs(java, "-version"), "This needs a JDK on the path or in JAVA_HOME.");
+		NeedTool(Runs(javac, "-version") && Runs(java, "-version"), "This needs a JDK on the path or in JAVA_HOME.");
 		var folder = Emit("java", Path.Combine("stm", "Main.java"), JavaMain);
 		var sources = Directory.GetFiles(Path.Combine(folder, "stm"), "*.java", SearchOption.AllDirectories);
 
@@ -411,6 +437,18 @@ public sealed class TranspileTests
 		var folder = Path.Combine(root, target);
 		File.WriteAllText(Path.Combine(folder, mainPath), main);
 		return folder;
+	}
+
+	/// <summary>
+	/// Skips the test when its target's tool does not run. With INAUGURALSWIM_REQUIRE_TARGETS set to true, as CI sets it,
+	/// the test fails instead, so a run never passes without all three targets.
+	/// </summary>
+	private static void NeedTool(bool runs, string reason)
+	{
+		if (string.Equals(Environment.GetEnvironmentVariable("INAUGURALSWIM_REQUIRE_TARGETS"), "true", StringComparison.OrdinalIgnoreCase))
+			runs.Should().BeTrue($"{reason} INAUGURALSWIM_REQUIRE_TARGETS is true, so a missing tool fails the test.");
+		else
+			Skip.Unless(runs, reason);
 	}
 
 	private static string JavaTool(string name) =>

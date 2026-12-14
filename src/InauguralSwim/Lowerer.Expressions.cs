@@ -329,7 +329,7 @@ internal sealed partial class Lowerer
 	}
 
 	private Expr Receiver(ExpressionSyntax syntax) =>
-		Unwrap(syntax) is MemberAccessExpressionSyntax access ? LowerValue(access.Expression) : new ThisRef(new IrType(Kind.Object, Name: _type.Name));
+		Unwrap(syntax) is MemberAccessExpressionSyntax access ? LowerValue(access.Expression) : new ThisRef(new IrType(Kind.Object, Reference: new TypeReference(_type.Name, _unit.Name, false)));
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{

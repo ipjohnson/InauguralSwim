@@ -27,12 +27,10 @@ internal abstract class Emitter
 			Class(declaration);
 		}
 
-		return Finish(_text.ToString());
+		return _text.ToString();
 	}
 
-	/// <summary>Gives the file from the text written, which a target may change once it has seen the whole file.</summary>
-	protected virtual string Finish(string text) => text;
-
+	/// <summary>The lines above the declaration: what the file is, and its imports from <see cref="References"/> of the file.</summary>
 	protected abstract void Header(Module module);
 
 	protected abstract void Delegate(DelegateDecl declaration);
@@ -192,7 +190,7 @@ internal abstract class Emitter
 		NonNull nonNull => NonNullText(nonNull),
 		Name name => name.Identifier,
 		ThisRef => "this",
-		FieldRef { Target: null } field => $"{field.Owner}.{field.Field}",
+		FieldRef { Target: null } field => $"{field.Owner.Name}.{field.Field}",
 		FieldRef { Target: { } target } field => $"{Operand(target)}.{field.Field}",
 		Binary binary => BinaryText(binary),
 		Unary unary => UnaryText(unary),
@@ -300,18 +298,18 @@ internal abstract class Emitter
 
 	protected virtual string CallText(Call call)
 	{
-		var target = call.Target is null ? call.Owner : Operand(call.Target);
+		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
 		return call.IsGetter ? $"{target}.{Camel(call.Method)}" : $"{target}.{Camel(call.Method)}({List(call.Arguments)})";
 	}
 
 	protected virtual string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}({List(invoke.Arguments)})";
 
 	protected virtual string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner : Operand(reference.Target))}.{Camel(reference.Method)}";
+		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}.{Camel(reference.Method)}";
 
 	protected virtual string NonNullText(NonNull nonNull) => Operand(nonNull.Operand) + "!";
 
-	protected virtual string NewText(New creation) => $"new {creation.Owner}({List(creation.Arguments)})";
+	protected virtual string NewText(New creation) => $"new {creation.Owner.Name}({List(creation.Arguments)})";
 
 	protected virtual string LengthText(Length length) => Operand(length.Operand) + ".length";
 

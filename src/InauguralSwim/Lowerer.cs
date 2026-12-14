@@ -19,7 +19,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		"arguments", "eval", "delete", "typeof", "instanceof", "boolean", "byte", "short", "transient", "synchronized", "strictfp", "covariant",
 		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async",
 
-		// Names the runtimes and the Dart header bring into every file.
+		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
 		"chars", "stack", "math", "arrayCopy",
 	];
 
@@ -27,7 +27,6 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<string, string> _unitOfPath = units.SelectMany(unit => unit.Sources.Select(source => (source.Path, unit.Name)))
 		.ToDictionary(pair => pair.Path, pair => pair.Name, StringComparer.Ordinal);
-	private readonly Dictionary<string, SortedSet<(string Unit, string Type, bool IsDelegate)>> _imports = [];
 	private Unit _unit = null!;
 	private string _declaring = null!;
 	private bool _staticInitializer;
@@ -56,7 +55,6 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private LoweredUnit LowerUnit(Unit unit)
 	{
 		_unit = unit;
-		_imports.Clear();
 		var classes = new List<ClassDecl>();
 		var delegates = new List<DelegateDecl>();
 		var merged = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -91,27 +89,25 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			}
 		}
 
-		var imports = classes.Select(declaration => declaration.Identifier).Concat(delegates.Select(declaration => declaration.Identifier)).Distinct().ToDictionary(
-			name => name,
-			name => (IReadOnlyList<Import>)[.. _imports.GetValueOrDefault(name, []).GroupBy(import => import.Unit).Select(group =>
-				new Import(group.Key, [.. group.Select(import => import.Type)], [.. group.Where(import => import.IsDelegate).Select(import => import.Type)]))]);
-		return new LoweredUnit(unit.Name, classes, delegates, imports);
+		return new LoweredUnit(unit.Name, classes, delegates);
 	}
 
-	/// <summary>The name of a type of the sources, which the type being lowered takes from the type's unit.</summary>
-	private string Owner(INamedTypeSymbol type, SyntaxNode at)
+	/// <summary>
+	/// A type of the sources that the type being lowered names. The rule <c>unit</c> refuses a type of a unit that the
+	/// unit being lowered does not use, and the rule <c>load</c> a static field's value that names another type of its unit.
+	/// </summary>
+	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
 		var path = type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath;
-		if (path is null || !_unitOfPath.TryGetValue(path, out var owner) || type.Name == _declaring)
-			return type.Name;
+		var owner = _unitOfPath.GetValueOrDefault(path ?? "", _unit.Name);
+		var reference = new TypeReference(type.Name, owner, type.TypeKind == TypeKind.Delegate);
+		if (type.Name == _declaring)
+			return reference;
 		if (owner != _unit.Name && !_unit.Uses.Contains(owner))
 			Report(at, "unit", $"{type.Name} is in the unit {owner}, which the unit {_unit.Name} does not use.");
 		if (_staticInitializer && owner == _unit.Name)
 			Report(at, "load", $"A static field's value names {type.Name}, which TypeScript may not have loaded yet.");
-		if (!_imports.TryGetValue(_declaring, out var imports))
-			_imports[_declaring] = imports = [];
-		imports.Add((owner, type.Name, type.TypeKind == TypeKind.Delegate));
-		return type.Name;
+		return reference;
 	}
 
 	private void Report(SyntaxNode node, string rule, string text)
@@ -168,9 +164,9 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class } element } && IsSource(element))
 			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } function && IsSource(function))
-			return new IrType(Kind.Delegate, Name: Owner(function, at), Nullable: nullable);
+			return new IrType(Kind.Delegate, Reference: Owner(function, at), Nullable: nullable);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } named && IsSource(named))
-			return new IrType(Kind.Object, Name: Owner(named, at), Nullable: nullable);
+			return new IrType(Kind.Object, Reference: Owner(named, at), Nullable: nullable);
 		if (IsSpan(type))
 			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
 		else

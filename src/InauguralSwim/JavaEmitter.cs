@@ -7,17 +7,23 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed class JavaEmitter(string package) : Emitter
 {
+	private const string RuntimeClass = "SwimRuntime";
+
+	/// <summary>The file imports the runtime when it uses it, and each type it names of another unit, which is another package.</summary>
 	protected override void Header(Module module)
 	{
 		Line("// Written by InauguralSwim from C#. Do not edit.");
 		Line($"package {package}.{module.Unit};");
-		Line();
-		Line($"import {package}.runtime.SwimRuntime;");
-		foreach (var import in module.Imports.Where(import => import.Unit != module.Unit))
-		{
-			foreach (var type in import.Types)
-				Line($"import {package}.{import.Unit}.{type};");
-		}
+		var references = References.Of([module]);
+		string[] imports =
+		[
+			.. references.Intrinsics.Any(intrinsic => intrinsic.Function == IntrinsicKind.EmptyArray) ? [$"{package}.runtime.{RuntimeClass}"] : Array.Empty<string>(),
+			.. references.Types.Where(type => type.Unit != module.Unit).Select(type => $"{package}.{type.Unit}.{type.Name}"),
+		];
+		if (imports.Length > 0)
+			Line();
+		foreach (var import in imports)
+			Line($"import {import};");
 	}
 
 	protected override string TypeName(IrType type) => type.Kind switch
@@ -30,10 +36,10 @@ internal sealed class JavaEmitter(string package) : Emitter
 		Kind.String => "String",
 		Kind.Packed => "long",
 		Kind.Array => ElementName(type) + "[]",
-		_ => type.Name!,
+		_ => type.Reference!.Name,
 	};
 
-	private static string ElementName(IrType array) => array.Element == Kind.Object ? array.Name! : ElementName(array.Element);
+	private static string ElementName(IrType array) => array.Element == Kind.Object ? array.Reference!.Name : ElementName(array.Element);
 
 	private static string ElementName(Kind element) => element switch
 	{
@@ -113,14 +119,14 @@ internal sealed class JavaEmitter(string package) : Emitter
 
 	protected override string CallText(Call call)
 	{
-		var target = call.Target is null ? call.Owner : Operand(call.Target);
+		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
 		return $"{target}.{Camel(call.Method)}({List(call.Arguments)})";
 	}
 
 	protected override string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}.invoke({List(invoke.Arguments)})";
 
 	protected override string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner : Operand(reference.Target))}::{Camel(reference.Method)}";
+		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}::{Camel(reference.Method)}";
 
 	protected override string NonNullText(NonNull nonNull) => Expression(nonNull.Operand);
 
@@ -175,7 +181,7 @@ internal sealed class JavaEmitter(string package) : Emitter
 			IntrinsicKind.Min => $"Math.min({arguments})",
 			IntrinsicKind.Max => $"Math.max({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
-			IntrinsicKind.EmptyArray => "SwimRuntime.EMPTY_" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.EmptyArray => $"{RuntimeClass}.EMPTY_{Suffix(intrinsic.Type.Element)}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",

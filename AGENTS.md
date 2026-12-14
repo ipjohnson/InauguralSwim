@@ -23,6 +23,10 @@ dotnet format InauguralSwim.slnx --verify-no-changes
 Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the four
 packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
+SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit of `tests/stm/commit.txt` into
+`.artifacts/stm`, transpiles its four units, and compares the probe of each target with .NET's. The CI job `stm` runs it.
+`tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
+
 ## Layout
 
 | Path | Purpose |
@@ -45,6 +49,7 @@ packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag 
 | `src/InauguralSwim.Annotations` | The package `InauguralSwim.Annotations`: the attributes of the escape hatches, for netstandard2.0. The transpiler compiles their source with the sources that do not declare them, and does not reference the package. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile, and the command under `tools/swim`. |
+| `tests/stm` | The run against SplashTheMusical: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
@@ -59,6 +64,8 @@ packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag 
 - Lowerer keeps C#'s meaning and does not choose for a target. A difference of shape between targets is a capability
   of `Profile` and a `Pass` that it selects. An emitter's override is for different text only. A new language is a
   profile, an emitter and the passes it reuses, as [docs/adding-a-target.md](docs/adding-a-target.md) says.
+- SplashTheMusical's sources are fetched for a test run and never committed. A change that breaks the job `stm` is
+  fixed in the transpiler, not by moving the pin of `tests/stm/commit.txt` back.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
 
 ## Conventions

@@ -31,15 +31,21 @@ The rule for where a difference between languages goes:
 - **A new language is a profile, an emitter and the passes it reuses.** It sets each capability of `Profile`, and so
   takes the passes that the other targets with the same capability take.
 
-`NameConstructors` is the example. Java has `ConstructorOverloads`, and TypeScript and Dart do not. `NameConstructors`
-is selected without it and names each constructor of a type with several, such as `ofIntArrayInt`.
-`CheckConstructorOverloads` is selected with it and refuses two constructors that take the same types in the output.
+`NameConstructors` is the example. Java has `Overloads`, and TypeScript and Dart do not. `NameConstructors` and
+`NameMethods` are selected without it and name each constructor of a type with several, such as `ofIntArrayInt`, and
+each overload of a method, such as `scaleDouble`. `CheckOverloads` is selected with it and refuses two constructors or
+two overloads that take the same types in the output.
+
+The other capabilities are `Properties`, which TypeScript and Dart have and Java does not, and `ConstructorCalls`,
+which TypeScript and Java have and Dart does not. `NameSetters` is selected without `Properties` and makes each setter
+a method, `setValue`. `SplitConstructorCalls` is selected without `ConstructorCalls` and moves the body of a
+constructor that another calls into a method that both call.
 
 ## What a target supplies
 
 | What | Where | Example |
 |---|---|---|
-| Its profile | `Target.Profile`, a `Profile` with each capability set. It selects the passes the target takes. | `JavaTarget` has `ConstructorOverloads`. |
+| Its profile | `Target.Profile`, a `Profile` with each capability set. It selects the passes the target takes. | `JavaTarget` has `Overloads` and `ConstructorCalls`. |
 | Its name | `Target.Name`. The key of `targets` in swim.json and the value of `--target`. | `TypeScriptTarget.Name` is `ts`. |
 | Its emitter | A class that derives from `Emitter` and writes one type's file from a `Module`. Its `Header` writes the file's imports from `References.Of`, the walk of the file's tree after the passes, so a file imports only the types and the runtime names it writes. | `TypeScriptEmitter` |
 | Its file paths | `Target.Files(LoweredUnit)` gives each file of a unit by its path under the out folder, with its text. A file per unit that imports the types, as TypeScript's index and Dart's library, comes from here too. | `DartTarget` writes `<unit>.dart` and `<unit>/<type>.dart`, or `lib/<unit>.dart` and `lib/src/<unit>/<type>.dart` in a package. |

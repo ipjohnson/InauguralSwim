@@ -127,7 +127,7 @@ internal sealed partial class Lowerer
 		}
 
 		var span = at.GetLineSpan();
-		return new NativeType(symbol.Name, new Place(span.Path, span.StartLinePosition.Line + 1));
+		return new NativeType(Joined(symbol), new Place(span.Path, span.StartLinePosition.Line + 1));
 	}
 
 	private void NativeParameters(INamedTypeSymbol type, IMethodSymbol method)
@@ -153,14 +153,17 @@ internal sealed partial class Lowerer
 
 	private static string Display(ITypeSymbol type) => type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString();
 
-	/// <summary>The names TargetName gives a type of the unit and its members, other than those for .NET only.</summary>
+	/// <summary>
+	/// The names TargetName gives a type of the unit and its members, other than those for .NET only. A type is by its
+	/// name in the tree, and an auto-property by the name of the field it is in the tree.
+	/// </summary>
 	private void NamesOf(INamedTypeSymbol type)
 	{
-		Names(type, type.Name, null);
+		Names(type, Joined(type), null);
 		foreach (var member in type.GetMembers().Where(member => !member.IsImplicitlyDeclared && !Has(member, DotNetOnlyAttribute)))
 		{
 			if (member is IFieldSymbol or IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
-				Names(member, type.Name, member.Name);
+				Names(member, Joined(type), member is IPropertySymbol property && IsAuto(property) ? AutoName(property) : member.Name);
 		}
 	}
 
@@ -178,6 +181,9 @@ internal sealed partial class Lowerer
 				Report(at, "target-name", $"The target {target} is not one InauguralSwim writes. The targets are {string.Join(", ", Target.All.SkipLast(1).Select(known => known.Name))} and {Target.All[^1].Name}.");
 			else if (symbol is IFieldSymbol field && IsSpan(field.Type))
 				Report(at, "target-name", $"The span field {field.Name} is three fields in the output, so it takes no TargetName.");
+			else if (symbol is IMethodSymbol method
+				&& method.ContainingType.GetMembers(method.Name).Count(member => member is IMethodSymbol { MethodKind: MethodKind.Ordinary } && !Has(member, DotNetOnlyAttribute)) > 1)
+				Report(at, "target-name", $"{method.Name} is overloaded, and a target without overloads names each overload by its parameters, so it takes no TargetName.");
 			else if (!targets.Add(target ?? ""))
 				Report(at, "target-name", target is null ? $"{symbol.Name} has two names for every target." : $"{symbol.Name} has two names for the target {target}.");
 			else

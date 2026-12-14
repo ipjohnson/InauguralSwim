@@ -119,10 +119,11 @@ internal sealed class TypeScriptEmitter : Emitter
 
 		foreach (var method in declaration.Methods)
 		{
-			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsGetter ? "get " : "");
+			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
 			Line();
 			_named = Names.Of(method.Body);
-			Open($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}): {TypeName(method.ReturnType)}");
+			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
+			Open($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}){returns}");
 			Statements(method.Body);
 			Close();
 		}
@@ -207,9 +208,11 @@ internal sealed class TypeScriptEmitter : Emitter
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element == Kind.Bool
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element is Kind.Bool or Kind.Object
 		? $"[{List(literal.Elements)}]"
 		: $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])";
+
+	protected override string ThisCallText(ThisCall call) => $"this.{call.Constructor}({List(call.Arguments)})";
 
 	protected override string NewText(New creation) => creation.Constructor is { } name
 		? $"new {creation.Owner.Name}().{name}({List(creation.Arguments)})"
@@ -329,6 +332,9 @@ internal sealed class TypeScriptEmitter : Emitter
 					Add(allocation.Count, names);
 					foreach (var inner in allocation.Body)
 						Add(inner, names);
+					break;
+				case ThisCall call:
+					AddAll(call.Arguments, names);
 					break;
 			}
 		}

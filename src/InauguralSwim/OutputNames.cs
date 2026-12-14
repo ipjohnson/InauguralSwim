@@ -33,13 +33,6 @@ internal sealed class OutputNames : Rewriter
 		return named;
 	}
 
-	/// <summary>A method's name with its first letter lower case, and an underscore after a word a target reserves.</summary>
-	public static string Camel(string name)
-	{
-		var camel = char.ToLowerInvariant(name[0]) + name[1..];
-		return camel is "new" or "default" or "switch" or "is" or "in" or "do" or "for" or "if" ? camel + "_" : camel;
-	}
-
 	public override ClassDecl Rewrite(ClassDecl declaration)
 	{
 		_declaring = declaration.Identifier;
@@ -67,5 +60,5 @@ internal sealed class OutputNames : Rewriter
 
 	private string Field(string owner, string name) => _members.GetValueOrDefault((owner, name), name);
 
-	private string Method(string owner, string name) => _members.TryGetValue((owner, name), out var given) ? given : Camel(name);
+	private string Method(string owner, string name) => _members.TryGetValue((owner, name), out var given) ? given : Emitter.Camel(name);
 }

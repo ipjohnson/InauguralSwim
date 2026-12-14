@@ -295,9 +295,15 @@ public sealed class TranspileTests
 	[Row("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3)]
 	[Row("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3)]
 	[Row("public static double Sine(double value) => Math.Sin(value);", "call", 3)]
-	[Row("public static void Split(int value, out int high) { high = value >> 16; }", "member", 3)]
+	[Row("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3)]
+	[Row("public static int Count(params int[] values) => values.Length;", "member", 3)]
+	[Row("public static bool Name(out string text)\n\t{\n\t\ttext = \"\";\n\t\treturn true;\n\t}", "out", 3)]
+	[Row("public static void Fill(int[] values) => Set(out values[0]);\n\tpublic static void Set(out int value) => value = 1;", "out", 3)]
+	[Row("public static int Pick(int a, int b) => a - b;\n\tpublic static int Use() => Pick(b: 1, a: 2);", "call", 4)]
+	[Row("public static int Calls { get; set; }", "static-state", 3)]
+	[Row("private static readonly int count = 1;\n\tpublic static int Count { get; } = 2;", "member", 4)]
+	[Row("public static int Value\n\t{\n\t\tset { }\n\t}", "member", 3)]
 	[Row("private static int _calls;", "static-state", 3)]
-	[Row("public static int Twice(int value) => value * 2;\n\tpublic static double Twice(double value) => value * 2.0;", "overload", 3)]
 	[Row("public static string Join(string left, string right) => left + right;", "expression", 3)]
 	[Row("public static int Next(int value) => unchecked(value++);", "expression", 3)]
 	[Row("public static int Pick(int value)\n\t{\n\t\ttry\n\t\t{\n\t\t\treturn value;\n\t\t}\n\t\tfinally\n\t\t{\n\t\t}\n\t}", "statement", 5)]
@@ -308,7 +314,7 @@ public sealed class TranspileTests
 	[Row("public static int Pick(int value) => value switch { > 1 => 2, _ => 3 };", "switch", 3)]
 	[Row("public static int Pick(int value) => value switch { 1 when value > 0 => 2, _ => 3 };", "switch", 3)]
 	[Row("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3)]
-	[Row("public static int First() => new[] { 1, 2 }[0];", "expression", 3)]
+	[Row("public static int[] Copy(int[] values) => [.. values];", "expression", 3)]
 	[Row("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3)]
 	[Row("public static bool Big(int value) => value is > 3;", "expression", 3)]
 	[Row("public static int Count(int[]? values) => values?.Length ?? 0;", "expression", 3)]
@@ -336,12 +342,18 @@ public sealed class TranspileTests
 		"internal delegate int Step(int value);\n\ninternal sealed class Counter\n{\n\tpublic int Next(int value) => value + 1;\n\n\tpublic static Counter Make() => new Counter();\n\n\tpublic static Step Stepper() => Make().Next;\n}\n",
 		"expression", 9)]
 	[Row("internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n", "overload", 12)]
-	[Row("internal sealed class Sample\n{\n\tpublic Sample()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Sample(int value)\n\t{\n\t}\n}\n", "overload", 3)]
+	[Row("internal sealed class Sample\n{\n\tstatic Sample()\n\t{\n\t}\n}\n", "member", 3)]
+	[Row("internal sealed class Box\n{\n\tpublic int Value { get; set; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Box box) => box.Value;\n\n\tpublic static int Use() => Read(new Box { Value = 1 });\n}\n", "initializer", 10)]
+	[Row("internal sealed class Box\n{\n\tpublic Box? Inner { get; set; }\n\n\tpublic int Value { get; set; }\n\n\tpublic static Box Make() => new Box { Inner = { Value = 2 } };\n}\n", "initializer", 7)]
+	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Box?[] _boxes = new Box?[2];\n\tprivate int _n;\n\n\tprivate int Next() => _n++;\n\n\tpublic void Fill() => _boxes[Next()] = new Box { A = Next() };\n}\n", "initializer", 13)]
+	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic Box? Inner { get; set; }\n}\n\ninternal static class Sample\n{\n\tpublic static void Fill(Box box)\n\t{\n\t\tbox.Inner = new Box { A = 1 };\n\t}\n}\n", "initializer", 12)]
+	[Row("internal delegate bool Test(int value);\n\ninternal static class Sample\n{\n\tpublic static bool Parse(int value, out int digit)\n\t{\n\t\tdigit = value;\n\t\treturn true;\n\t}\n\n\tpublic static Test Make() => value => Parse(value, out var digit);\n}\n", "out", 11)]
 	[Row("internal sealed class Sample\n{\n\tpublic Sample()\n\t{\n\t}\n\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic int OfInt() => 1;\n}\n", "overload", 7)]
 	[Row("internal enum Wide : long\n{\n\tOne,\n}\n", "type", 1)]
 	[Row("internal sealed class Other\n{\n}\n\ninternal static class Sample\n{\n\tprivate static readonly Other Shared = new Other();\n}\n", "load", 7)]
 	[Row("internal static partial class Sample\n{\n\tstatic partial void Hook();\n}\n", "member", 3)]
 	[Row("internal ref struct Cursor\n{\n\tpublic int At;\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Cursor cursor) => cursor.At;\n}\n", "struct-copy", 8)]
+	[Row("internal static class Sample\n{\n\t[InauguralSwim.Annotations.TargetName(\"scale\")]\n\tpublic static int Scale(int value) => value;\n\n\tpublic static double Scale(double value) => value;\n}\n", "target-name", 3)]
 	public void AConstructOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
@@ -407,7 +419,7 @@ public sealed class TranspileTests
 	}
 
 	[VerifyTest]
-	public void ConstructorsAreNamedByAPassThatOnlyTheTargetsWithoutConstructorOverloadsSelect()
+	public void ConstructorsAreNamedByAPassThatOnlyTheTargetsWithoutOverloadsSelect()
 	{
 		var naming = Pass.All.OfType<NameConstructors>().Single();
 
@@ -466,6 +478,164 @@ public sealed class TranspileTests
 		named.Problems.Should().Equal([new Problem("Sample.cs", 7, "overload", "The constructor ofInt has the name of a method of Sample.")]);
 		java.Problems.Should().BeEmpty($"{string.Join('\n', java.Problems)}");
 		java.Files["java"]["swim/code/Sample.java"].Should().Contain("\tpublic Sample(int value) {");
+	}
+
+	/// <summary>Each construct of the accounts sample as docs/subset.md gives its lowering to each target.</summary>
+	[VerifyTest]
+	public void PropertiesInitializersOutParametersAndOverloadsAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		var dart = result.Files["dart"];
+		var java = result.Files["java"];
+		var javaSamples = "src/main/java/example/swim/samples";
+		var tsAccount = ts["src/samples/Account.ts"];
+		var dartAccount = dart["lib/src/samples/account.dart"];
+		var javaAccount = java[$"{javaSamples}/Account.java"];
+		var tsProbe = ts["src/probe/TranspileProbe.ts"];
+		var dartProbe = dart["lib/src/probe/transpile_probe.dart"];
+		var javaProbe = java["src/main/java/example/swim/probe/TranspileProbe.java"];
+
+		// Auto-properties are fields in camel case, and a type with nested types has no private members.
+		tsAccount.Should().Contain("\t_limit: number = 0;\n\tname!: string;\n\tbalance: number = 0;\n\topened: number = 0;");
+		tsAccount.Should().Contain("\tlast: AccountEntry = new AccountEntry();");
+		dartAccount.Should().Contain("\tlate final String name;\n\tint balance = 0;");
+		javaAccount.Should().Contain("\tpublic int _limit;\n\tpublic String name;\n\tpublic int balance;");
+
+		// A setter with a body.
+		tsAccount.Should().Contain("\tset limit(value: number) {");
+		dartAccount.Should().Contain("\tset limit(int value) {");
+		javaAccount.Should().Contain("\tpublic void setLimit(int value) {");
+		tsProbe.Should().Contain("\t\tchecking.limit = -5;");
+		javaProbe.Should().Contain("\t\tchecking.setLimit(-5);");
+		javaAccount.Should().Contain("\t\tthis.setLimit(limit);");
+
+		// A constructor that calls another.
+		tsAccount.Should().Contain("\tofString(name: string): Account {\n\t\tthis.ofStringInt(name, 100);\n\t\tthis.opened = 1;\n\t\treturn this;\n\t}");
+		dartAccount.Should().Contain("\tAccount.ofString(String name) {\n\t\tthis.initOfStringInt(name, 100);\n\t\tthis.opened = 1;\n\t}");
+		dartAccount.Should().Contain("\tAccount.ofStringInt(String name, int limit) {\n\t\tthis.initOfStringInt(name, limit);\n\t}");
+		dartAccount.Should().Contain("\tvoid initOfStringInt(String name, int limit) {");
+		javaAccount.Should().Contain("\tpublic Account(String name) {\n\t\tthis(name, 100);\n\t\tthis.opened = 1;\n\t}");
+
+		// Object initializers and target-typed new.
+		tsProbe.Should().Contain("\t\tlet savings: Account = new Account().ofString(\"savings\");\n\t\tsavings.balance = 50;\n");
+		dartProbe.Should().Contain("\t\tAccount checking = Account.ofStringInt(\"checking\", 20);\n\t\tchecking.balance = 5;\n\t\tchecking.opened = 2;\n");
+		javaProbe.Should().Contain("\t\tAccount checking = new Account(\"checking\", 20);\n");
+		tsAccount.Should().Contain("\t\tlet t1_new: AccountEntry = new AccountEntry();\n\t\tt1_new.amount = credit ? amount : (-amount);\n\t\tt1_new.note = note;\n\t\tthis.last = t1_new;\n");
+
+		// Named and optional arguments.
+		tsProbe.Should().Contain("savings.post(9, \"move\", true)");
+		dartProbe.Should().Contain("savings.post(7, \"move\", false)");
+		javaProbe.Should().Contain("Ledger.scale(4, 5)");
+
+		// Out parameters.
+		tsAccount.Should().Contain("\ttryWithdraw(amount: number, left: Int32Array): boolean {");
+		dartAccount.Should().Contain("\tbool tryWithdraw(int amount, Int32List left) {");
+		javaAccount.Should().Contain("\tpublic boolean tryWithdraw(int amount, int[] left) {");
+		tsAccount.Should().Contain("\t\tleft[0] = this.balance;");
+		tsProbe.Should().Contain("\t\tlet left: Int32Array = new Int32Array(1);\n\t\tif (checking.tryWithdraw(20, left)) {");
+		tsProbe.Should().Contain("Ledger.tryParseDigit(52, new Int32Array(1))");
+		dartProbe.Should().Contain("\t\tList<Account?> found = List<Account?>.filled(1, null);");
+		javaProbe.Should().Contain("\t\tAccount[] found = new Account[1];");
+
+		// Overloads.
+		ts["src/samples/Ledger.ts"].Should().Contain("\tstatic scaleInt(value: number): number {");
+		ts["src/samples/Ledger.ts"].Should().Contain("\tstatic scaleDouble(value: number): number {");
+		dart["lib/src/samples/ledger.dart"].Should().Contain("\tstatic int scaleIntInt(int value, int by) {");
+		java[$"{javaSamples}/Ledger.java"].Should().Contain("\tpublic static double scale(double value) {");
+		tsProbe.Should().Contain("Ledger.scaleIntInt(4, 5)");
+
+		// A nested type is a file of its own with the joined name.
+		ts["src/samples/AccountEntry.ts"].Should().Contain("export class AccountEntry {");
+		dart["lib/src/samples/account_entry.dart"].Should().Contain("final class AccountEntry {");
+		java[$"{javaSamples}/AccountEntry.java"].Should().Contain("public final class AccountEntry {");
+		dart["lib/samples.dart"].Should().Contain("part 'src/samples/account_entry.dart';");
+
+		// Arrays with elements in any expression.
+		tsProbe.Should().Contain("let weights: Int32Array = new Int32Array([3, 1, 4]);");
+		dartProbe.Should().Contain("Int32List weights = Int32List.fromList([3, 1, 4]);");
+		javaProbe.Should().Contain("int[] weights = new int[] {3, 1, 4};");
+		tsProbe.Should().Contain("let accounts: (Account | null)[] = [savings, checking, new Account().ofStringInt(\"spare\", 0)];");
+		dartProbe.Should().Contain("List<Account?> accounts = <Account?>[savings, checking, Account.ofStringInt(\"spare\", 0)];");
+		javaProbe.Should().Contain("Account[] accounts = new Account[] {savings, checking, new Account(\"spare\", 0)};");
+	}
+
+	/// <summary>A construct that one target cannot write is refused only when that target is listed.</summary>
+	[VerifyTest]
+	[Row(
+		"internal enum Side\n{\n\tNorth,\n}\n\ninternal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(Side side) => 1;\n}\n",
+		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int and an out parameter is an array, and a target with overloads cannot tell them apart.")]
+	[Row(
+		"internal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(double value) => 1;\n\n\tpublic static int PickInt() => 2;\n}\n",
+		"ts", 3, "overload", "The overload PickInt of Sample has the name of another member in the output.")]
+	[Row(
+		"internal sealed class Sample\n{\n\tpublic int ScaleInt { get; set; }\n\n\tpublic int Scale(int value) => value;\n\n\tpublic int Scale(double value) => 1;\n}\n",
+		"ts", 5, "overload", "The overload ScaleInt of Sample has the name of another member in the output.")]
+	[Row(
+		"internal sealed class Box\n{\n\tpublic Box()\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int OfInt { get; set; }\n}\n",
+		"ts", 7, "overload", "The constructor ofInt has the name of a field of Box.")]
+	[Row(
+		"internal sealed class Box\n{\n\tprivate int _value;\n\n\tpublic int Value\n\t{\n\t\tget => _value;\n\t\tset => _value = value;\n\t}\n\n\tpublic void Grow() => Value += 1;\n}\n",
+		"java", 11, "property", "A compound assignment of a property with a setter has no lowering to Java. Write the assignment in full.")]
+	[Row(
+		"internal sealed class Box\n{\n\tprivate int _value;\n\n\tpublic int Value\n\t{\n\t\tget => _value;\n\t\tset => _value = value;\n\t}\n\n\tpublic int Reset() => Value = 0;\n}\n",
+		"java", 11, "property", "An assignment to a property with a setter is a statement of its own in Java, where the setter gives no value.")]
+	[Row(
+		"internal sealed class Box\n{\n\tprivate int _value;\n\n\tpublic int Value\n\t{\n\t\tget => _value;\n\t\tset => _value = value;\n\t}\n\n\tpublic void Grow() => Value++;\n}\n",
+		"java", 11, "property", "++ and -- of a property with a setter have no lowering to Java. Write the assignment in full.")]
+	[Row(
+		"internal sealed class Box\n{\n\tprivate int _value;\n\n\tpublic int Value\n\t{\n\t\tget => _value;\n\t\tset => _value = value;\n\t}\n\n\tpublic void SetValue(int value) => _value = value;\n}\n",
+		"java", 8, "property", "The setter of Value is the method SetValue in Java, which Box has already.")]
+	[Row(
+		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic void InitOfInt()\n\t{\n\t}\n}\n",
+		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
+	[Row(
+		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int InitOfInt { get; set; }\n}\n",
+		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
+	public void AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
+	{
+		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };
+
+		var listed = Transpiler.Run(units, Target.All);
+		var others = Transpiler.Run(units, [.. Target.All.Where(other => other.Name != target && !(target == "ts" && other.Name == "dart"))]);
+
+		listed.Files.Should().BeEmpty();
+		listed.Problems.Should().Equal([new Problem("Sample.cs", line, rule, text)]);
+		others.Problems.Should().BeEmpty($"{string.Join('\n', others.Problems)}");
+	}
+
+	/// <summary>The output makes the object before the assignment, which is C#'s order when the target cannot move.</summary>
+	[VerifyTest]
+	public void AnObjectWithAnInitializerIsAssignedToALocalOrAMemberOfThisOrOfAType()
+	{
+		var source = new SourceFile(
+			"Box.cs",
+			"internal sealed class Box\n{\n\tprivate static readonly int Seed = 3;\n\tprivate Box? _held;\n\n\tpublic int A { get; set; }\n\n\tpublic static int Fill(Box other)\n\t{\n\t\tBox local;\n\t\tlocal = new Box { A = Seed };\n\t\tother._held = local;\n\t\tother.Keep();\n\t\treturn local.A;\n\t}\n\n\tpublic void Keep()\n\t{\n\t\t_held = new Box { A = 1 };\n\t\tthis._held = new Box { A = 2 };\n\t}\n}\n");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var box = result.Files["ts"]["code/Box.ts"];
+		box.Should().Contain("\t\tlet t1_new: Box = new Box();\n\t\tt1_new.a = Box.Seed;\n\t\tlocal = t1_new;\n");
+		box.Should().Contain("\t\tlet t2_new: Box = new Box();\n\t\tt2_new.a = 1;\n\t\tthis._held = t2_new;\n");
+		box.Should().Contain("\t\tlet t3_new: Box = new Box();\n\t\tt3_new.a = 2;\n\t\tthis._held = t3_new;\n");
+	}
+
+	[VerifyTest]
+	public void APropertyWithASetterIsAssignedAsAFieldWhereATargetHasProperties()
+	{
+		var source = new SourceFile(
+			"Box.cs",
+			"internal sealed class Box\n{\n\tprivate int _value;\n\n\tpublic int Value\n\t{\n\t\tget => _value;\n\t\tset => _value = value;\n\t}\n\n\tpublic void Grow()\n\t{\n\t\tValue += 2;\n\t\tValue++;\n\t}\n}\n");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], [Target.ByName["ts"], Target.ByName["dart"]]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Box.ts"].Should().Contain("\t\tthis.value += 2;\n\t\tthis.value++;\n");
+		result.Files["ts"]["code/Box.ts"].Should().Contain("\tprivate _value: number = 0;");
+		result.Files["dart"]["code/box.dart"].Should().Contain("\t\tthis.value += 2;\n\t\tthis.value++;\n");
 	}
 
 	[VerifyTest]
@@ -723,7 +893,7 @@ public sealed class TranspileTests
 	{
 		var book = new SourceFile(
 			"Book.cs",
-			"using InauguralSwim.Annotations;\n\n[TargetName(\"Ledger\")]\ninternal sealed class Book\n{\n\t[TargetName(\"total\", Target = \"java\")]\n\tpublic int Sum;\n\n\t[TargetName(\"countAll\")]\n\t[TargetName(\"CountAll\", Target = \"dart\")]\n\tpublic int Count() => Sum;\n}\n");
+			"using InauguralSwim.Annotations;\n\n[TargetName(\"Ledger\")]\ninternal sealed class Book\n{\n\t[TargetName(\"total\", Target = \"java\")]\n\tpublic int Sum;\n\n\t[TargetName(\"pageCount\")]\n\tpublic int Pages { get; set; }\n\n\t[TargetName(\"countAll\")]\n\t[TargetName(\"CountAll\", Target = \"dart\")]\n\tpublic int Count() => Sum;\n}\n");
 		var reader = new SourceFile("Reader.cs", "internal static class Reader\n{\n\tpublic static int Read(Book book) => book.Count() + book.Sum;\n\n\tpublic static Book Make() => new Book();\n}\n");
 
 		var result = Transpile([book, reader]);
@@ -734,6 +904,8 @@ public sealed class TranspileTests
 		ts["code/Ledger.ts"].Should().Contain("export class Ledger {");
 		ts["code/Ledger.ts"].Should().Contain("\tcountAll(): number {");
 		ts["code/Ledger.ts"].Should().Contain("\tSum: number = 0;");
+		ts["code/Ledger.ts"].Should().Contain("\tpageCount: number = 0;");
+		ts["code/Ledger.ts"].Should().NotContain("pages");
 		ts["code.ts"].Should().Contain("export { Ledger } from './code/Ledger.ts';");
 		ts["code/Reader.ts"].Should().Contain("import { Ledger } from './Ledger.ts';");
 		ts["code/Reader.ts"].Should().Contain("static read(book: Ledger): number {");

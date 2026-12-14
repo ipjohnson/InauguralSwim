@@ -154,9 +154,9 @@ over `string` or `List<T>`, an overload that takes a .NET type, logging, or a ne
 - **Transpiled code that uses it is refused** with the rule `dotnet-only` at the line of the use: a call, a read of a
   field or a property, a constructor, a constant of an enum, or a type named in a signature or a local. A line that
   names a type for .NET only and its member holds one refusal.
-- **A member for .NET only does not count as an overload.** A type may keep a method `Twice(int)` for every target and a
-  method `Twice(long)` for .NET.
-- **A nested type for .NET only is allowed**, where another nested type is refused.
+- **A member for .NET only is not an overload of the others in the output.** A type may keep a method `Twice(int)` for
+  every target and a method `Twice(long)` for .NET, and the targets without overloads write `twice` without naming it
+  by its parameters.
 - A native type's member for .NET only is not one the native files give.
 
 ### An example
@@ -192,8 +192,11 @@ a word the target reserves, or with the name a hand-written native file uses.
 - **A renamed type's files take the name**, such as `Ledger.ts` and `ledger.dart`, and every unit that names the type
   imports it by that name.
 - The name is letters, digits and `_`, not starting with a digit. A name that is not, a target that is not `ts`, `dart`
-  or `java`, two names for one target, and a name on a span field are refused with the rule `target-name`. Two types of
-  one name in a target's output are refused with the rule `type`.
+  or `java`, two names for one target, a name on a span field and a name on an overloaded method are refused with the
+  rule `target-name`. A target without overloads names each overload by its parameters, as [subset.md](subset.md)
+  says. Two types of one name in a target's output are refused with the rule `type`.
+- **An auto-property's name is its field's.** The targets write an auto-property as a field, and TargetName names
+  that field.
 
 ### An example
 

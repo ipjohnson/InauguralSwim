@@ -137,9 +137,13 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		foreach (var method in declaration.Methods)
 		{
 			var modifiers = method.IsStatic ? "static " : "";
-			var signature = method.IsGetter ? $"get {method.Identifier}" : $"{method.Identifier}({Parameters(method.Parameters)})";
+			var signature = method.IsGetter
+				? $"{TypeName(method.ReturnType)} get {method.Identifier}"
+				: method.IsSetter
+					? $"set {method.Identifier}({Parameters(method.Parameters)})"
+					: $"{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)})";
 			Line();
-			Open($"{modifiers}{TypeName(method.ReturnType)} {signature}");
+			Open($"{modifiers}{signature}");
 			Statements(method.Body);
 			Close();
 		}
@@ -214,9 +218,12 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element == Kind.Bool
-		? $"List<bool>.of([{List(literal.Elements)}], growable: false)"
-		: $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])";
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element switch
+	{
+		Kind.Bool => $"List<bool>.of([{List(literal.Elements)}], growable: false)",
+		Kind.Object => $"<{literal.Type.Reference!.Name}?>[{List(literal.Elements)}]",
+		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
+	};
 
 	protected override string LambdaText(Lambda lambda)
 	{

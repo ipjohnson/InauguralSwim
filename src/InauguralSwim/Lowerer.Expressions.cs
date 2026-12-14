@@ -287,9 +287,10 @@ internal sealed partial class Lowerer
 				return LowerInvocation(invocation);
 			case BaseObjectCreationExpressionSyntax creation when DotNetOnly(_model.GetSymbolInfo(creation).Symbol) is not null:
 				return Zero;
-			case BaseObjectCreationExpressionSyntax { Initializer: null, ArgumentList: { } arguments } creation
-				when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType):
-				return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(arguments, constructor), TypeOf(creation));
+			case BaseObjectCreationExpressionSyntax creation when IsSourceCreation(creation):
+				if (creation.Initializer is not null)
+					Report(creation, "initializer", "An object with an initializer is the value of a local's declaration, of an assignment statement or of a return.");
+				return LowerNew(creation);
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }] } creation:
 				return new NewArray(LowerValue(size), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: { } initializer }:
@@ -335,8 +336,37 @@ internal sealed partial class Lowerer
 		return Zero;
 	}
 
+	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>
+	private bool IsSourceCreation(BaseObjectCreationExpressionSyntax creation) =>
+		_model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType);
+
+	/// <summary>The object a creation makes, without its initializer.</summary>
+	private New LowerNew(BaseObjectCreationExpressionSyntax creation)
+	{
+		var constructor = (IMethodSymbol)_model.GetSymbolInfo(creation).Symbol!;
+		return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(creation.ArgumentList, constructor, creation), TypeOf(creation) with { Nullable = false });
+	}
+
+	/// <summary>A field or a property of the sources on an object, or a static one without it.</summary>
+	private Expr Member(Expr? receiver, ISymbol symbol, SyntaxNode at)
+	{
+		switch (symbol)
+		{
+			case IFieldSymbol field when IsSource(field) && !IsSpan(field.Type):
+				return new FieldRef(field.IsStatic ? null : receiver, Owner(field.ContainingType, at), field.Name, Map(field.Type, at));
+			case IPropertySymbol property when IsSource(property) && !IsSpan(property.Type):
+				var target = property.IsStatic ? null : receiver;
+				return IsAuto(property)
+					? new FieldRef(target, Owner(property.ContainingType, at), AutoName(property), Map(property.Type, at))
+					: new Call(target, Owner(property.ContainingType, at), property.Name, [], true, Map(property.Type, at));
+		}
+
+		Report(at, "initializer", $"{symbol.ToDisplayString()} has no lowering as a member that an object initializer assigns.");
+		return Zero;
+	}
+
 	private Expr Receiver(ExpressionSyntax syntax) =>
-		Unwrap(syntax) is MemberAccessExpressionSyntax access ? LowerValue(access.Expression) : new ThisRef(new IrType(Kind.Object, Reference: new TypeReference(_type.Name, _unit.Name, false)));
+		Unwrap(syntax) is MemberAccessExpressionSyntax access ? LowerValue(access.Expression) : new ThisRef(new IrType(Kind.Object, Reference: new TypeReference(Joined(_type), _unit.Name, false)));
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{
@@ -356,8 +386,12 @@ internal sealed partial class Lowerer
 			return Zero;
 		switch (symbol)
 		{
+			case ILocalSymbol local when IsBoxed(local):
+				return Unboxed(new Name(Rename(symbol.Name), BoxOf(local.Type, syntax)));
 			case ILocalSymbol local:
 				return new Name(Rename(symbol.Name), LocalType(local, syntax));
+			case IParameterSymbol { RefKind: RefKind.Out, Type: var type }:
+				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
 			case IParameterSymbol { Type: var type }:
 				return new Name(Rename(symbol.Name), Map(type, syntax));
 			case IFieldSymbol field when IsSource(field):
@@ -365,12 +399,13 @@ internal sealed partial class Lowerer
 			case IPropertySymbol property when IsSource(property):
 				if (IsSpan(property.Type))
 					break;
-				return new Call(property.IsStatic ? null : Receiver(syntax), Owner(property.ContainingType, syntax), property.Name, [], true, Map(property.Type, syntax));
+				return Member(property.IsStatic ? null : Receiver(syntax), property, syntax);
 			case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when IsSource(method):
 				if (!method.IsStatic && syntax is MemberAccessExpressionSyntax { Expression: var receiver } && !IsPure(receiver))
 					Report(syntax, "expression", "TypeScript writes the object of a method that becomes a delegate twice, so it has no side effect.");
 				return new MethodReference(
-					method.IsStatic ? null : Receiver(syntax), Owner(method.ContainingType, syntax), method.Name, Map(_model.GetTypeInfo(syntax).ConvertedType, syntax));
+					method.IsStatic ? null : Receiver(syntax), Owner(method.ContainingType, syntax), method.Name, Map(_model.GetTypeInfo(syntax).ConvertedType, syntax),
+					Signature(method));
 		}
 
 		if (symbol is IPropertySymbol && IsSource(symbol))
@@ -379,6 +414,9 @@ internal sealed partial class Lowerer
 			Report(syntax, "member", $"{symbol?.ToDisplayString() ?? syntax.ToString()} has no lowering.");
 		return Zero;
 	}
+
+	/// <summary>The value an out parameter or a local passed as one holds, the one element of its array.</summary>
+	private static Element Unboxed(Name box) => new(box, Zero, box.Type.ElementType());
 
 	private Expr LowerElement(ElementAccessExpressionSyntax element)
 	{
@@ -418,14 +456,14 @@ internal sealed partial class Lowerer
 		if (DotNetOnly(method) is not null)
 			return Zero;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
-			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method), Map(method.ReturnType, invocation));
+			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (Bulk(invocation, method) is { } bulk)
 			return bulk;
 		if (method is { Name: "IsNaN", ContainingType.SpecialType: SpecialType.System_Double } && method.Parameters is [{ Type.SpecialType: SpecialType.System_Double }])
-			return new Intrinsic(IntrinsicKind.IsNaN, Arguments(invocation.ArgumentList, method), IrType.Bool);
+			return new Intrinsic(IntrinsicKind.IsNaN, Arguments(invocation.ArgumentList, method, invocation), IrType.Bool);
 		if (method.ContainingType is { Name: "Math", ContainingNamespace.Name: "System" } && MathIntrinsic(method.Name) is { } intrinsic
 			&& method.Parameters.All(parameter => Primitive(parameter.Type) is Kind.Int or Kind.Double))
-			return new Intrinsic(intrinsic, Arguments(invocation.ArgumentList, method), Map(method.ReturnType, invocation));
+			return new Intrinsic(intrinsic, Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (IsSource(method) && method.MethodKind == MethodKind.Ordinary)
 		{
 			if (!IsSpan(method.ReturnType))
@@ -455,21 +493,54 @@ internal sealed partial class Lowerer
 	};
 
 	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type) =>
-		new(method.IsStatic ? null : Receiver(invocation.Expression), Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method), false, type);
+		new(method.IsStatic ? null : Receiver(invocation.Expression), Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation),
+			false, type, Signature(method));
 
-	private List<Expr> Arguments(ArgumentListSyntax list, IMethodSymbol method)
+	/// <summary>
+	/// The arguments of a call in the order of the parameters. The arguments are written in that order too, named or not,
+	/// so the output evaluates them in C#'s order. The value of each optional parameter that the call leaves out is
+	/// written as a literal, as C# compiles it.
+	/// </summary>
+	private List<Expr> Arguments(BaseArgumentListSyntax? list, IMethodSymbol method, SyntaxNode at)
 	{
 		var arguments = new List<Expr>();
-		if (list.Arguments.Count != method.Parameters.Length || list.Arguments.Any(argument => argument.NameColon is not null))
+		var given = new ArgumentSyntax?[method.Parameters.Length];
+		var last = -1;
+		foreach (var (argument, index) in (list?.Arguments ?? []).Select((argument, index) => (argument, index)))
 		{
-			Report(list, "call", "A call gives every argument in order, without names.");
-			return arguments;
+			var ordinal = argument.NameColon is { } named ? method.Parameters.FirstOrDefault(parameter => parameter.Name == named.Name.Identifier.Text)?.Ordinal ?? -1 : index;
+			if (ordinal >= given.Length)
+			{
+				Report(argument, "call", "A call gives no more arguments than its method has parameters. A params parameter has no lowering.");
+				return arguments;
+			}
+
+			if (ordinal <= last)
+			{
+				Report(argument, "call", "Named arguments are written in the order of the parameters, so the output evaluates them in C#'s order.");
+				return arguments;
+			}
+
+			given[ordinal] = argument;
+			last = ordinal;
 		}
 
-		for (var i = 0; i < list.Arguments.Count; i++)
+		for (var i = 0; i < method.Parameters.Length; i++)
 		{
-			var value = list.Arguments[i].Expression;
 			var parameter = method.Parameters[i];
+			if (given[i] is not { } argument)
+			{
+				arguments.Add(DefaultOf(parameter, list ?? at));
+				continue;
+			}
+
+			var value = argument.Expression;
+			if (parameter.RefKind == RefKind.Out)
+			{
+				arguments.Add(OutArgument(value, parameter));
+				continue;
+			}
+
 			if (IsSpan(parameter.Type))
 			{
 				var span = SpanOf(value);
@@ -485,6 +556,69 @@ internal sealed partial class Lowerer
 		}
 
 		return arguments;
+	}
+
+	/// <summary>The value of an optional parameter that a call leaves out, a constant of the parameter's type.</summary>
+	private Expr DefaultOf(IParameterSymbol parameter, SyntaxNode at)
+	{
+		if (!parameter.HasExplicitDefaultValue || IsSpan(parameter.Type))
+		{
+			Report(at, "call", $"The call gives no argument for {parameter.Name}, which has no default.");
+			return Zero;
+		}
+
+		var kind = Primitive(parameter.Type);
+		switch (parameter.ExplicitDefaultValue)
+		{
+			case null:
+				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });
+			case int value when kind == Kind.Double:
+				return new Literal((double)value, IrType.Double);
+			case int or double or bool or char or string:
+				return new Literal(parameter.ExplicitDefaultValue, kind switch
+				{
+					Kind.Int => IrType.Int,
+					Kind.Double => IrType.Double,
+					Kind.Bool => IrType.Bool,
+					Kind.Char => IrType.Char,
+					_ => IrType.String,
+				});
+		}
+
+		Report(at, "call", $"The default {parameter.ExplicitDefaultValue} of {parameter.Name} has no lowering.");
+		return Zero;
+	}
+
+	/// <summary>
+	/// The array that an out argument passes: of a local that <c>out var</c> declares or that is passed as out, of an out
+	/// parameter of the method, or a new one for a discard.
+	/// </summary>
+	private Expr OutArgument(ExpressionSyntax value, IParameterSymbol parameter)
+	{
+		switch (value)
+		{
+			case DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }:
+				var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
+				if (_hoisted.Contains(local))
+					return new Name(Rename(local.Name), BoxOf(local.Type, value));
+				Report(value, "out", "out var declares its local in a statement of a method's body, which the output declares it before.");
+				return Zero;
+			case DeclarationExpressionSyntax { Designation: DiscardDesignationSyntax }:
+			case IdentifierNameSyntax when _model.GetSymbolInfo(value).Symbol is IDiscardSymbol:
+				var box = BoxOf(parameter.Type, value);
+				return new NewArray(new Literal(1, IrType.Int), box);
+		}
+
+		switch (_model.GetSymbolInfo(value).Symbol)
+		{
+			case ILocalSymbol local:
+				return new Name(Rename(local.Name), BoxOf(local.Type, value));
+			case IParameterSymbol { RefKind: RefKind.Out } outer:
+				return new Name(Rename(outer.Name), BoxOf(outer.Type, value));
+		}
+
+		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		return Zero;
 	}
 
 	/// <summary>Fill, Clear and CopyTo of a span or an array, and Array's Fill, Clear and Copy, none of which allocates.</summary>
@@ -550,16 +684,30 @@ internal sealed partial class Lowerer
 	private static Intrinsic Copy(Triple source, Triple target) =>
 		new(IntrinsicKind.Copy, [source.Array, source.Offset, target.Array, target.Offset, source.Count], IrType.Void);
 
-	/// <summary>An array of constants, which a static readonly field holds as a table.</summary>
+	/// <summary>
+	/// An array with its elements. A static readonly field's is a table of constants, which each target makes once, when
+	/// the class is loaded.
+	/// </summary>
 	private Expr LowerArrayData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements)
 	{
-		var type = Map(_model.GetTypeInfo(syntax).ConvertedType, syntax);
-		if (!_arrayData)
-			Report(syntax, "expression", "An array with elements is the initializer of a static readonly field.");
-		else if (type.Kind != Kind.Array || type.Element == Kind.Object)
-			Report(syntax, "expression", "An array with elements holds ints, doubles, chars or bools.");
-		foreach (var element in elements.Where(element => !_model.GetConstantValue(element).HasValue))
-			Report(element, "expression", "An element of an array with elements is a constant.");
+		var target = _model.GetTypeInfo(syntax).ConvertedType;
+		if (target is not IArrayTypeSymbol)
+		{
+			Report(syntax, "expression", $"An array with elements is an array. A collection of {target?.ToDisplayString() ?? "?"} has no lowering.");
+			return Zero;
+		}
+
+		var type = Map(target, syntax);
+		if (_arrayData)
+		{
+			if (type.Element == Kind.Object)
+				Report(syntax, "expression", "A static readonly field's array with elements holds ints, doubles, chars or bools.");
+			foreach (var element in elements.Where(element => !_model.GetConstantValue(element).HasValue))
+				Report(element, "expression", "An element of a static readonly field's array is a constant.");
+		}
+
+		foreach (var element in elements)
+			RefuseCopy(element);
 		return new ArrayLiteral([.. elements.Select(LowerValue)], type);
 	}
 
@@ -654,7 +802,8 @@ internal sealed partial class Lowerer
 			case SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostDecrementExpression:
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
-				return new Step(LowerTarget(operand), unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression, isPrefix, type);
+				var stepped = LowerTarget(operand);
+				return new Step(stepped, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression, isPrefix, type, stepped is Call ? PlaceOf(unary) : null);
 		}
 
 		Report(unary, "expression", $"{unary.Kind()} has no lowering.");
@@ -665,12 +814,13 @@ internal sealed partial class Lowerer
 	{
 		syntax = Unwrap(syntax);
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
-		if (target is not (Name or FieldRef or Element))
-			Report(syntax, "expression", "An assignment writes a local, a parameter, a field or an element.");
+		if (target is not (Name or FieldRef or Element or Call { IsGetter: true }))
+			Report(syntax, "expression", "An assignment writes a local, a parameter, a field, a property or an element.");
 		return target;
 	}
 
-	private Expr LowerAssignment(AssignmentExpressionSyntax assignment)
+	/// <summary><paramref name="made"/> is the value when the statement around the assignment has lowered it already.</summary>
+	private Expr LowerAssignment(AssignmentExpressionSyntax assignment, Expr? made = null)
 	{
 		if (IsSpan(_model.GetTypeInfo(assignment.Left).Type))
 		{
@@ -679,11 +829,12 @@ internal sealed partial class Lowerer
 		}
 
 		var target = LowerTarget(assignment.Left);
-		var value = LowerValue(assignment.Right);
+		var value = made ?? LowerValue(assignment.Right);
+		var place = target is Call ? PlaceOf(assignment) : null;
 		if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
 		{
 			RefuseCopy(assignment.Right);
-			return new Assign(target, value, target.Type);
+			return new Assign(target, value, target.Type, place);
 		}
 
 		BinaryOp? found = assignment.Kind() switch
@@ -709,10 +860,10 @@ internal sealed partial class Lowerer
 		// A target writes these differently from the operator alone, so the assignment is written out in full.
 		var wraps = Wraps(op, target.Type);
 		if (!wraps && op != BinaryOp.Remainder && !(op == BinaryOp.Divide && target.Type.Kind == Kind.Int))
-			return new CompoundAssign(op, target, value, target.Type);
+			return new CompoundAssign(op, target, value, target.Type, place);
 		if (!IsPure(assignment.Left))
 			Report(assignment.Left, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
-		return new Assign(target, new Binary(op, target, value, wraps, target.Type), target.Type);
+		return new Assign(target, new Binary(op, target, value, wraps, target.Type), target.Type, place);
 	}
 
 	private Expr LowerCast(CastExpressionSyntax cast)

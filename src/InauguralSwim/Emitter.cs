@@ -60,6 +60,12 @@ internal abstract class Emitter
 
 	protected abstract string ArrayLiteralText(ArrayLiteral literal);
 
+	/// <summary>
+	/// <c>: this(...)</c> as the first statement of a constructor. A target without constructor calls never sees one,
+	/// because <see cref="SplitConstructorCalls"/> takes it out.
+	/// </summary>
+	protected virtual string ThisCallText(ThisCall call) => throw new InvalidOperationException($"{GetType().Name} writes no constructor call.");
+
 	/// <summary>A <c>return</c> without a value, which a constructor of TypeScript's writes as <c>return this</c>.</summary>
 	protected virtual string EmptyReturn => "return;";
 
@@ -82,7 +88,8 @@ internal abstract class Emitter
 		Line("}" + trailer);
 	}
 
-	protected static string Camel(string name)
+	/// <summary>A member's name as every target writes it: <c>Count</c> is <c>count</c>, and a word a target reserves takes a <c>_</c>.</summary>
+	internal static string Camel(string name)
 	{
 		var camel = char.ToLowerInvariant(name[0]) + name[1..];
 		return camel is "new" or "default" or "switch" or "is" or "in" or "do" or "for" or "if" ? camel + "_" : camel;
@@ -173,6 +180,9 @@ internal abstract class Emitter
 				break;
 			case StackAllocate allocation:
 				Stack(allocation);
+				break;
+			case ThisCall call:
+				Line(ThisCallText(call) + ";");
 				break;
 		}
 	}

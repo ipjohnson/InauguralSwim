@@ -130,21 +130,29 @@ internal sealed record Binary(BinaryOp Op, Expr Left, Expr Right, bool Wrap, IrT
 
 internal sealed record Unary(UnaryOp Op, Expr Operand, bool Wrap, IrType Type) : Expr(Type);
 
-internal sealed record Step(Expr Target, bool Increment, bool Prefix, IrType Type) : Expr(Type);
+/// <summary>
+/// <see cref="Place"/> is where a step, an assignment or a compound assignment of a property with a setter is in the C#,
+/// which a pass that refuses it reports. It is null for any other target.
+/// </summary>
+internal sealed record Step(Expr Target, bool Increment, bool Prefix, IrType Type, Place? Place = null) : Expr(Type);
 
-internal sealed record Assign(Expr Target, Expr Value, IrType Type) : Expr(Type);
+internal sealed record Assign(Expr Target, Expr Value, IrType Type, Place? Place = null) : Expr(Type);
 
-internal sealed record CompoundAssign(BinaryOp Op, Expr Target, Expr Value, IrType Type) : Expr(Type);
+internal sealed record CompoundAssign(BinaryOp Op, Expr Target, Expr Value, IrType Type, Place? Place = null) : Expr(Type);
 
 internal sealed record Conditional(Expr Test, Expr WhenTrue, Expr WhenFalse, IrType Type) : Expr(Type);
 
-/// <summary>A call of a method or of a getter. A static one has no <see cref="Target"/>.</summary>
-internal sealed record Call(Expr? Target, TypeReference Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type) : Expr(Type);
+/// <summary>
+/// A call of a method or of a getter. A static one has no <see cref="Target"/>. <see cref="Signature"/> is the
+/// <see cref="MethodDecl.Signature"/> of the method C# calls, which tells its overloads apart.
+/// </summary>
+internal sealed record Call(
+	Expr? Target, TypeReference Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type);
 
 internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 
-/// <summary>A method as a delegate. A static one has no <see cref="Target"/>.</summary>
-internal sealed record MethodReference(Expr? Target, TypeReference Owner, string Method, IrType Type) : Expr(Type);
+/// <summary>A method as a delegate. A static one has no <see cref="Target"/>. <see cref="Signature"/> is as a <see cref="Call"/>'s.</summary>
+internal sealed record MethodReference(Expr? Target, TypeReference Owner, string Method, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type);
 
 /// <summary>A lambda, which captures nothing but <c>this</c>.</summary>
 internal sealed record Lambda(IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IrType Type) : Expr(Type);
@@ -157,7 +165,7 @@ internal sealed record New(TypeReference Owner, IReadOnlyList<string> Signature,
 
 internal sealed record NewArray(Expr Count, IrType Type) : Expr(Type);
 
-/// <summary>An array of constants, the initializer of a static readonly field.</summary>
+/// <summary>An array with its elements.</summary>
 internal sealed record ArrayLiteral(IReadOnlyList<Expr> Elements, IrType Type) : Expr(Type);
 
 internal sealed record Element(Expr Array, Expr Index, IrType Type) : Expr(Type);
@@ -201,17 +209,28 @@ internal sealed record Throw(string Message) : Stmt;
 /// </summary>
 internal sealed record StackAllocate(string Identifier, Kind Element, Expr Count, IReadOnlyList<Stmt> Body) : Stmt;
 
+/// <summary>
+/// <c>: this(...)</c>, the first statement of a constructor that calls another of its type. <see cref="Signature"/> and
+/// <see cref="Constructor"/> are as a <see cref="New"/>'s.
+/// </summary>
+internal sealed record ThisCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments, string? Constructor = null) : Stmt;
+
 internal sealed record Parameter(string Identifier, IrType Type);
 
 internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer);
 
+/// <summary>
+/// A method, a getter or a setter. A setter takes one parameter, <c>value</c>, and returns nothing.
+/// <see cref="Signature"/> is the C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> is.
+/// </summary>
 internal sealed record MethodDecl(
-	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, bool IsStatic, bool IsPrivate, bool IsGetter, IReadOnlyList<Stmt> Body);
+	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, bool IsStatic, bool IsPrivate, bool IsGetter, IReadOnlyList<Stmt> Body,
+	bool IsSetter = false, IReadOnlyList<string>? Signature = null, Place? Place = null);
 
 /// <summary>
 /// A constructor as C# has it. <see cref="Signature"/> is the C# type of each parameter by name, which tells a type's
 /// constructors apart: <c>Int</c>, <c>Double</c>, <c>Char</c>, <c>Bool</c>, <c>String</c>, an array as <c>IntArray</c>,
-/// a span as <c>IntSpan</c>, and any other type by its own name. <see cref="Name"/> is null until a pass names the
+/// a span as <c>IntSpan</c>, an <c>out</c> parameter as <c>OutInt</c>, and any other type by its own name. <see cref="Name"/> is null until a pass names the
 /// constructor for a target without constructor overloads.
 /// </summary>
 internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null);

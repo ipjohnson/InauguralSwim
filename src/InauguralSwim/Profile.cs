@@ -7,8 +7,21 @@ namespace InauguralSwim;
 internal sealed record Profile
 {
 	/// <summary>
-	/// A class has several constructors that differ by the types of their parameters, as Java's do. Without them each of
-	/// a type's several constructors is named, and two constructors that take the same types in the output are allowed.
+	/// A class has several constructors and several methods of one name that differ by the types of their parameters, as
+	/// Java's do. Without them each of a type's several constructors is named, and so is each overload of a method, and
+	/// two that take the same types in the output are allowed.
 	/// </summary>
-	public required bool ConstructorOverloads { get; init; }
+	public required bool Overloads { get; init; }
+
+	/// <summary>
+	/// A property with a setter is assigned as a field is, <c>x.value = 1</c>, as in TypeScript and Dart. Without it the
+	/// setter is a method, <c>x.setValue(1)</c>, and an assignment to it is a statement of its own.
+	/// </summary>
+	public required bool Properties { get; init; }
+
+	/// <summary>
+	/// A constructor's body may call another constructor of its type, as Java's <c>this(...)</c> and TypeScript's named
+	/// constructors may. Without it the body of a constructor that another calls is a method that both call.
+	/// </summary>
+	public required bool ConstructorCalls { get; init; }
 }

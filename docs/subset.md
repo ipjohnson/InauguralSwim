@@ -186,11 +186,24 @@ A parser makes it once for its source.
 | `enum E { A, B = 7 }` | a class of `static readonly` numbers | an `abstract final class` of `static const int` | a `final class` of `static final int` |
 | a value of an enum type | `number` | `int` | `int` |
 | several constructors | a method each: `new Foo().ofInt(1)` | a named constructor each: `Foo.ofInt(1)` | overloads: `new Foo(1)` |
+| `: this(1)` | `this.ofInt(1);`, the first statement | the called body is `initOfInt`, which both constructors call | `this(1);` |
+| `new(1)`, target-typed | as `new Foo(1)` | as `Foo(1)` | as `new Foo(1)` |
+| `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;` | the same | the same |
+| `int X { get; set; }`, `{ get; init; }`, `{ get; private set; }` | a field `x: number` | a field `int x` | a field `public int x` |
+| `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
+| a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
+| `f.X = 2` of such a property | `f.x = 2` | `f.x = 2` | `f.setX(2)` |
+| `void M(int a, int b = 3)`, `M(1)`, `M(a: 1, b: 2)` | `m(1, 3)`, `m(1, 2)` | the same | the same |
+| `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
+| `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
+| `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
+| `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
 | `Foo?`, `string?` | `Foo \| null` | `Foo?` | `Foo` |
 | `null`, `x == null`, `x is null`, `x is not null` | `null`, `x === null`, `x !== null` | `x == null`, `x != null` | `x == null`, `x != null` |
 | a reference C# knows is not null | `x!` | `x!` | `x` |
 | `Foo[]`, `new Foo[n]` | `(Foo \| null)[]`, `new Array<Foo \| null>(n).fill(null)` | `List<Foo?>`, `List<Foo?>.filled(n, null)` | `Foo[]`, `new Foo[n]` |
-| `static readonly int[] T = [1, 2];` | `new Int32Array([1, 2])` | `Int32List.fromList([1, 2])` | `new int[] {1, 2}` |
+| `int[] a = [1, x];`, `new[] { 1, x }` | `new Int32Array([1, x])` | `Int32List.fromList([1, x])` | `new int[] {1, x}` |
+| `Foo[] a = [f, g];` | `[f, g]` | `<Foo?>[f, g]` | `new Foo[] {f, g}` |
 | `a == b`, `a != b` of strings | `a === b`, `a !== b` | `a == b`, `a != b` | `java.util.Objects.equals(a, b)` and its negation |
 | `delegate` | a function type | a `typedef` | a functional interface |
 | a static method as a delegate | `Owner.method` | `Owner.method` | `Owner::method` |
@@ -208,22 +221,76 @@ A parser makes it once for its source.
   one unit. A partial method is refused.
 - **An enum is of `int`**, and every target holds its values as ints. Its class names the values for code written by
   hand, and code written in C# reads them as folded constants. A cast between an enum and an int writes nothing.
-- **A method has no overloads**, because TypeScript and Dart have none.
+- **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
+  name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters
+  keeps the method's name, and an out parameter's word is `Out` and its type's, such as `OutInt`. When `ts` or `dart` is
+  a target, the name of an overload is not another member's in the output, a method's or a field's, an auto-property's
+  included, and the rule `overload` refuses it. Java keeps C#'s
+  overloads, so when `java` is a target two overloads whose parameters are the same types in the output are refused,
+  as `(int)` and `(Side)` are, and as `(int[])` and `(out int)` are. Java picks among the overloads as C# does for the
+  types of the subset, because the output writes C#'s conversion of an int to a double. A name costs nothing.
 - **A type with several constructors is made by name** in TypeScript and Dart, which have one constructor each. The name
   is `of` and the name of each parameter's type, such as `ofIntArrayInt` for `(int[] items, int count)`. TypeScript
   makes the object with its field initializers, then calls the constructor's method, which returns `this`, so a field
   that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so when `java` is a target two
-  constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. A
-  constructor does not call another with `: this(...)`. When `ts` or `dart` is a target, a constructor's name is not a
-  method's.
+  constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. When
+  `ts` or `dart` is a target, a constructor's name is not a method's or a field's, an auto-property's included.
+- **A constructor may call another with `: this(...)`**, whose arguments the output evaluates first, as C# does.
+  Java writes `this(...)`, and TypeScript calls the other constructor's method. A Dart constructor cannot run another's
+  body, so the body of a constructor that another calls is a method, `init` and the constructor's name, such as
+  `initOfStringInt`, which both constructors call. That costs Dart one call per object. The object is made once and
+  its field initializers run once in every target, as in C#. When `dart` is a target, that method's name is not
+  another member's in the output, a method's or a field's. A static constructor and `: base(...)` are refused.
+- **An auto-property is a field** in every target, named in camel case as a getter is, so `Balance` is `balance`. A
+  property with `get` only is `readonly` where a readonly field is. One with `set` or `init` is a field that any code
+  may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
+  refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
+  beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
+- **A property with a setter has a body in both accessors.** TypeScript and Dart write an accessor pair, and an
+  assignment, a compound assignment and `++` of the property are written as C# has them. Java has no properties, so
+  the setter is the method `set` and the property's name. An assignment to the property is then a statement of its own
+  or a part of a `for` statement's header, because the method gives no value. When `java` is a target, a compound
+  assignment or `++` of such a property, an assignment whose value is read, and a method whose name is the setter's
+  are refused with the rule `property`. A getter and a setter are one call each, as in .NET.
+- **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
+  local, then assigns each member with `=` in order, as statements. So the object is the value of a local's
+  declaration, of an assignment statement or of a return, and an assignment and a return take a local of their own,
+  `t1_new`. C# evaluates an assignment's target before the object, and the output makes the object first, so the
+  target is a place no code can move: a local, a parameter, or a field or a property of `this` or of a type. Another
+  target, as `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. A nested object initializer, a
+  collection initializer, and an object with an initializer anywhere else are refused with that rule too. It costs
+  nothing.
+- **`new(...)` takes its type from C#**, and is written as `new Foo(...)` is. An object of a class of the sources is
+  made in any expression, an argument, a member's target and an instance field's initializer included. A static
+  field's value still names no other type of its unit, as the rule `load` holds.
+- **A named argument is written in the order of the parameters**, so the output, which has no names, evaluates the
+  arguments in C#'s order. A named argument may skip an optional parameter. The value of each optional parameter that a
+  call leaves out is written as a literal, as C# compiles it. A default is a constant: a number, a char, a bool, a
+  string or null. Named arguments out of order are refused with the rule `call`, and a `params` parameter with the rule
+  `member`. It costs nothing.
+- **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
+  that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
+  that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is an int, a double, a
+  char, a bool or an object of a class of the sources, and an out value of another type is refused with the rule
+  `out`. An out argument is a local, an out parameter of the method or a discard, and `out var` in a lambda's
+  expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
+  element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
+  JIT may remove the array when it inlines the call, and that was not measured.
+- **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
+  `AccountEntry` for `Account.Entry`, in a file of its own. It reads the private members of the types around it, so a
+  type with nested types writes its private members as public. Its name is its own in all the units, as every type's
+  is.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
   both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
   null, so the output types it so only when a value that may be null is assigned to it. Java's references may all be
   null. `?.` and `??` are not emitted yet.
 - **An array of objects holds null in every target until it is written**, as .NET's does. Its elements are typed as
   ones that may be null, so a read of `Foo[]` is asserted with `!`.
-- **An array with elements is the initializer of a static readonly field**, and its elements are constants of `int`,
-  `double`, `char` or `bool`. Each target makes it once, when the class is loaded.
+- **An array with elements is made in any expression**, of `int`, `double`, `char`, `bool` or a class of the sources.
+  A static readonly field's array holds constants of `int`, `double`, `char` or `bool`, and each target makes it once,
+  when the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
+  array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. A spread
+  of a collection expression is refused with the rule `expression`.
 - **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.
 - **A delegate of an instance method reads its object once**, where C# makes the delegate. TypeScript writes the object
   twice, in `x.m.bind(x)`, so the object has no side effect.
@@ -240,26 +307,27 @@ A parser makes it once for its source.
 - **The statements are** locals, assignments, `if`, `while`, `do`, `for`, `foreach` over a span or an array, `switch`,
   `return`, `break`, `continue`, `throw`, blocks and `unchecked` blocks.
 - **Arrays are `int[]`, `double[]`, `char[]` and `bool[]`, and arrays of the sources' classes**, of one dimension,
-  made with `new T[n]`.
+  made with `new T[n]` or with their elements.
 
 ## Allowed by the rule and not emitted yet
 
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
 
-- `out` parameters.
 - `readonly struct` and `readonly record struct`, as immutable classes with value equality.
 - Pattern matching beyond the constants of a switch, `is null` and `is not null`, and a switch over a string.
 - String operators other than `==` and `!=`, interpolation and the formatting of numbers.
 - `?.` and `??`.
 - `List<T>` and `Dictionary<TKey, TValue>`, generics, interfaces and inheritance.
 - A lambda that captures a local or a parameter, which Java takes only when it does not change.
-- Overloads of a method, by a name per signature, as constructors have.
+- An out value of a string, a struct or an array.
 - A span of structs, static data as a span, and `long`, which Java has and TypeScript and Dart on the web do not.
 
 ## Refused
 
 - A static field that changes, which is global mutable state.
 - `MemoryMarshal`, `Unsafe`, pointers, and `ref` locals and returns.
+- A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
+  `member`.
 - Reflection, `dynamic` and regex.
 - A `Math` function outside the seven.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq

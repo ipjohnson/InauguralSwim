@@ -25,6 +25,10 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
+
+	// The locals that out var declares in the member being lowered, which a statement declares before it runs.
+	private readonly HashSet<ILocalSymbol> _hoisted = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<string, string> _unitOfPath = units.SelectMany(unit => unit.Sources.Select(source => (source.Path, unit.Name)))
 		.ToDictionary(pair => pair.Path, pair => pair.Name, StringComparer.Ordinal);
 	private Unit _unit = null!;
@@ -65,23 +69,21 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			{
 				switch (node)
 				{
-					case BaseTypeDeclarationSyntax type when type.Parent is TypeDeclarationSyntax:
-						Report(type, "type", "A nested type has no lowering.");
-						break;
 					case TypeDeclarationSyntax type:
 						// A partial type is lowered once, from all its parts, where its first part is.
 						var symbol = _model.GetDeclaredSymbol(type)!;
-						_declaring = symbol.Name;
+						_declaring = Joined(symbol);
 						if (merged.Add(symbol) && LowerType(symbol) is { } lowered)
 							classes.Add(lowered);
 						break;
 					case DelegateDeclarationSyntax declaration:
-						_declaring = declaration.Identifier.Text;
-						var invoke = _model.GetDeclaredSymbol(declaration)!.DelegateInvokeMethod!;
-						delegates.Add(new DelegateDecl(declaration.Identifier.Text, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration)));
+						var function = _model.GetDeclaredSymbol(declaration)!;
+						_declaring = Joined(function);
+						var invoke = function.DelegateInvokeMethod!;
+						delegates.Add(new DelegateDecl(_declaring, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration)));
 						break;
 					case EnumDeclarationSyntax declaration:
-						_declaring = declaration.Identifier.Text;
+						_declaring = Joined(_model.GetDeclaredSymbol(declaration)!);
 						if (LowerEnum(declaration) is { } constants)
 							classes.Add(constants);
 						break;
@@ -100,14 +102,29 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	{
 		var path = type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath;
 		var owner = _unitOfPath.GetValueOrDefault(path ?? "", _unit.Name);
-		var reference = new TypeReference(type.Name, owner, type.TypeKind == TypeKind.Delegate);
-		if (type.Name == _declaring)
+		var reference = new TypeReference(Joined(type), owner, type.TypeKind == TypeKind.Delegate);
+		if (reference.Name == _declaring)
 			return reference;
 		if (owner != _unit.Name && !_unit.Uses.Contains(owner))
-			Report(at, "unit", $"{type.Name} is in the unit {owner}, which the unit {_unit.Name} does not use.");
+			Report(at, "unit", $"{reference.Name} is in the unit {owner}, which the unit {_unit.Name} does not use.");
 		if (_staticInitializer && owner == _unit.Name)
-			Report(at, "load", $"A static field's value names {type.Name}, which TypeScript may not have loaded yet.");
+			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
+	}
+
+	/// <summary>A type's name in the output: a nested type's is joined to the names of the types around it, as <c>OuterInner</c>.</summary>
+	private static string Joined(INamedTypeSymbol type) => type.ContainingType is { } outer ? Joined(outer) + type.Name : type.Name;
+
+	/// <summary>
+	/// Whether a member is private in the output. A type's nested types are types of their own there, and they read its
+	/// private members, so a type with nested types has none.
+	/// </summary>
+	private static bool IsPrivate(ISymbol member) => member.DeclaredAccessibility == Accessibility.Private && member.ContainingType.GetTypeMembers().Length == 0;
+
+	private static Place PlaceOf(SyntaxNode node)
+	{
+		var span = node.GetLocation().GetLineSpan();
+		return new Place(span.Path, span.StartLinePosition.Line + 1);
 	}
 
 	private void Report(SyntaxNode node, string rule, string text)
@@ -248,21 +265,14 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 						LowerFields(field, fields);
 						break;
 					case ConstructorDeclarationSyntax declaration:
-						if (declaration.Modifiers.Any(SyntaxKind.StaticKeyword) || declaration.Initializer is not null)
-							Report(declaration, "overload", "A constructor calls no other, and a type has no static constructor.");
-						var constructor = _model.GetDeclaredSymbol(declaration)!;
-						_returnsSpan = false;
-						var span = declaration.GetLocation().GetLineSpan();
-						constructors.Add(new ConstructorDecl(
-							Parameters(constructor, declaration), Signature(constructor), Body(declaration.Body, declaration.ExpressionBody, isVoid: true),
-							new Place(span.Path, span.StartLinePosition.Line + 1)));
+						if (LowerConstructor(declaration) is { } constructor)
+							constructors.Add(constructor);
 						break;
 					case MethodDeclarationSyntax declaration:
 						methods.Add(LowerMethod(declaration));
 						break;
 					case PropertyDeclarationSyntax declaration:
-						if (LowerGetter(declaration) is { } getter)
-							methods.Add(getter);
+						LowerProperty(declaration, fields, methods);
 						break;
 					case BaseTypeDeclarationSyntax:
 						break;
@@ -274,11 +284,37 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		}
 
 		_model = outer;
-		return new ClassDecl(symbol.Name, symbol.IsStatic, fields, constructors, methods);
+		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods);
 	}
 
 	/// <summary>The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it.</summary>
-	private static List<string> Signature(IMethodSymbol constructor) => [.. constructor.Parameters.Select(parameter => TypeWord(parameter.Type))];
+	private static List<string> Signature(IMethodSymbol method) =>
+		[.. method.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : "") + TypeWord(parameter.Type))];
+
+	/// <summary>A constructor, whose body starts with a <see cref="ThisCall"/> when it calls another with <c>: this(...)</c>.</summary>
+	private ConstructorDecl? LowerConstructor(ConstructorDeclarationSyntax declaration)
+	{
+		if (declaration.Modifiers.Any(SyntaxKind.StaticKeyword))
+		{
+			Report(declaration, "member", "A type has no static constructor.");
+			return null;
+		}
+
+		var constructor = _model.GetDeclaredSymbol(declaration)!;
+		_returnsSpan = false;
+		var parameters = Parameters(constructor, declaration);
+		var body = new List<Stmt>();
+		if (declaration.Initializer is { } initializer)
+		{
+			if (initializer.IsKind(SyntaxKind.BaseConstructorInitializer))
+				Report(initializer, "type", "Inheritance has no lowering, so a constructor calls no base constructor.");
+			else if (_model.GetSymbolInfo(initializer).Symbol is IMethodSymbol called)
+				body.Add(new ThisCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
+		}
+
+		body.AddRange(Body(declaration.Body, declaration.ExpressionBody, isVoid: true));
+		return new ConstructorDecl(parameters, Signature(constructor), body, PlaceOf(declaration));
+	}
 
 	private static string TypeWord(ITypeSymbol type) => type switch
 	{
@@ -291,7 +327,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			SpecialType.System_Char => "Char",
 			SpecialType.System_Boolean => "Bool",
 			SpecialType.System_String => "String",
-			_ => type.Name,
+			_ => type is INamedTypeSymbol named ? Joined(named) : type.Name,
 		},
 	};
 
@@ -307,7 +343,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 
 		var constants = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue)
 			.Select(field => new FieldDecl(field.Name, IrType.Int, true, true, false, new Literal((int)field.ConstantValue!, IrType.Int)));
-		return new ClassDecl(symbol.Name, true, [.. constants], [], []);
+		return new ClassDecl(Joined(symbol), true, [.. constants], [], []);
 	}
 
 	private void LowerFields(FieldDeclarationSyntax declaration, List<FieldDecl> fields)
@@ -315,38 +351,42 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		foreach (var variable in declaration.Declaration.Variables)
 		{
 			var field = (IFieldSymbol)_model.GetDeclaredSymbol(variable)!;
-			var isPrivate = field.DeclaredAccessibility == Accessibility.Private;
-			var initializer = variable.Initializer?.Value;
 			if (field.IsStatic && !field.IsConst && !field.IsReadOnly)
 			{
 				Report(variable, "static-state", "A static field that changes is global mutable state.");
 				continue;
 			}
 
-			if (IsSpan(field.Type))
-			{
-				var element = SpanElement(field.Type, variable);
-				if (initializer is not null)
-					Report(initializer, "span", "A span field is assigned in the constructor.");
-
-				// The array is not private, because a caller reads it to rebuild a span this type returns.
-				fields.Add(new FieldDecl(ArrayField(field.Name), IrType.ArrayOf(element), false, field.IsReadOnly, false, null));
-				fields.Add(new FieldDecl(field.Name + "_o", IrType.Int, false, field.IsReadOnly, isPrivate, null));
-				fields.Add(new FieldDecl(field.Name + "_n", IrType.Int, false, field.IsReadOnly, isPrivate, null));
-				continue;
-			}
-
-			_arrayData = field.IsStatic && field.IsReadOnly;
-			var type = Map(field.Type, variable);
-			_staticInitializer = field.IsStatic;
-			var value = initializer is null ? null : LowerValue(initializer);
-			_staticInitializer = false;
-
-			// A constant is folded where it is read, so no target reads a private one.
-			if (!(field.IsConst && isPrivate))
-				fields.Add(new FieldDecl(field.Name, type, field.IsStatic || field.IsConst, field.IsReadOnly || field.IsConst, isPrivate, value));
-			_arrayData = false;
+			LowerField(field.Name, field.Type, field.IsStatic, field.IsReadOnly, field.IsConst, IsPrivate(field), variable.Initializer?.Value, variable, fields);
 		}
+	}
+
+	private void LowerField(
+		string name, ITypeSymbol fieldType, bool isStatic, bool isReadOnly, bool isConst, bool isPrivate, ExpressionSyntax? initializer, SyntaxNode at, List<FieldDecl> fields)
+	{
+		if (IsSpan(fieldType))
+		{
+			var element = SpanElement(fieldType, at);
+			if (initializer is not null)
+				Report(initializer, "span", "A span field is assigned in the constructor.");
+
+			// The array is not private, because a caller reads it to rebuild a span this type returns.
+			fields.Add(new FieldDecl(ArrayField(name), IrType.ArrayOf(element), false, isReadOnly, false, null));
+			fields.Add(new FieldDecl(name + "_o", IrType.Int, false, isReadOnly, isPrivate, null));
+			fields.Add(new FieldDecl(name + "_n", IrType.Int, false, isReadOnly, isPrivate, null));
+			return;
+		}
+
+		_arrayData = isStatic && isReadOnly;
+		var type = Map(fieldType, at);
+		_staticInitializer = isStatic;
+		var value = initializer is null ? null : LowerValue(initializer);
+		_staticInitializer = false;
+
+		// A constant is folded where it is read, so no target reads a private one.
+		if (!(isConst && isPrivate))
+			fields.Add(new FieldDecl(name, type, isStatic || isConst, isReadOnly || isConst, isPrivate, value));
+		_arrayData = false;
 	}
 
 	private MethodDecl LowerMethod(MethodDeclarationSyntax declaration)
@@ -356,38 +396,83 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			Report(declaration.TypeParameterList, "member", "A generic method has no lowering.");
 		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
 			Report(declaration, "member", "A partial method has no lowering.");
-		if (method.ContainingType.GetMembers(method.Name).Length > 1)
-			Report(declaration, "overload", $"{method.Name} is overloaded, and TypeScript and Dart have no overloads.");
 		if (method.IsExtensionMethod || method.IsAsync || method.IsVirtual || method.IsOverride || method.IsAbstract)
 			Report(declaration, "member", "Extension, async, virtual, override and abstract methods have no lowering.");
 		_returnsSpan = IsSpan(method.ReturnType);
 		if (_returnsSpan)
 			RootOf(method);
 		var returnType = _returnsSpan ? IrType.Packed : Map(method.ReturnType, declaration.ReturnType);
+		var parameters = Parameters(method, declaration);
 		return new MethodDecl(
-			method.Name, Parameters(method, declaration), returnType, method.IsStatic, method.DeclaredAccessibility == Accessibility.Private, false,
-			Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid));
+			method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid),
+			Signature: Signature(method), Place: PlaceOf(declaration));
 	}
 
-	private MethodDecl? LowerGetter(PropertyDeclarationSyntax declaration)
+	/// <summary>
+	/// An auto-property is a field, which every target writes in camel case, as a getter's name is. A property with
+	/// bodies is a getter and, when it has a <c>set</c> or <c>init</c> accessor, a setter.
+	/// </summary>
+	private void LowerProperty(PropertyDeclarationSyntax declaration, List<FieldDecl> fields, List<MethodDecl> methods)
 	{
 		var property = _model.GetDeclaredSymbol(declaration)!;
-		var accessor = declaration.AccessorList is { Accessors: [{ RawKind: (int)SyntaxKind.GetAccessorDeclaration } single] } ? single : null;
-		var arrow = declaration.ExpressionBody ?? accessor?.ExpressionBody;
-		if (arrow is null && accessor?.Body is null)
+		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword) || property.IsVirtual || property.IsOverride || property.IsAbstract)
 		{
-			Report(declaration, "member", "A property is a getter with a body. Auto-properties and setters are not emitted yet.");
-			return null;
+			Report(declaration, "member", "Partial, virtual, override and abstract properties have no lowering.");
+			return;
+		}
+
+		if (IsAuto(property))
+		{
+			var name = AutoName(property);
+			if (property.ContainingType.GetMembers().Any(member => !SymbolEqualityComparer.Default.Equals(member, property) && OutputName(member) == name))
+				Report(declaration, "member", $"The auto-property {property.Name} is the field {name}, which is the name of another member of {property.ContainingType.Name}.");
+			if (property.IsStatic && property.SetMethod is not null)
+				Report(declaration, "static-state", "A static property that changes is global mutable state.");
+			else
+				LowerField(name, property.Type, property.IsStatic, property.SetMethod is null, false, IsPrivate(property), declaration.Initializer?.Value, declaration, fields);
+			return;
+		}
+
+		var getter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration));
+		var setter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.Kind() is SyntaxKind.SetAccessorDeclaration or SyntaxKind.InitAccessorDeclaration);
+		var arrow = declaration.ExpressionBody ?? getter?.ExpressionBody;
+		if ((arrow is null && getter?.Body is null) || (setter is not null && setter.Body is null && setter.ExpressionBody is null))
+		{
+			Report(declaration, "member", "A property is an auto-property, or a getter with a body and a setter with a body.");
+			return;
 		}
 
 		_returnsSpan = IsSpan(property.Type);
 		if (_returnsSpan)
 			RootOf(property);
+		if (_returnsSpan && setter is not null)
+			Report(setter, "span", "A property of a span has no setter.");
 		var type = _returnsSpan ? IrType.Packed : Map(property.Type, declaration.Type);
-		return new MethodDecl(
-			property.Name, [], type, property.IsStatic, property.DeclaredAccessibility == Accessibility.Private, true,
-			Body(accessor?.Body, arrow, isVoid: false));
+		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false)));
+		if (setter is null || _returnsSpan)
+			return;
+		_returnsSpan = false;
+		methods.Add(new MethodDecl(
+			property.Name, [new Parameter("value", type)], IrType.Void, property.IsStatic, IsPrivate(property), false, Body(setter.Body, setter.ExpressionBody, isVoid: true),
+			IsSetter: true, Place: PlaceOf(setter)));
 	}
+
+	/// <summary>Whether a property of the sources is an auto-property, whose accessors have no bodies.</summary>
+	private static bool IsAuto(IPropertySymbol property) =>
+		property.DeclaringSyntaxReferences is [var reference, ..]
+		&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
+		&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null);
+
+	private static string AutoName(IPropertySymbol property) => Rename(Emitter.Camel(property.Name));
+
+	/// <summary>The name a member of the sources has in the output, or null when it has none of its own.</summary>
+	private static string? OutputName(ISymbol member) => member switch
+	{
+		IFieldSymbol { IsImplicitlyDeclared: false } field => field.Name,
+		IPropertySymbol property => IsAuto(property) ? AutoName(property) : Emitter.Camel(property.Name),
+		IMethodSymbol { MethodKind: MethodKind.Ordinary } method => Emitter.Camel(method.Name),
+		_ => null,
+	};
 
 	private List<Parameter> Parameters(IMethodSymbol method, SyntaxNode at)
 	{
@@ -395,10 +480,12 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		foreach (var parameter in method.Parameters)
 		{
 			var name = Rename(parameter.Name);
-			if (parameter.IsParams || parameter.HasExplicitDefaultValue)
-				Report(at, "member", $"The parameter {parameter.Name} is params or has a default, which has no lowering.");
+			if (parameter.IsParams)
+				Report(at, "member", $"The parameter {parameter.Name} is params, which has no lowering.");
 			if (IsSpan(parameter.Type))
 			{
+				if (parameter.HasExplicitDefaultValue)
+					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
 				var element = SpanElement(parameter.Type, at);
 				parameters.Add(new Parameter(name + "_a", IrType.ArrayOf(element)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
@@ -406,29 +493,52 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 				continue;
 			}
 
+			if (parameter.RefKind == RefKind.Out)
+			{
+				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)));
+				continue;
+			}
+
 			if (IsSourceStruct(parameter.Type) && parameter.RefKind == RefKind.None)
 				Report(at, "struct-copy", $"The parameter {parameter.Name} copies a struct, and the targets share one object. Pass it by ref.");
 			else if (parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && IsSourceStruct(parameter.Type)))
-				Report(at, "member", $"The parameter {parameter.Name} is {parameter.RefKind.ToString().ToLowerInvariant()}, which is allowed by the subset and not emitted yet.");
+				Report(at, "member", $"The parameter {parameter.Name} is {parameter.RefKind.ToString().ToLowerInvariant()}, which has no lowering. A ref parameter is of a ref struct.");
 			parameters.Add(new Parameter(name, Map(parameter.Type, at)));
 		}
 
 		return parameters;
 	}
 
+	/// <summary>
+	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one. Its element
+	/// is an int, a double, a char, a bool or an object of a class of the sources.
+	/// </summary>
+	private IrType BoxOf(ITypeSymbol type, SyntaxNode at)
+	{
+		var kind = Primitive(type);
+		if (kind is Kind.Int or Kind.Double or Kind.Char or Kind.Bool)
+			return IrType.ArrayOf(kind);
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named))
+			return new IrType(Kind.Array, Kind.Object, Owner(named, at));
+		Report(at, "out", $"An out value of {type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString()} has no lowering. It is an int, a double, a char, a bool or a class of the sources.");
+		return IrType.ArrayOf(Kind.Int);
+	}
+
 	private List<Stmt> Body(BlockSyntax? block, ArrowExpressionClauseSyntax? arrow, bool isVoid)
 	{
+		_hoisted.Clear();
 		if (block is not null)
 			return LowerBlock(block.Statements, 0);
 		var statements = new List<Stmt>();
 		if (arrow is null)
 			return statements;
+		Hoist(arrow, statements);
 		if (_returnsSpan)
 			statements.Add(SpanReturn(arrow.Expression));
 		else if (isVoid)
-			statements.Add(new Evaluate(LowerValue(arrow.Expression)));
+			LowerEffect(arrow.Expression, statements);
 		else
-			statements.Add(new ReturnValue(LowerValue(arrow.Expression)));
+			LowerReturn(arrow.Expression, statements);
 		return statements;
 	}
 
@@ -477,6 +587,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 
 	private void LowerStatement(StatementSyntax statement, List<Stmt> into)
 	{
+		Hoist(statement, into);
 		switch (statement)
 		{
 			case LocalDeclarationStatementSyntax local:
@@ -488,7 +599,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 				AssignSpan(SpanOf(assignment.Left), assignment.Right, into);
 				break;
 			case ExpressionStatementSyntax expression:
-				into.Add(new Evaluate(LowerValue(expression.Expression)));
+				LowerEffect(expression.Expression, into);
 				break;
 			case IfStatementSyntax branch:
 				into.Add(new IfElse(LowerValue(branch.Condition), Single(branch.Statement), branch.Else is null ? null : Single(branch.Else.Statement)));
@@ -512,7 +623,10 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 				into.Add(new ReturnValue(null));
 				break;
 			case ReturnStatementSyntax { Expression: { } value }:
-				into.Add(_returnsSpan ? SpanReturn(value) : new ReturnValue(LowerValue(value)));
+				if (_returnsSpan)
+					into.Add(SpanReturn(value));
+				else
+					LowerReturn(value, into);
 				break;
 			case BreakStatementSyntax:
 				into.Add(new BreakLoop());
@@ -547,10 +661,26 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		var local = (ILocalSymbol)_model.GetDeclaredSymbol(variable)!;
 		var name = Rename(local.Name);
 		var value = variable.Initializer?.Value;
+		if (IsBoxed(local))
+		{
+			var box = BoxOf(local.Type, variable);
+			into.Add(new Declare(name, box, new NewArray(new Literal(1, IrType.Int), box)));
+			if (value is not null)
+				into.Add(new Evaluate(new Assign(new Element(new Name(name, box), Zero, box.ElementType()), LowerValue(value), box.ElementType())));
+			return;
+		}
+
 		if (!IsSpan(local.Type))
 		{
 			if (value is not null)
 				RefuseCopy(value);
+			if (value is not null && Initialized(value) is { } creation)
+			{
+				var type = LocalType(local, variable);
+				into.Add(new Declare(name, type, LowerNew(creation)));
+				Initialize(new Name(name, type with { Nullable = false }), creation, into);
+				return;
+			}
 
 			// The type of a var local follows from its value, so a value that is refused stands for both.
 			var reported = problems.Count;
@@ -591,6 +721,99 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		into.Add(new Declare(name + "_a", arrayType, span.Array));
 		into.Add(new Declare(name + "_o", IrType.Int, span.Offset));
 		into.Add(new Declare(name + "_n", IrType.Int, span.Count));
+	}
+
+	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>
+	private void LowerEffect(ExpressionSyntax expression, List<Stmt> into)
+	{
+		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
+			into.Add(new Evaluate(LowerAssignment(assignment, Made(creation, into))));
+		else
+			into.Add(new Evaluate(LowerValue(expression)));
+	}
+
+	private void LowerReturn(ExpressionSyntax value, List<Stmt> into) =>
+		into.Add(new ReturnValue(Initialized(value) is { } creation ? Made(creation, into) : LowerValue(value)));
+
+	/// <summary>An object with an initializer, made into a local of its own before the statement that uses it.</summary>
+	private Name Made(BaseObjectCreationExpressionSyntax creation, List<Stmt> into)
+	{
+		var made = LowerNew(creation);
+		var holder = new Name(Fresh("new"), made.Type with { Nullable = false });
+		into.Add(new Declare(holder.Identifier, holder.Type, made));
+		Initialize(holder, creation, into);
+		return holder;
+	}
+
+	/// <summary>
+	/// The creation of an object of the sources with an object initializer, which the output writes as statements: the
+	/// object into a local, then each member assigned in order. It is the value of a local's declaration, of an
+	/// assignment statement or of a return.
+	/// </summary>
+	private BaseObjectCreationExpressionSyntax? Initialized(ExpressionSyntax value) =>
+		Unwrap(value) is BaseObjectCreationExpressionSyntax { Initializer: not null } creation && IsSourceCreation(creation) ? creation : null;
+
+	private void Initialize(Name holder, BaseObjectCreationExpressionSyntax creation, List<Stmt> into)
+	{
+		var initializer = creation.Initializer!;
+		if (!initializer.IsKind(SyntaxKind.ObjectInitializerExpression))
+		{
+			Report(initializer, "initializer", "A collection initializer has no lowering.");
+			return;
+		}
+
+		foreach (var expression in initializer.Expressions)
+		{
+			if (expression is not AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax member } assignment
+				|| assignment.Right is InitializerExpressionSyntax
+				|| _model.GetSymbolInfo(member).Symbol is not { } symbol)
+			{
+				Report(expression, "initializer", "An object initializer assigns each member one value with =.");
+				continue;
+			}
+
+			var target = Member(holder, symbol, member);
+			RefuseCopy(assignment.Right);
+			into.Add(new Evaluate(new Assign(target, LowerValue(assignment.Right), target.Type, target is Call ? PlaceOf(assignment) : null)));
+		}
+	}
+
+	/// <summary>
+	/// Whether a local is passed as an <c>out</c> argument in its member, which makes it an array of one element for its
+	/// whole life, as an out parameter is.
+	/// </summary>
+	private bool IsBoxed(ILocalSymbol local)
+	{
+		if (_boxedLocals.TryGetValue(local, out var boxed))
+			return boxed;
+		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
+		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
+		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		boxed = declaration is SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax { Parent: ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.OutKeyword } } }
+			|| member.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
+				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, local));
+		_boxedLocals[local] = boxed;
+		return boxed;
+	}
+
+	/// <summary>
+	/// Declares the locals that <c>out var</c> declares in a statement, outside the statements and lambdas inside it,
+	/// before the statement runs. A loop's condition declares its local once, before the loop.
+	/// </summary>
+	private void Hoist(SyntaxNode scope, List<Stmt> into)
+	{
+		var declared = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
+			.OfType<DeclarationExpressionSyntax>()
+			.Where(declaration => declaration.Parent is ArgumentSyntax argument && argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword));
+		foreach (var declaration in declared)
+		{
+			if (declaration.Designation is not SingleVariableDesignationSyntax single)
+				continue;
+			var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
+			var box = BoxOf(local.Type, declaration);
+			into.Add(new Declare(Rename(local.Name), box, new NewArray(new Literal(1, IrType.Int), box)));
+			_hoisted.Add(local);
+		}
 	}
 
 	/// <summary>The string a span is made from, as <c>text</c> or <c>text.AsSpan()</c>.</summary>
@@ -644,8 +867,8 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		foreach (var variable in loop.Declaration?.Variables ?? [])
 		{
 			var local = (ILocalSymbol)_model.GetDeclaredSymbol(variable)!;
-			if (IsSpan(local.Type) || variable.Initializer is null)
-				Report(variable, "statement", "A for statement declares locals that are not spans and have initializers.");
+			if (IsSpan(local.Type) || variable.Initializer is null || IsBoxed(local))
+				Report(variable, "statement", "A for statement declares locals that are not spans, have initializers and are not passed as out.");
 			else
 				declarations.Add(new Declare(Rename(local.Name), LocalType(local, variable), LowerValue(variable.Initializer.Value)));
 		}

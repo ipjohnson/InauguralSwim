@@ -40,6 +40,7 @@ internal abstract class Rewriter
 		Block node => Rewrite(node),
 		Throw node => Rewrite(node),
 		StackAllocate node => Rewrite(node),
+		ThisCall node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {statement.GetType().Name}."),
 	};
 
@@ -74,6 +75,8 @@ internal abstract class Rewriter
 	public virtual Stmt Rewrite(Throw node) => node;
 
 	public virtual Stmt Rewrite(StackAllocate node) => node with { Count = Expression(node.Count), Body = Statements(node.Body) };
+
+	public virtual Stmt Rewrite(ThisCall node) => node with { Arguments = Expressions(node.Arguments) };
 
 	// Expressions
 

@@ -130,6 +130,8 @@ internal sealed class JavaEmitter(string package) : Emitter
 
 	protected override string NonNullText(NonNull nonNull) => Expression(nonNull.Operand);
 
+	protected override string ThisCallText(ThisCall call) => $"this({List(call.Arguments)})";
+
 	protected override string LambdaText(Lambda lambda) => $"({Parameters(lambda.Parameters)}) -> {LambdaBody(lambda, out _)}";
 
 	protected override string NonFiniteText(double value) =>

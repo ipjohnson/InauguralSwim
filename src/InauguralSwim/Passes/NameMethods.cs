@@ -1,0 +1,65 @@
+namespace InauguralSwim;
+
+/// <summary>
+/// Names each overload of a method, for a target without overloads, and each <see cref="Call"/> and
+/// <see cref="MethodReference"/> of one. The name is the method's and the <see cref="MethodDecl.Signature"/>, so
+/// <c>Scale(int)</c> and <c>Scale(double)</c> are <c>scaleInt</c> and <c>scaleDouble</c>, and an overload without
+/// parameters keeps its name. A name that another method of the type has is refused.
+/// </summary>
+internal sealed class NameMethods : Pass
+{
+	public override string Name => "name-methods";
+
+	public override bool Selects(Profile profile) => !profile.Overloads;
+
+	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
+	{
+		var overloaded = new HashSet<(string Type, string Method)>();
+		foreach (var declaration in units.SelectMany(unit => unit.Classes))
+		{
+			var methods = declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter).ToList();
+			var several = methods.GroupBy(method => method.Identifier).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier)).Select(method => Key(method.Identifier)).ToHashSet(StringComparer.Ordinal);
+			var named = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var method in methods.Where(method => several.Contains(method.Identifier)))
+			{
+				var name = Of(method.Identifier, method.Signature);
+				if ((kept.Contains(Key(name)) || !named.Add(Key(name))) && method.Place is { } place)
+					problems.Add(Refuse(place, "overload", $"The overload {name} of {declaration.Identifier} has the name of another method."));
+			}
+
+			overloaded.UnionWith(several.Select(method => (declaration.Identifier, method)));
+		}
+
+		var namer = new Namer(overloaded);
+		return [.. units.Select(namer.Rewrite)];
+	}
+
+	private static string Of(string method, IReadOnlyList<string>? signature) => method + string.Concat(signature ?? []);
+
+	// The output writes a method in camel case, so two names that differ only in their first letter are one.
+	private static string Key(string name) => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
+
+	private sealed class Namer(HashSet<(string Type, string Method)> overloaded) : Rewriter
+	{
+		public override ClassDecl Rewrite(ClassDecl declaration)
+		{
+			var rewritten = base.Rewrite(declaration);
+			return rewritten with
+			{
+				Methods =
+				[
+					.. rewritten.Methods.Select(method => !method.IsGetter && !method.IsSetter && overloaded.Contains((declaration.Identifier, method.Identifier))
+						? method with { Identifier = Of(method.Identifier, method.Signature) }
+						: method),
+				],
+			};
+		}
+
+		public override Expr Rewrite(Call node) =>
+			base.Rewrite(!node.IsGetter && overloaded.Contains((node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
+
+		public override Expr Rewrite(MethodReference node) =>
+			base.Rewrite(overloaded.Contains((node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
+	}
+}

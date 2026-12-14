@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 18;
+	public const int Count = 19;
 
 	public static int Run(int index) => index switch
 	{
@@ -30,7 +30,8 @@ internal static class TranspileProbe
 		14 => Bulk(),
 		15 => Sorts(),
 		16 => JavaMaths(),
-		_ => RandomLongs(),
+		17 => RandomLongs(),
+		_ => Members(),
 	};
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
@@ -419,6 +420,51 @@ internal static class TranspileProbe
 		sum = Mix(sum, fixedSeed.NextInt());
 		fixedSeed.SetSeedLong(new JavaLong(305419896, -1698898192));
 		return Mix(sum, fixedSeed.NextInt());
+	}
+
+	/// <summary>
+	/// Accounts and the ledger: auto-properties, object initializers, a named argument, out parameters, overloads, a
+	/// constructor that calls another, a nested type and arrays with elements.
+	/// </summary>
+	private static int Members()
+	{
+		var savings = new Account("savings") { Balance = 50 };
+		Account checking = new("checking", limit: 20) { Balance = 5, Opened = 2 };
+		var sum = Mix(savings.Limit, savings.Opened);
+		sum = Mix(sum, checking.Limit + checking.Opened * 1000);
+		checking.Limit = -5;
+		sum = Mix(sum, checking.Limit);
+		checking.Limit = 30;
+		if (checking.TryWithdraw(20, out var left))
+			sum = Mix(sum, left);
+		sum = Mix(sum, savings.TryWithdraw(500, out left) ? 1 : 0);
+		sum = Mix(sum, left);
+		sum = Mix(sum, checking.Moves + savings.Moves * 10);
+		sum = Mix(sum, checking.Next is null ? 1 : 0);
+		savings.Next = checking;
+		sum = Mix(sum, savings.Next.Balance);
+		var entry = savings.Post(7);
+		sum = Mix(sum, entry.Amount + entry.Weight);
+		var credited = savings.Post(9, credit: true);
+		sum = Mix(sum, credited.Amount * 100 + credited.Note.Length);
+		sum = Mix(sum, savings.Last.Amount);
+		var doubled = Ledger.Twice(savings.Post(4, "fee"));
+		sum = Mix(sum, doubled.Weight);
+		sum = Mix(sum, Ledger.Scale(4));
+		sum = Mix(sum, (int)(Ledger.Scale(3.0) * 10.0));
+		sum = Mix(sum, Ledger.Scale(4, by: 5));
+		sum = Mix(sum, Ledger.TryFirstDigit("ab7c", out var digit) ? digit : -2);
+		sum = Mix(sum, Ledger.TryFirstDigit("abc", out digit) ? digit : digit * 10);
+		sum = Mix(sum, Ledger.TryParseDigit('4', out _) ? 1 : 0);
+		Account[] accounts = [savings, checking, new Account("spare", 0)];
+		int[] weights = [3, 1, 4];
+		sum = Mix(sum, Ledger.Total(accounts) * weights[2]);
+		if (Ledger.TryFind(accounts, "spare", out var found) && found is not null)
+			sum = Mix(sum, found.Limit + found.Opened);
+		sum = Mix(sum, Ledger.TryFind(accounts, "none", out found) ? 1 : 0);
+		sum = Mix(sum, Ledger.Open("cash", 12).Balance);
+		sum = Mix(sum, new Account("temp", 7).Limit);
+		return Mix(sum, new[] { 1, 2, weights[0] + 2 }[2]);
 	}
 }
 

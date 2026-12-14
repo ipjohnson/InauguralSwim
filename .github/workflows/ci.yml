@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # TranspileTests fails, instead of skipping, a target test whose tool does not run.
+      INAUGURALSWIM_REQUIRE_TARGETS: true
+      # The folders TranspileTests writes each target's files to.
+      WRITTEN: ${{ github.workspace }}/.artifacts/transpile-tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install TypeScript
+        run: npm install --global typescript@7.0.2
+
+      - name: Build
+        run: dotnet build InauguralSwim.slnx
+
+      - name: Test
+        run: dotnet test --solution InauguralSwim.slnx
+
+      - name: Check formatting
+        run: dotnet format InauguralSwim.slnx --verify-no-changes
+
+      - name: Type-check the written TypeScript
+        working-directory: ${{ env.WRITTEN }}/ts/ts
+        run: |
+          cp "$GITHUB_WORKSPACE/.github/typecheck/tsconfig.json" .
+          tsc --project tsconfig.json
+
+      - name: Analyze the written Dart
+        working-directory: ${{ env.WRITTEN }}/dart/dart
+        run: |
+          cp "$GITHUB_WORKSPACE/.github/typecheck/analysis_options.yaml" .
+          dart analyze --fatal-infos .
+
+      - name: Compile the written Java
+        working-directory: ${{ env.WRITTEN }}/java/java
+        run: |
+          find stm -name '*.java' ! -path stm/Main.java > "$RUNNER_TEMP/java-sources.txt"
+          javac -Xlint:all -Werror -d "$RUNNER_TEMP/java-classes" "@$RUNNER_TEMP/java-sources.txt"

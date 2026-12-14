@@ -45,11 +45,16 @@ which TypeScript and Java have and Dart does not. `NameSetters` is selected with
 a method, `setValue`. `SplitConstructorCalls` is selected without `ConstructorCalls` and moves the body of a
 constructor that another calls into a method that both call.
 
+`InterfaceTypes` and `BaseImportCycles` are what Dart and Java have and TypeScript does not. `CheckInterfaceTests` is
+selected without `InterfaceTypes`, because TypeScript erases an interface, and refuses a type test and `as` of one.
+`CheckBaseImports` is selected without `BaseImportCycles`, because a TypeScript module runs its imports first, and
+refuses a base class that names a class extending it, directly or through the types it names.
+
 ## What a target supplies
 
 | What | Where | Example |
 |---|---|---|
-| Its profile | `Target.Profile`, a `Profile` with each capability set. It selects the passes the target takes. | `JavaTarget` has `Overloads` and `ConstructorCalls`. |
+| Its profile | `Target.Profile`, a `Profile` with each capability set. It selects the passes the target takes. | `JavaTarget` has `Overloads`, `ConstructorCalls`, `InterfaceTypes` and `BaseImportCycles`. |
 | Its name | `Target.Name`. The key of `targets` in swim.json and the value of `--target`. | `TypeScriptTarget.Name` is `ts`. |
 | Its emitter | A class that derives from `Emitter` and writes one type's file from a `Module`. Its `Header` writes the file's imports from `References.Of`, the walk of the file's tree after the passes, so a file imports only the types and the runtime names it writes. Its `Features` gives the feature of the runtime each intrinsic and stack allocation needs as it writes them, from `References.Features`, and its `FeatureImport` forms the import of a feature. | `TypeScriptEmitter` |
 | Its file paths | `Target.Files(LoweredUnit, features)` gives each file of a unit by its path under the out folder, with its text. A file per unit that imports the types, as TypeScript's index and Dart's library, comes from here too. | `DartTarget` writes `<unit>.dart` and `<unit>/<type>.dart`, or `lib/<unit>.dart` and `lib/src/<unit>/<type>.dart` in a package. |

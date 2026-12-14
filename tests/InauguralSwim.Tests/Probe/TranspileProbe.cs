@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 25;
+	public const int Count = 26;
 
 	public static int Run(int index) => index switch
 	{
@@ -37,7 +37,8 @@ internal static class TranspileProbe
 		20 => Formats(),
 		21 => FrameworkBound(),
 		22 => Clamps(),
-		23 => Texts(),
+		23 => Inheritance(),
+		24 => Texts(),
 		_ => Ints(),
 	};
 
@@ -671,6 +672,41 @@ internal static class TranspileProbe
 		if (value < -1e9)
 			return 5;
 		return (int)(value * 1000.0) * 8 + 6;
+	}
+
+	/// <summary>
+	/// Shapes through their interface and their abstract base: overrides, base calls, a virtual property with a setter,
+	/// overloads of a virtual method, type tests, patterns, as and casts, and a constructor that calls its base's
+	/// without base().
+	/// </summary>
+	private static int Inheritance()
+	{
+		IShape[] shapes = [new Rect(2, 3), new Square(4), new Circle(2), new Dot()];
+		var sum = Shapes.Total(shapes);
+		foreach (var shape in shapes)
+		{
+			shape.Label = 5;
+			sum = Mix(sum, shape.Label);
+			sum = Mix(sum, Shapes.Corners(shape));
+			sum = Mix(sum, Shapes.Radius(shape));
+			sum = Mix(sum, Shapes.IsRound(shape) ? 1 : 0);
+			if (shape is Shape based)
+			{
+				based.Move(3);
+				based.Move(1, 2);
+				sum = Mix(sum, based.Weight + based.X * 100);
+				sum = Mix(sum, based.Fit(12) + based.Fit(3, 4) * 7);
+				sum = Mix(sum, Shapes.Weigh(shape));
+				sum = Mix(sum, Shapes.Side(based));
+			}
+		}
+
+		ICornered cornered = new Square(5);
+		sum = Mix(sum, cornered.Corners + cornered.Area());
+		var counter = new Counter();
+		Counter doubler = new Doubler(3);
+		sum = Mix(sum, counter.Next() + doubler.Next() * 10 + doubler.Next() * 100);
+		return Mix(sum, doubler.Count);
 	}
 }
 

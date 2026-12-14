@@ -4,7 +4,9 @@ namespace InauguralSwim;
 /// Names each overload of a method, for a target without overloads, and each <see cref="Call"/> and
 /// <see cref="MethodReference"/> of one. The name is the method's and the <see cref="MethodDecl.Signature"/>, so
 /// <c>Scale(int)</c> and <c>Scale(double)</c> are <c>scaleInt</c> and <c>scaleDouble</c>, and an overload without
-/// parameters keeps its name. A name that another member of the type has in the output, a method's or a field's, an
+/// parameters keeps its name. A method is overloaded when the types its class extends and implements, and the types
+/// that extend or implement them, declare methods of its name with other parameters, so an override has the name of the
+/// method it overrides. A name that another member of the type has in the output, a method's or a field's, an
 /// auto-property's included, is refused.
 /// </summary>
 internal sealed class NameMethods : Pass
@@ -16,10 +18,18 @@ internal sealed class NameMethods : Pass
 	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
 		var overloaded = new HashSet<(string Type, string Method)>();
-		foreach (var declaration in units.SelectMany(unit => unit.Classes))
+		var classes = units.SelectMany(unit => unit.Classes).ToList();
+		var family = Families(classes);
+		var families = classes.SelectMany(declaration => declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter)
+				.Select(method => (Family: family(declaration.Identifier), method.Identifier, Signature: string.Join(",", method.Signature ?? []))))
+			.GroupBy(method => (method.Family, method.Identifier))
+			.Where(group => group.Select(method => method.Signature).Distinct(StringComparer.Ordinal).Count() > 1)
+			.Select(group => group.Key)
+			.ToHashSet();
+		foreach (var declaration in classes)
 		{
 			var methods = declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter).ToList();
-			var several = methods.GroupBy(method => method.Identifier).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+			var several = methods.Select(method => method.Identifier).Where(name => families.Contains((family(declaration.Identifier), name))).ToHashSet(StringComparer.Ordinal);
 			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier)).Select(method => Key(method.Identifier))
 				.Concat(declaration.Fields.Select(field => field.Identifier)).ToHashSet(StringComparer.Ordinal);
 			var named = new HashSet<string>(StringComparer.Ordinal);
@@ -38,6 +48,30 @@ internal sealed class NameMethods : Pass
 	}
 
 	private static string Of(string method, IReadOnlyList<string>? signature) => method + string.Concat(signature ?? []);
+
+	/// <summary>The family of each class: the classes and interfaces joined by extending and implementing, by the name of one of them.</summary>
+	private static Func<string, string> Families(IReadOnlyList<ClassDecl> classes)
+	{
+		var parent = new Dictionary<string, string>(StringComparer.Ordinal);
+		string Find(string name)
+		{
+			while (parent.TryGetValue(name, out var up) && up != name)
+				name = up;
+			return name;
+		}
+
+		foreach (var declaration in classes)
+		{
+			foreach (var related in declaration.Interfaces.Append(declaration.Base).OfType<TypeReference>())
+			{
+				var (one, other) = (Find(declaration.Identifier), Find(related.Name));
+				if (one != other)
+					parent[one] = other;
+			}
+		}
+
+		return Find;
+	}
 
 	// The output writes a method in camel case, so two names that differ only in their first letter are one.
 	private static string Key(string name) => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];

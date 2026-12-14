@@ -158,7 +158,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
-		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type));
+		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface);
 		if (reference.Name == _declaring)
 			return reference;
 		RefuseUnit(type, at);
@@ -249,11 +249,11 @@ internal sealed partial class Lowerer(
 			return new IrType(primitive);
 		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String)
 			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
-		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class } element } && IsSource(element))
+		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } element } && IsSource(element))
 			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } function && IsSource(function))
 			return new IrType(Kind.Delegate, Reference: Owner(function, at), Nullable: nullable);
-		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } named && IsSource(named))
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 			return new IrType(Kind.Object, Reference: Owner(named, at), Nullable: nullable);
 		if (bindings.TypeOf(type) is { } bound)
 			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
@@ -269,8 +269,8 @@ internal sealed partial class Lowerer(
 		Primitive(type) != Kind.Object
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String
-				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class } element && IsSource(element))))
-		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct } named && IsSource(named))
+				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } element && IsSource(element))))
+		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| bindings.TypeOf(type) is not null;
 
 	/// <summary>
@@ -309,6 +309,7 @@ internal sealed partial class Lowerer(
 		var methods = new List<MethodDecl>();
 		var constructors = new List<ConstructorDecl>();
 		var parts = symbol.DeclaringSyntaxReferences.Select(reference => (TypeDeclarationSyntax)reference.GetSyntax()).ToList();
+		var isInterface = symbol.TypeKind == TypeKind.Interface;
 		foreach (var type in parts)
 		{
 			if (_unitOfPath.GetValueOrDefault(type.SyntaxTree.FilePath) != _unit.Name)
@@ -318,25 +319,53 @@ internal sealed partial class Lowerer(
 			}
 
 			var isRefStruct = type is StructDeclarationSyntax && type.Modifiers.Any(SyntaxKind.RefKeyword);
-			if (type is not ClassDeclarationSyntax && !isRefStruct)
+			if (type is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax) && !isRefStruct)
 			{
 				Report(type, "type", $"A {type.Keyword.Text} that is not a ref struct is allowed by the subset and not emitted yet.");
 				return null;
 			}
 
-			if (type.BaseList is not null)
-				Report(type.BaseList, "type", "Inheritance and interfaces have no lowering.");
 			if (type.TypeParameterList is not null)
 				Report(type.TypeParameterList, "type", "A generic type has no lowering.");
 			_model = compilation.GetSemanticModel(type.SyntaxTree);
 			foreach (var member in type.Members)
 			{
 				// A member for .NET only and a bound member are not lowered, and so may use anything. A nested type is lowered
-				// as a type of its own.
-				if (member is BaseTypeDeclarationSyntax || IsDotNetOnly(member)
-					|| (member is MethodDeclarationSyntax or PropertyDeclarationSyntax && bindings.Of(_model.GetDeclaredSymbol(member)!) is not null))
+				// as a type of its own. One for .NET only that a call through another type of its hierarchy reaches is refused.
+				if (member is BaseTypeDeclarationSyntax)
 					continue;
+				var isBound = member is MethodDeclarationSyntax or PropertyDeclarationSyntax && bindings.Of(_model.GetDeclaredSymbol(member)!) is not null;
+				if (IsDotNetOnly(member) || isBound)
+				{
+					if (!isBound && member is MethodDeclarationSyntax or PropertyDeclarationSyntax && _model.GetDeclaredSymbol(member) is { } skipped
+						&& (skipped.IsVirtual || skipped.IsAbstract || OverridesSource(skipped) || isInterface))
+						Report(member, "dotnet-only", $"{skipped.Name} is virtual, abstract, an override or an interface's, so every type of its hierarchy has it in the targets.");
+					continue;
+				}
+
 				RefuseDotNetOnly(member);
+				if (isInterface && !IsAbstractMember(member))
+				{
+					Report(member, "member", "An interface's member is a method or a property without a body. A default body, a static member and any other member have no lowering.");
+					continue;
+				}
+
+				if (member is MethodDeclarationSyntax { ExplicitInterfaceSpecifier: not null } or PropertyDeclarationSyntax { ExplicitInterfaceSpecifier: not null })
+				{
+					Report(member, "member", "An explicit interface implementation has no lowering, because a type has one member of a name in the targets. Implement the member as a public one.");
+					continue;
+				}
+
+				if (member is BaseFieldDeclarationSyntax fieldDeclaration)
+				{
+					foreach (var variable in fieldDeclaration.Declaration.Variables)
+						RefuseHiding(_model.GetDeclaredSymbol(variable)!, variable);
+				}
+				else if (_model.GetDeclaredSymbol(member) is { } declared)
+				{
+					RefuseHiding(declared, member);
+				}
+
 				switch (member)
 				{
 					case FieldDeclarationSyntax field:
@@ -360,7 +389,14 @@ internal sealed partial class Lowerer(
 		}
 
 		_model = outer;
-		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods);
+		var (extended, interfaces) = Hierarchy(symbol, parts);
+		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods)
+		{
+			Kind = KindOf(symbol),
+			Base = extended,
+			Interfaces = interfaces,
+			Place = PlaceOf(parts[0]),
+		};
 	}
 
 	/// <summary>The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it.</summary>
@@ -380,12 +416,19 @@ internal sealed partial class Lowerer(
 		_returnsSpan = false;
 		var parameters = Parameters(constructor, declaration);
 		var body = new List<Stmt>();
+		RefuseVirtualCalls(declaration);
 		if (declaration.Initializer is { } initializer)
 		{
-			if (initializer.IsKind(SyntaxKind.BaseConstructorInitializer))
-				Report(initializer, "type", "Inheritance has no lowering, so a constructor calls no base constructor.");
-			else if (_model.GetSymbolInfo(initializer).Symbol is IMethodSymbol called)
+			if (_model.GetSymbolInfo(initializer).Symbol is not IMethodSymbol called)
+				Report(initializer, "call", "This constructor call does not bind to a constructor.");
+			else if (initializer.IsKind(SyntaxKind.ThisConstructorInitializer))
 				body.Add(new ThisCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
+			else if (IsSource(called.ContainingType))
+				body.Add(new BaseCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
+		}
+		else if (ImplicitBaseCall(declaration) is { } implicitCall)
+		{
+			body.Add(implicitCall);
 		}
 
 		body.AddRange(Body(declaration.Body, declaration.ExpressionBody, isVoid: true));
@@ -472,8 +515,10 @@ internal sealed partial class Lowerer(
 			Report(declaration.TypeParameterList, "member", "A generic method has no lowering.");
 		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
 			Report(declaration, "member", "A partial method has no lowering.");
-		if (method.IsExtensionMethod || method.IsAsync || method.IsVirtual || method.IsOverride || method.IsAbstract)
-			Report(declaration, "member", "Extension, async, virtual, override and abstract methods have no lowering.");
+		if (method.IsExtensionMethod || method.IsAsync)
+			Report(declaration, "member", "Extension and async methods have no lowering.");
+		if (method.IsAbstract && method.IsOverride)
+			Report(declaration, "member", "An abstract override has no lowering. Leave the member to the base, or override it with a body.");
 		_returnsSpan = IsSpan(method.ReturnType);
 		if (_returnsSpan)
 			RootOf(method);
@@ -481,7 +526,11 @@ internal sealed partial class Lowerer(
 		var parameters = Parameters(method, declaration);
 		return new MethodDecl(
 			method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid),
-			Signature: Signature(method), Place: PlaceOf(declaration));
+			Signature: Signature(method), Place: PlaceOf(declaration))
+		{
+			IsAbstract = method.IsAbstract,
+			IsOverride = OverridesSource(method),
+		};
 	}
 
 	/// <summary>
@@ -491,9 +540,23 @@ internal sealed partial class Lowerer(
 	private void LowerProperty(PropertyDeclarationSyntax declaration, List<FieldDecl> fields, List<MethodDecl> methods)
 	{
 		var property = _model.GetDeclaredSymbol(declaration)!;
-		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword) || property.IsVirtual || property.IsOverride || property.IsAbstract)
+		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
 		{
-			Report(declaration, "member", "Partial, virtual, override and abstract properties have no lowering.");
+			Report(declaration, "member", "A partial property has no lowering.");
+			return;
+		}
+
+		if (property.OverriddenProperty is { } overridden && ((overridden.GetMethod is null) != (property.GetMethod is null) || (overridden.SetMethod is null) != (property.SetMethod is null)))
+			Report(declaration, "member", "An override of a property has the accessors of the property it overrides, because a TypeScript class that declares one accessor of a pair has no other.");
+		if (property.IsAbstract)
+		{
+			LowerAbstractProperty(property, declaration, methods);
+			return;
+		}
+
+		if (IsAuto(property) && (property.IsVirtual || property.IsOverride))
+		{
+			Report(declaration, "member", $"The auto-property {property.Name} is virtual or an override. An auto-property is a field, which a call through the base type does not reach in Java. Write a getter over a field.");
 			return;
 		}
 
@@ -524,13 +587,42 @@ internal sealed partial class Lowerer(
 		if (_returnsSpan && setter is not null)
 			Report(setter, "span", "A property of a span has no setter.");
 		var type = _returnsSpan ? IrType.Packed : Map(property.Type, declaration.Type);
-		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false), Place: PlaceOf(declaration)));
+		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false), Place: PlaceOf(declaration))
+		{
+			IsOverride = OverridesSource(property),
+		});
 		if (setter is null || _returnsSpan)
 			return;
 		_returnsSpan = false;
 		methods.Add(new MethodDecl(
 			property.Name, [new Parameter("value", type)], IrType.Void, property.IsStatic, IsPrivate(property), false, Body(setter.Body, setter.ExpressionBody, isVoid: true),
-			IsSetter: true, Place: PlaceOf(setter)));
+			IsSetter: true, Place: PlaceOf(setter))
+		{
+			IsOverride = OverridesSource(property),
+		});
+	}
+
+	/// <summary>An abstract property or an interface's: a getter without a body, and a setter when it has <c>set</c> or <c>init</c>.</summary>
+	private void LowerAbstractProperty(IPropertySymbol property, PropertyDeclarationSyntax declaration, List<MethodDecl> methods)
+	{
+		if (property.IsOverride)
+			Report(declaration, "member", "An abstract override has no lowering. Leave the member to the base, or override it with a body.");
+		if (property.GetMethod is null)
+		{
+			Report(declaration, "member", "An abstract property has a getter.");
+			return;
+		}
+
+		if (IsSpan(property.Type))
+		{
+			Report(declaration, "span", "An abstract property gives no span, because the caller of a span takes its array from the member that returns it.");
+			return;
+		}
+
+		var type = Map(property.Type, declaration.Type);
+		methods.Add(new MethodDecl(property.Name, [], type, false, false, true, [], Place: PlaceOf(declaration)) { IsAbstract = true });
+		if (property.SetMethod is not null)
+			methods.Add(new MethodDecl(property.Name, [new Parameter("value", type)], IrType.Void, false, false, false, [], IsSetter: true, Place: PlaceOf(declaration)) { IsAbstract = true });
 	}
 
 	/// <summary>
@@ -539,6 +631,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private static bool IsAuto(IPropertySymbol property) =>
 		!IsNative(property.ContainingType)
+		&& !property.IsAbstract
 		&& property.DeclaringSyntaxReferences is [var reference, ..]
 		&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
 		&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null);
@@ -598,7 +691,7 @@ internal sealed partial class Lowerer(
 		var kind = Primitive(type);
 		if (kind is Kind.Int or Kind.Double or Kind.Char or Kind.Bool)
 			return IrType.ArrayOf(kind);
-		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named))
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } named && IsSource(named))
 			return new IrType(Kind.Array, Kind.Object, Owner(named, at));
 		Report(at, "out", $"An out value of {type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString()} has no lowering. It is an int, a double, a char, a bool or a class of the sources.");
 		return IrType.ArrayOf(Kind.Int);
@@ -926,6 +1019,19 @@ internal sealed partial class Lowerer(
 			into.Add(new Declare(Rename(local.Name), box, new NewArray(new Literal(1, IrType.Int), box)));
 			_hoisted.Add(local);
 		}
+
+		// A local of x is T t, which is null until the test assigns it.
+		var patterns = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
+			.OfType<DeclarationPatternSyntax>()
+			.Where(pattern => pattern.Parent is IsPatternExpressionSyntax or UnaryPatternSyntax { Parent: IsPatternExpressionSyntax });
+		foreach (var pattern in patterns)
+		{
+			if (pattern.Designation is not SingleVariableDesignationSyntax single || _model.GetDeclaredSymbol(single) is not ILocalSymbol local || !IsRead(local))
+				continue;
+			var type = LocalType(local, single);
+			into.Add(new Declare(Rename(local.Name), type, new NullLiteral(type)));
+			_hoisted.Add(local);
+		}
 	}
 
 	/// <summary>The string a span is made from, as <c>text</c> or <c>text.AsSpan()</c>.</summary>
@@ -1042,9 +1148,11 @@ internal sealed partial class Lowerer(
 	private IrType LocalType(ILocalSymbol local, SyntaxNode at)
 	{
 		var type = Map(local.Type, at);
+		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
+		if (declaration is SingleVariableDesignationSyntax { Parent: DeclarationPatternSyntax })
+			return type with { Nullable = true };
 		if (!type.Nullable)
 			return type;
-		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
 		var isVar = declaration switch
 		{
 			VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Type.IsVar: true } } => true,

@@ -50,6 +50,7 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
 | `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its profile, its emitter, its file paths, its runtime and its options. |
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
+| `src/InauguralSwim/Lowerer.Inheritance.cs` | The front end's part for interfaces and inheritance: what a type extends and implements, the members a derived type may declare, the call of a base constructor, and `is`, `as` and casts. |
 | `src/InauguralSwim/Lowerer.Strings.cs` | The front end's part for strings: `+` and interpolation, `?.`, `??`, `new string` and the refusal of a double's text. |
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
@@ -101,4 +102,6 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
   `dotnet format InauguralSwim.slnx --verify-no-changes` enforces them.
 - `_camelCase` private instance fields, PascalCase static and constant fields.
 - VerificationGlue.Tests for tests and VerificationGlue for assertions. A test is a `[VerifyTest]` method, and its rows
-  are `[Row]` or `[RowSource]`.
+  are `[Row]` or `[RowSource]`. A test of more than 10 rows takes them from a `[RowSource]` member below it. Its rows
+  give only what each case tests, with a helper for the text they share, and a source or a JSON file over more than one
+  line is a raw string literal over as many lines.

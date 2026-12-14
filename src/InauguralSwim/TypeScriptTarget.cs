@@ -47,7 +47,7 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 
 	public override string Name => "ts";
 
-	internal override Profile Profile { get; } = new() { Overloads = false, Properties = true, ConstructorCalls = true, Coalescing = true };
+	internal override Profile Profile { get; } = new() { Overloads = false, Properties = true, ConstructorCalls = true, InterfaceTypes = false, BaseImportCycles = false, Coalescing = true };
 
 	private string Source => package is null ? "" : "src/";
 

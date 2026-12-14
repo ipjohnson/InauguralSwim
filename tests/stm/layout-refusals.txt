@@ -15,12 +15,12 @@ initializer 10
 lambda 35
 linq 74
 load 2
-member 127
+member 124
 out 61
 span 87
 span-return 42
 statement 584
 struct-copy 350
 switch 2
-type 3552
-total 5844
+type 3544
+total 5833

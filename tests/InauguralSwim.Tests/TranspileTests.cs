@@ -8,12 +8,23 @@ namespace InauguralSwim.Tests;
 /// Holds the transpiler of docs/subset.md: the subset's sources lower without a problem, a construct outside the subset
 /// is refused with its line and rule, and the TypeScript, Dart and Java it writes give .NET's results. The sources are
 /// the three units of the tests' swim.json, one over the other: helpers, samples and probe. Its Java package is
-/// example.swim.
+/// example.swim, and it names a package in each target: swim-example, swim_example and the Maven artifact
+/// example.swim:swim-example.
 /// </summary>
 public sealed class TranspileTests
 {
 	private const string TypeScriptMain = """
-		import { TranspileProbe } from './probe.ts';
+		import { TranspileProbe } from './src/probe.ts';
+
+		for (let i = 0; i < TranspileProbe.Count; i++) {
+			console.log(`${i} ${TranspileProbe.run(i)}`);
+		}
+
+		""";
+
+	// A module that imports the built package by its name, which its package.json exports.
+	private const string TypeScriptPackageMain = """
+		import { TranspileProbe } from 'swim-example/probe';
 
 		for (let i = 0; i < TranspileProbe.Count; i++) {
 			console.log(`${i} ${TranspileProbe.run(i)}`);
@@ -22,7 +33,7 @@ public sealed class TranspileTests
 		""";
 
 	private const string DartMain = """
-		import 'probe.dart';
+		import 'package:swim_example/probe.dart';
 
 		void main() {
 		  for (var i = 0; i < TranspileProbe.Count; i++) {
@@ -107,21 +118,31 @@ public sealed class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		foreach (var unit in new[] { "helpers", "samples", "probe" })
 		{
-			result.Files["ts"].Keys.Should().Contain($"{unit}.ts");
-			result.Files["dart"].Keys.Should().Contain($"{unit}.dart");
+			result.Files["ts"].Keys.Should().Contain($"src/{unit}.ts");
+			result.Files["ts"]["package.json"].Should().Contain($"\"./{unit}\": {{\n      \"types\": \"./dist/{unit}.d.ts\",\n      \"default\": \"./dist/{unit}.js\"\n    }}");
+			result.Files["dart"].Keys.Should().Contain($"lib/{unit}.dart");
 		}
 
-		result.Files["java"].Keys.Should().Contain("example/swim/helpers/JavaRandom.java");
-		result.Files["java"].Keys.Should().Contain("example/swim/helpers/StableSort.java");
-		result.Files["java"].Keys.Should().Contain("example/swim/samples/SortScratch.java");
-		result.Files["java"].Keys.Should().Contain("example/swim/samples/SpanText.java");
-		result.Files["java"].Keys.Should().Contain("example/swim/probe/TranspileProbe.java");
-		result.Files["java"]["example/swim/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
-		result.Files["java"]["example/swim/runtime/SwimRuntime.java"].Should().Contain("package example.swim.runtime;");
-		result.Files["ts"].Keys.Should().Contain("samples/SortScratch.ts");
-		result.Files["ts"].Keys.Should().Contain("swim_runtime.ts");
-		result.Files["dart"].Keys.Should().Contain("samples/sort_scratch.dart");
-		result.Files["dart"].Keys.Should().Contain("swim_runtime.dart");
+		var java = "src/main/java/example/swim";
+		result.Files["java"].Keys.Should().Contain($"{java}/helpers/JavaRandom.java");
+		result.Files["java"].Keys.Should().Contain($"{java}/helpers/StableSort.java");
+		result.Files["java"].Keys.Should().Contain($"{java}/samples/SortScratch.java");
+		result.Files["java"].Keys.Should().Contain($"{java}/samples/SpanText.java");
+		result.Files["java"].Keys.Should().Contain($"{java}/probe/TranspileProbe.java");
+		result.Files["java"][$"{java}/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
+		result.Files["java"][$"{java}/runtime/SwimRuntime.java"].Should().Contain("package example.swim.runtime;");
+		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
+		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
+		result.Files["ts"].Keys.Should().Contain("src/swim_runtime.ts");
+		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",");
+		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
+		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/swim_runtime.dart';");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
+		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
+		result.Files["dart"].Keys.Should().Contain("lib/src/swim_runtime.dart");
+		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
+		result.Files["dart"].Keys.Should().Contain("analysis_options.yaml");
 	}
 
 	[VerifyTest]
@@ -327,13 +348,13 @@ public sealed class TranspileTests
 		naming.Selects(Target.ByName["dart"].Profile).Should().BeTrue();
 		naming.Selects(Target.ByName["java"].Profile).Should().BeFalse();
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts"]["samples/IntList.ts"].Should().Contain("\tofIntArrayInt(items: Int32Array, count: number): IntList {");
-		result.Files["ts"]["probe/TranspileProbe.ts"].Should().Contain("new IntList().ofInt(0)");
-		result.Files["dart"]["samples/int_list.dart"].Should().Contain("\tIntList.ofIntArrayInt(Int32List items, int count) {");
-		result.Files["dart"]["probe/transpile_probe.dart"].Should().Contain("IntList.ofInt(0)");
-		result.Files["java"]["example/swim/samples/IntList.java"].Should().Contain("\tpublic IntList(int[] items, int count) {");
-		result.Files["java"]["example/swim/samples/IntList.java"].Should().NotContain("ofInt");
-		result.Files["java"]["example/swim/probe/TranspileProbe.java"].Should().Contain("new IntList(0)");
+		result.Files["ts"]["src/samples/IntList.ts"].Should().Contain("\tofIntArrayInt(items: Int32Array, count: number): IntList {");
+		result.Files["ts"]["src/probe/TranspileProbe.ts"].Should().Contain("new IntList().ofInt(0)");
+		result.Files["dart"]["lib/src/samples/int_list.dart"].Should().Contain("\tIntList.ofIntArrayInt(Int32List items, int count) {");
+		result.Files["dart"]["lib/src/probe/transpile_probe.dart"].Should().Contain("IntList.ofInt(0)");
+		result.Files["java"]["src/main/java/example/swim/samples/IntList.java"].Should().Contain("\tpublic IntList(int[] items, int count) {");
+		result.Files["java"]["src/main/java/example/swim/samples/IntList.java"].Should().NotContain("ofInt");
+		result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"].Should().Contain("new IntList(0)");
 	}
 
 	[VerifyTest]
@@ -490,9 +511,10 @@ public sealed class TranspileTests
 	public void DartGivesDotNetsResults()
 	{
 		NeedTool(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
-		var folder = Emit("dart", "main.dart", DartMain);
+		var folder = Emit("dart", Path.Combine("bin", "main.dart"), DartMain);
 
-		var lines = Run(folder, "dart", "run", "main.dart");
+		Run(folder, "dart", "pub", "get");
+		var lines = Run(folder, "dart", "run", Path.Combine("bin", "main.dart"));
 
 		lines.Should().Equal(Expected());
 	}
@@ -503,13 +525,53 @@ public sealed class TranspileTests
 		var javac = JavaTool("javac");
 		var java = JavaTool("java");
 		NeedTool(Runs(javac, "-version") && Runs(java, "-version"), "This needs a JDK on the path or in JAVA_HOME.");
-		var folder = Emit("java", Path.Combine("example", "swim", "Main.java"), JavaMain);
-		var sources = Directory.GetFiles(Path.Combine(folder, "example"), "*.java", SearchOption.AllDirectories);
+		var folder = Emit("java", Path.Combine("src", "main", "java", "example", "swim", "Main.java"), JavaMain);
+		var sources = Directory.GetFiles(Path.Combine(folder, "src", "main", "java"), "*.java", SearchOption.AllDirectories);
 
 		Run(folder, javac, ["-Xlint:all", "-Werror", "-d", "classes", .. sources]);
 		var lines = Run(folder, java, "-cp", "classes", "example.swim.Main");
 
 		lines.Should().Equal([.. Expected(), "java.util.Random true"]);
+	}
+
+	/// <summary>
+	/// The package builds with its own tools, under the strict settings of its tsconfig.json, and a module imports the
+	/// built JavaScript by the package's name and gives .NET's results.
+	/// </summary>
+	[VerifyTest]
+	public void TheTypeScriptPackageBuildsWithNpmAndTsc()
+	{
+		NeedTool(Runs("npm", "--version") && Runs("node", "--version"), "This needs node and npm on the path.");
+		var folder = Package("ts");
+
+		Run(folder, "npm", "install", "--no-audit", "--no-fund");
+		Run(folder, "npx", "tsc");
+		var lines = Run(folder, "node", "--input-type=module", "-e", TypeScriptPackageMain);
+
+		lines.Should().Equal(Expected());
+	}
+
+	/// <summary>The package resolves with pub and passes the analyzer under the strict modes of its analysis_options.yaml.</summary>
+	[VerifyTest]
+	public void TheDartPackagePassesPubGetAndAnalyze()
+	{
+		NeedTool(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
+		var folder = Package("dart");
+
+		Run(folder, "dart", "pub", "get");
+		Run(folder, "dart", "analyze", "--fatal-infos");
+	}
+
+	/// <summary>The package builds its jar with Maven, whose compiler fails on any warning of -Xlint:all.</summary>
+	[VerifyTest]
+	public void TheJavaPackageBuildsWithMaven()
+	{
+		NeedTool(Runs("mvn", "--version"), "This needs Maven on the path and a JDK on the path or in JAVA_HOME.");
+		var folder = Package("java");
+
+		Run(folder, "mvn", "-q", "package");
+
+		File.Exists(Path.Combine(folder, "target", "swim-example-1.0.0.jar")).Should().BeTrue();
 	}
 
 	private static string[] Imports(string file) => [.. file.Split('\n').Where(line => line.StartsWith("import ", StringComparison.Ordinal))];
@@ -548,14 +610,33 @@ public sealed class TranspileTests
 	/// </summary>
 	private static string Emit(string target, string mainPath, string main)
 	{
+		var folder = SwimJson().Targets.Single(configured => configured.Target.Name == target).Out;
+		Write(target, folder);
+		var path = Path.Combine(folder, mainPath);
+		Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+		File.WriteAllText(path, main);
+		return folder;
+	}
+
+	/// <summary>
+	/// Writes one target's package to <c>packages/&lt;target&gt;</c> beside its out folder of the tests' swim.json, as
+	/// swim build writes it with nothing added, and gives the folder.
+	/// </summary>
+	private static string Package(string target)
+	{
+		var folder = Path.Combine(Path.GetDirectoryName(SwimJson().Targets.Single(configured => configured.Target.Name == target).Out)!, "packages", target);
+		Write(target, folder);
+		return folder;
+	}
+
+	/// <summary>Writes one target's files of the tests' units to the folder, which it empties first.</summary>
+	private static void Write(string target, string folder)
+	{
 		var result = Subset();
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		var folder = SwimJson().Targets.Single(configured => configured.Target.Name == target).Out;
 		if (Directory.Exists(folder))
 			Directory.Delete(folder, recursive: true);
 		Transpiler.Write(result.Files[target], folder);
-		File.WriteAllText(Path.Combine(folder, mainPath), main);
-		return folder;
 	}
 
 	/// <summary>

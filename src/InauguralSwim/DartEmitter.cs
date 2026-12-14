@@ -3,9 +3,10 @@ namespace InauguralSwim;
 /// <summary>
 /// Writes Dart for the VM and for ahead-of-time compilation, where an int has 64 bits: arithmetic inside
 /// <c>unchecked</c> wraps with <c>toSigned(32)</c>, division is <c>~/</c>, and the remainder is <c>remainder</c>,
-/// because Dart's <c>%</c> never gives a negative number.
+/// because Dart's <c>%</c> never gives a negative number. <paramref name="parts"/> holds the parts' folders and
+/// the runtime, relative to the libraries: empty, or <c>src/</c> in a package.
 /// </summary>
-internal sealed class DartEmitter : Emitter
+internal sealed class DartEmitter(string parts = "") : Emitter
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
@@ -14,22 +15,22 @@ internal sealed class DartEmitter : Emitter
 	private const string TypedDataLibrary = "dart:typed_data";
 
 	/// <summary>
-	/// A unit's library, <c>dart/&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
-	/// <c>dart/&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
+	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
+	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
 	/// imports what its parts use: dart:math, dart:typed_data, the runtime, and each unit whose types they name.
 	/// </summary>
-	public static string Library(LoweredUnit unit)
+	public static string Library(LoweredUnit unit, string parts)
 	{
 		var references = References.Of(unit.Files());
 		var libraries = references.Intrinsics.Select(LibraryOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
 		if (references.Allocations.Count > 0)
-			libraries.UnionWith([TypedDataLibrary, DartTarget.RuntimePath]);
+			libraries.UnionWith([TypedDataLibrary, DartTarget.RuntimeName]);
 		if (references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double))
 			libraries.Add(TypedDataLibrary);
 		string[] platform = [.. new[] { MathLibrary, TypedDataLibrary }.Where(libraries.Contains)];
 		string[] own =
 		[
-			.. libraries.Contains(DartTarget.RuntimePath) ? [DartTarget.RuntimePath] : Array.Empty<string>(),
+			.. libraries.Contains(DartTarget.RuntimeName) ? [parts + DartTarget.RuntimeName] : Array.Empty<string>(),
 			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
 		];
 		return string.Join('\n', [
@@ -38,7 +39,7 @@ internal sealed class DartEmitter : Emitter
 			.. platform.Length > 0 ? [""] : Array.Empty<string>(),
 			.. own.Select(library => $"import '{library}';"),
 			.. own.Length > 0 ? [""] : Array.Empty<string>(),
-			.. unit.Files().Select(file => $"part '{unit.Unit}/{FileName(file.Identifier)}';"),
+			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 			""]);
 	}
 
@@ -46,7 +47,7 @@ internal sealed class DartEmitter : Emitter
 	private static string? LibraryOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Sqrt or IntrinsicKind.Min or IntrinsicKind.Max => MathLibrary,
-		IntrinsicKind.Chars or IntrinsicKind.EmptyArray => DartTarget.RuntimePath,
+		IntrinsicKind.Chars or IntrinsicKind.EmptyArray => DartTarget.RuntimeName,
 		_ => null,
 	};
 
@@ -70,7 +71,7 @@ internal sealed class DartEmitter : Emitter
 	{
 		Line(Written);
 		Line("// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion");
-		Line($"part of '../{module.Unit}.dart';");
+		Line($"part of '{(parts.Length == 0 ? "" : "../")}../{module.Unit}.dart';");
 	}
 
 	protected override string TypeName(IrType type)

@@ -279,7 +279,8 @@ public sealed class TranspileTests
 
 	[VerifyTest]
 	[Row("public static long Twice(long value) => value * 2;", "type", 3)]
-	[Row("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "call", 3)]
+	[Row("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3)]
+	[Row("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3)]
 	[Row("public static double Sine(double value) => Math.Sin(value);", "call", 3)]
 	[Row("public static void Split(int value, out int high) { high = value >> 16; }", "member", 3)]
 	[Row("private static int _calls;", "static-state", 3)]
@@ -335,6 +336,61 @@ public sealed class TranspileTests
 		result.Files.Should().BeEmpty();
 		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
 			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	[VerifyTest]
+	[Row("public static int Top()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Max();\n\t}", 6)]
+	[Row("public static int Top(int[] cents)\n\t{\n\t\tvar top = cents.Max();\n\t\treturn top;\n\t}", 5)]
+	[Row("public static int Top(int[] cents)\n\t{\n\t\tvar all = from cent in cents where cent > 0 select cent;\n\t\treturn 0;\n\t}", 5)]
+	public void LinqIsRefusedOnceAtItsLineWithTheRuleLinq(string member, int line)
+	{
+		var source = "internal static class Sample\n{\n\t" + member + "\n}\n";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == "csharp").Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Problems.Where(problem => problem.Line == line).Select(problem => problem.Rule).Should().Equal(["linq"]);
+		result.Problems.Single(problem => problem.Line == line).Text.Should().Contain("Write a loop.");
+	}
+
+	[VerifyTest]
+	[Row("public static int Size(List<int> cents)\n\t{\n\t\treturn cents.Count;\n\t}", 5)]
+	[Row("public static int Size(List<int> cents) => cents.Count;", 3)]
+	[Row("public static int Size(List<int> cents) => cents[0] + cents.IndexOf(250);", 3)]
+	[Row("public static int Size()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Count;\n\t}", 5)]
+	[Row("public static int Size()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Count;\n\t}", 6)]
+	public void WhatIsDoneWithAValueOfARefusedTypeIsRefusedOnceAsTheType(string member, int line)
+	{
+		var source = "internal static class Sample\n{\n\t" + member + "\n}\n";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Line == line).Should().Equal(
+			[new Problem("Sample.cs", line, "type", "The type System.Collections.Generic.List<int> has no lowering.")]);
+		result.Problems.Where(problem => problem.Rule != "type").Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	/// <summary>A JSON file takes no comment, and an XML file's first line is its declaration.</summary>
+	[VerifyTest]
+	public void TheFirstLineOfEveryWrittenFileNamesInauguralSwim()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		foreach (var (target, files) in result.Files)
+		{
+			foreach (var (path, text) in files)
+			{
+				text.Should().NotContain("SplashTheMusical", $"{target} {path}");
+				if (path.EndsWith(".json", StringComparison.Ordinal))
+					continue;
+				var lines = text.Split('\n');
+				var first = lines[0].StartsWith("<?xml", StringComparison.Ordinal) ? lines[1] : lines[0];
+				first.Should().Contain("InauguralSwim", $"{target} {path}");
+			}
+		}
 	}
 
 	[VerifyTest]

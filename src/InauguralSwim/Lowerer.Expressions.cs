@@ -322,6 +322,11 @@ internal sealed partial class Lowerer
 			case StackAllocArrayCreationExpressionSyntax:
 				Report(syntax, "span", "stackalloc is the initializer of a span local.");
 				return Zero;
+			case QueryExpressionSyntax:
+				Report(syntax, "linq", "A query expression is LINQ, which is not in the subset. Write a loop.");
+				return Zero;
+			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
+				return Zero;
 		}
 
 		Report(syntax, "expression", $"{syntax.Kind()} has no lowering.");
@@ -364,9 +369,9 @@ internal sealed partial class Lowerer
 					method.IsStatic ? null : Receiver(syntax), Owner(method.ContainingType, syntax), method.Name, Map(_model.GetTypeInfo(syntax).ConvertedType, syntax));
 		}
 
-		if (symbol is IPropertySymbol)
+		if (symbol is IPropertySymbol && IsSource(symbol))
 			Report(syntax, "span-return", "A call that returns a span is the whole right side of a declaration, an assignment or a return.");
-		else
+		else if (syntax is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, syntax))
 			Report(syntax, "member", $"{symbol?.ToDisplayString() ?? syntax.ToString()} has no lowering.");
 		return Zero;
 	}
@@ -393,7 +398,8 @@ internal sealed partial class Lowerer
 		}
 		if (receiver?.SpecialType == SpecialType.System_String)
 			return new CharAt(LowerValue(element.Expression), LowerValue(index));
-		Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
+		if (!RefuseTypeOf(element.Expression, element))
+			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
 	}
 
@@ -422,7 +428,10 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		Report(invocation, "call", $"{method.ContainingType.ToDisplayString()}.{method.Name} has no lowering.");
+		if (method.ContainingNamespace?.ToDisplayString() == "System.Linq")
+			Report(invocation, "linq", $"{method.ContainingType.Name}.{method.Name} is LINQ, which is not in the subset. Write a loop.");
+		else if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, invocation))
+			Report(invocation, "call", $"{method.ContainingType.ToDisplayString()}.{method.Name} has no lowering.");
 		return Zero;
 	}
 

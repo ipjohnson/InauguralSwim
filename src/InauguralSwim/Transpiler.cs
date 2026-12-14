@@ -24,7 +24,17 @@ public sealed record TranspileResult(IReadOnlyList<Problem> Problems, IReadOnlyD
 /// </summary>
 public static class Transpiler
 {
-	private const string Usings = "global using System;\nglobal using System.Collections.Generic;\n";
+	// The implicit usings of an SDK project, so a source that compiles in its project compiles here.
+	private const string Usings = """
+		global using System;
+		global using System.Collections.Generic;
+		global using System.IO;
+		global using System.Linq;
+		global using System.Net.Http;
+		global using System.Threading;
+		global using System.Threading.Tasks;
+
+		""";
 
 	/// <summary>
 	/// Checks and lowers the units, takes them through the passes of each target, and when nothing is refused writes the

@@ -4,8 +4,8 @@ namespace InauguralSwim;
 /// Moves the body of each constructor that another calls with <c>: this(...)</c> into a private method, for a target
 /// whose constructors call no other, as Dart's generative constructors cannot. The method is <c>init</c> and the
 /// constructor's name, such as <c>initOfInt</c>. The constructor calls the method, and so does each
-/// <see cref="ThisCall"/> of it. The object is made once and its field initializers run once, as in C#. A method's name
-/// that is the method's is refused.
+/// <see cref="ThisCall"/> of it. The object is made once and its field initializers run once, as in C#. A method or a
+/// field whose name in the output is the method's is refused.
 /// </summary>
 internal sealed class SplitConstructorCalls : Pass
 {
@@ -37,8 +37,9 @@ internal sealed class SplitConstructorCalls : Pass
 			}
 
 			var name = Init(constructor.Signature);
-			if (declaration.Methods.Any(method => string.Equals(method.Identifier, name, StringComparison.OrdinalIgnoreCase)))
-				problems.Add(Refuse(constructor.Place, "overload", $"The constructor's body is the method {name} in Dart, which {declaration.Identifier} has already."));
+			if (declaration.Methods.Any(method => string.Equals(method.Identifier, name, StringComparison.OrdinalIgnoreCase))
+				|| declaration.Fields.Any(field => field.Identifier == Emitter.Camel(name)))
+				problems.Add(Refuse(constructor.Place, "overload", $"The constructor's body is the method {name} in Dart, whose name {declaration.Identifier} has already."));
 			methods.Add(new MethodDecl(name, constructor.Parameters, IrType.Void, false, true, false, body));
 			Expr init = new Call(self, owner, name, [.. constructor.Parameters.Select(parameter => new Name(parameter.Identifier, parameter.Type))], false, IrType.Void);
 			constructors.Add(constructor with { Body = [new Evaluate(init)] });

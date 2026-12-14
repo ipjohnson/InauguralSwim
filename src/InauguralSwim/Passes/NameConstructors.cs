@@ -3,7 +3,8 @@ namespace InauguralSwim;
 /// <summary>
 /// Names each constructor of a type with several, for a target without overloads, and each <see cref="New"/> and
 /// <see cref="ThisCall"/> that calls one. The name is <c>of</c> and the <see cref="ConstructorDecl.Signature"/>, such as
-/// <c>ofIntArrayInt</c>. A constructor whose name is a method's, as <c>ofInt</c> is <c>OfInt</c>'s, is refused.
+/// <c>ofIntArrayInt</c>. A constructor whose name is a method's, as <c>ofInt</c> is <c>OfInt</c>'s, or a field's, an
+/// auto-property's included, is refused.
 /// </summary>
 internal sealed class NameConstructors : Pass
 {
@@ -21,6 +22,8 @@ internal sealed class NameConstructors : Pass
 				var name = Of(constructor.Signature);
 				if (declaration.Methods.Any(method => method.Identifier.Length > 0 && char.ToLowerInvariant(method.Identifier[0]) + method.Identifier[1..] == name))
 					problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} has the name of a method of {declaration.Identifier}."));
+				else if (declaration.Fields.Any(field => field.Identifier == name))
+					problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} has the name of a field of {declaration.Identifier}."));
 			}
 		}
 

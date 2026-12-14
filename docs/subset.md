@@ -224,7 +224,8 @@ A parser makes it once for its source.
 - **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
   name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters
   keeps the method's name, and an out parameter's word is `Out` and its type's, such as `OutInt`. When `ts` or `dart` is
-  a target, the name of an overload is not another method's, and the rule `overload` refuses it. Java keeps C#'s
+  a target, the name of an overload is not another member's in the output, a method's or a field's, an auto-property's
+  included, and the rule `overload` refuses it. Java keeps C#'s
   overloads, so when `java` is a target two overloads whose parameters are the same types in the output are refused,
   as `(int)` and `(Side)` are, and as `(int[])` and `(out int)` are. Java picks among the overloads as C# does for the
   types of the subset, because the output writes C#'s conversion of an int to a double. A name costs nothing.
@@ -233,13 +234,13 @@ A parser makes it once for its source.
   makes the object with its field initializers, then calls the constructor's method, which returns `this`, so a field
   that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so when `java` is a target two
   constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. When
-  `ts` or `dart` is a target, a constructor's name is not a method's.
+  `ts` or `dart` is a target, a constructor's name is not a method's or a field's, an auto-property's included.
 - **A constructor may call another with `: this(...)`**, whose arguments the output evaluates first, as C# does.
   Java writes `this(...)`, and TypeScript calls the other constructor's method. A Dart constructor cannot run another's
   body, so the body of a constructor that another calls is a method, `init` and the constructor's name, such as
   `initOfStringInt`, which both constructors call. That costs Dart one call per object. The object is made once and
   its field initializers run once in every target, as in C#. When `dart` is a target, that method's name is not
-  another method's. A static constructor and `: base(...)` are refused.
+  another member's in the output, a method's or a field's. A static constructor and `: base(...)` are refused.
 - **An auto-property is a field** in every target, named in camel case as a getter is, so `Balance` is `balance`. A
   property with `get` only is `readonly` where a readonly field is. One with `set` or `init` is a field that any code
   may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
@@ -254,8 +255,11 @@ A parser makes it once for its source.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. So the object is the value of a local's
   declaration, of an assignment statement or of a return, and an assignment and a return take a local of their own,
-  `t1_new`. A nested object initializer, a collection initializer, and an object with an initializer anywhere else are
-  refused with the rule `initializer`. It costs nothing.
+  `t1_new`. C# evaluates an assignment's target before the object, and the output makes the object first, so the
+  target is a place no code can move: a local, a parameter, or a field or a property of `this` or of a type. Another
+  target, as `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. A nested object initializer, a
+  collection initializer, and an object with an initializer anywhere else are refused with that rule too. It costs
+  nothing.
 - **`new(...)` takes its type from C#**, and is written as `new Foo(...)` is. An object of a class of the sources is
   made in any expression, an argument, a member's target and an instance field's initializer included. A static
   field's value still names no other type of its unit, as the rule `load` holds.

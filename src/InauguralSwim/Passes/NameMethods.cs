@@ -4,7 +4,8 @@ namespace InauguralSwim;
 /// Names each overload of a method, for a target without overloads, and each <see cref="Call"/> and
 /// <see cref="MethodReference"/> of one. The name is the method's and the <see cref="MethodDecl.Signature"/>, so
 /// <c>Scale(int)</c> and <c>Scale(double)</c> are <c>scaleInt</c> and <c>scaleDouble</c>, and an overload without
-/// parameters keeps its name. A name that another method of the type has is refused.
+/// parameters keeps its name. A name that another member of the type has in the output, a method's or a field's, an
+/// auto-property's included, is refused.
 /// </summary>
 internal sealed class NameMethods : Pass
 {
@@ -19,13 +20,14 @@ internal sealed class NameMethods : Pass
 		{
 			var methods = declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter).ToList();
 			var several = methods.GroupBy(method => method.Identifier).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
-			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier)).Select(method => Key(method.Identifier)).ToHashSet(StringComparer.Ordinal);
+			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier)).Select(method => Key(method.Identifier))
+				.Concat(declaration.Fields.Select(field => field.Identifier)).ToHashSet(StringComparer.Ordinal);
 			var named = new HashSet<string>(StringComparer.Ordinal);
 			foreach (var method in methods.Where(method => several.Contains(method.Identifier)))
 			{
 				var name = Of(method.Identifier, method.Signature);
 				if ((kept.Contains(Key(name)) || !named.Add(Key(name))) && method.Place is { } place)
-					problems.Add(Refuse(place, "overload", $"The overload {name} of {declaration.Identifier} has the name of another method."));
+					problems.Add(Refuse(place, "overload", $"The overload {name} of {declaration.Identifier} has the name of another member in the output."));
 			}
 
 			overloaded.UnionWith(several.Select(method => (declaration.Identifier, method)));

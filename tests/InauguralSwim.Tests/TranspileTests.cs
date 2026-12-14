@@ -332,6 +332,8 @@ public sealed class TranspileTests
 	[Row("internal sealed class Sample\n{\n\tstatic Sample()\n\t{\n\t}\n}\n", "member", 3)]
 	[Row("internal sealed class Box\n{\n\tpublic int Value { get; set; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Box box) => box.Value;\n\n\tpublic static int Use() => Read(new Box { Value = 1 });\n}\n", "initializer", 10)]
 	[Row("internal sealed class Box\n{\n\tpublic Box? Inner { get; set; }\n\n\tpublic int Value { get; set; }\n\n\tpublic static Box Make() => new Box { Inner = { Value = 2 } };\n}\n", "initializer", 7)]
+	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Box?[] _boxes = new Box?[2];\n\tprivate int _n;\n\n\tprivate int Next() => _n++;\n\n\tpublic void Fill() => _boxes[Next()] = new Box { A = Next() };\n}\n", "initializer", 13)]
+	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic Box? Inner { get; set; }\n}\n\ninternal static class Sample\n{\n\tpublic static void Fill(Box box)\n\t{\n\t\tbox.Inner = new Box { A = 1 };\n\t}\n}\n", "initializer", 12)]
 	[Row("internal delegate bool Test(int value);\n\ninternal static class Sample\n{\n\tpublic static bool Parse(int value, out int digit)\n\t{\n\t\tdigit = value;\n\t\treturn true;\n\t}\n\n\tpublic static Test Make() => value => Parse(value, out var digit);\n}\n", "out", 11)]
 	[Row("internal sealed class Sample\n{\n\tpublic Sample()\n\t{\n\t}\n\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic int OfInt() => 1;\n}\n", "overload", 7)]
 	[Row("internal enum Wide : long\n{\n\tOne,\n}\n", "type", 1)]
@@ -553,7 +555,13 @@ public sealed class TranspileTests
 		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int and an out parameter is an array, and a target with overloads cannot tell them apart.")]
 	[Row(
 		"internal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(double value) => 1;\n\n\tpublic static int PickInt() => 2;\n}\n",
-		"ts", 3, "overload", "The overload PickInt of Sample has the name of another method.")]
+		"ts", 3, "overload", "The overload PickInt of Sample has the name of another member in the output.")]
+	[Row(
+		"internal sealed class Sample\n{\n\tpublic int ScaleInt { get; set; }\n\n\tpublic int Scale(int value) => value;\n\n\tpublic int Scale(double value) => 1;\n}\n",
+		"ts", 5, "overload", "The overload ScaleInt of Sample has the name of another member in the output.")]
+	[Row(
+		"internal sealed class Box\n{\n\tpublic Box()\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int OfInt { get; set; }\n}\n",
+		"ts", 7, "overload", "The constructor ofInt has the name of a field of Box.")]
 	[Row(
 		"internal sealed class Box\n{\n\tprivate int _value;\n\n\tpublic int Value\n\t{\n\t\tget => _value;\n\t\tset => _value = value;\n\t}\n\n\tpublic void Grow() => Value += 1;\n}\n",
 		"java", 11, "property", "A compound assignment of a property with a setter has no lowering to Java. Write the assignment in full.")]
@@ -568,7 +576,10 @@ public sealed class TranspileTests
 		"java", 8, "property", "The setter of Value is the method SetValue in Java, which Box has already.")]
 	[Row(
 		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic void InitOfInt()\n\t{\n\t}\n}\n",
-		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, which Box has already.")]
+		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
+	[Row(
+		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int InitOfInt { get; set; }\n}\n",
+		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
 	public void AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
 	{
 		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };
@@ -579,6 +590,23 @@ public sealed class TranspileTests
 		listed.Files.Should().BeEmpty();
 		listed.Problems.Should().Equal([new Problem("Sample.cs", line, rule, text)]);
 		others.Problems.Should().BeEmpty($"{string.Join('\n', others.Problems)}");
+	}
+
+	/// <summary>The output makes the object before the assignment, which is C#'s order when the target cannot move.</summary>
+	[VerifyTest]
+	public void AnObjectWithAnInitializerIsAssignedToALocalOrAMemberOfThisOrOfAType()
+	{
+		var source = new SourceFile(
+			"Box.cs",
+			"internal sealed class Box\n{\n\tprivate static readonly int Seed = 3;\n\tprivate Box? _held;\n\n\tpublic int A { get; set; }\n\n\tpublic static int Fill(Box other)\n\t{\n\t\tBox local;\n\t\tlocal = new Box { A = Seed };\n\t\tother._held = local;\n\t\tother.Keep();\n\t\treturn local.A;\n\t}\n\n\tpublic void Keep()\n\t{\n\t\t_held = new Box { A = 1 };\n\t\tthis._held = new Box { A = 2 };\n\t}\n}\n");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var box = result.Files["ts"]["code/Box.ts"];
+		box.Should().Contain("\t\tlet t1_new: Box = new Box();\n\t\tt1_new.a = Box.Seed;\n\t\tlocal = t1_new;\n");
+		box.Should().Contain("\t\tlet t2_new: Box = new Box();\n\t\tt2_new.a = 1;\n\t\tthis._held = t2_new;\n");
+		box.Should().Contain("\t\tlet t3_new: Box = new Box();\n\t\tt3_new.a = 2;\n\t\tthis._held = t3_new;\n");
 	}
 
 	[VerifyTest]

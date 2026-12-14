@@ -727,10 +727,28 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private void LowerEffect(ExpressionSyntax expression, List<Stmt> into)
 	{
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
+		{
+			if (!IsFixed(assignment.Left))
+				Report(assignment.Left, "initializer", "C# evaluates this target before the object and its initializer, and the output makes the object first. The target is a local, a parameter, or a field or a property of this or of a type.");
 			into.Add(new Evaluate(LowerAssignment(assignment, Made(creation, into))));
+		}
 		else
+		{
 			into.Add(new Evaluate(LowerValue(expression)));
+		}
 	}
+
+	/// <summary>
+	/// Whether an assignment's target names a place that no code run before the assignment can move: a local, a
+	/// parameter, or a field or a property of <c>this</c> or of a type.
+	/// </summary>
+	private bool IsFixed(ExpressionSyntax target) => Unwrap(target) switch
+	{
+		IdentifierNameSyntax => true,
+		MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } => true,
+		MemberAccessExpressionSyntax access => _model.GetSymbolInfo(access.Expression).Symbol is ITypeSymbol,
+		_ => false,
+	};
 
 	private void LowerReturn(ExpressionSyntax value, List<Stmt> into) =>
 		into.Add(new ReturnValue(Initialized(value) is { } creation ? Made(creation, into) : LowerValue(value)));

@@ -44,6 +44,12 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `string_chars` | a string as a `ReadOnlySpan<char>` | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `Stack` | `stack_arena.dart`: `stack` | none, a new array |
 | `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
+| `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
+| `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
+| `string_trim`, C# | `string.Trim()` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
+| `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
+| `string_join`, C# | `string.Join` of an array | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
+| `int_parse`, C# | `int.Parse`, `int.TryParse` | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
@@ -74,7 +80,10 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
   `math_clamp.dart`.
 - **A binding calls its member** with the key `feature` and no `template` or `import`. The binding calls the static
   method of the feature's class of the bound member's name, the same types of parameters and the same return, as
-  `MathClamp.Clamp(int, int, int)` of `Math.Clamp(int, int, int)`. Before a target's passes, each such call is a call
+  `MathClamp.Clamp(int, int, int)` of `Math.Clamp(int, int, int)`. The method of an instance member takes the receiver
+  first, as `StringTrim.Trim(string)` of `string.Trim()`. A parameter of a `StringComparison`, an `IFormatProvider` or a
+  `StringSplitOptions`, whose one value the call passes, is not one of its parameters, so `IntParse.Parse(string)`
+  replaces `int.Parse(string, IFormatProvider)`. An out parameter is one, as `IntParse.TryParse(string?, out int)`. Before a target's passes, each such call is a call
   of that method, so the target names it as it names the class's method: `MathClamp.clampIntIntInt` in TypeScript and
   Dart, and `MathClamp.clamp` in Java.
 - **It may use other features through their bindings**, those written by hand included. A call of a bound member or a
@@ -87,8 +96,9 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
   bindings may call it.
 
 `CSharpFeatureTests` calls each feature of C# and the member of .NET it replaces with the same arguments and compares
-the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`, and every target
-runs it and gives .NET's results.
+the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`, and
+`Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`. Every target runs them and
+gives .NET's results.
 
 ### Where the features are written
 

@@ -99,6 +99,120 @@ public sealed class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The feature int_parse gives int.TryParse's result and value, and int.Parse's value or the name of its exception, for
+	/// each text of up to four chars of signs, digits, white space and others, and for the bounds of an int.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureIntParseGivesTheResultsOfIntParse()
+	{
+		char[] alphabet = [' ', '\t', '\u000B', '-', '+', '0', '1', '9', '\0', '\u00A0', 'a', '\u0663', '\uFF11'];
+		var texts = new List<string?> { null, "2147483647", "2147483648", "-2147483648", "-2147483649", "99999999999", "99999999999x", " 0042 \0", "1\0 " };
+		for (var length = 0; length <= 4; length++)
+			texts.AddRange(Words(alphabet, length));
+		var differ = new List<string>();
+		foreach (var text in texts)
+		{
+			var expected = (int.TryParse(text, CultureInfo.InvariantCulture, out var expectedValue), expectedValue);
+			var actual = (IntParse.TryParse(text, out var actualValue), actualValue);
+			if (actual != expected)
+				differ.Add($"TryParse({Show(text)}) is {actual}, and int.TryParse gives {expected}.");
+			var parsed = Thrown(() => IntParse.Parse(text!));
+			var parsedByNet = Thrown(() => int.Parse(text!, CultureInfo.InvariantCulture));
+			if (parsed != parsedByNet)
+				differ.Add($"Parse({Show(text)}) is {parsed}, and int.Parse gives {parsedByNet}.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature string_trim takes from each end what string.Trim takes, for each UTF-16 unit.</summary>
+	[VerifyTest]
+	public void TheFeatureStringTrimGivesTheResultsOfTrim()
+	{
+		var differ = new List<string>();
+		for (var unit = 0; unit <= char.MaxValue; unit++)
+		{
+			var c = (char)unit;
+			var text = $"{c}{c}a{c}b{c}";
+			if (StringTrim.Trim(text) != text.Trim())
+				differ.Add($"Trim of U+{unit:X4} differs from string.Trim.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+		StringTrim.Trim("").Should().Be("");
+	}
+
+	/// <summary>The feature string_split gives string.Split's parts of a char, for each text of up to six chars.</summary>
+	[VerifyTest]
+	public void TheFeatureStringSplitGivesThePartsOfSplit()
+	{
+		var differ = new List<string>();
+		for (var length = 0; length <= 6; length++)
+		{
+			foreach (var text in Words([',', 'a', ';'], length))
+			{
+				if (!StringSplit.Split(text, ',').SequenceEqual(text.Split(',')))
+					differ.Add($"Split({Show(text)}, ',') differs from string.Split.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature string_join gives string.Join's text, of a separator that is a string or a char, and of nulls.</summary>
+	[VerifyTest]
+	public void TheFeatureStringJoinGivesTheTextOfJoin()
+	{
+		string?[][] arrays = [[], [null], ["a"], ["a", null, "c"], [null, null], ["", "b", ""]];
+		string?[] separators = [null, "", "-", ", "];
+		var differ = new List<string>();
+		foreach (var value in arrays)
+		{
+			foreach (var separator in separators)
+			{
+				if (StringJoin.Join(separator, value) != string.Join(separator, value))
+					differ.Add($"Join({Show(separator)}, [{string.Join(' ', value.Select(Show))}]) differs from string.Join.");
+			}
+
+			if (StringJoin.Join('+', value) != string.Join('+', value))
+				differ.Add($"Join('+', [{string.Join(' ', value.Select(Show))}]) differs from string.Join.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ));
+	}
+
+	/// <summary>Each text of the length over the alphabet.</summary>
+	private static IEnumerable<string> Words(char[] alphabet, int length)
+	{
+		if (length == 0)
+		{
+			yield return "";
+			yield break;
+		}
+
+		foreach (var shorter in Words(alphabet, length - 1))
+		{
+			foreach (var c in alphabet)
+				yield return shorter + c;
+		}
+	}
+
+	private static string Show(string? text) => text is null ? "null" : "\"" + string.Concat(text.Select(c => c is < ' ' or > '~' ? $"\\u{(int)c:X4}" : c.ToString())) + "\"";
+
+	/// <summary>What a call gives, or the name of the exception it throws.</summary>
+	private static string Thrown(Func<int> call)
+	{
+		try
+		{
+			return call().ToString(CultureInfo.InvariantCulture);
+		}
+		catch (Exception exception) when (exception is ArgumentException or FormatException or OverflowException)
+		{
+			return exception.GetType().Name;
+		}
+	}
+
+	/// <summary>
 	/// A build that calls Math.Clamp of int writes the transpiled feature math_clamp in TypeScript and Java and Dart's own
 	/// clamp. Of double, Dart writes the feature too, because its clamp gives the bound for NaN and 0.0 for -0.0.
 	/// </summary>
@@ -155,7 +269,7 @@ public sealed class CSharpFeatureTests
 	{
 		var csharp = Feature.BuiltIn.Values.Where(feature => feature.IsCSharp).ToList();
 
-		csharp.Select(feature => feature.Name).Should().Equal([Feature.MathClamp]);
+		csharp.Select(feature => feature.Name).Should().Equal([Feature.MathClamp, "string_trim", "string_split", "string_join", "int_parse"]);
 		foreach (var target in Target.All)
 		{
 			var result = Transpiler.Runtime(target);
@@ -236,7 +350,9 @@ public sealed class CSharpFeatureTests
 	[Row("\"ts\": { \"feature\": \"math_clamp\" }", "M:System.Math.Cbrt(System.Double)",
 		"The binding of M:System.Math.Cbrt(System.Double) for ts calls MathClamp.Cbrt of the feature math_clamp, which has no static method of that name with the parameters and the return of M:System.Math.Cbrt(System.Double).")]
 	[Row("\"ts\": { \"feature\": \"math_clamp\" }", "M:System.Text.StringBuilder.ToString",
-		"The binding of M:System.Text.StringBuilder.ToString for ts calls a member of the feature math_clamp, which replaces a static method and not M:System.Text.StringBuilder.ToString.")]
+		"The binding of M:System.Text.StringBuilder.ToString for ts calls MathClamp.ToString of the feature math_clamp, which has no static method of that name with the parameters, its receiver first, and the return of M:System.Text.StringBuilder.ToString.")]
+	[Row("\"ts\": { \"feature\": \"math_clamp\" }", "P:System.Text.StringBuilder.Length",
+		"The binding of P:System.Text.StringBuilder.Length for ts calls a member of the feature math_clamp, which replaces a method and not P:System.Text.StringBuilder.Length.")]
 	[Row("\"ts\": { \"type\": \"string[]\", \"feature\": \"math_clamp\" }", "T:System.Text.StringBuilder",
 		"The binding of T:System.Text.StringBuilder for ts needs the feature math_clamp, which is C#. A bound type takes a feature written by hand.")]
 	public void ABindingOfAFeatureOfCSharpIsRefusedAtItsTargetsLine(string ts, string id, string text)

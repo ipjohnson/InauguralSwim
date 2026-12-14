@@ -31,9 +31,12 @@ internal sealed partial class Lowerer
 		TypeReference? extended = null;
 		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType })
 			extended = Inherited(baseType, at, "class");
-		var interfaces = symbol.Interfaces.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
-		if (symbol.TypeKind == TypeKind.Struct && symbol.Interfaces.Length > 0)
-			Report(at, "type", "A ref struct implements no interface, because the targets share one object where C# copies a struct.");
+		// A record implements IEquatable of itself, which C# writes for it and its equality replaces.
+		var declared = symbol.Interfaces.Where(implemented => !(symbol.IsRecord && implemented is { Name: "IEquatable", TypeArguments: [var self] }
+			&& SymbolEqualityComparer.Default.Equals(self, symbol))).ToList();
+		var interfaces = declared.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
+		if (symbol.TypeKind == TypeKind.Struct && declared.Count > 0)
+			Report(at, "type", "A struct implements no interface, because the targets share one object where C# copies a struct.");
 		if (symbol.TypeKind != TypeKind.Class)
 			return (extended, interfaces);
 
@@ -64,8 +67,8 @@ internal sealed partial class Lowerer
 	{
 		if (!IsSource(type))
 			Report(at, "type", $"The {what} {Display(type)} is of .NET, which has no lowering as a base or an interface.");
-		else if (type.TypeArguments.Any(argument => Primitive(argument) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool))
-			Report(at, "type", $"The {what} {Display(type)} has a type argument of int, double, char, bool or an enum, which Java boxes, so a member that implements or overrides one of its members would take the box. A type argument of a base or an interface is of a class, an interface, a delegate, a string, an array or a type parameter.");
+		else if (type.TypeArguments.Any(argument => Primitive(argument) is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool))
+			Report(at, "type", $"The {what} {Display(type)} has a type argument of int, long, uint, double, char, bool or an enum, which Java boxes, so a member that implements or overrides one of its members would take the box. A type argument of a base or an interface is of a class, an interface, a delegate, a string, an array or a type parameter.");
 		else if (IsNative(type))
 			Report(at, "type", $"The {what} {type.Name} is native, and a type of the sources extends or implements a type of the sources only.");
 		else if (DotNetOnly(type) is not null)

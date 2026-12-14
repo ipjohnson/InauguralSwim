@@ -82,8 +82,9 @@ a getter writes each call as the target's own expression, with its import, and t
 [escape-hatches.md](escape-hatches.md) gives each hatch and the rule `binding`.
 
 `src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
-of an array, the copy of a string's UTF-16 units, and the arena that `stackalloc` lowers to, which are written by hand,
-and `Math.Clamp`, which is C# of the subset that each target transpiles. Each target writes the
+of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to and
+TypeScript's `StringBuilder`, which are written by hand, and `Math.Clamp`, `Trim`, `Split`, `string.Join`, `int.Parse`
+and `int.TryParse`, which are C# of the subset that each target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
 features and where each target writes them.
@@ -175,6 +176,17 @@ A parser makes it once for its source.
 | `Math.Clamp(i, lo, hi)`, `Math.Clamp(d, lo, hi)` | `MathClamp.clampIntIntInt`, `MathClamp.clampDoubleDoubleDouble` of the feature `math_clamp` | `i.clamp(lo, hi)`, `MathClamp.clampDoubleDoubleDouble` | `MathClamp.clamp` of the feature `math_clamp` |
 | `double.PositiveInfinity`, `NegativeInfinity`, `NaN` | `Infinity`, `-Infinity`, `NaN` | `double.infinity`, `double.negativeInfinity`, `double.nan` | `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Double.NaN` |
 | `double.IsNaN(d)` | `Number.isNaN(d)` | `d.isNaN` | `Double.isNaN(d)` |
+| `long`, `5L` | `bigint`, `5n` | `int`, `5` | `long`, `5L` |
+| `uint`, `5u` | `number`, `5` | `int`, `5` | `int` of the same bits, `5` |
+| `unchecked(a * b)` of longs | `BigInt.asIntN(64, a * b)` | `a * b` | `a * b` |
+| `a << n`, `a >> n` of a long | `BigInt.asIntN(64, a << BigInt(n & 63))`, `a >> BigInt(n & 63)` | `a << (n & 63)`, `a >> (n & 63)` | `a << n`, `a >> n` |
+| `a / b`, `a % b` of longs | `a / b`, `a % b` | `a ~/ b`, `a.remainder(b)` | `a / b`, `a % b` |
+| `unchecked(a * b)`, `unchecked(a + b)` of uints | `Math.imul(a, b) >>> 0`, `(a + b) >>> 0` | `(a * b).toUnsigned(32)` | `a * b`, `a + b` |
+| `a & b`, `a << n`, `a >> n`, `~a` of uints | `(a & b) >>> 0`, `(a << n) >>> 0`, `a >>> n`, `~a >>> 0` | `a & b`, `(a << (n & 31)).toUnsigned(32)`, `a >> (n & 31)`, `(~a).toUnsigned(32)` | `a & b`, `a << n`, `a >>> n`, `~a` |
+| `a / b`, `a % b`, `a < b` of uints | `Math.trunc(a / b)`, `a % b`, `a < b` | `a ~/ b`, `a.remainder(b)`, `a < b` | `Integer.divideUnsigned(a, b)`, `Integer.remainderUnsigned(a, b)`, `Integer.compareUnsigned(a, b) < 0` |
+| an int as a long, `(int)l` | `BigInt(i)`, `Number(BigInt.asIntN(32, l))` | `i`, `l.toSigned(32)` | `(long) i`, `(int) l` |
+| a uint as a long, `(uint)i`, `(int)u` | `BigInt(u)`, `i >>> 0`, `u \| 0` | `u`, `i.toUnsigned(32)`, `u.toSigned(32)` | `Integer.toUnsignedLong(u)`, `i`, `u` |
+| a long as a double, `(long)d` | `Number(l)`, `BigInt(Math.trunc(d))` | `l.toDouble()`, `d.toInt()` | `(double) l`, `(long) d` |
 
 - **Int arithmetic wraps to 32 bits only inside `unchecked`.** Outside it the C# does not overflow, and the output is
   plain arithmetic, which is what keeps TypeScript and Dart fast. A library builds with `CheckForOverflowUnderflow`
@@ -197,9 +209,125 @@ A parser makes it once for its source.
   [escape-hatches.md](escape-hatches.md#binding-files) gives it.
 - **`Math.Sign` is of a number that is not NaN.** .NET and Dart throw on NaN, TypeScript gives NaN and Java gives 0.
   TypeScript gives -0 for -0.0, which is 0 as an int.
-- **A constant is folded** by Roslyn and written as a literal. An infinity and NaN have no literal, so each target
+- **A long is a bigint in TypeScript**, whose arithmetic is exact. A sum that C# does not overflow needs no wrapping,
+  and a result that C# wraps, inside `unchecked` or by a left shift, is cut back with `BigInt.asIntN(64, ...)`. A bigint
+  and a number do not mix, so an int is widened with `BigInt` wherever C# widens it, and a shift's count is a bigint.
+  **The cost:** V8 may allocate a bigint for an operation whose value passes what it holds inline. That was not
+  measured. The probe's sum of cubes passes 2^53 and gives .NET's results.
+- **Dart writes a long as its int**, which has 64 bits on the VM and in ahead-of-time compilation and wraps as C#'s long
+  does, so it costs nothing there. **On the web** Dart's int is a double. A long past 2^53 loses its low bits there, a
+  literal past 2^53 does not compile, and the bit operators work on 32 bits. A library whose longs pass 2^53 does not
+  run in Dart on the web. That was not measured.
+- **Java's long is C#'s**, and it costs nothing.
+- **A uint is a number from 0 to 2^32 in TypeScript and Dart.** A result that C# wraps, and a bit operator, which gives
+  a signed int in TypeScript, are cut back with `>>> 0` and `toUnsigned(32)`. Java holds a uint as an int of the same
+  bits, so addition, subtraction, multiplication and the bit operators are its own. Its division, remainder, order and
+  widening are Java's unsigned methods, a call each, which the JIT inlines. A uint stays under 2^32, so Dart on the web
+  holds it exactly.
+- **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
+  TypeScript's bigint and Dart.
+- **`ulong`, `short`, `byte`, `float` and the other integer types are refused** with the rule `type`, and so are an
+  array and a span of longs, and a `long?`.
+- **A constant is folded** by Roslyn and written as a literal. `long.MinValue` is `(-9223372036854775807 - 1)` in Dart,
+  which has no literal for it. An infinity and NaN have no literal, so each target
   writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
   written, because nothing reads it.
+
+## Strings
+
+A string is a string in every target, of UTF-16 units, so an index and a length are .NET's. Its members are bindings of
+the built-in binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates. A member marked C#
+is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Every comparison and search is ordinal.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `a + b`, `$"{a}:{b}"`, `s += x` | a template literal: `` `${a}:${b}` `` | an interpolated string: `"${a}:${b}"` | `a + ":" + b` |
+| a char in a string | `${String.fromCharCode(c)}` | `${String.fromCharCode(c)}` | `c` |
+| a bool in a string | `${b ? "True" : "False"}` | the same | `(b ? "True" : "False")` |
+| a string that may be null in a string | `${s ?? ""}` | the same | `java.util.Objects.toString(s, "")` |
+| `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
+| `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
+| `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
+| `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
+| `s.IndexOf(c)`, `s.IndexOf(c, i)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
+| `s.IndexOf(t, StringComparison.Ordinal)`, `s.IndexOf(t, i, StringComparison.Ordinal)` | `s.indexOf(t, i)` | the same | the same |
+| `s.StartsWith(t, StringComparison.Ordinal)`, `s.EndsWith(...)` | `s.startsWith(t)`, `s.endsWith(t)` | the same | the same |
+| `s.StartsWith(c)`, `s.EndsWith(c)` | `s.startsWith(String.fromCharCode(c))` | the same | `s.startsWith(String.valueOf(c))` |
+| `s.Contains(t)`, `s.Contains(t, StringComparison.Ordinal)`, `s.Contains(c)` | `s.includes(t)` | `s.contains(t)` | `s.contains(t)`, `s.indexOf(c) >= 0` |
+| `s.Trim()` | `StringTrim` of the feature `string_trim`, C# | the same | the same |
+| `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
+| `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
+| `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
+| `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
+| `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
+| `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
+| `string[]`, `new string[n]` | `(string \| null)[]`, `new Array<string \| null>(n).fill(null)` | `List<String?>`, `List<String?>.filled(n, null)` | `String[]`, `new String[n]` |
+| `switch (s)`, `s switch { "a" => ... }` | an `if` chain of `===` | an `if` chain of `==` | an `if` chain of `java.util.Objects.equals` |
+| `a?.b` | `a === null ? null : a!.b` | `a == null ? null : a!.b` | `(a == null) ? null : a.b` |
+| `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](#nullable-values) gives it |
+
+- **A part of a string is a string, a char, an int or a bool**, of `+`, `+=` and an interpolation. A char is its UTF-16
+  unit, a bool is `True` or `False` as .NET writes it, and a string that is null is empty. `1 + 2 + s` adds before it
+  joins, as C# does. A hole of an interpolation has no alignment and no format. An enum's text is the name of its value,
+  which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
+  `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
+  strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
+- **A double's text is refused with the rule `format`**: `double.ToString()` in any form, a double in a string and a
+  double appended. .NET, V8, Dart and the JVM each write the shortest text that reads back as the double in a form of
+  their own, such as `1E+21`, `1e+21` and `1.0E21`, and Dart writes `1.0` where .NET writes `1`. Write the formatter in
+  the subset, from the digits of ints, or bind one with [Bind](escape-hatches.md#bind) or a binding file, as the native
+  `FixedText` of the tests' samples is.
+- **An int's text is its invariant text**: `-` and the digits 0 to 9. .NET writes the current culture's negative sign
+  for `ToString()` and in a string, which is `-` in the invariant culture and in most cultures.
+- **`int.Parse` and `int.TryParse` are .NET's with `NumberStyles.Integer` and the invariant culture**: white space of
+  .NET's at either end, one sign, the digits 0 to 9, and trailing `'\0'`. Every target's own parse differs: Java's
+  takes other digits, Dart's takes `0x`, white space of its own and 64 bits, and TypeScript's stops at the first char that
+  is not a digit. `int.Parse` throws the target's error of `throw` where .NET throws, which no target can catch, so the
+  probe does not reach it.
+- **A culture other than the invariant one and a comparison other than the ordinal one are refused with the rule
+  `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, and where
+  it takes an `IFormatProvider`, `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
+  current culture, as `StartsWith(string)` and `IndexOf(string)` do, is refused with a text that names the ordinal one.
+  `ToUpper`, `ToLower`, `CompareTo` and `string.Compare` have no binding and are refused with the rule `call`.
+- **`Split` splits on one char with `StringSplitOptions.None`**, and keeps every empty part, as .NET does. Another
+  option is refused with the rule `call`. Java's own split takes a regular expression and drops the empty parts at the
+  end, so Java writes the feature `string_split`.
+- **`Trim` takes .NET's white space**, the chars of Unicode's White_Space, which no target's own trim takes: TypeScript's
+  and Dart's take U+FEFF, TypeScript's leaves U+0085, and Java's takes each char up to U+0020. So every target writes the
+  feature `string_trim`.
+- **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
+  joins do not all do, so every target writes the feature `string_join`. Its array is passed whole. Elements given one by
+  one are refused with the rule `call`.
+- **A template that writes a value twice reads it into a local first**, as [escape-hatches.md](escape-hatches.md) gives:
+  `s.Substring(i, n)` writes `i` twice, so an `i` that is not a name is a local of its own, and in a loop's condition
+  it is refused with the rule `binding`.
+- **The output does not check an index or a length**, where .NET throws: `Substring` past the end and `IndexOf` from
+  past the end. TypeScript clamps them, Dart and Java throw. .NET's tests hold them.
+- **An array of strings holds null until it is written**, as an array of objects does, and a read is asserted with `!`
+  where C# knows it is not null. `Split` gives Dart a `List<String>`, which a `List<String?>` holds. `foreach` over an
+  array that is not a name, as `text.Split(',')`, reads it into a local once.
+- **`StringBuilder` is the target's own**, `StringBuffer` and `StringBuilder`, and in TypeScript the class of the
+  feature `string_builder` over a string, which appends with `+=`. `Append` of null appends nothing. An `Append` gives the
+  builder, so calls chain: Dart writes a cascade. `Length` is read and not assigned, and an assignment to it is refused
+  with the rule `binding`.
+- **`new string` of chars copies the run once**, as .NET does. TypeScript reads it 4096 units at a time with
+  `String.fromCharCode`, and a lone surrogate stays as it is in every target.
+- **A switch over a string compares ordinally**, and a case may be `null`.
+- **`a?.b` is `a == null ? null : a.b`** in every target, so `a` is written twice and has no side effect, and the
+  transpiler refuses one that may with the rule `expression`. `?.` reads a field, a property, a method's value or the
+  `Length` of a string or an array. A `?.` that gives a struct, as `text?.Length`, is the left of `??`, and then the two
+  are one conditional, `text == null ? 0 : text.length`. So is a `?.` whose member C# knows is not null, as
+  `text?.Trim() ?? ""`. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
+  a.M();`. `a?[i]` is refused.
+- **`a ?? b` of a string or an object is written as [Nullable values](#nullable-values) gives `??`.** `??=` is
+  refused.
+- **Dart's analyzer is told to ignore** `unnecessary_null_comparison`, `dead_null_aware_expression` and
+  `invalid_null_aware_operator` in every file, because a test or a `??` that C# writes of a value it knows is not null is
+  dead code in Dart.
+
+`tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every row above,
+and the probe's lines 23 and 24 give .NET's results in every target.
 
 ## Types, members and statements
 
@@ -207,7 +335,8 @@ A parser makes it once for its source.
 |---|---|---|---|
 | `sealed class`, `static class` | `export class` | `final class`, `abstract final class` | `final class` |
 | `class`, `abstract class`, `interface` | as [Interfaces and inheritance](#interfaces-and-inheritance) gives them | the same | the same |
-| `ref struct` | a class | a class | a class |
+| `ref struct`, `struct` | a class | a class | a class |
+| `record`, `record struct`, `readonly struct` | a class with `equals` and `copy` | a class with `==`, `hashCode` and `copy` | a class with `equals`, `hashCode` and `copy` |
 | `partial class` | one class | one class | one class |
 | `enum E { A, B = 7 }` | a class of `static readonly` numbers | an `abstract final class` of `static const int` | a `final class` of `static final int` |
 | a value of an enum type | `number` | `int` | `int` |
@@ -311,7 +440,7 @@ A parser makes it once for its source.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
   both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
   null, so the output types it so only when a value that may be null is assigned to it. Java's references may all be
-  null. `?.` and `??` are not emitted yet.
+  null. [Strings](#strings) gives `?.`, and `??` is written as [Nullable values](#nullable-values) gives it.
 - **An array of objects holds null in every target until it is written**, as .NET's does. Its elements are typed as
   ones that may be null, so a read of `Foo[]` is asserted with `!`.
 - **An array with elements is made in any expression**, of `int`, `double`, `char`, `bool` or a class of the sources.
@@ -326,15 +455,15 @@ A parser makes it once for its source.
   parameter of the method around it is refused. Each target makes a new function each time a lambda runs, as .NET
   does for one that captures `this`. .NET caches a lambda that captures nothing and the targets do not, so code that
   makes one often holds it in a field.
-- **A switch is over an `int`, a `char` or an enum.** A case is a constant, constants joined by `or`, or `default`,
+- **A switch is over an `int`, a `char`, an enum or a string.** A case is a constant, constants joined by `or`, or `default`,
   without `when`. The value is read once, into a local unless it is a name. The `break` that ends a section is dropped,
   and another `break` out of the switch is refused. A local of a section is used in that section only, because the
   output scopes it there. An `if` chain costs a comparison per case before the one that matches, where .NET may jump.
 - **A switch expression ends with the arm `_`**, which the output takes when no other arm matches. Its value has no
   side effect, because each arm's test reads it again.
-- **The statements are** locals, assignments, `if`, `while`, `do`, `for`, `foreach` over a span or an array, `switch`,
-  `return`, `break`, `continue`, `throw`, blocks and `unchecked` blocks.
-- **Arrays are `int[]`, `double[]`, `char[]` and `bool[]`, and arrays of the sources' classes**, of one dimension,
+- **The statements are** locals, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach` over a span or an
+  array, `switch`, `return`, `break`, `continue`, `throw`, blocks and `unchecked` blocks.
+- **Arrays are `int[]`, `double[]`, `char[]`, `bool[]` and `string[]`, and arrays of the sources' classes**, of one dimension,
   made with `new T[n]` or with their elements.
 
 ## Interfaces and inheritance
@@ -397,7 +526,7 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   included; an explicit interface implementation, because a type has one member of a name in the output; and an
   `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `Exception` or
   `IComparable<T>`, a native one, a generic one of a type argument that Java boxes, as [Generics](#generics) gives,
-  and an interface of a ref struct. A member that a call through its
+  and an interface of a struct. A member that a call through its
   base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
   rule `dotnet-only`, and has no binding, with the rule `binding`. A pattern other than null, a type and a type with a
   local, such as a property pattern, is refused with the rule `expression`.
@@ -425,21 +554,22 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `f(x)` of a delegate of .NET | `f(x)` | `f(x)` | `f.get()`, `f.apply(x)`, `f.run()`, `f.accept(x)`, `f.test(x)` or `f.compare(a, b)` |
 | a lambda of a generic delegate, `(a, b) => a - b` | `(a: number, b: number): number => a - b` | `(int a, int b) => a - b` | `(a, b) -> ((int) a) - ((int) b)` |
 
-- **Java boxes int, double, char and bool as type arguments.** Java has no type argument of a primitive type, so
-  `Box<int>` is `Box<Integer>`, `Func<int, int>` is `Function<Integer, Integer>`, a `char` is a `Character` and a
-  `bool` a `Boolean`. A lambda of a generic delegate takes the boxes, so Java writes its parameters without types.
-  **The cost** is Java's: each int outside -128 to 127, each double and each char above 127 that is stored, passed or
-  returned where C# declares a type parameter is an allocation, and each read of one reads the box. Allocation in Java
-  was not measured. TypeScript holds a number as it does elsewhere. Dart's VM may box an int where a type parameter is,
-  which was not measured either.
+- **Java boxes int, long, uint, double, char and bool as type arguments.** Java has no type argument of a primitive
+  type, so `Box<int>` is `Box<Integer>`, `Func<int, int>` is `Function<Integer, Integer>`, a `long` is a `Long`, a
+  `uint` an `Integer`, a `char` a `Character` and a `bool` a `Boolean`. An `int?` is an `Integer` already. A lambda of a
+  generic delegate takes the boxes, so Java writes its parameters without types. **The cost** is Java's: each int
+  outside -128 to 127, each double and each char above 127 that is stored, passed or returned where C# declares a type
+  parameter is an allocation, and so is each long, and each read of one reads the box. Allocation in Java was not
+  measured. TypeScript holds a number as it does elsewhere. Dart's VM may box an int where a type parameter is, which
+  was not measured either.
 - **An array of primitives stays unboxed.** `int[]`, `double[]`, `char[]` and `bool[]` are the arrays of
   [Types, members and statements](#types-members-and-statements) in generic code too, and an array is a type argument
   as it is, as `Box<int[]>` is `Box<int[]>` in Java.
-- **Java reads a boxed value as its value.** Where C# reads an int, a double, a char or a bool from a type parameter's
-  place, Java writes a cast, as `(int) box.value()`: what a generic method, a member of a generic type or a generic
-  delegate gives, a field of a generic type, and a parameter of a lambda of a generic delegate. Java's `==` compares
-  two boxes by their references, so without the cast `Pick(true, 1000, 5) == Pick(false, 5, 1000)` would be false there.
-  The cast unboxes once, as Java's arithmetic on the box would. A value that no statement reads takes no cast.
+- **Java reads a boxed value as its value.** Where C# reads one of those types from a type parameter's place, Java
+  writes a cast, as `(int) box.value()`: what a generic method, a member of a generic type or a generic delegate gives,
+  a field of a generic type, and a parameter of a lambda of a generic delegate. Java's `==` compares two boxes by their
+  references, so without the cast `Pick(true, 1000, 5) == Pick(false, 5, 1000)` would be false there. The cast unboxes
+  once, as Java's arithmetic on the box would. A value that no statement reads takes no cast.
 - **Each type argument is written**, on each created object and each call of a generic method, as C# gives or infers
   it, so no target infers another. It costs nothing.
 - **A constraint is `class`, `notnull` or one interface of the sources**, alone or with each other. The interface is the
@@ -447,8 +577,8 @@ type parameter is a type parameter in each, and the output writes each type argu
   gives a type parameter one bound, so two interfaces are refused. `struct`, `unmanaged`, `new()`,
   `allows ref struct`, a class, a type parameter and an interface of .NET as a constraint are refused with the rule
   `type`.
-- **A base class or an interface of the sources may be generic**, with type arguments that are not int, double, char,
-  bool or an enum. Java would box those, and a member that implements or overrides one would take an `Integer` where C#
+- **A base class or an interface of the sources may be generic**, with type arguments that are not int, long, uint,
+  double, char, bool or an enum. Java would box those, and a member that implements or overrides one would take an `Integer` where C#
   takes an `int`. So `class ShapeBox : Box<Shape>` and `class Reader<T> : IReader<T>` are in the subset, and
   `class Ints : IHolder<int>` is refused with the rule `type`. An override of a member that a generic base declares with
   a type parameter keeps that member's name where TypeScript and Dart name overloads.
@@ -467,22 +597,116 @@ type parameter is a type parameter in each, and the output writes each type argu
   delegate, where a lambda that calls it is in the subset; and a type test, `as` or a cast of a type parameter or of a
   generic type. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
   of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter or of a generic
-  type, which Java cannot make; and a generic ref struct. With the rule `member`: a static member reached through a type
+  type, which Java cannot make; and a generic struct or record. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
+
+## Records and structs
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `record P(int X, int Y)`, `readonly record struct`, `readonly struct` | a class with `equals(other)` and `copy()` | a class with `==`, `hashCode`, `copy()` and the constructor `P._copy` | a `final class` that `implements Cloneable`, with `equals`, `hashCode` and `copy()` |
+| a positional parameter `X` | a field `x`, which the constructor assigns | the same | the same |
+| `a == b`, `a != b`, `a.Equals(b)` | `a.equals(b)`, `!(a.equals(b))` | `a == b`, `!(a == b)` | `a.equals(b)`, `!(a.equals(b))` |
+| `var c = a with { X = 1 };` | `let c = a.copy(); c.x = 1;` | the same | the same |
+
+- **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
+  and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
+  compared by its characters, a field of a record or a readonly struct by its own fields, and any other object by its
+  reference. Dart and Java hash the same fields, so the objects are keys of the targets' own maps. A record compared
+  with `==` is not null, because the output calls `equals` on it, and a record compared with null is compared as a
+  reference. These are refused with the rule `record`: a value type's own `Equals`, `GetHashCode`, `ToString` or
+  `PrintMembers`, a member whose name in the output is `copy`, `equals` or `hashCode`, and a call of a member that C#
+  writes for a record other than `Equals`, such as `ToString`, and a record that extends a record, because its
+  equality compares the fields of its own type. A record may implement interfaces of the sources.
+- **A with expression copies the object, then assigns each member** in order, as an object initializer does. So it is
+  the value of a local's declaration, of an assignment statement or of a return, and anywhere else it is refused with
+  the rule `initializer`. It copies a record or a readonly struct, and a with expression of another struct is refused
+  with the rule `record`. The copy runs no constructor. TypeScript makes it with `Object.assign` over `Object.create`,
+  Dart with the constructor `_copy`, which copies each field a constructor may write, and Java with `clone`. **The
+  cost** is one object, as in .NET for a record. V8 may give a copy another hidden class than its constructor's
+  objects, so a property read that sees both is polymorphic. That was not measured.
+- **A readonly struct is one object in the output**, as a class is, and is shared where .NET copies it, which no code
+  can tell apart, because it does not change. **The cost** is an allocation for each struct made, where .NET allocates
+  none.
+- **A struct that is not readonly is written as a ref struct is**: one object, which is passed by ref. Its copy is
+  refused with the rule `struct-copy`: the value of a local's declaration, an assignment, an argument, an element, a
+  field's initializer and a return. It has no equality and no with expression.
+- **A struct is made by a constructor.** The output has no form of .NET's zero struct, so a local of a struct without a
+  value and `new P()` of a struct with constructors are refused with the rule `struct`, and `default` with the rule
+  `expression`. A field of a struct holds no value until it is assigned, where .NET holds the zero struct. As with an
+  index, .NET's tests hold it.
+- **A positional record's parameter is its property**, which the record does not declare again. A field initializer
+  that reads the parameter is refused with the rule `record`, because the output runs the initializers before the
+  constructor. A primary constructor of a class or a struct is refused with the rule `type`.
+
+## Tuples
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `(int Q, string R) M()`, `return (a, b);` | `[number, string]`, `return [a, b];` | `(int, String)`, `return (a, b);` | `SamplesTupleIntString`, a class of the unit, `return new SamplesTupleIntString(a, b);` |
+| `var (q, r) = M();` | `let t1_t = m(); let q = t1_t[0]; let r = t1_t[1];` | `t1_t.$1`, `t1_t.$2` | `t1_t.item1`, `t1_t.item2` |
+| `M().R` | `m()[1]` | `m().$2` | `m().item2` |
+| `var t = (1, x); t.Item1++;` | `let t_1 = 1; let t_2 = x; t_1++;` | the same | the same |
+| `(a, b) = (b, a);` | `let t1_d = b; let t2_d = a; a = t1_d; b = t2_d;` | the same | the same |
+
+- **A tuple local is a local for each element**, `t_1`, `t_2` and on, so it allocates nothing in any target, and a copy
+  of it copies its elements, as C#'s does. A whole tuple local is assigned, deconstructed or returned, and its elements
+  are read and written.
+- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It
+  declares locals, or writes a local, a parameter, a field or a property of this or of a type, or an element of a tuple
+  local. A discard reads its value and keeps none.
+- **A tuple a method returns is one object in TypeScript and Java**: an array, and an object of a class of the unit,
+  where .NET returns it in registers. **The cost** is one allocation for each call, which a JIT may remove where it
+  inlines the call. That was not measured. Dart returns a record, which its VM may return without allocating, and that
+  was not measured either. The caller reads the tuple into a local, `t1_t`, and then each element into its own.
+- **Java has no tuples**, so `TuplesAsClasses` makes each shape that a unit's methods return a class of the unit. Its
+  name is the unit's, `Tuple` and the element types, such as `SamplesTupleIntString`, and its fields are `item1` and on.
+  A method returns its own unit's class, so a tuple that it returns from a call of another unit's method is copied into
+  its own.
+- **A tuple has 2 to 7 elements, none a tuple or a span.** A tuple parameter, field, array, property or lambda's return,
+  a nested tuple or deconstruction, a tuple local without a value, the Deconstruct of a record, and a tuple assigned to
+  a tuple of other element types unless it is a literal are refused with the rule `tuple`.
+
+## Nullable values
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `int?`, `double?`, `bool?` | `number \| null`, `boolean \| null` | `int?`, `double?`, `bool?` | `Integer`, `Double`, `Boolean` |
+| `x.HasValue`, `x is null` | `x !== null`, `x === null` | `x != null`, `x == null` | `x != null`, `x == null` |
+| `x.Value`, `(int)x` | `x!` | `x!` | `x.intValue()` |
+| `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
+| `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
+
+- **A nullable value is tested against null and read** with `Value`, `GetValueOrDefault` or `??`. An operator of one,
+  which C# lifts, such as `x + 1` or `x == 3`, and its conversion to a nullable of another type are refused with the rule
+  `nullable`. A nullable of another type, such as `long?` or a nullable struct, is refused with the rule `type`.
+- **`Value` of null throws in .NET, Dart and Java**, and TypeScript's `x!` gives null. As with an index, .NET's tests
+  hold it.
+- **Java boxes a nullable value.** A conditional whose value is one boxes its branches, so Java does not unbox the
+  other branch to meet a primitive. **The cost** is an allocation for each value that Java does not cache: an int
+  outside -128 to 127, and every double. TypeScript allocates nothing, and Dart's VM may box a double that may be null.
+  That was not measured.
+- **`??` evaluates its right only when its left is null**, of a nullable value and of a reference alike. TypeScript
+  and Dart write `??`, which reads the left once. Java has no `??`, so `CoalesceAsConditional` writes a conditional that
+  reads the left twice, `(x != null) ? x : y`, where `x` is a local, a parameter, `this`, a constant, a field, a property,
+  a length or an element of those, or a `?.` of those. Another left is written once, as
+  `java.util.Objects.requireNonNullElse(x, y)`, which evaluates `y` first, so `y` is such a value and is not null, as in
+  `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
+  is one conditional with it, as [Strings](#strings) gives. `??=` is refused.
 
 ## Allowed by the rule and not emitted yet
 
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
 
-- `readonly struct` and `readonly record struct`, as immutable classes with value equality.
 - Pattern matching beyond the constants of a switch, `is null`, `is not null` and the type patterns of
-  [Interfaces and inheritance](#interfaces-and-inheritance), and a switch over a string.
-- String operators other than `==` and `!=`, interpolation and the formatting of numbers.
-- `?.` and `??`.
+  [Interfaces and inheritance](#interfaces-and-inheritance).
+- `??=` and `a?[i]`.
 - `List<T>` and `Dictionary<TKey, TValue>`.
 - A lambda that captures a local or a parameter, which Java takes only when it does not change.
 - An out value of a string, a struct or an array.
-- A span of structs, static data as a span, and `long`, which Java has and TypeScript and Dart on the web do not.
+- A span of structs, static data as a span, and `ulong` and the other integer types.
+- Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple
+  equality, and a tuple as a parameter or a field.
 
 ## Refused
 
@@ -491,6 +715,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
   `member`.
 - Reflection, `dynamic` and regex.
+- The text of a double, with the rule `format`, and a culture other than the invariant one or a comparison other than the
+  ordinal one, with the rule `culture`, as [Strings](#strings) gives.
 - A `Math` function outside the seven and `Clamp`. A binding file may bind one to each target's own, and a member with a binding
   may call one on .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
@@ -509,7 +735,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - **Fills and copies allocate nothing in TypeScript**, measured on Node 22 once warm. A million rounds of `fill` and
   `arrayCopy` on typed arrays and arrays of objects, within one array and between two, ran without a scavenge.
 - **Not measured:** times, which need a quiet machine and a budget per target. Allocation in Java. Dart compiled for
-  the web, where an int is a double and `toSigned(32)` does not hold for a product.
+  the web, where an int is a double and `toSigned(32)` does not hold for a product. The cost of a bigint's arithmetic,
+  of a tuple a method returns, of a copy that a with expression makes, and of Java's boxed nullable values.
 
 ## Running it
 

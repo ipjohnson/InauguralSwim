@@ -103,6 +103,8 @@ internal sealed partial class Lowerer
 		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax => true,
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
+		MemberBindingExpressionSyntax => true,
+		ConditionalAccessExpressionSyntax access => IsPure(access.Expression) && IsPure(access.WhenNotNull),
 		CastExpressionSyntax cast => IsPure(cast.Expression),
 		CheckedExpressionSyntax inner => IsPure(inner.Expression),
 		BinaryExpressionSyntax binary => IsPure(binary.Left) && IsPure(binary.Right),
@@ -243,6 +245,8 @@ internal sealed partial class Lowerer
 		Expr result = _model.GetConstantValue(syntax) switch
 		{
 			{ HasValue: true, Value: int value } => new Literal(value, IrType.Int),
+			{ HasValue: true, Value: long value } => new Literal(value, IrType.Long),
+			{ HasValue: true, Value: uint value } => new Literal(value, IrType.UInt),
 			{ HasValue: true, Value: double value } => new Literal(value, IrType.Double),
 			{ HasValue: true, Value: bool value } => new Literal(value, IrType.Bool),
 			{ HasValue: true, Value: char value } => new Literal(value, IrType.Char),
@@ -251,23 +255,18 @@ internal sealed partial class Lowerer
 			_ => LowerCore(syntax),
 		};
 
-		// C# knows this reference is not null here, and its type in the output may be null.
-		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && info.Nullability.FlowState == NullableFlowState.NotNull)
+		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
+			&& info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke && result.Type.IsPrimitive && HoldsTypeParameter(syntax))
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
-		if (info.ConvertedType?.SpecialType != SpecialType.System_Double || result.Type.Kind is not (Kind.Int or Kind.Char))
-			return result;
-		return result switch
-		{
-			Literal { Value: int value } => new Literal((double)value, IrType.Double),
-			Literal { Value: char value } => new Literal((double)value, IrType.Double),
-			_ => new Convert(Conversion.IntToDouble, result, IrType.Double),
-		};
+		return Widen(result, info.ConvertedType, syntax);
 	}
 
-	private IrType TypeOf(ExpressionSyntax syntax) => Map(_model.GetTypeInfo(syntax).Type, syntax);
+	/// <summary>The type of an expression, or the type C# gives one without a type of its own, as <c>b ? null : 1.5</c>.</summary>
+	private IrType TypeOf(ExpressionSyntax syntax) => Map(_model.GetTypeInfo(syntax) is var info && info.Type is null or IErrorTypeSymbol ? info.ConvertedType : info.Type, syntax);
 
 	private Expr LowerCore(ExpressionSyntax syntax)
 	{
@@ -290,14 +289,20 @@ internal sealed partial class Lowerer
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
 				return new BaseRef(TypeOf(syntax));
-			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax:
+			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax:
 				return LowerName(syntax);
+			case ConditionalAccessExpressionSyntax access:
+				return LowerConditionalAccess(access, null);
+			case InterpolatedStringExpressionSyntax interpolation:
+				return LowerInterpolation(interpolation);
 			case ElementAccessExpressionSyntax element:
 				return LowerElement(element);
 			case InvocationExpressionSyntax invocation:
 				return LowerInvocation(invocation);
 			case BaseObjectCreationExpressionSyntax creation when DotNetOnly(_model.GetSymbolInfo(creation).Symbol) is not null:
 				return Zero;
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String } constructor:
+				return LowerNewString(creation, constructor);
 			case BaseObjectCreationExpressionSyntax creation when IsSourceCreation(creation):
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object with an initializer is the value of a local's declaration, of an assignment statement or of a return.");
@@ -314,6 +319,9 @@ internal sealed partial class Lowerer
 				return LowerArrayData(syntax, [.. collection.Elements.Cast<ExpressionElementSyntax>().Select(element => element.Expression)]);
 			case SwitchExpressionSyntax switching:
 				return LowerSwitchExpression(switching);
+			case WithExpressionSyntax:
+				Report(syntax, "initializer", "A with expression is the value of a local's declaration, of an assignment statement or of a return.");
+				return Zero;
 			case LambdaExpressionSyntax lambda:
 				return LowerLambda(lambda);
 			case IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } } test when constant.IsKind(SyntaxKind.NullLiteralExpression):
@@ -365,6 +373,9 @@ internal sealed partial class Lowerer
 	private New LowerNew(BaseObjectCreationExpressionSyntax creation)
 	{
 		var constructor = (IMethodSymbol)_model.GetSymbolInfo(creation).Symbol!;
+		if (constructor is { IsImplicitlyDeclared: true, Parameters: [], ContainingType.TypeKind: TypeKind.Struct }
+			&& constructor.ContainingType.InstanceConstructors.Any(other => !other.IsImplicitlyDeclared))
+			Report(creation, "struct", $"{constructor.ContainingType.Name} has constructors, and new() without arguments makes .NET's zero struct, which the output has no form of.");
 		return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(creation.ArgumentList, constructor, creation), TypeOf(creation) with { Nullable = false });
 	}
 
@@ -386,8 +397,15 @@ internal sealed partial class Lowerer
 		return Zero;
 	}
 
-	private Expr Receiver(ExpressionSyntax syntax) =>
-		Unwrap(syntax) is MemberAccessExpressionSyntax access ? LowerValue(access.Expression) : new ThisRef(new IrType(Kind.Object, Reference: new TypeReference(Joined(_type), _unit.Name, false)));
+	/// <summary>The object of a member: what is before its dot, the object of the <c>?.</c> around a member binding, or <c>this</c>.</summary>
+	private Expr Receiver(ExpressionSyntax syntax) => Unwrap(syntax) switch
+	{
+		MemberAccessExpressionSyntax access => LowerValue(access.Expression),
+		MemberBindingExpressionSyntax => _conditional!,
+		_ => This(),
+	};
+
+	private ThisRef This() => new(new IrType(Kind.Object, Reference: new TypeReference(Joined(_type), _unit.Name, false, IsValue: IsValueType(_type))));
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{
@@ -400,10 +418,15 @@ internal sealed partial class Lowerer
 				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
 			if ((receiver is IArrayTypeSymbol || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
 				return new Length(LowerValue(access.Expression));
+			if (IsNullable(receiver) && member is "HasValue" or "Value")
+				return NullableMember(access, member);
 		}
 
 		if (IsThroughTypeParameter(syntax))
 			return Zero;
+		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Length" } && (_conditionalType is IArrayTypeSymbol || _conditionalType?.SpecialType == SpecialType.System_String))
+			return new Length(_conditional!);
+
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		if (DotNetOnly(symbol) is not null)
 			return Zero;
@@ -413,6 +436,15 @@ internal sealed partial class Lowerer
 				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
 			case IMethodSymbol method when bindings.Of(method) is not null:
 				Report(syntax, "binding", $"{method.Name} has a binding, so it is called and not made a delegate.");
+				return Zero;
+			case IFieldSymbol { ContainingType.IsTupleType: true } element:
+				return TupleElement(syntax, element);
+			case ILocalSymbol local when IsTuple(local.Type):
+				Report(syntax, "tuple", "A tuple local is read by its elements, deconstructed, assigned whole or returned.");
+				return Zero;
+			case IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } constructor }
+				when constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax):
+				Report(syntax, "record", "A positional record's parameter is read as its property, because the output runs field initializers before the constructor.");
 				return Zero;
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(local.Type, syntax)));
@@ -487,8 +519,28 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (method.Name == "Equals" && invocation is { Expression: MemberAccessExpressionSyntax { Expression: var compared }, ArgumentList.Arguments: [{ Expression: var other }] }
+			&& _model.GetTypeInfo(compared).Type is { } owner && IsValueType(owner) && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(other).Type, owner))
+			return ValueEquality(compared, other, equal: true, invocation);
+		if (method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true })
+		{
+			Report(invocation, "record", $"{method.Name} of a record is written by C#, and has no lowering. A record is compared with ==, != and Equals.");
+			return Zero;
+		}
+
+		if (IsNullable(method.ContainingType) && method.Name == "GetValueOrDefault" && invocation.Expression is MemberAccessExpressionSyntax { Expression: var nullable })
+			return ValueOrDefault(invocation, nullable);
 		if (DotNetOnly(method) is not null)
 			return Zero;
+		if (bindings.Of(method) is null && HandlerOverload(method) is { } plain)
+			method = plain;
+		if (method is { Name: "ToString", Parameters.Length: 0, ContainingType.TypeArguments: [{ SpecialType: SpecialType.System_Char }] } && IsSpan(method.ContainingType)
+			&& invocation.Expression is MemberAccessExpressionSyntax { Expression: var chars })
+		{
+			var span = SpanOf(chars);
+			return new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
+		}
+
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (bindings.Of(method) is { } bound)
@@ -501,13 +553,17 @@ internal sealed partial class Lowerer
 		if (IsSource(method) && method.MethodKind == MethodKind.Ordinary)
 		{
 			if (!IsSpan(method.ReturnType))
-				return CallOf(invocation, method, Map(method.ReturnType, invocation));
+				return CallOf(invocation, method, ReturnType(method, invocation));
 			Report(invocation, "span-return", "A call that returns a span is the whole right side of a declaration, an assignment or a return.");
 			return Zero;
 		}
 
 		if (method.ContainingNamespace?.ToDisplayString() == "System.Linq")
 			Report(invocation, "linq", $"{method.ContainingType.Name}.{method.Name} is LINQ, which is not in the subset. Write a loop.");
+		else if (method is { Name: "ToString", ContainingType.SpecialType: SpecialType.System_Double })
+			Report(invocation, "format", DoubleText);
+		else if (CultureOverload(method) is { } culture)
+			Report(invocation, "culture", culture);
 		else if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, invocation))
 			Report(invocation, "call", $"{method.ContainingType.ToDisplayString()}.{method.Name} has no lowering.");
 		return Zero;
@@ -523,7 +579,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// The arguments of a call in the order of the parameters. The arguments are written in that order too, named or not,
 	/// so the output evaluates them in C#'s order. The value of each optional parameter that the call leaves out is
-	/// written as a literal, as C# compiles it.
+	/// written as a literal, as C# compiles it. A parameter of a member of .NET whose one value the subset takes, as
+	/// <see cref="FixedOf"/> gives it, is checked and left out.
 	/// </summary>
 	private List<Expr> Arguments(BaseArgumentListSyntax? list, IMethodSymbol method, SyntaxNode at)
 	{
@@ -552,6 +609,12 @@ internal sealed partial class Lowerer
 		for (var i = 0; i < method.Parameters.Length; i++)
 		{
 			var parameter = method.Parameters[i];
+			if (FixedOf(parameter) != Fixed.None)
+			{
+				CheckFixed(method, parameter, given[i]?.Expression, list ?? at);
+				continue;
+			}
+
 			if (given[i] is not { } argument)
 			{
 				arguments.Add(DefaultOf(parameter, list ?? at));
@@ -574,6 +637,8 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
+			if (parameter.IsParams && _model.GetTypeInfo(value).ConvertedType is not IArrayTypeSymbol)
+				Report(argument, "call", $"The params parameter {parameter.Name} takes one array, which the call passes whole.");
 			if (parameter.RefKind == RefKind.None)
 				RefuseCopy(value);
 			arguments.Add(LowerValue(value));
@@ -598,6 +663,10 @@ internal sealed partial class Lowerer
 				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });
 			case int value when kind == Kind.Double:
 				return new Literal((double)value, IrType.Double);
+			case long value:
+				return new Literal(value, IrType.Long);
+			case uint value:
+				return new Literal(value, IrType.UInt);
 			case int or double or bool or char or string:
 				return new Literal(parameter.ExplicitDefaultValue, kind switch
 				{
@@ -698,7 +767,7 @@ internal sealed partial class Lowerer
 			Kind.Double => new Literal(0.0, IrType.Double),
 			Kind.Char => new Literal('\0', IrType.Char),
 			Kind.Bool => new Literal(false, IrType.Bool),
-			Kind.Object => new NullLiteral(new IrType(Kind.Object, Nullable: true)),
+			Kind.Object or Kind.String => new NullLiteral(new IrType(element, Nullable: true)),
 			_ => Zero,
 		};
 		return new Intrinsic(IntrinsicKind.Fill, [target.Array, target.Offset, target.Count, written], IrType.Void);
@@ -724,7 +793,7 @@ internal sealed partial class Lowerer
 		var type = Map(target, syntax);
 		if (_arrayData)
 		{
-			if (type.Element == Kind.Object)
+			if (type.Element is Kind.Object or Kind.String)
 				Report(syntax, "expression", "A static readonly field's array with elements holds ints, doubles, chars or bools.");
 			foreach (var element in elements.Where(element => !_model.GetConstantValue(element).HasValue))
 				Report(element, "expression", "An element of a static readonly field's array is a constant.");
@@ -769,6 +838,8 @@ internal sealed partial class Lowerer
 
 	private Expr LowerBinary(BinaryExpressionSyntax binary)
 	{
+		if (binary.IsKind(SyntaxKind.CoalesceExpression))
+			return LowerCoalesce(binary);
 		BinaryOp? found = binary.Kind() switch
 		{
 			SyntaxKind.AddExpression => BinaryOp.Add,
@@ -791,6 +862,8 @@ internal sealed partial class Lowerer
 			SyntaxKind.GreaterThanOrEqualExpression => BinaryOp.GreaterOrEqual,
 			_ => null,
 		};
+		if (binary.IsKind(SyntaxKind.AddExpression) && IsText(binary))
+			return LowerConcat(binary);
 		if (found is not { } op)
 		{
 			Report(binary, "expression", $"{binary.Kind()} has no lowering.");
@@ -798,26 +871,34 @@ internal sealed partial class Lowerer
 		}
 
 		RefuseTypeParameterEquality(binary);
+		if (op is BinaryOp.Equal or BinaryOp.NotEqual && _model.GetSymbolInfo(binary).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } equality
+			&& IsValueType(equality.ContainingType) && !IsNullConstant(binary.Left) && !IsNullConstant(binary.Right))
+			return ValueEquality(binary.Left, binary.Right, op == BinaryOp.Equal, binary);
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		var type = TypeOf(binary);
+		if ((left.Type.IsNullableValue && right is not NullLiteral) || (right.Type.IsNullableValue && left is not NullLiteral))
+			Report(binary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
-			Report(binary, "expression", "An operator on strings other than == and != has no lowering yet.");
+			Report(binary, "expression", "An operator on strings other than ==, != and + has no lowering.");
 		if (left.Type.Kind == Kind.Bool && op is BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor)
 			Report(binary, "expression", "A bitwise operator on bools has no lowering. Write && or ||.");
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 
 	private bool Wraps(BinaryOp op, IrType type) =>
-		_unchecked > 0 && type.Kind == Kind.Int && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft;
+		(type.Kind is Kind.Long or Kind.UInt && op == BinaryOp.ShiftLeft)
+		|| (_unchecked > 0 && type.Kind is Kind.Int or Kind.Long or Kind.UInt && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft);
 
 	private Expr LowerUnary(ExpressionSyntax unary, ExpressionSyntax operand, bool isPrefix)
 	{
 		var type = TypeOf(unary);
+		if (type.IsNullableValue && !unary.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+			Report(unary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		switch (unary.Kind())
 		{
 			case SyntaxKind.UnaryMinusExpression:
-				return new Unary(UnaryOp.Negate, LowerValue(operand), _unchecked > 0 && type.Kind == Kind.Int, type);
+				return new Unary(UnaryOp.Negate, LowerValue(operand), _unchecked > 0 && type.Kind is Kind.Int or Kind.Long, type);
 			case SyntaxKind.UnaryPlusExpression or SyntaxKind.SuppressNullableWarningExpression:
 				return LowerValue(operand);
 			case SyntaxKind.LogicalNotExpression:
@@ -839,7 +920,9 @@ internal sealed partial class Lowerer
 	{
 		syntax = Unwrap(syntax);
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
-		if (target is not (Name or FieldRef or Element or Call { IsGetter: true }))
+		if (target is BoundCall)
+			Report(syntax, "binding", "A property with a binding is read, and an assignment to it has no lowering.");
+		else if (target is not (Name or FieldRef or Element or Call { IsGetter: true }))
 			Report(syntax, "expression", "An assignment writes a local, a parameter, a field, a property or an element.");
 		return target;
 	}
@@ -854,6 +937,13 @@ internal sealed partial class Lowerer
 		}
 
 		var target = LowerTarget(assignment.Left);
+		if (assignment.IsKind(SyntaxKind.AddAssignmentExpression) && target.Type.Kind == Kind.String)
+		{
+			if (!IsPure(assignment.Left))
+				Report(assignment.Left, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
+			return new Assign(target, new Concat([target, Part(assignment.Right)]), target.Type, target is Call ? PlaceOf(assignment) : null);
+		}
+
 		var value = made ?? LowerValue(assignment.Right);
 		var place = target is Call ? PlaceOf(assignment) : null;
 		if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
@@ -882,34 +972,18 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (target.Type.IsNullableValue)
+			Report(assignment, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
+
 		// A target writes these differently from the operator alone, so the assignment is written out in full.
 		var wraps = Wraps(op, target.Type);
-		if (!wraps && op != BinaryOp.Remainder && !(op == BinaryOp.Divide && target.Type.Kind == Kind.Int))
+		var plain = target.Type.Kind is Kind.Long or Kind.UInt
+			? op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply
+			: op != BinaryOp.Remainder && !(op == BinaryOp.Divide && target.Type.Kind == Kind.Int);
+		if (!wraps && plain)
 			return new CompoundAssign(op, target, value, target.Type, place);
 		if (!IsPure(assignment.Left))
 			Report(assignment.Left, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
 		return new Assign(target, new Binary(op, target, value, wraps, target.Type), target.Type, place);
-	}
-
-	private Expr LowerCast(CastExpressionSyntax cast)
-	{
-		var operand = LowerValue(cast.Expression);
-		if (LowerObjectCast(cast, operand) is { } converted)
-			return converted;
-		var target = Primitive(_model.GetTypeInfo(cast).Type);
-		switch (operand.Type.Kind, target)
-		{
-			case (Kind.Int, Kind.Int) or (Kind.Double, Kind.Double) or (Kind.Char, Kind.Char) or (Kind.Char, Kind.Int):
-				return operand;
-			case (Kind.Int or Kind.Char, Kind.Double):
-				return new Convert(Conversion.IntToDouble, operand, IrType.Double);
-			case (Kind.Double, Kind.Int):
-				return new Convert(Conversion.DoubleToInt, operand, IrType.Int);
-			case (Kind.Int, Kind.Char):
-				return new Convert(Conversion.IntToChar, operand, IrType.Char);
-		}
-
-		Report(cast, "expression", $"A cast to {cast.Type} has no lowering.");
-		return Zero;
 	}
 }

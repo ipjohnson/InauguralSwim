@@ -129,8 +129,9 @@ Each problem has the rule `binding`.
 - **`Import` has the form of its target**, as the table above gives it, at the attribute's line.
 - **The member is one the output can call**, at the line of its name: a method that is not generic, not an extension
   method, and not virtual, abstract or override, or a property with a getter and no setter. Each parameter is one value
-  of a type of the subset, so not a span and not `ref`, `out`, `in` or `params`, and the return is a type of the subset
-  and not a span.
+  of a type of the subset, so not a span and not `ref`, `out` or `in`, and the return is a type of the subset and not a
+  span. A `params` array is passed whole, and a call that gives its elements one by one is refused with the rule
+  `call`.
 - **The member is called.** A bound method made a delegate, as `Step step = Trig.Sin;`, is refused.
 - **A binding is on the property**, not on its getter.
 
@@ -184,6 +185,13 @@ the author cannot put Bind on the member.
 
 - **A template is the template of [Bind](#the-template)**, with `{this}` the receiver of an instance member, and an
   import has the form of [its target](#what-a-file-imports). A constructor has no `{this}`.
+- **A `StringComparison`, an `IFormatProvider` and a `StringSplitOptions` are not numbered.** A call passes
+  `StringComparison.Ordinal`, `CultureInfo.InvariantCulture` and `StringSplitOptions.None` for them, the transpiler checks
+  it, and the output leaves them out. So `{0}` of `M:System.String.StartsWith(System.String,System.StringComparison)` is
+  the string. Another comparison or culture is refused at the call with the rule `culture`, another option with the rule
+  `call`, as [subset.md](subset.md#strings) gives.
+- **A property of .NET may have a setter.** Its binding is of the getter, and an assignment to it is refused at the
+  assignment with the rule `binding`, as `StringBuilder.Length = 0` is.
 - **The type of a class is what the target writes** for a field, a parameter, a return or a local of the class, such
   as `string[]`, `StringBuffer` or `StringBuilder`. A file that writes the type imports its `import`, and a file that
   only calls a member of the class does not. A member of the class that returns it or takes it is in the subset once
@@ -196,40 +204,37 @@ the author cannot put Bind on the member.
   each call is a call of the static method of the feature's class with the bound method's name, parameters and return,
   as [runtime.md](runtime.md#a-feature-of-c) gives. `{ "feature": "math_clamp" }` of
   `M:System.Math.Clamp(System.Double,System.Double,System.Double)` calls `MathClamp.Clamp(double, double, double)`.
-  Only a static method of .NET is bound this way.
+  The method of an instance member takes the receiver first, as `StringTrim.Trim(string)` of `string.Trim()`. A
+  binding whose every target calls a feature of C# may have an out parameter, which the feature's method takes as its
+  own, as `int.TryParse(string, out int)` does. Only a method of .NET is bound this way.
 
-The tests' `tests/InauguralSwim.Tests/bindings.json` binds `Math.Round` to a number of digits and `StringBuilder`, its constructor, two
-overloads of `Append` and `ToString`:
+The built-in binding file binds `StringBuilder`, its constructor, three overloads of `Append`, `Length` and `ToString`.
+TypeScript takes the class of the feature `string_builder`, and Dart and Java their own:
 
 ```json
 {
   "T:System.Text.StringBuilder": {
-    "ts": { "type": "string[]" },
+    "ts": { "type": "StringBuilder", "feature": "string_builder" },
     "dart": { "type": "StringBuffer" },
     "java": { "type": "StringBuilder" }
   },
   "M:System.Text.StringBuilder.#ctor": {
-    "ts": { "template": "[]" },
+    "ts": { "template": "new StringBuilder()", "feature": "string_builder" },
     "dart": { "template": "StringBuffer()" },
     "java": { "template": "new StringBuilder()" }
   },
-  "M:System.Text.StringBuilder.Append(System.String)": {
-    "ts": { "template": "{this}.push({0})" },
-    "dart": { "template": "{this}.write({0})" },
+  "M:System.Text.StringBuilder.Append(System.Char)": {
+    "ts": { "template": "{this}.append(String.fromCharCode({0}))" },
+    "dart": { "template": "({this}..writeCharCode({0}))" },
     "java": { "template": "{this}.append({0})" }
-  },
-  "M:System.Text.StringBuilder.ToString": {
-    "ts": { "template": "{this}.join(\"\")" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "{this}.toString()" }
   }
 }
 ```
 
-`var text = new StringBuilder();` is `let text: string[] = [];` in TypeScript, `StringBuffer text = StringBuffer();` in
-Dart and `StringBuilder text = new StringBuilder();` in Java. `Samples/Framework.cs` uses them, and every target runs
-it in `TranspileTests` and gives .NET's results. The TypeScript `push` returns a number where `Append` returns the
-builder, so the sample calls `Append` as a statement and does not chain it.
+`var text = new StringBuilder();` is `let text: StringBuilder = new StringBuilder();` in TypeScript, `StringBuffer text =
+StringBuffer();` in Dart and `StringBuilder text = new StringBuilder();` in Java. Each `Append` gives the builder, so
+Dart writes a cascade and calls chain. `Samples/Framework.cs` and `Samples/CsvText.cs` use them, and every target runs
+them in `TranspileTests` and gives .NET's results.
 
 ### Features of a binding file
 
@@ -262,7 +267,8 @@ The tests' `bindings.json` is this pack, and every target runs it and gives .NET
 
 `src/InauguralSwim/bindings.json` ships with the transpiler. It binds the seven functions of `Math` of
 [subset.md](subset.md#numbers), of `int` and `double`, `Math.Clamp` and `double.IsNaN`, with the templates and the
-feature `math_clamp` of C# that table gives. An
+feature `math_clamp` of C# that table gives, and the members of strings, `StringBuilder`, `int.ToString`, `int.Parse`,
+`int.TryParse` and `char.ToString` of [subset.md](subset.md#strings). An
 author's entry for one of its ids replaces the built-in entry, all of its targets with it:
 
 ```json

@@ -7,30 +7,5 @@
     "ts": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
     "dart": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
     "java": { "template": "MathRound.round({0}, {1})", "feature": "math_round" }
-  },
-  "T:System.Text.StringBuilder": {
-    "ts": { "type": "string[]" },
-    "dart": { "type": "StringBuffer" },
-    "java": { "type": "StringBuilder" }
-  },
-  "M:System.Text.StringBuilder.#ctor": {
-    "ts": { "template": "[]" },
-    "dart": { "template": "StringBuffer()" },
-    "java": { "template": "new StringBuilder()" }
-  },
-  "M:System.Text.StringBuilder.Append(System.String)": {
-    "ts": { "template": "{this}.push({0})" },
-    "dart": { "template": "{this}.write({0})" },
-    "java": { "template": "{this}.append({0})" }
-  },
-  "M:System.Text.StringBuilder.Append(System.Int32)": {
-    "ts": { "template": "{this}.push(String({0}))" },
-    "dart": { "template": "{this}.write({0})" },
-    "java": { "template": "{this}.append({0})" }
-  },
-  "M:System.Text.StringBuilder.ToString": {
-    "ts": { "template": "{this}.join(\"\")" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "{this}.toString()" }
   }
 }

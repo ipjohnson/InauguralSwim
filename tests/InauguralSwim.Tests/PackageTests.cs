@@ -16,7 +16,7 @@ namespace InauguralSwim.Tests;
 /// </summary>
 public sealed class PackageTests
 {
-	private const string Wide = "namespace Quickstart;\n\npublic static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static long Twice(long value) => value * 2;\n}\n";
+	private const string Wide = "namespace Quickstart;\n\npublic static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static ulong Twice(ulong value) => value * 2;\n}\n";
 
 	private static readonly Lazy<Packages> Packed = new(Pack);
 
@@ -99,12 +99,12 @@ public sealed class PackageTests
 		var noConfig = Run(folder.Path, "dotnet", ["build", folder.Project, "-t:SwimBuild", .. folder.Restore]);
 
 		failed.Code.Should().NotBe(0, failed.Output);
-		failed.Output.Should().Contain($"{wide}(7): error SWIMtype: The type long has no lowering.");
+		failed.Output.Should().Contain($"{wide}(7): error SWIMtype: The type ulong has no lowering.");
 		failed.Output.Should().NotContain("MSB3073");
 		failed.Output.Should().NotContain("swim check exited");
 		off.Code.Should().Be(0, off.Output);
 		swimBuild.Code.Should().NotBe(0, swimBuild.Output);
-		swimBuild.Output.Should().Contain($"{wide}(7): error SWIMtype: The type long has no lowering.");
+		swimBuild.Output.Should().Contain($"{wide}(7): error SWIMtype: The type ulong has no lowering.");
 		swimBuild.Output.Should().NotContain("swim build exited");
 		Directory.Exists(Path.Combine(folder.Path, "out")).Should().BeFalse();
 		noConfig.Code.Should().NotBe(0, noConfig.Output);

@@ -28,7 +28,7 @@ internal sealed partial class Lowerer(
 		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async",
 
 		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
-		"chars", "stack", "math", "arrayCopy",
+		"chars", "stack", "math", "arrayCopy", "stringFromChars",
 	];
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
@@ -49,6 +49,9 @@ internal sealed partial class Lowerer(
 	private SemanticModel _model = null!;
 	private INamedTypeSymbol _type = null!;
 	private bool _returnsSpan;
+
+	// The tuple the method being lowered returns, in C# and in the output, or null when it returns no tuple.
+	private (INamedTypeSymbol Symbol, IrType Type)? _tupleReturn;
 	private int _unchecked;
 	private int _temporaries;
 	private bool _arrayData;
@@ -165,7 +168,8 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
-		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface)
+		var reference = new TypeReference(
+			Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface, IsValue: IsValueType(type))
 		{
 			Arguments = TypeArgumentsOf(type, at),
 		};
@@ -231,6 +235,16 @@ internal sealed partial class Lowerer(
 
 	private static bool IsSourceStruct(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named && IsSource(named);
 
+	/// <summary>
+	/// A struct of the sources that is not readonly, whose copy C# makes on assignment. The output shares one object, so a
+	/// copy is refused with the rule <c>struct-copy</c>.
+	/// </summary>
+	private static bool IsCopiedStruct(ITypeSymbol? type) => IsSourceStruct(type) && !type!.IsReadOnly;
+
+	/// <summary>A record, a record struct or a readonly struct of the sources, which is compared by its fields and copied by <c>with</c>.</summary>
+	private static bool IsValueType(ITypeSymbol? type) =>
+		type is INamedTypeSymbol named && IsSource(named) && (named.IsRecord || (named.TypeKind == TypeKind.Struct && named.IsReadOnly && !named.IsRefLikeType));
+
 	private static ExpressionSyntax Unwrap(ExpressionSyntax syntax)
 	{
 		while (syntax is ParenthesizedExpressionSyntax parenthesized)
@@ -241,6 +255,8 @@ internal sealed partial class Lowerer(
 	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : type?.SpecialType switch
 	{
 		SpecialType.System_Int32 => Kind.Int,
+		SpecialType.System_Int64 => Kind.Long,
+		SpecialType.System_UInt32 => Kind.UInt,
 		SpecialType.System_Double => Kind.Double,
 		SpecialType.System_Boolean => Kind.Bool,
 		SpecialType.System_Char => Kind.Char,
@@ -249,8 +265,27 @@ internal sealed partial class Lowerer(
 		_ => Kind.Object,
 	};
 
+	/// <summary>The type of an <c>int?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
+	private static Kind? NullableValue(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] }
+		&& Primitive(value) is var kind && kind is Kind.Int or Kind.Double or Kind.Bool
+			? kind
+			: null;
+
+	private static bool IsNullable(ITypeSymbol? type) => type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+
+	private static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true };
+
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
+		if (NullableValue(type) is { } value)
+			return new IrType(value, Nullable: true);
+		if (IsTuple(type))
+		{
+			Report(at, "tuple", "A tuple is a local, the return of a method or a deconstruction.");
+			return IrType.Int;
+		}
+
 		var primitive = Primitive(type);
 		var nullable = type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };
 		if (primitive == Kind.String)
@@ -259,7 +294,7 @@ internal sealed partial class Lowerer(
 			return new IrType(primitive);
 		if (type is ITypeParameterSymbol parameter)
 			return MapParameter(parameter, nullable);
-		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool)
+		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String)
 			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
 		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element } && IsSource(element))
 			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
@@ -288,8 +323,9 @@ internal sealed partial class Lowerer(
 	private bool Lowers(ITypeSymbol? type) =>
 		Primitive(type) != Kind.Object
 		|| type is ITypeParameterSymbol
+		|| NullableValue(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
-			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool
+			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String
 				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element && IsSource(element))))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
@@ -340,16 +376,23 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			var isRefStruct = type is StructDeclarationSyntax && type.Modifiers.Any(SyntaxKind.RefKeyword);
-			if (type is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax) && !isRefStruct)
+			if (type is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
 			{
-				Report(type, "type", $"A {type.Keyword.Text} that is not a ref struct is allowed by the subset and not emitted yet.");
+				Report(type, "type", $"An {type.Keyword.Text} is allowed by the subset and not emitted yet.");
 				return null;
 			}
 
-			if (isRefStruct && type.TypeParameterList is not null)
-				Report(type.TypeParameterList, "type", "A generic ref struct has no lowering. A generic type is a class or an interface.");
+			if (type is StructDeclarationSyntax or RecordDeclarationSyntax && type.TypeParameterList is { } generic)
+				Report(generic, "type", "A generic struct or record has no lowering. A generic type is a class or an interface.");
 			_model = compilation.GetSemanticModel(type.SyntaxTree);
+			if (type.ParameterList is { } positional)
+			{
+				if (type is RecordDeclarationSyntax)
+					LowerPositional(symbol, type, positional, fields, constructors);
+				else
+					Report(positional, "type", "A primary constructor of a class or a struct has no lowering. A record's parameters are its properties.");
+			}
+
 			foreach (var member in type.Members)
 			{
 				// A member for .NET only and a bound member are not lowered, and so may use anything. A nested type is lowered
@@ -372,6 +415,8 @@ internal sealed partial class Lowerer(
 					continue;
 				}
 
+				if (IsValueType(symbol))
+					RefuseValueMember(member);
 				if (isInterface && !IsAbstractMember(member))
 				{
 					Report(member, "member", "An interface's member is a method or a property without a body. A default body, a static member and any other member have no lowering.");
@@ -418,6 +463,8 @@ internal sealed partial class Lowerer(
 
 		_model = outer;
 		var (extended, interfaces) = Hierarchy(symbol, parts);
+		if (symbol.IsRecord && extended is not null)
+			Report(parts[0], "record", "A record extends no record, because its equality compares the fields of its own type.");
 		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods)
 		{
 			Kind = KindOf(symbol),
@@ -425,7 +472,59 @@ internal sealed partial class Lowerer(
 			Interfaces = interfaces,
 			Place = PlaceOf(parts[0]),
 			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
+			IsValue = IsValueType(symbol),
 		};
+	}
+
+	/// <summary>
+	/// The parameters of a positional record, each a property that the output writes as a field, and its primary
+	/// constructor, which assigns them.
+	/// </summary>
+	private void LowerPositional(INamedTypeSymbol symbol, TypeDeclarationSyntax type, ParameterListSyntax list, List<FieldDecl> fields, List<ConstructorDecl> constructors)
+	{
+		var primary = symbol.InstanceConstructors.First(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == type));
+		var owner = Owner(symbol, type);
+		var body = new List<Stmt>();
+		foreach (var parameter in primary.Parameters)
+		{
+			var at = parameter.DeclaringSyntaxReferences[0].GetSyntax();
+			if (symbol.GetMembers(parameter.Name).OfType<IPropertySymbol>().FirstOrDefault() is not { } property || !IsPositional(property))
+			{
+				Report(at, "record", $"The parameter {parameter.Name} of a positional record is its property, which the record does not declare again.");
+				continue;
+			}
+
+			var name = AutoName(property);
+			if (symbol.GetMembers().Any(member => !SymbolEqualityComparer.Default.Equals(member, property) && OutputName(member) == name))
+				Report(at, "member", $"The property {property.Name} is the field {name}, which is the name of another member of {symbol.Name}.");
+			var fieldType = Map(parameter.Type, at);
+			fields.Add(new FieldDecl(name, fieldType, false, false, false, null, PlaceOf(at)));
+			body.Add(new Evaluate(new Assign(new FieldRef(This(), owner, name, fieldType), new Name(Rename(parameter.Name), fieldType), fieldType)));
+		}
+
+		_returnsSpan = false;
+		_tupleReturn = null;
+		constructors.Add(new ConstructorDecl(Parameters(primary, list), Signature(primary), body, PlaceOf(type)));
+	}
+
+	/// <summary>Whether a property is one that a positional record's parameter declares.</summary>
+	private static bool IsPositional(IPropertySymbol property) => property.DeclaringSyntaxReferences is [var reference] && reference.GetSyntax() is ParameterSyntax;
+
+	/// <summary>
+	/// Refuses a member of a value type that has a name the output gives the members it writes for the type, or that
+	/// changes how C# compares it, with the rule <c>record</c>.
+	/// </summary>
+	private void RefuseValueMember(MemberDeclarationSyntax member)
+	{
+		var symbol = member switch
+		{
+			FieldDeclarationSyntax field => field.Declaration.Variables.Select(variable => _model.GetDeclaredSymbol(variable)).FirstOrDefault(),
+			_ => _model.GetDeclaredSymbol(member),
+		};
+		if (symbol is null)
+			return;
+		if (symbol.Name is "Equals" or "GetHashCode" or "ToString" or "PrintMembers" || OutputName(symbol) is "copy" or "equals" or "hashCode")
+			Report(member, "record", $"A record or a readonly struct is compared by its fields, and the output gives it the members equals, hashCode and copy, so it declares no {symbol.Name}.");
 	}
 
 	/// <summary>
@@ -446,6 +545,7 @@ internal sealed partial class Lowerer(
 
 		var constructor = _model.GetDeclaredSymbol(declaration)!;
 		_returnsSpan = false;
+		_tupleReturn = null;
 		var parameters = Parameters(constructor, declaration);
 		var body = new List<Stmt>();
 		RefuseVirtualCalls(declaration);
@@ -471,9 +571,13 @@ internal sealed partial class Lowerer(
 	{
 		IArrayTypeSymbol array => TypeWord(array.ElementType) + "Array",
 		INamedTypeSymbol { IsGenericType: true } span when IsSpan(span) => TypeWord(span.TypeArguments[0]) + "Span",
+		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + TypeWord(value),
+		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => TypeWord(element.Type))),
 		_ => type.SpecialType switch
 		{
 			SpecialType.System_Int32 => "Int",
+			SpecialType.System_Int64 => "Long",
+			SpecialType.System_UInt32 => "UInt",
 			SpecialType.System_Double => "Double",
 			SpecialType.System_Char => "Char",
 			SpecialType.System_Boolean => "Bool",
@@ -531,6 +635,8 @@ internal sealed partial class Lowerer(
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
 		_staticInitializer = isStatic;
+		if (initializer is not null)
+			RefuseCopy(initializer);
 		var value = initializer is null ? null : LowerValue(initializer);
 		_staticInitializer = false;
 
@@ -552,7 +658,8 @@ internal sealed partial class Lowerer(
 		_returnsSpan = IsSpan(method.ReturnType);
 		if (_returnsSpan)
 			RootOf(method);
-		var returnType = _returnsSpan ? IrType.Packed : Map(method.ReturnType, declaration.ReturnType);
+		_tupleReturn = IsTuple(method.ReturnType) ? ((INamedTypeSymbol)method.ReturnType, TupleType((INamedTypeSymbol)method.ReturnType, _unit.Name, declaration.ReturnType)) : null;
+		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
 		var parameters = Parameters(method, declaration);
 		return new MethodDecl(
 			method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid),
@@ -613,6 +720,7 @@ internal sealed partial class Lowerer(
 		}
 
 		_returnsSpan = IsSpan(property.Type);
+		_tupleReturn = null;
 		if (_returnsSpan)
 			RootOf(property);
 		if (_returnsSpan && setter is not null)
@@ -663,9 +771,10 @@ internal sealed partial class Lowerer(
 	private static bool IsAuto(IPropertySymbol property) =>
 		!IsNative(property.ContainingType)
 		&& !property.IsAbstract
-		&& property.DeclaringSyntaxReferences is [var reference, ..]
-		&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
-		&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null);
+		&& (IsPositional(property)
+			|| (property.DeclaringSyntaxReferences is [var reference, ..]
+				&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
+				&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null)));
 
 	private static string AutoName(IPropertySymbol property) => Rename(Emitter.Camel(property.Name));
 
@@ -703,7 +812,7 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			if (IsSourceStruct(parameter.Type) && parameter.RefKind == RefKind.None)
+			if (IsCopiedStruct(parameter.Type) && parameter.RefKind == RefKind.None)
 				Report(at, "struct-copy", $"The parameter {parameter.Name} copies a struct, and the targets share one object. Pass it by ref.");
 			else if (parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && IsSourceStruct(parameter.Type)))
 				Report(at, "member", $"The parameter {parameter.Name} is {parameter.RefKind.ToString().ToLowerInvariant()}, which has no lowering. A ref parameter is of a ref struct.");
@@ -813,6 +922,13 @@ internal sealed partial class Lowerer(
 				when IsSpan(_model.GetTypeInfo(assignment.Left).Type):
 				AssignSpan(SpanOf(assignment.Left), assignment.Right, into);
 				break;
+			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
+				into.Add(LowerConditionalEffect(access));
+				break;
+			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
+				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTuple(_model.GetTypeInfo(assignment.Left).Type):
+				Deconstruct(assignment, into);
+				break;
 			case ExpressionStatementSyntax expression:
 				LowerEffect(expression.Expression, into);
 				break;
@@ -885,14 +1001,22 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (IsTuple(local.Type))
+		{
+			TupleLocal(local, variable, into);
+			return;
+		}
+
 		if (!IsSpan(local.Type))
 		{
 			if (value is not null)
 				RefuseCopy(value);
+			else if (IsSourceStruct(local.Type))
+				Report(variable, "struct", "A local of a struct is made where it is declared, because the output has no form of .NET's zero struct.");
 			if (value is not null && Initialized(value) is { } creation)
 			{
 				var type = LocalType(local, variable);
-				into.Add(new Declare(name, type, LowerNew(creation)));
+				into.Add(new Declare(name, type, MadeValue(creation)));
 				Initialize(new Name(name, type with { Nullable = false }), creation, into);
 				return;
 			}
@@ -961,35 +1085,51 @@ internal sealed partial class Lowerer(
 	{
 		IdentifierNameSyntax => true,
 		MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } => true,
-		MemberAccessExpressionSyntax access => _model.GetSymbolInfo(access.Expression).Symbol is ITypeSymbol,
+		MemberAccessExpressionSyntax access => _model.GetSymbolInfo(access.Expression).Symbol is ITypeSymbol or ILocalSymbol { Type.IsTupleType: true },
 		_ => false,
 	};
 
-	private void LowerReturn(ExpressionSyntax value, List<Stmt> into) =>
-		into.Add(new ReturnValue(Initialized(value) is { } creation ? Made(creation, into) : LowerValue(value)));
-
-	/// <summary>An object with an initializer, made into a local of its own before the statement that uses it.</summary>
-	private Name Made(BaseObjectCreationExpressionSyntax creation, List<Stmt> into)
+	private void LowerReturn(ExpressionSyntax value, List<Stmt> into)
 	{
-		var made = LowerNew(creation);
+		if (_tupleReturn is { } tuple)
+		{
+			into.Add(new ReturnValue(TupleReturn(value, tuple.Symbol, tuple.Type, into)));
+			return;
+		}
+
+		RefuseCopy(value);
+		into.Add(new ReturnValue(Initialized(value) is { } creation ? Made(creation, into) : LowerValue(value)));
+	}
+
+	/// <summary>An object with an initializer or a with expression, made into a local of its own before the statement that uses it.</summary>
+	private Name Made(ExpressionSyntax creation, List<Stmt> into)
+	{
+		var made = MadeValue(creation);
 		var holder = new Name(Fresh("new"), made.Type with { Nullable = false });
 		into.Add(new Declare(holder.Identifier, holder.Type, made));
 		Initialize(holder, creation, into);
 		return holder;
 	}
 
-	/// <summary>
-	/// The creation of an object of the sources with an object initializer, which the output writes as statements: the
-	/// object into a local, then each member assigned in order. It is the value of a local's declaration, of an
-	/// assignment statement or of a return.
-	/// </summary>
-	private BaseObjectCreationExpressionSyntax? Initialized(ExpressionSyntax value) =>
-		Unwrap(value) is BaseObjectCreationExpressionSyntax { Initializer: not null } creation && IsSourceCreation(creation) ? creation : null;
+	/// <summary>The object before its initializer: a new object, or the copy of a value that a with expression makes.</summary>
+	private Expr MadeValue(ExpressionSyntax creation) => creation is WithExpressionSyntax with ? CopyOf(with) : LowerNew((BaseObjectCreationExpressionSyntax)creation);
 
-	private void Initialize(Name holder, BaseObjectCreationExpressionSyntax creation, List<Stmt> into)
+	/// <summary>
+	/// The creation of an object of the sources with an object initializer, or a with expression, which the output writes
+	/// as statements: the object into a local, then each member assigned in order. It is the value of a local's
+	/// declaration, of an assignment statement or of a return.
+	/// </summary>
+	private ExpressionSyntax? Initialized(ExpressionSyntax value) => Unwrap(value) switch
 	{
-		var initializer = creation.Initializer!;
-		if (!initializer.IsKind(SyntaxKind.ObjectInitializerExpression))
+		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) => creation,
+		WithExpressionSyntax with => with,
+		_ => null,
+	};
+
+	private void Initialize(Name holder, ExpressionSyntax creation, List<Stmt> into)
+	{
+		var initializer = creation is WithExpressionSyntax with ? with.Initializer : ((BaseObjectCreationExpressionSyntax)creation).Initializer!;
+		if (!initializer.IsKind(SyntaxKind.ObjectInitializerExpression) && !initializer.IsKind(SyntaxKind.WithInitializerExpression))
 		{
 			Report(initializer, "initializer", "A collection initializer has no lowering.");
 			return;
@@ -1134,13 +1274,27 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		// The collection is read once, as C# reads it, so a body that assigns the span does not move the loop.
-		var span = SpanOf(loop.Expression);
-		var array = new Name(Fresh("a"), span.Array.Type);
+		// The collection is read once, as C# reads it, so a body that assigns the span does not move the loop. An array that
+		// is not a name, as a call's, is read into the loop's local first, so its length reads the local.
+		Name array;
+		Triple span;
+		if (type is IArrayTypeSymbol && !IsPure(loop.Expression))
+		{
+			var made = LowerValue(loop.Expression);
+			array = new Name(Fresh("a"), made.Type with { Nullable = false });
+			into.Add(new Declare(array.Identifier, array.Type, made));
+			span = new Triple(array, Zero, new Length(array));
+		}
+		else
+		{
+			span = SpanOf(loop.Expression);
+			array = new Name(Fresh("a"), span.Array.Type);
+			into.Add(new Declare(array.Identifier, array.Type, span.Array));
+		}
+
 		var offset = new Name(Fresh("o"), IrType.Int);
 		var count = new Name(Fresh("n"), IrType.Int);
 		var index = new Name(Fresh("i"), IrType.Int);
-		into.Add(new Declare(array.Identifier, array.Type, span.Array));
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
 		var elementType = span.Array.Type.ElementType();
@@ -1185,7 +1339,7 @@ internal sealed partial class Lowerer(
 			};
 			var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AnonymousFunctionExpressionSyntax) ?? declaration;
 			nullable = nullable || member.DescendantNodes().OfType<AssignmentExpressionSyntax>()
-				.Any(assignment => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(assignment.Left).Symbol, local) && MaybeNull(assignment.Right));
+				.Any(assignment => assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(assignment.Left).Symbol, local) && MaybeNull(assignment.Right));
 			_nullableLocals[local] = nullable;
 		}
 
@@ -1196,7 +1350,7 @@ internal sealed partial class Lowerer(
 
 	// Switch
 
-	private static bool IsSwitchable(ITypeSymbol? type) => Primitive(type) is Kind.Int or Kind.Char;
+	private static bool IsSwitchable(ITypeSymbol? type) => Primitive(type) is Kind.Int or Kind.Char or Kind.String;
 
 	/// <summary>
 	/// A switch statement as an if chain. The value is read once, and each section's test runs before any body, so a
@@ -1206,7 +1360,7 @@ internal sealed partial class Lowerer(
 	{
 		if (!IsSwitchable(_model.GetTypeInfo(statement.Expression).Type))
 		{
-			Report(statement.Expression, "switch", "A switch tests an int, a char or an enum.");
+			Report(statement.Expression, "switch", "A switch tests an int, a char, an enum or a string.");
 			return;
 		}
 
@@ -1297,7 +1451,7 @@ internal sealed partial class Lowerer(
 		var type = TypeOf(switching);
 		if (!IsSwitchable(_model.GetTypeInfo(switching.GoverningExpression).Type))
 		{
-			Report(switching.GoverningExpression, "switch", "A switch tests an int, a char or an enum.");
+			Report(switching.GoverningExpression, "switch", "A switch tests an int, a char, an enum or a string.");
 			return Zero;
 		}
 
@@ -1344,7 +1498,7 @@ internal sealed partial class Lowerer(
 
 	private void RefuseCopy(ExpressionSyntax value)
 	{
-		if (IsSourceStruct(_model.GetTypeInfo(value).Type) && Unwrap(value) is not (ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax))
-			Report(value, "struct-copy", "This copies a struct, and the targets share one object.");
+		if (IsCopiedStruct(_model.GetTypeInfo(value).Type) && Unwrap(value) is not (ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax or WithExpressionSyntax))
+			Report(value, "struct-copy", "This copies a struct that is not readonly, and the targets share one object.");
 	}
 }

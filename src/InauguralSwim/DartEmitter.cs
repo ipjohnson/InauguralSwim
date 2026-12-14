@@ -12,7 +12,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	private const string Ignored =
-		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast";
+		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast, dead_null_aware_expression, unnecessary_null_comparison, invalid_null_aware_operator";
 
 	private const string TypedDataLibrary = "dart:typed_data";
 
@@ -151,6 +151,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.Double => "double",
 			Kind.String => "String",
 			Kind.Array => type.Element == Kind.Object ? $"List<{type.Reference!.Name}?>" : ArrayName(type.Element),
+			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
 			Kind.Function => FunctionName(type.Reference!),
@@ -171,6 +172,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Kind.Char => "Uint16List",
 		Kind.Int => "Int32List",
 		Kind.Double => "Float64List",
+		Kind.String => "List<String?>",
 		_ => "List<bool>",
 	};
 
@@ -224,6 +226,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Close();
 		}
 
+		if (declaration.IsValue)
+			ValueMembers(declaration);
+
 		foreach (var method in declaration.Methods)
 		{
 			var modifiers = method.IsStatic ? "static " : "";
@@ -249,15 +254,68 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Close();
 	}
 
+	/// <summary>
+	/// The members of a value type: <c>==</c> and <c>hashCode</c>, which compare and hash the instance fields as C#
+	/// compares a record's, and <c>copy</c>, which a with expression calls. The copy is a constructor of its own, which
+	/// copies each field that a constructor may write, so a class that had no constructor declares the one Dart gave it.
+	/// </summary>
+	private void ValueMembers(ClassDecl declaration)
+	{
+		var name = declaration.Identifier;
+		var fields = ValueFields(declaration);
+		if (declaration.Constructors.Count == 0)
+		{
+			Line();
+			Line($"{name}();");
+		}
+
+		Line();
+		Open($"{name}._copy({name} other)");
+		foreach (var field in fields.Where(field => !(field.IsReadOnly && field.Initializer is not null)))
+			Line($"this.{field.Identifier} = other.{field.Identifier};");
+		Close();
+		Line();
+		Open($"{name} copy()");
+		Line($"return {name}._copy(this);");
+		Close();
+		Line();
+		Line("@override");
+		Open("bool operator ==(Object other)");
+		Line($"return other is {name}{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+		Close();
+		Line();
+		Line("@override");
+		var values = fields.Select(field => "this." + field.Identifier).ToList();
+		Line(values.Count switch
+		{
+			0 => "int get hashCode => 0;",
+			1 => $"int get hashCode => {values[0]}.hashCode;",
+			<= 20 => $"int get hashCode => Object.hash({string.Join(", ", values)});",
+			_ => $"int get hashCode => Object.hashAll([{string.Join(", ", values)}]);",
+		});
+	}
+
+	private static string FieldEquals(FieldDecl field)
+	{
+		var mine = "this." + field.Identifier;
+		var other = "other." + field.Identifier;
+		return field.Type switch
+		{
+			{ Kind: Kind.Double, Nullable: false } => $"({mine} == {other} || ({mine}.isNaN && {other}.isNaN))",
+			{ Kind: Kind.Double } => $"({mine} == {other} || (({mine}?.isNaN ?? false) && ({other}?.isNaN ?? false)))",
+			_ => $"{mine} == {other}",
+		};
+	}
+
 	private string Parameters(IReadOnlyList<Parameter> parameters) =>
 		ParameterList(parameters, parameter => $"{TypeName(parameter.Type)} {parameter.Identifier}");
 
-	private static string? Default(IrType type) => type.Kind switch
+	private static string? Default(IrType type) => type switch
 	{
-		Kind.Int or Kind.Char or Kind.Packed => "0",
-		Kind.Double => "0.0",
-		Kind.Bool => "false",
-		_ when type.Nullable => "null",
+		{ Nullable: true } => "null",
+		{ Kind: Kind.Int or Kind.Long or Kind.UInt or Kind.Char or Kind.Packed } => "0",
+		{ Kind: Kind.Double } => "0.0",
+		{ Kind: Kind.Bool } => "false",
 		_ => null,
 	};
 
@@ -288,21 +346,38 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string CharText(char value) => ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+	// The Dart VM's int has 64 bits and wraps as a long does. Dart's own minimum is not a literal.
+	protected override string LongText(long value) => value == long.MinValue ? "(-9223372036854775807 - 1)" : base.LongText(value);
+
+	/// <summary>
+	/// A long is the VM's int, which wraps as C#'s long does, and a uint is an int from 0 to 2^32, which a result that C#
+	/// wraps is cut back to. Dart does not mask a shift's count, so the count is masked as C# masks it.
+	/// </summary>
 	protected override string BinaryText(Binary binary)
 	{
 		var left = Operand(binary.Left);
 		var right = Operand(binary.Right);
+		var mask = binary.Type.Kind == Kind.Long ? 63 : 31;
+		var count = binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt
+			? (binary.Right is Literal ? Masked(binary.Right, mask) : $"({Masked(binary.Right, mask)})")
+			: right;
 		return binary.Op switch
 		{
-			_ when binary.Wrap => $"({left} {Symbol(binary.Op)} {right}).toSigned(32)",
-			BinaryOp.Divide when binary.Type.Kind == Kind.Int => $"{left} ~/ {right}",
+			_ when binary.Wrap && binary.Type.Kind == Kind.Int => $"({left} {Symbol(binary.Op)} {right}).toSigned(32)",
+			_ when binary.Wrap && binary.Type.Kind == Kind.UInt => $"({left} {Symbol(binary.Op)} {count}).toUnsigned(32)",
+			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt => $"{left} {Symbol(binary.Op)} {count}",
+			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt => $"{left} ~/ {right}",
 			BinaryOp.Remainder => $"{left}.remainder({Expression(binary.Right)})",
 			_ => base.BinaryText(binary),
 		};
 	}
 
-	protected override string UnaryText(Unary unary) =>
-		unary is { Op: UnaryOp.Negate, Wrap: true } ? $"(-{Operand(unary.Operand)}).toSigned(32)" : base.UnaryText(unary);
+	protected override string UnaryText(Unary unary) => unary switch
+	{
+		{ Op: UnaryOp.Negate, Wrap: true, Type.Kind: Kind.Int } => $"(-{Operand(unary.Operand)}).toSigned(32)",
+		{ Op: UnaryOp.BitNot, Type.Kind: Kind.UInt } => $"(~{Operand(unary.Operand)}).toUnsigned(32)",
+		_ => base.UnaryText(unary),
+	};
 
 	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} is {ReferenceName(test.Tested)}";
 
@@ -320,6 +395,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
+		Kind.String => $"List<String?>.filled({Expression(creation.Count)}, null)",
 		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
@@ -328,8 +404,34 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	{
 		Kind.Bool => $"List<bool>.of([{List(literal.Elements)}], growable: false)",
 		Kind.Object => $"<{literal.Type.Reference!.Name}?>[{List(literal.Elements)}]",
+		Kind.String => $"<String?>[{List(literal.Elements)}]",
 		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
 	};
+
+	/// <summary>An interpolated string, in which a char is its unit, a bool is .NET's text and a string that is null is empty.</summary>
+	protected override string ConcatText(Concat concat)
+	{
+		var text = new System.Text.StringBuilder("\"");
+		foreach (var (constant, value) in Pieces(concat))
+		{
+			if (constant is not null)
+			{
+				text.Append(Quote(constant)[1..^1]);
+				continue;
+			}
+
+			var part = value!.Type switch
+			{
+				{ Kind: Kind.Char } => $"String.fromCharCode({Expression(value)})",
+				{ Kind: Kind.Bool } => $"{Operand(value)} ? \"True\" : \"False\"",
+				{ Kind: Kind.String, Nullable: true } => $"{Operand(value)} ?? \"\"",
+				_ => Expression(value),
+			};
+			text.Append("${").Append(part).Append('}');
+		}
+
+		return text.Append('"').ToString();
+	}
 
 	protected override string LambdaText(Lambda lambda)
 	{
@@ -341,10 +443,19 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string ConvertText(Convert conversion) => conversion.Conversion switch
 	{
-		Conversion.IntToDouble => Operand(conversion.Operand) + ".toDouble()",
-		Conversion.DoubleToInt => Operand(conversion.Operand) + ".toInt()",
-		_ => $"{Operand(conversion.Operand)} & 0xFFFF",
+		Conversion.IntToDouble or Conversion.LongToDouble or Conversion.UIntToDouble => Operand(conversion.Operand) + ".toDouble()",
+		Conversion.DoubleToInt or Conversion.DoubleToLong or Conversion.DoubleToUInt => Operand(conversion.Operand) + ".toInt()",
+		Conversion.IntToChar => $"{Operand(conversion.Operand)} & 0xFFFF",
+		Conversion.LongToInt or Conversion.UIntToInt => Operand(conversion.Operand) + ".toSigned(32)",
+		Conversion.IntToUInt or Conversion.LongToUInt => Operand(conversion.Operand) + ".toUnsigned(32)",
+		_ => Expression(conversion.Operand),
 	};
+
+	protected override string TupleNewText(TupleNew tuple) => $"({List(tuple.Elements)})";
+
+	protected override string TupleItemText(TupleItem item) => $"{Operand(item.Tuple)}.${item.Index + 1}";
+
+	protected override string ValueEqualsText(ValueEquals equals) => $"{Operand(equals.Left)} == {Operand(equals.Right)}";
 
 	protected override string IntrinsicText(Intrinsic intrinsic)
 	{
@@ -356,6 +467,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Copy =>
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.Chars => $"chars({arguments})",
+			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",

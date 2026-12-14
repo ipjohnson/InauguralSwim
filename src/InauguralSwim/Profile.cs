@@ -37,4 +37,16 @@ internal sealed record Profile
 	/// extends it, directly or through the types it names.
 	/// </summary>
 	public required bool BaseImportCycles { get; init; }
+
+	/// <summary>
+	/// The language has a tuple type and its literal, as TypeScript's <c>[number, string]</c> and Dart's records are.
+	/// Without it each shape of tuple that a method returns is a class of its unit.
+	/// </summary>
+	public required bool Tuples { get; init; }
+
+	/// <summary>
+	/// The language has <c>??</c>, which reads its left once. Without it <c>a ?? b</c> is a conditional that reads its
+	/// left twice.
+	/// </summary>
+	public required bool Coalesce { get; init; }
 }

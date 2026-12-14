@@ -68,8 +68,8 @@ internal sealed partial class Lowerer
 		var line = new Place(span.Path, span.StartLinePosition.Line + 1);
 		var name = $"{member.ContainingType.Name}.{member.Name}";
 		bindings.Declare(member, name, line);
-		CheckBound(member, name, text => problems.Add(new Problem(line.File, line.Line, "binding", text)));
-		var parameters = ParametersOf(member);
+		CheckBound(member, name, false, text => problems.Add(new Problem(line.File, line.Line, "binding", text)));
+		var parameters = BoundParameters(member);
 
 		foreach (var attribute in attributes)
 		{
@@ -93,7 +93,7 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
-			var binding = Binding.Read(template, import, !member.IsStatic, parameters.Length, out var problem);
+			var binding = Binding.Read(template, import, !member.IsStatic, parameters.Count, out var problem);
 			if (binding is null)
 				Report(place, "binding", $"The binding of {name} for {target}: {problem}");
 			else if (import is not null && known.ImportProblem(import) is { } refused)
@@ -140,8 +140,9 @@ internal sealed partial class Lowerer
 		}
 
 		bindings.Declare(member, entry.Id, entry.Place);
-		CheckBound(member, entry.Id, text => Refuse(entry.Place, text));
-		var parameters = ParametersOf(member);
+		var callsFeatures = entry.Targets.Count > 0 && entry.Targets.All(given => given.Template is null && given.Feature is not null);
+		CheckBound(member, entry.Id, callsFeatures, text => Refuse(entry.Place, text));
+		var parameters = BoundParameters(member);
 		foreach (var given in entry.Targets)
 		{
 			if (given.Template is null)
@@ -151,7 +152,7 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
-			var binding = Binding.Read(given.Template, given.Import, HasThis(member), parameters.Length, out var problem);
+			var binding = Binding.Read(given.Template, given.Import, HasThis(member), parameters.Count, out var problem);
 			if (binding is null)
 				Refuse(given.Place, $"The binding of {entry.Id} for {given.Target}: {problem}");
 			else if (given.Import is not null && Target.ByName[given.Target].ImportProblem(given.Import) is { } refused)
@@ -162,9 +163,10 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The static method of the class of a feature of C# that a binding with no template calls in place of a static method
-	/// of .NET: the method of the same name, the same types of parameters and the same return. Null when the member or the
-	/// feature has none, which is refused at the line of the binding's target.
+	/// The static method of the class of a feature of C# that a binding with no template calls in place of a method of
+	/// .NET: the method of the same name and the same return, whose parameters are the receiver of an instance method and
+	/// then the method's parameters without those the output leaves out, as <see cref="BoundParameters"/> gives them. Null
+	/// when the member or the feature has none, which is refused at the line of the binding's target.
 	/// </summary>
 	private FeatureCall? FeatureCallOf(string id, ISymbol member, TargetEntry given)
 	{
@@ -172,22 +174,28 @@ internal sealed partial class Lowerer
 
 		var feature = given.Feature!;
 		var name = Feature.ClassName(feature);
-		if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary, IsStatic: true } method)
+		if (member is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method)
 		{
-			Refuse($"The binding of {id} for {given.Target} calls a member of the feature {feature}, which replaces a static method and not {id}.");
+			Refuse($"The binding of {id} for {given.Target} calls a member of the feature {feature}, which replaces a method and not {id}.");
 			return null;
 		}
 
+		List<(ITypeSymbol Type, RefKind RefKind)> expected =
+		[
+			.. method.IsStatic ? [] : new[] { ((ITypeSymbol)method.ContainingType, RefKind.None) },
+			.. BoundParameters(method).Select(parameter => (parameter.Type, parameter.RefKind)),
+		];
 		var type = compilation.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
 			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
 		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
 			candidate is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: false }
 			&& SymbolEqualityComparer.Default.Equals(candidate.ReturnType, method.ReturnType)
-			&& candidate.Parameters.Length == method.Parameters.Length
-			&& candidate.Parameters.Zip(method.Parameters).All(pair => pair.First.RefKind == pair.Second.RefKind && SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+			&& candidate.Parameters.Length == expected.Count
+			&& candidate.Parameters.Zip(expected).All(pair => pair.First.RefKind == pair.Second.RefKind && SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
 		if (type is null || found is null)
 		{
-			Refuse($"The binding of {id} for {given.Target} calls {name}.{method.Name} of the feature {feature}, which has no static method of that name with the parameters and the return of {id}.");
+			var receiver = method.IsStatic ? "" : ", its receiver first,";
+			Refuse($"The binding of {id} for {given.Target} calls {name}.{method.Name} of the feature {feature}, which has no static method of that name with the parameters{receiver} and the return of {id}.");
 			return null;
 		}
 
@@ -195,13 +203,15 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses a bound member that the output cannot call: a property with a setter, a generic or extension method, a
-	/// member that is virtual, abstract or override, and a parameter or a return outside the subset. An override of .NET
-	/// in a sealed type is taken, because each call of it is of that type.
+	/// Refuses a bound member that the output cannot call: a property of the sources with a setter, a generic or extension
+	/// method, a member that is virtual, abstract or override, and a parameter or a return outside the subset. An override
+	/// of .NET in a sealed type is taken, because each call of it is of that type. A property of .NET may have a setter,
+	/// and an assignment to it is refused where it is. With <paramref name="callsFeatures"/>, as when each target calls a
+	/// member of a feature of C#, a parameter may be out, because the feature's method takes what an out parameter is.
 	/// </summary>
-	private void CheckBound(ISymbol member, string name, Action<string> refuse)
+	private void CheckBound(ISymbol member, string name, bool callsFeatures, Action<string> refuse)
 	{
-		var parameters = ParametersOf(member);
+		var parameters = BoundParameters(member);
 		var returns = member switch
 		{
 			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => constructor.ContainingType,
@@ -209,19 +219,105 @@ internal sealed partial class Lowerer
 			_ => ((IPropertySymbol)member).Type,
 		};
 		var isSealed = !IsSource(member) && (member.IsSealed || member.ContainingType.IsSealed);
-		if (member is IPropertySymbol { SetMethod: not null })
+		if (member is IPropertySymbol { SetMethod: not null } && IsSource(member))
 			refuse($"The property {name} has a binding, so it has a getter and no setter.");
 		if (member is IMethodSymbol { IsGenericMethod: true } or IMethodSymbol { IsExtensionMethod: true })
 			refuse($"The method {name} has a binding, so it is not generic and not an extension method.");
 		if (member.IsVirtual || member.IsAbstract || (member.IsOverride && !isSealed))
 			refuse($"{name} has a binding, so it is not virtual, abstract or override.");
-		foreach (var parameter in parameters.Where(parameter => parameter.RefKind != RefKind.None || parameter.IsParams || IsSpan(parameter.Type) || !Lowers(parameter.Type)))
-			refuse($"The parameter {parameter.Name} of {name} is one value of a type of the subset, because {name} has a binding: not a span, and not ref, out, in or params.");
+		bool Takes(IParameterSymbol parameter) => parameter.RefKind == RefKind.Out && callsFeatures
+			? Primitive(parameter.Type) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named))
+			: parameter.RefKind == RefKind.None && !IsSpan(parameter.Type) && Lowers(parameter.Type);
+		foreach (var parameter in parameters.Where(parameter => !Takes(parameter)))
+			refuse($"The parameter {parameter.Name} of {name} is one value of a type of the subset, because {name} has a binding: not a span, and not ref, out or in. A binding that calls a feature of C# takes out.");
 		if (IsSpan(returns) || !Lowers(returns))
 			refuse($"{name} has a binding and returns {returns.ToDisplayString()}, which has no lowering.");
 	}
 
 	private static ImmutableArray<IParameterSymbol> ParametersOf(ISymbol member) => member is IMethodSymbol method ? method.Parameters : ((IPropertySymbol)member).Parameters;
+
+	/// <summary>
+	/// The parameters of a bound member that a call passes to the output, which a template numbers: those of a member of
+	/// the sources, and those of a member of .NET without the parameters of <see cref="FixedOf"/>, whose one value the
+	/// call passes and the output leaves out.
+	/// </summary>
+	private static List<IParameterSymbol> BoundParameters(ISymbol member) => [.. ParametersOf(member).Where(parameter => FixedOf(parameter) == Fixed.None)];
+
+	/// <summary>A parameter of a member of .NET whose one value the subset takes, which the output leaves out.</summary>
+	private enum Fixed
+	{
+		None,
+
+		/// <summary>A StringComparison, which is Ordinal, as every target compares strings.</summary>
+		Comparison,
+
+		/// <summary>An IFormatProvider, which is CultureInfo.InvariantCulture, as every target formats and parses.</summary>
+		Provider,
+
+		/// <summary>A StringSplitOptions, which is None, as each target splits.</summary>
+		SplitOptions,
+	}
+
+	private static Fixed FixedOf(IParameterSymbol parameter) => IsSource(parameter.ContainingSymbol) || parameter.RefKind != RefKind.None
+		? Fixed.None
+		: parameter.Type.ToDisplayString() switch
+		{
+			"System.StringComparison" => Fixed.Comparison,
+			"System.IFormatProvider" or "System.IFormatProvider?" => Fixed.Provider,
+			"System.StringSplitOptions" => Fixed.SplitOptions,
+			_ => Fixed.None,
+		};
+
+	/// <summary>
+	/// Refuses the value of a parameter of <see cref="FixedOf"/> that is not the one the subset takes: the argument, or
+	/// the parameter's default when the call leaves it out. A culture other than the invariant one and a comparison other
+	/// than the ordinal one have the rule <c>culture</c>.
+	/// </summary>
+	private void CheckFixed(IMethodSymbol method, IParameterSymbol parameter, ExpressionSyntax? value, SyntaxNode at)
+	{
+		var where = (SyntaxNode?)value ?? at;
+		var name = $"{method.ContainingType.Name}.{method.Name}";
+		object? constant = value is null
+			? parameter.HasExplicitDefaultValue ? parameter.ExplicitDefaultValue : null
+			: _model.GetConstantValue(value) is { HasValue: true } given ? given.Value : null;
+		switch (FixedOf(parameter))
+		{
+			case Fixed.Comparison when constant is not (int)StringComparison.Ordinal:
+				Report(where, "culture", $"{name} compares with StringComparison.Ordinal, as every target compares strings. Another comparison has no lowering.");
+				break;
+			case Fixed.SplitOptions when constant is not (int)StringSplitOptions.None:
+				Report(where, "call", $"{name} splits with StringSplitOptions.None, as each target splits. Skip or trim the parts in a loop.");
+				break;
+			case Fixed.Provider when value is null || _model.GetSymbolInfo(value).Symbol is not IPropertySymbol
+			{
+				Name: "InvariantCulture", ContainingType: { Name: "CultureInfo", ContainingNamespace: { Name: "Globalization", ContainingNamespace.Name: "System" } },
+			}:
+				Report(where, "culture", $"{name} formats and parses with CultureInfo.InvariantCulture, as every target does. Another culture has no lowering.");
+				break;
+		}
+	}
+
+	/// <summary>
+	/// The text of the rule <c>culture</c> for a member of .NET without a binding whose overload with a StringComparison or
+	/// an IFormatProvider has one: this overload reads the current culture, and that one takes the ordinal comparison or
+	/// the invariant culture. Null when the member has no such overload.
+	/// </summary>
+	private string? CultureOverload(IMethodSymbol method)
+	{
+		if (IsSource(method))
+			return null;
+		var own = method.Parameters.Select(FixedOf).ToHashSet();
+		foreach (var other in method.ContainingType.GetMembers(method.Name).OfType<IMethodSymbol>().Where(other => bindings.Of(other) is not null))
+		{
+			var kinds = other.Parameters.Select(FixedOf).ToHashSet();
+			if (kinds.Contains(Fixed.Comparison) && !own.Contains(Fixed.Comparison))
+				return $"{method.ContainingType.Name}.{method.Name} of these parameters compares by the current culture. Pass StringComparison.Ordinal, which the subset takes.";
+			if (kinds.Contains(Fixed.Provider) && !own.Contains(Fixed.Provider))
+				return $"{method.ContainingType.Name}.{method.Name} of these parameters reads the current culture. Pass CultureInfo.InvariantCulture, which the subset takes.";
+		}
+
+		return null;
+	}
 
 	/// <summary>Whether a call of the member has a receiver, which a template writes as <c>{this}</c>.</summary>
 	private static bool HasThis(ISymbol member) => !member.IsStatic && member is not IMethodSymbol { MethodKind: MethodKind.Constructor };

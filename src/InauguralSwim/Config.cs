@@ -121,7 +121,16 @@ public sealed class Config
 			var options = new TargetOptions(name, entry?.Options ?? [], Report);
 			target = target.Configure(options);
 			foreach (var key in options.Unknown)
-				Report($"The target {name} has the key {key}, which it does not take. Its keys are {Join(["out", .. options.Keys])}.");
+				Report($"The target {name} has the key {key}, which it does not take. Its keys are {Join(["out", "native", .. options.Keys])}.");
+			if (entry?.Native is { } native)
+			{
+				var full = Path.GetFullPath(Path.Combine(folder, native));
+				if (Directory.Exists(full))
+					target = target.WithNative(NativeFolder.Read(full));
+				else
+					Report($"The native folder {native} of the target {name} does not exist.");
+			}
+
 			if (entry?.Out is null)
 				Report($"The target {name} has no out folder.");
 			else
@@ -182,10 +191,12 @@ internal sealed class UnitJson
 	public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
-/// <summary>A target's object: its out folder, and each other key as an option the target reads.</summary>
+/// <summary>A target's object: its out folder, its native folder, and each other key as an option the target reads.</summary>
 internal sealed class TargetJson
 {
 	public string? Out { get; set; }
+
+	public string? Native { get; set; }
 
 	[JsonExtensionData]
 	public Dictionary<string, JsonElement>? Options { get; set; }

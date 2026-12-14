@@ -68,8 +68,13 @@ A target that swim.json gives a `name` writes a package of its language, with a 
 ## What is not transpiled
 
 A folder named `Platform` in a unit's folders is skipped, because `**/Platform/**` is the default of a unit's
-`exclude` in swim.json. It is for what has no lowering and is written by hand in each language instead, such as the
-clock. A unit's `exclude` leaves out other files too.
+`exclude` in swim.json. A unit's `exclude` leaves out other files too. An excluded file is not compiled, so transpiled
+code cannot name its types.
+
+The escape hatches of [escape-hatches.md](escape-hatches.md) keep a type or a member in the unit and out of the
+lowering. A type marked `[Native]` is written by hand in each target's native folder, which swim.json names, and
+transpiled code calls it. A type or a member marked `[DotNetOnly]` is in no target, and transpiled code that uses it is
+refused with the rule `dotnet-only`. `[TargetName]` gives a type or a member another name in the output.
 
 An escape hatch keeps a member in C# and writes something else in the targets. `[Bind(target, template)]` on a method or
 a getter writes each call as the target's own expression, with its import, and the member's body runs on .NET only.
@@ -217,6 +222,7 @@ A parser makes it once for its source.
 | a switch expression | conditionals | conditionals | conditionals |
 | a getter with a body | `get name()` | `get name` | `name()` |
 | a method `Name` | `name` | `name` | `name` |
+| `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw new X("text")` | `throw new Error` | `throw StateError` | `throw new IllegalStateException` |
 
 - **A `ref struct` is one object in the output**, where .NET has none. A copy of it would share that object, so the

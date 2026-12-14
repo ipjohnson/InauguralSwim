@@ -314,7 +314,7 @@ internal abstract class Emitter
 	protected virtual string CallText(Call call)
 	{
 		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
-		return call.IsGetter ? $"{target}.{Camel(call.Method)}" : $"{target}.{Camel(call.Method)}({List(call.Arguments)})";
+		return call.IsGetter ? $"{target}.{call.Method}" : $"{target}.{call.Method}({List(call.Arguments)})";
 	}
 
 	/// <summary>A call of a member with a binding: the target's template, with each value in brackets unless it is a term or fills an argument.</summary>
@@ -339,7 +339,7 @@ internal abstract class Emitter
 	protected virtual string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}({List(invoke.Arguments)})";
 
 	protected virtual string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}.{Camel(reference.Method)}";
+		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}.{reference.Method}";
 
 	protected virtual string NonNullText(NonNull nonNull) => Operand(nonNull.Operand) + "!";
 

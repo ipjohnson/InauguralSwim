@@ -49,6 +49,10 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 
 	private string Source => package is null ? "" : "src/";
 
+	private protected override string UnitsFolder => Source;
+
+	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.ts";
+
 	internal override Target Configure(TargetOptions options)
 	{
 		if (options.Package("version") is not [var name, var version])

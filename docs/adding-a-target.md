@@ -16,7 +16,10 @@ The owner decided on 2026-12-14 that the languages share one tree and differ by 
    class in `src/InauguralSwim/Passes` with one job, a `Name`, and `Selects`, which reads the capability that selects
    it. A pass derives a `Rewriter` that overrides only the nodes it changes, and it may refuse what its targets cannot
    write. Its refusal is reported only when a target that takes it is listed.
-3. The target's emitter prints the rewritten units.
+3. `OutputNames` gives each type and member its name in the target: the name of a `[TargetName]` for the target or for
+   every target, and otherwise the C# name, with a method's first letter lower case. The emitters write the names as
+   it gives them.
+4. The target's emitter prints the rewritten units, and the target copies its native folder beside them.
 
 The rule for where a difference between languages goes:
 
@@ -46,6 +49,7 @@ constructor that another calls into a method that both call.
 | Its name | `Target.Name`. The key of `targets` in swim.json and the value of `--target`. | `TypeScriptTarget.Name` is `ts`. |
 | Its emitter | A class that derives from `Emitter` and writes one type's file from a `Module`. Its `Header` writes the file's imports from `References.Of`, the walk of the file's tree after the passes, so a file imports only the types and the runtime names it writes. | `TypeScriptEmitter` |
 | Its file paths | `Target.Files(LoweredUnit)` gives each file of a unit by its path under the out folder, with its text. A file per unit that imports the types, as TypeScript's index and Dart's library, comes from here too. | `DartTarget` writes `<unit>.dart` and `<unit>/<type>.dart`, or `lib/<unit>.dart` and `lib/src/<unit>/<type>.dart` in a package. |
+| Its native files | `Target.NativeFile(unit, type)` gives the path of a native type's file under the native folder, and `UnitsFolder` the folder under the out folder that the native folder is copied into, which holds the folder of each unit. `NativeProblem` may refuse a native file. A file of the target that names a native type imports it from there, and the unit's index exports it. | `DartTarget` takes `<unit>/<type in snake case>.dart`, which the unit's library imports and exports. `JavaTarget` refuses a file that does not declare its unit's package. |
 | Its runtime | `Target.Runtime()` gives each hand-written file by its path under the out folder. The files live in `src/InauguralSwim/Runtime/<name>` and the assembly holds each as a resource named by its file name, which `RuntimeFile` reads. A runtime file's name is unique across the targets. | `swim_runtime.ts` |
 | Its bindings' imports | `Target.ImportProblem(string)` gives the problem with the `Import` of a binding for the target, or null when the target takes it. Its emitter writes the import in each file that calls the member, from `References.BindingImports`, once. [escape-hatches.md](escape-hatches.md#bind) gives the form each target takes. | `JavaTarget` takes the full name of a class, such as `java.util.Locale`. |
 | Its options | `Target.Configure(TargetOptions)` reads each option of its object in swim.json and gives the target with them. Each key it reads is an option, and every other key is refused with its name. `TargetOptions.Package` reads `name`, `version` and the other keys a package needs. | `JavaTarget` reads `package`, `name`, `version`, `groupId` and `artifactId`. |

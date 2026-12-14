@@ -23,10 +23,14 @@ internal sealed partial class TypeScriptEmitter : Emitter
 
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
-	/// <summary>A unit's module, <c>ts/&lt;unit&gt;.ts</c>, which exports each type from its file <c>ts/&lt;unit&gt;/&lt;type&gt;.ts</c>.</summary>
+	/// <summary>
+	/// A unit's module, <c>ts/&lt;unit&gt;.ts</c>, which exports each type from its file <c>ts/&lt;unit&gt;/&lt;type&gt;.ts</c>,
+	/// its native types included.
+	/// </summary>
 	public static string Index(LoweredUnit unit) => string.Join('\n', [
 		Written,
 		.. unit.Files().Select(file => $"export {(file.Delegates.Count > 0 ? "type " : "")}{{ {file.Identifier} }} from './{unit.Unit}/{file.Identifier}.ts';"),
+		.. unit.Natives.Select(native => $"export {{ {native.Identifier} }} from './{unit.Unit}/{native.Identifier}.ts';"),
 		""]);
 
 	protected override string TargetName => TargetKey;
@@ -163,7 +167,7 @@ internal sealed partial class TypeScriptEmitter : Emitter
 			Line();
 			_named = Names.Of(method.Body);
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
-			Open($"{modifiers}{Camel(method.Identifier)}({Parameters(method.Parameters)}){returns}");
+			Open($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}){returns}");
 			Statements(method.Body);
 			Close();
 		}
@@ -260,7 +264,7 @@ internal sealed partial class TypeScriptEmitter : Emitter
 
 	// bind and not an arrow, so the object is read once, where C# makes the delegate.
 	protected override string MethodReferenceText(MethodReference reference) => reference.Target is { } target
-		? $"{Operand(target)}.{Camel(reference.Method)}.bind({Expression(target)})"
+		? $"{Operand(target)}.{reference.Method}.bind({Expression(target)})"
 		: base.MethodReferenceText(reference);
 
 	protected override string LambdaText(Lambda lambda)

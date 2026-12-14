@@ -144,6 +144,19 @@ public sealed class TranspileTests
 		result.Files["dart"].Keys.Should().Contain("lib/src/swim_runtime.dart");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
 		result.Files["dart"].Keys.Should().Contain("analysis_options.yaml");
+
+		// FixedText is native, PriceText.ToString is textOf in Dart, and PriceText.LogLine is for .NET only.
+		var native = Path.Combine(TestsFolder(), "Native");
+		result.Files["ts"]["src/samples/FixedText.ts"].Should().Be(File.ReadAllText(Path.Combine(native, "ts", "samples", "FixedText.ts")));
+		result.Files["dart"]["lib/src/samples/fixed_text.dart"].Should().Be(File.ReadAllText(Path.Combine(native, "dart", "samples", "fixed_text.dart")));
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("export 'src/samples/fixed_text.dart';");
+		result.Files["java"][$"{java}/samples/FixedText.java"].Should().Be(File.ReadAllText(Path.Combine(native, "java", "samples", "FixedText.java")));
+		result.Files["ts"]["src/samples/PriceText.ts"].Should().Contain("static toString(cents: number): string {");
+		result.Files["dart"]["lib/src/samples/price_text.dart"].Should().Contain("static String textOf(int cents) {");
+		result.Files["dart"]["lib/src/probe/transpile_probe.dart"].Should().Contain("PriceText.textOf(cents)");
+		result.Files["java"][$"{java}/samples/PriceText.java"].Should().Contain("public static String toString(int cents) {");
+		foreach (var files in result.Files.Values)
+			files.Where(file => file.Value.Contains("ogLine", StringComparison.Ordinal) || file.Value.Contains("cents are", StringComparison.Ordinal)).Select(file => file.Key).Should().BeEmpty();
 	}
 
 	[VerifyTest]
@@ -341,6 +354,7 @@ public sealed class TranspileTests
 	[Row("internal sealed class Other\n{\n}\n\ninternal static class Sample\n{\n\tprivate static readonly Other Shared = new Other();\n}\n", "load", 7)]
 	[Row("internal static partial class Sample\n{\n\tstatic partial void Hook();\n}\n", "member", 3)]
 	[Row("internal ref struct Cursor\n{\n\tpublic int At;\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Cursor cursor) => cursor.At;\n}\n", "struct-copy", 8)]
+	[Row("internal static class Sample\n{\n\t[InauguralSwim.Annotations.TargetName(\"scale\")]\n\tpublic static int Scale(int value) => value;\n\n\tpublic static double Scale(double value) => value;\n}\n", "target-name", 3)]
 	public void AConstructOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
@@ -839,6 +853,250 @@ public sealed class TranspileTests
 			actual.NextFloat().Should().Be(expected.Next(24) / (float)(1 << 24));
 		}
 	}
+
+	private const string Clock =
+		"using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\tprivate readonly int[] _ticks = [1, 2];\n\tprivate long _calls;\n\n\tpublic Clock(int start)\n\t{\n\t\t_calls = start;\n\t}\n\n\tpublic int Now() => System.Linq.Enumerable.Sum(_ticks) + $\"{_calls}\".Length;\n\n\tpublic int Start { get; } = 1;\n}\n";
+
+	private const string ClockUser = "internal static class User\n{\n\tpublic static int Read() => new Clock(3).Now() + new Clock(4).Start;\n}\n";
+
+	private static readonly Dictionary<string, Dictionary<string, string>> ClockFiles = new()
+	{
+		["ts"] = new() { ["code/Clock.ts"] = "export class Clock {}\n" },
+		["dart"] = new() { ["code/clock.dart"] = "class Clock {}\n" },
+		["java"] = new() { ["code/Clock.java"] = "package swim.code;\n\npublic final class Clock {}\n" },
+	};
+
+	/// <summary>
+	/// A native type's body is not lowered, so it may use anything. Each target copies its native folder beside its units'
+	/// folders, and the transpiled code imports the type from its file there as it imports a transpiled type.
+	/// </summary>
+	[VerifyTest]
+	public void ANativeTypeIsTakenFromTheFileOfEachTargetsNativeFolder()
+	{
+		var result = Transpiler.Run([new Unit("code", [], [new SourceFile("Clock.cs", Clock), new SourceFile("User.cs", ClockUser)])], WithNatives(ClockFiles));
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Clock.ts"].Should().Be("export class Clock {}\n");
+		result.Files["ts"]["code/User.ts"].Should().Contain("import { Clock } from './Clock.ts';");
+		result.Files["ts"]["code/User.ts"].Should().Contain("(new Clock(3)).now()");
+		result.Files["ts"]["code.ts"].Should().Contain("export { Clock } from './code/Clock.ts';");
+		result.Files["dart"]["code/clock.dart"].Should().Be("class Clock {}\n");
+		result.Files["dart"]["code.dart"].Should().Contain("import 'code/clock.dart';");
+		result.Files["dart"]["code.dart"].Should().Contain("export 'code/clock.dart';");
+		result.Files["dart"]["code.dart"].Should().NotContain("part 'code/clock.dart';");
+		result.Files["java"]["swim/code/Clock.java"].Should().Be("package swim.code;\n\npublic final class Clock {}\n");
+		result.Files["java"]["swim/code/User.java"].Should().Contain("(new Clock(3)).now()");
+
+		// An auto-property of a native type is a getter in the files written by hand.
+		result.Files["ts"]["code/User.ts"].Should().Contain("(new Clock(4)).start");
+		result.Files["java"]["swim/code/User.java"].Should().Contain("(new Clock(4)).start()");
+	}
+
+	/// <summary>A unit that names a native type of a unit it uses imports it from that unit, which exports it.</summary>
+	[VerifyTest]
+	public void ANativeTypeOfAnotherUnitIsImportedFromItsUnit()
+	{
+		var files = ClockFiles.ToDictionary(pair => pair.Key, pair => pair.Value.ToDictionary(file => file.Key.Replace("code/", "below/", StringComparison.Ordinal), file => file.Value.Replace("swim.code", "swim.below", StringComparison.Ordinal)));
+
+		var result = Transpiler.Run([new Unit("below", [], [new SourceFile("Clock.cs", Clock)]), new Unit("above", ["below"], [new SourceFile("User.cs", ClockUser)])], WithNatives(files));
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["above/User.ts"].Should().Contain("import { Clock } from '../below/Clock.ts';");
+		result.Files["dart"]["above.dart"].Should().Contain("import 'below.dart';");
+		result.Files["dart"]["below.dart"].Should().Contain("export 'below/clock.dart';");
+		result.Files["dart"]["below.dart"].Should().NotContain("import 'below/clock.dart';");
+		result.Files["java"]["swim/above/User.java"].Should().Contain("import swim.below.Clock;");
+	}
+
+	[VerifyTest]
+	public void ATargetWithoutTheFileOfANativeTypeIsRefusedAtTheTypeAndNothingIsWritten()
+	{
+		var units = new[] { new Unit("code", [], [new SourceFile("Clock.cs", Clock), new SourceFile("User.cs", ClockUser)]) };
+		var withoutDart = ClockFiles.ToDictionary(pair => pair.Key, pair => pair.Key == "dart" ? [] : pair.Value);
+
+		var missing = Transpiler.Run(units, WithNatives(withoutDart));
+		var noFolder = Transpiler.Run(units, [Target.ByName["ts"]]);
+
+		missing.Files.Should().BeEmpty();
+		missing.Problems.Should().Equal([new Problem("Clock.cs", 4, "native", "The native folder of the target dart has no file code/clock.dart for Clock.")]);
+		noFolder.Files.Should().BeEmpty();
+		noFolder.Problems.Should().Equal([new Problem("Clock.cs", 4, "native", "Clock is native, and swim.json gives the target ts no native folder to take it from as code/Clock.ts.")]);
+	}
+
+	[VerifyTest]
+	public void ANativeFileInThePlaceOfAWrittenFileOrInAnotherJavaPackageIsRefused()
+	{
+		var units = new[] { new Unit("code", [], [new SourceFile("Clock.cs", Clock), new SourceFile("User.cs", ClockUser)]) };
+		var files = ClockFiles.ToDictionary(pair => pair.Key, pair => new Dictionary<string, string>(pair.Value));
+		files["ts"]["code/User.ts"] = "export class User {}\n";
+		files["java"]["code/Clock.java"] = "package other;\n\npublic final class Clock {}\n";
+
+		var result = Transpiler.Run(units, WithNatives(files));
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal(
+		[
+			new Problem(Path.Combine("native/ts", "code/User.ts"), 0, "native", "The native file code/User.ts of the target ts is in the place of a file the transpiler writes."),
+			new Problem("Clock.cs", 4, "native", "The native file code/Clock.java of the target java does not declare package swim.code;, the package of its unit."),
+		]);
+	}
+
+	/// <summary>The members of a native type that other types call are written by hand in each target, so they take and give types of the subset.</summary>
+	[VerifyTest]
+	[Row("public long Now() => 1;", 6)]
+	[Row("public int Now() => 1;\n\tpublic int Now(int at) => at;", 7)]
+	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
+	[Row("public ReadOnlySpan<char> Text() => default;", 6)]
+	[Row("public int Read(ref int at) => at;", 6)]
+	[Row("public List<int> Ticks = new();", 6)]
+	[Row("public int this[int at] => at;", 6)]
+	[Row("public T Echo<T>(T value) => value;", 6)]
+	public void AMemberOfANativeTypeThatOtherTypesCallIsRefusedOutsideTheSubset(string member, int line)
+	{
+		var source = "using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\t" + member + "\n}\n";
+
+		var result = Transpiler.Run([new Unit("code", [], [new SourceFile("Clock.cs", source)])], WithNatives(ClockFiles));
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == "native").Select(problem => problem.Line).Distinct().Should().Equal([line], $"{string.Join('\n', result.Problems)}");
+	}
+
+	/// <summary>A member for .NET only is in no target's output, and may use what the subset refuses.</summary>
+	[VerifyTest]
+	public void AMemberOrATypeForDotNetOnlyIsInNoTargetsOutput()
+	{
+		var source = new SourceFile(
+			"Calc.cs",
+			"using InauguralSwim.Annotations;\n\ninternal enum Mode\n{\n\tFast,\n\t[DotNetOnly]\n\tTrace,\n}\n\ninternal sealed class Calc\n{\n\tpublic int Value;\n\n\tpublic Calc(int value)\n\t{\n\t\tValue = value;\n\t}\n\n\t[DotNetOnly]\n\tpublic Calc(string text)\n\t{\n\t\tValue = int.Parse(text);\n\t}\n\n\tpublic static int Twice(int value) => value * 2;\n\n\t[DotNetOnly]\n\tpublic static long Twice(long value) => value * 2;\n\n\t[DotNetOnly]\n\tpublic override string ToString() => $\"Calc {Value}\";\n\n\t[DotNetOnly]\n\tprivate sealed class View\n\t{\n\t\tpublic List<int> Shown = new();\n\t}\n}\n\n[DotNetOnly]\ninternal static class Debug\n{\n\tpublic static string Dump(Calc calc) => calc.ToString();\n}\n");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		foreach (var (target, files) in result.Files)
+		{
+			foreach (var (path, text) in files)
+			{
+				text.Should().NotContain("toString", $"{target} {path}");
+				text.Should().NotContain("Trace", $"{target} {path}");
+				text.Should().NotContain("View", $"{target} {path}");
+				text.Should().NotContain("Debug", $"{target} {path}");
+				path.Should().NotContain("ebug", $"{target} {path}");
+			}
+		}
+
+		result.Files["ts"]["code/Calc.ts"].Should().Contain("constructor(value: number)");
+		result.Files["ts"]["code/Calc.ts"].Should().NotContain("ofString");
+		result.Files["java"]["swim/code/Calc.java"].Should().Contain("public static int twice(int value)");
+		result.Files["java"]["swim/code/Calc.java"].Should().NotContain("long");
+	}
+
+	/// <summary>Transpiled code that uses a type or a member for .NET only is refused at the use, once on its line.</summary>
+	[VerifyTest]
+	[Row("public static int Use() => Calc.Show(1).Length;", "Show is DotNetOnly, so no target has it.")]
+	[Row("public static int Use() => Debug.Dump(1).Length;", "Debug is DotNetOnly, so no target has it.")]
+	[Row("public static int Use(Log log) => 1;", "Log is DotNetOnly, so no target has it.")]
+	[Row("public static int Use() => new Calc(\"1\").Value;", "This constructor of Calc is DotNetOnly, so no target has it.")]
+	[Row("public static int Use() => (int)Mode.Trace;", "Trace is DotNetOnly, so no target has it.")]
+	public void TranspiledCodeThatUsesWhatIsForDotNetOnlyIsRefusedAtTheUse(string member, string text)
+	{
+		var marked = new SourceFile(
+			"Marked.cs",
+			"using InauguralSwim.Annotations;\n\ninternal enum Mode\n{\n\tFast,\n\t[DotNetOnly]\n\tTrace,\n}\n\ninternal sealed class Calc\n{\n\tpublic int Value;\n\n\t[DotNetOnly]\n\tpublic Calc(string text)\n\t{\n\t\tValue = int.Parse(text);\n\t}\n\n\t[DotNetOnly]\n\tpublic static string Show(int value) => $\"{value}\";\n}\n\n[DotNetOnly]\ninternal static class Debug\n{\n\tpublic static string Dump(int value) => $\"{value}\";\n}\n\n[DotNetOnly]\ninternal sealed class Log\n{\n}\n");
+		var user = new SourceFile("User.cs", "internal static class User\n{\n\t" + member + "\n}\n");
+
+		var result = Transpile([marked, user]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal([new Problem("User.cs", 3, "dotnet-only", text)]);
+	}
+
+	/// <summary>A name TargetName gives is the name in the output, in every target or in the one it names, and files and imports follow it.</summary>
+	[VerifyTest]
+	public void ATypeOrAMemberTakesTheNameTargetNameGivesIt()
+	{
+		var book = new SourceFile(
+			"Book.cs",
+			"using InauguralSwim.Annotations;\n\n[TargetName(\"Ledger\")]\ninternal sealed class Book\n{\n\t[TargetName(\"total\", Target = \"java\")]\n\tpublic int Sum;\n\n\t[TargetName(\"pageCount\")]\n\tpublic int Pages { get; set; }\n\n\t[TargetName(\"countAll\")]\n\t[TargetName(\"CountAll\", Target = \"dart\")]\n\tpublic int Count() => Sum;\n}\n");
+		var reader = new SourceFile("Reader.cs", "internal static class Reader\n{\n\tpublic static int Read(Book book) => book.Count() + book.Sum;\n\n\tpublic static Book Make() => new Book();\n}\n");
+
+		var result = Transpile([book, reader]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts.Keys.Should().NotContain("code/Book.ts");
+		ts["code/Ledger.ts"].Should().Contain("export class Ledger {");
+		ts["code/Ledger.ts"].Should().Contain("\tcountAll(): number {");
+		ts["code/Ledger.ts"].Should().Contain("\tSum: number = 0;");
+		ts["code/Ledger.ts"].Should().Contain("\tpageCount: number = 0;");
+		ts["code/Ledger.ts"].Should().NotContain("pages");
+		ts["code.ts"].Should().Contain("export { Ledger } from './code/Ledger.ts';");
+		ts["code/Reader.ts"].Should().Contain("import { Ledger } from './Ledger.ts';");
+		ts["code/Reader.ts"].Should().Contain("static read(book: Ledger): number {");
+		ts["code/Reader.ts"].Should().Contain("return book.countAll() + book.Sum;");
+		ts["code/Reader.ts"].Should().Contain("return new Ledger();");
+		result.Files["dart"]["code/ledger.dart"].Should().Contain("\tint CountAll() {");
+		result.Files["dart"]["code/reader.dart"].Should().Contain("return book.CountAll() + book.Sum;");
+		result.Files["java"]["swim/code/Ledger.java"].Should().Contain("\tpublic int total;");
+		result.Files["java"]["swim/code/Reader.java"].Should().Contain("return book.countAll() + book.total;");
+	}
+
+	[VerifyTest]
+	public void TwoTypesOfOneNameInATargetsOutputAreRefused()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"using InauguralSwim.Annotations;\n\n[TargetName(\"Other\", Target = \"dart\")]\ninternal static class Sample\n{\n}\n\ninternal static class Other\n{\n}\n");
+
+		var result = Transpile([source]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal([new Problem("Other", 0, "type", "The type Other is named 2 times in the target dart. The output has no namespaces.")]);
+	}
+
+	/// <summary>
+	/// A bound member's body is not lowered, so it may call a member for .NET only, and a type renamed by TargetName
+	/// writes the binding's expression and imports its library.
+	/// </summary>
+	[VerifyTest]
+	public void ABoundMemberMayUseWhatIsForDotNetOnlyAndARenamedTypeCallsIt()
+	{
+		var source = new SourceFile(
+			"Signal.cs",
+			"using InauguralSwim.Annotations;\n\ninternal static class Trig\n{\n\t[Bind(\"ts\", \"Math.sin({0})\")]\n\t[Bind(\"dart\", \"math.sin({0})\", Import = \"dart:math as math\")]\n\t[Bind(\"java\", \"Math.sin({0})\")]\n\tpublic static double Sin(double x) => Helper(x);\n\n\t[DotNetOnly]\n\tprivate static double Helper(double x) => Math.Sin(x);\n}\n\n[TargetName(\"Wave\")]\ninternal static class Signal\n{\n\tpublic static double At(double x) => Trig.Sin(x);\n}\n");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Wave.ts"].Should().Contain("return Math.sin(x);");
+		result.Files["dart"]["code.dart"].Should().Contain("import 'dart:math' as math;");
+		result.Files["dart"]["code/wave.dart"].Should().Contain("return math.sin(x);");
+		result.Files["java"]["swim/code/Wave.java"].Should().Contain("return Math.sin(x);");
+		foreach (var files in result.Files.Values)
+			files.Where(file => file.Value.Contains("elper", StringComparison.Ordinal)).Select(file => file.Key).Should().BeEmpty();
+	}
+
+	/// <summary>A library may declare the attributes itself, and the transpiler finds them by their full names.</summary>
+	[VerifyTest]
+	public void TheAttributesAreFoundByTheirFullNamesWhenTheSourcesDeclareThem()
+	{
+		var attribute = new SourceFile(
+			"DotNetOnlyAttribute.cs",
+			"namespace InauguralSwim.Annotations;\n\n[DotNetOnly]\n[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]\ninternal sealed class DotNetOnlyAttribute : Attribute\n{\n}\n");
+		var source = new SourceFile(
+			"Sample.cs",
+			"using InauguralSwim.Annotations;\n\ninternal static class Sample\n{\n\t[DotNetOnly]\n\tpublic static string Show(int value) => $\"{value}\";\n}\n");
+
+		var result = Transpile([attribute, source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Sample.ts"].Should().NotContain("show");
+	}
+
+	/// <summary>Each target with the native files of <paramref name="files"/>, by the target's name, in the folder native/&lt;target&gt;.</summary>
+	private static Target[] WithNatives(IReadOnlyDictionary<string, Dictionary<string, string>> files) =>
+	[
+		.. Target.All.Select(target => files.TryGetValue(target.Name, out var native) ? target.WithNative(new NativeFolder("native/" + target.Name, native)) : target),
+	];
 
 	[VerifyTest]
 	public void TypeScriptGivesDotNetsResults()

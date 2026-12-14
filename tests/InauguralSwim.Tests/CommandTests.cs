@@ -19,6 +19,19 @@ public sealed class CommandTests
 	private const string Sides =
 		"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n";
 
+	private const string Clock =
+		"using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\tpublic int Now() => Environment.TickCount;\n}\n";
+
+	private const string ClockUser = "internal static class User\n{\n\tpublic static int Read() => new Clock().Now();\n}\n";
+
+	private const string NativeTargets = """
+		"targets": {
+		    "ts": { "out": "out/ts", "native": "native/ts" },
+		    "dart": { "out": "out/dart", "native": "native/dart" },
+		    "java": { "out": "out/java", "native": "native/java" }
+		  }
+		""";
+
 	private const string AllTargets = """
 		"targets": {
 		    "ts": { "out": "out/ts" },
@@ -99,6 +112,50 @@ public sealed class CommandTests
 		folder.Read("out/java/pom.xml").Should().Contain("<groupId>com.acme</groupId>\n  <artifactId>calc</artifactId>\n  <version>1.2-SNAPSHOT</version>");
 		folder.Read("out/java/pom.xml").Should().Contain("<name>Calc &amp; Co</name>");
 		output.Should().Contain(Path.Combine(folder.Path, "out", "java", "pom.xml"));
+	}
+
+	/// <summary>Each target copies its native folder beside the folders of its units, with the files of no native type too.</summary>
+	[VerifyTest]
+	public void BuildCopiesTheNativeFolderOfEachTarget()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Clock.cs", Clock);
+		folder.Write("src/User.cs", ClockUser);
+		folder.Write("native/ts/calc/Clock.ts", "export class Clock {}\n");
+		folder.Write("native/ts/calc/ticks.ts", "export const ticks = 0;\n");
+		folder.Write("native/dart/calc/clock.dart", "class Clock {}\n");
+		folder.Write("native/java/calc/Clock.java", "package swim.calc;\n\npublic final class Clock {}\n");
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{NativeTargets}} }""");
+
+		var (code, output, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Read("out/ts/calc/Clock.ts").Should().Be("export class Clock {}\n");
+		folder.Read("out/ts/calc/ticks.ts").Should().Be("export const ticks = 0;\n");
+		folder.Read("out/ts/calc/User.ts").Should().Contain("import { Clock } from './Clock.ts';");
+		folder.Read("out/dart/calc/clock.dart").Should().Be("class Clock {}\n");
+		folder.Read("out/java/swim/calc/Clock.java").Should().Contain("public final class Clock {}");
+		output.Should().Contain(Path.Combine(folder.Path, "out", "dart", "calc", "clock.dart"));
+	}
+
+	/// <summary>A native type whose file one target's native folder does not hold fails the build at the type, and nothing is written.</summary>
+	[VerifyTest]
+	public void BuildWithoutOneTargetsFileOfANativeTypeFailsAtTheTypeAndWritesNothing()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Clock.cs", Clock);
+		folder.Write("src/User.cs", ClockUser);
+		folder.Write("native/ts/calc/Clock.ts", "export class Clock {}\n");
+		folder.Write("native/dart/calc/other.dart", "class Other {}\n");
+		folder.Write("native/java/calc/Clock.java", "package swim.calc;\n\npublic final class Clock {}\n");
+		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], {{NativeTargets}} }""");
+
+		var (code, output, error) = folder.Swim("build");
+
+		code.Should().Be(1);
+		output.Should().BeEmpty();
+		error.Should().Be($"{Path.Combine(folder.Path, "src", "Clock.cs")}:4: native: The native folder of the target dart has no file calc/clock.dart for Clock.\n");
+		folder.Exists("out").Should().BeFalse();
 	}
 
 	[VerifyTest]
@@ -224,8 +281,8 @@ public sealed class CommandTests
 	[VerifyTest]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "colour": 1 }""", "swim.json has the key colour")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, name and version.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, package, name, version, groupId and artifactId.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, native, name and version.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, native, package, name, version, groupId and artifactId.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "version": "1.0.0" } } }""", "The target ts has the key version and no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "groupId": "com.acme" } } }""", "The target java has the key groupId and no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc" } } }""", "The target dart has a name and no version, which its package needs.")]
@@ -243,6 +300,7 @@ public sealed class CommandTests
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "kotlin": { "out": "out/kotlin" } } }""", "The target kotlin is not one InauguralSwim writes.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": {} } }""", "The target ts has no out folder.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["lib"] }] }""", "The folder lib of the unit calc does not exist.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "native": "native/ts" } } }""", "The native folder native/ts of the target ts does not exist.")]
 	[Row("""{ "units": [{ "folders": ["src"] }] }""", "The unit units[0] has no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }, { "name": "calc", "folders": ["src"] }] }""", "The unit calc is listed 2 times.")]
 	[Row("""{ "units": [] }""", "swim.json lists no units.")]

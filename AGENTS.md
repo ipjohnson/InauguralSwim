@@ -20,7 +20,8 @@ dotnet test --solution InauguralSwim.slnx
 dotnet format InauguralSwim.slnx --verify-no-changes
 ```
 
-Build output goes to `.artifacts/`.
+Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the three
+packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
 ## Layout
 
@@ -39,9 +40,11 @@ Build output goes to `.artifacts/`.
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
 | `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
-| `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. |
+| `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. It packs as the .NET tool `InauguralSwim.Tool`. |
+| `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile, and the command under `tools/swim`. |
+| `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
-| `docs/config.md` | swim.json and the command. |
+| `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
 | `docs/adding-a-target.md` | What a new target supplies. |
 
 ## Rules

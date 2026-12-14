@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Runs swim check after compile when the project's folder holds swim.json, and fails the build with each construct outside the subset as an error at its file and line.</Description>
+    <PackageTags>$(PackageTags);msbuild</PackageTags>
+    <!-- The package is the targets file and the command swim under tools/swim. It adds no assembly and no dependency to
+         the project that references it. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5100;NU5128</NoWarn>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackSwim</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../InauguralSwim.Cli/InauguralSwim.Cli.csproj" ReferenceOutputAssembly="false" OutputItemType="SwimTool" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="build/InauguralSwim.Build.targets" Pack="true" PackagePath="build/" />
+  </ItemGroup>
+
+  <!-- The build output of the command: swim.dll, its runtimeconfig and deps, and the assemblies it takes. The apphost is
+       left out, because it runs on the machine that packed it only. -->
+  <Target Name="PackSwim" DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <SwimFolder>@(SwimTool->'%(RootDir)%(Directory)')</SwimFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <SwimFile Include="$(SwimFolder)**/*" Exclude="$(SwimFolder)**/*.pdb;$(SwimFolder)swim;$(SwimFolder)swim.exe" />
+      <TfmSpecificPackageFile Include="@(SwimFile)" PackagePath="tools/swim/%(RecursiveDir)" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(SwimFolder)swim.dll')" Text="The build output of InauguralSwim.Cli holds no swim.dll." />
+  </Target>
+</Project>

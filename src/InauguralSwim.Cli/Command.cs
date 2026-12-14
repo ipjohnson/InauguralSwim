@@ -2,11 +2,12 @@ namespace InauguralSwim.Cli;
 
 /// <summary>
 /// The command <c>swim</c>. <c>build</c> writes the targets of swim.json, or the one <c>--target</c> names, and
-/// <c>check</c> prints the problems of the targets of swim.json and writes nothing.
+/// <c>check</c> prints the problems of the targets of swim.json and writes nothing. <c>--format msbuild</c> prints each
+/// problem as an MSBuild error, which InauguralSwim.Build reads.
 /// </summary>
 internal static class Command
 {
-	private const string Usage = "usage: swim build [--config <path>] [--target <name>]\n       swim check [--config <path>]";
+	private const string Usage = "usage: swim build [--config <path>] [--target <name>] [--format text|msbuild]\n       swim check [--config <path>] [--format text|msbuild]";
 
 	/// <summary>Runs the command, and gives 0 when it is done, 1 on a problem and 2 when the arguments are wrong.</summary>
 	public static int Run(string[] args, TextWriter output, TextWriter error)
@@ -16,6 +17,7 @@ internal static class Command
 
 		var path = Config.FileName;
 		string? only = null;
+		var msbuild = false;
 		for (var at = 0; at < options.Length; at += 2)
 		{
 			var value = at + 1 < options.Length ? options[at + 1] : null;
@@ -27,6 +29,9 @@ internal static class Command
 				case "--target" when value is not null && verb == "build":
 					only = value;
 					break;
+				case "--format" when value is "text" or "msbuild":
+					msbuild = value == "msbuild";
+					break;
 				default:
 					return Wrong(error, Usage);
 			}
@@ -35,7 +40,7 @@ internal static class Command
 		var problems = new List<Problem>();
 		var config = Config.Read(path, problems);
 		if (config is null)
-			return Refuse(error, problems);
+			return Refuse(error, problems, msbuild, path);
 
 		var targets = config.Targets;
 		if (only is not null)
@@ -48,12 +53,12 @@ internal static class Command
 		}
 		else if (targets.Count == 0 && verb == "build")
 		{
-			return Refuse(error, [new Problem(path, 0, "config", "swim.json lists no targets.")]);
+			return Refuse(error, [new Problem(path, 0, "config", "swim.json lists no targets.")], msbuild, path);
 		}
 
 		var result = Transpiler.Run(config.ReadUnits(), [.. targets.Select(target => target.Target)]);
 		if (result.Problems.Count > 0)
-			return Refuse(error, result.Problems);
+			return Refuse(error, result.Problems, msbuild, path);
 
 		if (verb == "check")
 			return 0;
@@ -67,11 +72,24 @@ internal static class Command
 		return 0;
 	}
 
-	private static int Refuse(TextWriter error, IEnumerable<Problem> problems)
+	private static int Refuse(TextWriter error, IEnumerable<Problem> problems, bool msbuild, string config)
 	{
-		foreach (var problem in problems)
-			error.WriteLine(problem);
+		// A problem has no column, so two of one line and rule print the same, and they are printed once.
+		foreach (var line in problems.Select(problem => msbuild ? MSBuild(problem, config) : problem.ToString()).Distinct())
+			error.WriteLine(line);
 		return 1;
+	}
+
+	/// <summary>
+	/// The problem as MSBuild's canonical error, <c>file(line): error SWIM&lt;rule&gt;: text</c>, with the full path of the
+	/// file. A problem of a unit or a type names no file, so it is at swim.json, and a line of 0 is left out.
+	/// </summary>
+	private static string MSBuild(Problem problem, string config)
+	{
+		var inFile = Path.IsPathRooted(problem.File) || problem.File == config;
+		var file = Path.GetFullPath(inFile ? problem.File : config);
+		var line = inFile && problem.Line > 0 ? $"({problem.Line})" : "";
+		return $"{file}{line}: error SWIM{problem.Rule}: {problem.Text}";
 	}
 
 	private static int Wrong(TextWriter error, string text)

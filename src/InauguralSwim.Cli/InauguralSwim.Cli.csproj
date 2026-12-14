@@ -4,7 +4,13 @@
     <AssemblyName>swim</AssemblyName>
     <RootNamespace>InauguralSwim.Cli</RootNamespace>
     <Description>The command swim, which writes the targets of swim.json from its C# units.</Description>
-    <IsPackable>false</IsPackable>
+    <PackageId>InauguralSwim.Tool</PackageId>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>swim</ToolCommandName>
+    <!-- The tool and InauguralSwim.Build run on the newest runtime installed, so a later SDK runs them too. -->
+    <RollForward>Major</RollForward>
+    <!-- The problems are in English, so Roslyn's translations are left out of the tool and of InauguralSwim.Build. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../InauguralSwim/InauguralSwim.csproj" />

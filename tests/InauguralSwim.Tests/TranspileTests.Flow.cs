@@ -66,6 +66,43 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// TypeScript and Dart declare a local function inside a lambda of a field's value in the lambda. Java makes it a method
+	/// named after the field.
+	/// </summary>
+	[VerifyTest]
+	public void EachTargetWritesALocalFunctionInALambdaOfAFieldsValue()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal delegate int Draw();
+
+			internal sealed class Sample
+			{
+				private readonly Draw _f = () =>
+				{
+					var n = 2;
+					return G();
+
+					int G() => n + 1;
+				};
+
+				public int Pick() => _f();
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("\t\tlet n: number = 2;\n\t\tconst g = (): number => n + 1;\n\t\treturn g();\n");
+		dart.Should().Contain("\t\tint n = 2;\n\t\tint g() => n + 1;\n\t\treturn g();\n");
+		java.Should().Contain("\tprivate Draw _f = () -> {\n\t\tint n = 2;\n\t\treturn this._f_g(n);\n\t};\n");
+		java.Should().Contain("\tprivate int _f_g(int n) {\n\t\treturn n + 1;\n\t}\n");
+	}
+
+	/// <summary>
 	/// An exception of the sources is each target's own, and TypeScript and Dart test a caught exception against each
 	/// clause in one catch, where Dart's RangeError, which extends ArgumentError, is not an ArgumentException.
 	/// </summary>

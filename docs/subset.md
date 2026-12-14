@@ -644,7 +644,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   top of its block, so a call before its declaration in C# is one after it in the output. Its name is in camel case, as
   a method's is, so it does not hide a type, and a local or a parameter of its member of that name is refused.
 - **Java has no local functions**, so `LocalFunctionsAsMethods` makes each a private method of its class, named after its
-  member and itself, as `sum_add`, which is static when the function is or its member is. It takes the function's
+  member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
+  lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
   parameters and then each local and parameter it captures, and each call passes them, so the method reads each as it
   is at the call, as the function does. **The cost** is one argument for each capture on each call.
 - **A lambda and a local function capture the locals and the parameters of the member around them.** TypeScript's and

@@ -5,7 +5,8 @@ namespace InauguralSwim;
 /// method is named after its member and itself, as <c>Count_add</c>, and takes the function's parameters, then each local
 /// and parameter it captures. A call passes them, so the function reads each as it is at the call. A captured local that
 /// changes is held in an array of one element by <see cref="HoldCapturedLocals"/>, which runs first, and the method takes
-/// the array, so a write is seen by the member. The method is static when the function is.
+/// the array, so a write is seen by the member. The method is static when the function is. A local function inside a
+/// lambda of a field's value is lifted too, named after the field.
 /// </summary>
 internal sealed class LocalFunctionsAsMethods : Pass
 {
@@ -21,17 +22,35 @@ internal sealed class LocalFunctionsAsMethods : Pass
 		var owner = new TypeReference(declaration.Identifier, unit, false, IsValue: declaration.IsValue);
 		var taken = declaration.Methods.Select(method => method.Identifier).Concat(declaration.Fields.Select(field => field.Identifier)).ToHashSet(StringComparer.Ordinal);
 		var lifted = new List<MethodDecl>();
+		Lifter Start(string member, Action<Finder> find)
+		{
+			var finder = new Finder();
+			find(finder);
+			return new Lifter(owner, member, taken, finder.Found);
+		}
+
 		List<Stmt> Body(string member, IReadOnlyList<Stmt> body)
 		{
-			var lifter = new Lifter(owner, member, taken, body);
+			var lifter = Start(member, finder => finder.Body(body));
 			var rewritten = lifter.Body(body);
-			lifted.AddRange(lifter.Lifted);
+			lifted.AddRange(lifter.Methods());
 			return rewritten;
 		}
 
+		FieldDecl Field(FieldDecl field)
+		{
+			if (field.Initializer is not { } value)
+				return field;
+			var lifter = Start(field.Identifier, finder => finder.Expression(value));
+			var rewritten = lifter.Expression(value);
+			lifted.AddRange(lifter.Methods());
+			return field with { Initializer = rewritten };
+		}
+
+		var fields = declaration.Fields.Select(Field).ToList();
 		var methods = declaration.Methods.Select(method => method with { Body = Body(method.IsSetter ? "Set" + method.Identifier : method.Identifier, method.Body) }).ToList();
 		var constructors = declaration.Constructors.Select(constructor => constructor with { Body = Body("Constructor", constructor.Body) }).ToList();
-		return lifted.Count == 0 ? declaration : declaration with { Methods = [.. methods, .. lifted], Constructors = constructors };
+		return lifted.Count == 0 ? declaration : declaration with { Fields = fields, Methods = [.. methods, .. lifted], Constructors = constructors };
 	}
 
 	/// <summary>Lifts the local functions of one member's body and makes each call of one a call of its method.</summary>
@@ -40,13 +59,10 @@ internal sealed class LocalFunctionsAsMethods : Pass
 		private readonly TypeReference _owner;
 		private readonly Dictionary<string, (LocalFunction Function, string Method)> _functions = new(StringComparer.Ordinal);
 
-		public Lifter(TypeReference owner, string member, HashSet<string> taken, IReadOnlyList<Stmt> body)
+		public Lifter(TypeReference owner, string member, HashSet<string> taken, IReadOnlyList<LocalFunction> found)
 		{
 			_owner = owner;
-			var finder = new Finder();
-			foreach (var statement in body)
-				finder.Statement(statement);
-			foreach (var function in finder.Found)
+			foreach (var function in found)
 			{
 				var method = member + "_" + function.Identifier;
 				for (var i = 2; !taken.Add(method); i++)
@@ -55,19 +71,19 @@ internal sealed class LocalFunctionsAsMethods : Pass
 			}
 		}
 
-		public List<MethodDecl> Lifted { get; } = [];
+		public List<Stmt> Body(IReadOnlyList<Stmt> body) => Statements(body);
 
-		public List<Stmt> Body(IReadOnlyList<Stmt> body)
-		{
-			var rewritten = Statements(body);
-			foreach (var (function, method) in _functions.Values)
-			{
-				var parameters = function.Parameters.Concat(function.Captures.Select(capture => new Parameter(capture.Identifier, capture.Type))).ToList();
-				Lifted.Add(new MethodDecl(method, parameters, function.ReturnType, function.IsStatic, true, false, Statements(function.Body), Place: function.Place));
-			}
-
-			return rewritten;
-		}
+		/// <summary>The method of each local function, after <see cref="Body"/> or <see cref="Rewriter.Expression"/> rewrote the member.</summary>
+		public IEnumerable<MethodDecl> Methods() =>
+			_functions.Values.Select(entry => new MethodDecl(
+				entry.Method,
+				[.. entry.Function.Parameters, .. entry.Function.Captures.Select(capture => new Parameter(capture.Identifier, capture.Type))],
+				entry.Function.ReturnType,
+				entry.Function.IsStatic,
+				true,
+				false,
+				Statements(entry.Function.Body),
+				Place: entry.Function.Place)).ToList();
 
 		protected override List<Stmt> Statements(IEnumerable<Stmt> statements) => base.Statements(statements.Where(statement => statement is not LocalFunction));
 
@@ -80,10 +96,16 @@ internal sealed class LocalFunctionsAsMethods : Pass
 		}
 	}
 
-	/// <summary>The local functions of a body, those inside blocks, lambdas and other local functions included.</summary>
+	/// <summary>The local functions of a body or a field's value, those inside blocks, lambdas and other local functions included.</summary>
 	private sealed class Finder : Rewriter
 	{
 		public List<LocalFunction> Found { get; } = [];
+
+		public void Body(IReadOnlyList<Stmt> body)
+		{
+			foreach (var statement in body)
+				Statement(statement);
+		}
 
 		public override Stmt Rewrite(LocalFunction node)
 		{

@@ -181,6 +181,8 @@ internal sealed partial class Lowerer
 				Report(at, "target-name", $"The target {target} is not one InauguralSwim writes. The targets are {string.Join(", ", Target.All.SkipLast(1).Select(known => known.Name))} and {Target.All[^1].Name}.");
 			else if (symbol is IFieldSymbol field && IsSpan(field.Type))
 				Report(at, "target-name", $"The span field {field.Name} is three fields in the output, so it takes no TargetName.");
+			else if (symbol is IMethodSymbol or IPropertySymbol && Dispatches(symbol))
+				Report(at, "target-name", $"{symbol.Name} is virtual, abstract, an override or an interface's, and a call through another type of its hierarchy names it as that type does, so it takes no TargetName.");
 			else if (symbol is IMethodSymbol method
 				&& method.ContainingType.GetMembers(method.Name).Count(member => member is IMethodSymbol { MethodKind: MethodKind.Ordinary } && !Has(member, DotNetOnlyAttribute)) > 1)
 				Report(at, "target-name", $"{method.Name} is overloaded, and a target without overloads names each overload by its parameters, so it takes no TargetName.");

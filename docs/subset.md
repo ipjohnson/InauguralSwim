@@ -39,7 +39,8 @@ over the ones it uses, as .NET projects do.
 - **A type's name is its own in all the units.** The output has no namespaces, so the transpiler refuses two types of
   one name with the rule `type`, even in two namespaces.
 - **A unit is `<unit>.ts`, `<unit>.dart` and the Java package `<package>.<unit>`**, each under its target's out
-  folder. `<package>` is the root package of swim.json, `swim` by default. What C# leaves `internal` is `public` in
+  folder, or under `src`, `lib` and `src/main/java` of the package that swim.json names.
+  `<package>` is the root package of swim.json, `swim` by default. What C# leaves `internal` is `public` in
   Java, where another unit is another package.
 - **Each type is a file of its own in every target**, so a reviewer reads the output a type at a time, as the C#. A
   type `IntList` of `samples` is `samples/IntList.ts`, `samples/int_list.dart` and `swim/samples/IntList.java`.
@@ -51,7 +52,8 @@ over the ones it uses, as .NET projects do.
   static fields are made. The transpiler refuses such a value with the rule `load`. A constant is folded, so it is
   not a reference.
 
-Packages per language are not built yet.
+A target that swim.json gives a `name` writes a package of its language, with a `package.json`, a `pubspec.yaml` or a
+`pom.xml`. [config.md](config.md#the-packages) gives the files of each.
 
 ## What is not transpiled
 
@@ -61,7 +63,8 @@ clock. A unit's `exclude` leaves out other files too.
 
 `src/InauguralSwim/Runtime` is the hand-written part of each target today: the empty arrays, the copy
 of a string's UTF-16 units, and the arena that `stackalloc` lowers to. Each target writes it beside its files, as
-`swim_runtime.ts`, `swim_runtime.dart` and the class `SwimRuntime` of the Java package `<package>.runtime`.
+`swim_runtime.ts`, `swim_runtime.dart` and the class `SwimRuntime` of the Java package `<package>.runtime`. In a Dart
+package it is `lib/src/swim_runtime.dart`, beside the parts.
 
 ## Spans
 
@@ -274,8 +277,10 @@ each problem as `file:line: rule: text` and exit with 1, and `swim build` writes
 `dotnet run --project src/InauguralSwim.Cli -- build --config <path>` runs it.
 
 `TranspileTests` runs each target and skips one whose tools are missing: a `node` of 22.6 or later, the Dart SDK, and
-a JDK on the path or in `JAVA_HOME`. Its units and its Java package `example.swim` come from
-`tests/InauguralSwim.Tests/swim.json`. With the environment variable `INAUGURALSWIM_REQUIRE_TARGETS` set to `true`, a
-missing tool fails the test instead. CI sets it, and then type-checks the files the tests wrote to the out folders of
-that swim.json under `.artifacts/transpile-tests`: `tsc` with the settings of `.github/typecheck/tsconfig.json`, `dart analyze --fatal-infos`
-with `.github/typecheck/analysis_options.yaml`, and `javac -Xlint:all -Werror`.
+a JDK on the path or in `JAVA_HOME`. Its units, its Java package `example.swim` and a package name in each target come
+from `tests/InauguralSwim.Tests/swim.json`, whose out folders are under `.artifacts/transpile-tests`. It compiles the
+Java with `javac -Xlint:all -Werror`. It also builds each package with its own tools, in
+`.artifacts/transpile-tests/packages`: `npm install` and `npx tsc`, then a module that imports the built package by
+its name; `dart pub get` and `dart analyze --fatal-infos`; and `mvn -q package`. These need npm and Maven too. With
+the environment variable `INAUGURALSWIM_REQUIRE_TARGETS` set to `true`, a missing tool fails the test instead. CI sets
+it.

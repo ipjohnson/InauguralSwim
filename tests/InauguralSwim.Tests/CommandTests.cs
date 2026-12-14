@@ -41,7 +41,60 @@ public sealed class CommandTests
 		folder.Exists("out/dart/calc/calc.dart").Should().BeTrue();
 		folder.Exists("out/dart/swim_runtime.dart").Should().BeTrue();
 		folder.Files("*.java").Should().BeEmpty();
+		folder.Exists("out/ts/package.json").Should().BeFalse();
+		folder.Exists("out/ts/src").Should().BeFalse();
+		folder.Exists("out/dart/pubspec.yaml").Should().BeFalse();
+		folder.Exists("out/dart/lib").Should().BeFalse();
 		output.Should().Contain(Path.Combine(folder.Path, "out", "ts", "calc", "Calc.ts"));
+	}
+
+	[VerifyTest]
+	public void BuildWritesEachTargetAsAPackageWhenSwimJsonNamesIt()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Calc.cs", Calc);
+		folder.Write("swim.json", """
+			{
+			  "units": [{ "name": "calc", "folders": ["src"] }],
+			  "targets": {
+			    "ts": { "out": "out/ts", "name": "@acme/calc", "version": "1.2.0-beta.1" },
+			    "dart": { "out": "out/dart", "name": "acme_calc", "version": "1.2.0" },
+			    "java": { "out": "out/java", "package": "com.acme", "name": "Calc & Co", "version": "1.2-SNAPSHOT", "groupId": "com.acme", "artifactId": "calc" }
+			  }
+			}
+			""");
+
+		var (code, output, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Exists("out/ts/src/calc.ts").Should().BeTrue();
+		folder.Exists("out/ts/src/calc/Calc.ts").Should().BeTrue();
+		folder.Exists("out/ts/src/swim_runtime.ts").Should().BeTrue();
+		folder.Exists("out/ts/calc.ts").Should().BeFalse();
+		folder.Read("out/ts/package.json").Should().Contain("""
+			  "name": "@acme/calc",
+			  "version": "1.2.0-beta.1",
+			  "type": "module",
+			  "exports": {
+			    "./calc": {
+			      "types": "./dist/calc.d.ts",
+			      "default": "./dist/calc.js"
+			    }
+			  },
+			""");
+		folder.Read("out/ts/tsconfig.json").Should().Contain("\"strict\": true");
+		folder.Read("out/dart/lib/calc.dart").Should().Contain("import 'src/swim_runtime.dart';");
+		folder.Read("out/dart/lib/calc.dart").Should().Contain("part 'src/calc/calc.dart';");
+		folder.Read("out/dart/lib/src/calc/calc.dart").Should().Contain("part of '../../calc.dart';");
+		folder.Exists("out/dart/lib/src/swim_runtime.dart").Should().BeTrue();
+		folder.Read("out/dart/pubspec.yaml").Should().Contain("name: acme_calc\nversion: 1.2.0\n");
+		folder.Exists("out/dart/analysis_options.yaml").Should().BeTrue();
+		folder.Read("out/java/src/main/java/com/acme/calc/Calc.java").Should().Contain("package com.acme.calc;");
+		folder.Exists("out/java/src/main/java/com/acme/runtime/SwimRuntime.java").Should().BeTrue();
+		folder.Exists("out/java/com").Should().BeFalse();
+		folder.Read("out/java/pom.xml").Should().Contain("<groupId>com.acme</groupId>\n  <artifactId>calc</artifactId>\n  <version>1.2-SNAPSHOT</version>");
+		folder.Read("out/java/pom.xml").Should().Contain("<name>Calc &amp; Co</name>");
+		output.Should().Contain(Path.Combine(folder.Path, "out", "java", "pom.xml"));
 	}
 
 	[VerifyTest]
@@ -128,8 +181,22 @@ public sealed class CommandTests
 	[VerifyTest]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "colour": 1 }""", "swim.json has the key colour")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out and package.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, name and version.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, package, name, version, groupId and artifactId.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "version": "1.0.0" } } }""", "The target ts has the key version and no name.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "groupId": "com.acme" } } }""", "The target java has the key groupId and no name.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc" } } }""", "The target dart has a name and no version, which its package needs.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme" } } }""", "The target java has a name and no artifactId, which its package needs.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "Calc", "version": "1.0.0" } } }""", "The name Calc of the target ts is not an npm package name")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0" } } }""", "The version 1.0 of the target ts is not a semantic version")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": 7, "version": "1.0.0" } } }""", "The key name of the target ts is a string.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "acme-calc", "version": "1.0.0" } } }""", "The name acme-calc of the target dart is not a Dart package name")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "class", "version": "1.0.0" } } }""", "The name class of the target dart is not a Dart package name")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc", "version": "v1" } } }""", "The version v1 of the target dart is not a semantic version")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "", "version": "1.0", "groupId": "com.acme", "artifactId": "calc" } } }""", "The name of the target java is empty")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "-1", "groupId": "com.acme", "artifactId": "calc" } } }""", "The version -1 of the target java is not a Maven version")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com acme", "artifactId": "calc" } } }""", "The groupId com acme of the target java is not a Maven id")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc/core" } } }""", "The artifactId calc/core of the target java is not a Maven id")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "kotlin": { "out": "out/kotlin" } } }""", "The target kotlin is not one InauguralSwim writes.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": {} } }""", "The target ts has no out folder.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["lib"] }] }""", "The folder lib of the unit calc does not exist.")]

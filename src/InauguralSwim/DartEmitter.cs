@@ -3,26 +3,27 @@ namespace InauguralSwim;
 /// <summary>
 /// Writes Dart for the VM and for ahead-of-time compilation, where an int has 64 bits: arithmetic inside
 /// <c>unchecked</c> wraps with <c>toSigned(32)</c>, division is <c>~/</c>, and the remainder is <c>remainder</c>,
-/// because Dart's <c>%</c> never gives a negative number.
+/// because Dart's <c>%</c> never gives a negative number. <paramref name="parts"/> holds the parts' folders and
+/// the runtime, relative to the libraries: empty, or <c>src/</c> in a package.
 /// </summary>
-internal sealed class DartEmitter : Emitter
+internal sealed class DartEmitter(string parts = "") : Emitter
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	/// <summary>
-	/// A unit's library, <c>dart/&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
-	/// <c>dart/&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names.
+	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
+	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names.
 	/// </summary>
-	public static string Library(LoweredUnit unit) => string.Join('\n', [
+	public static string Library(LoweredUnit unit, string parts) => string.Join('\n', [
 		Written,
 		"// ignore_for_file: unused_import",
 		"import 'dart:math' as math;",
 		"import 'dart:typed_data';",
 		"",
-		$"import '{DartTarget.RuntimePath}';",
+		$"import '{parts}{DartTarget.RuntimeName}';",
 		.. unit.UsedUnits().Select(used => $"import '{used}.dart';"),
 		"",
-		.. unit.Files().Select(file => $"part '{unit.Unit}/{FileName(file.Identifier)}';"),
+		.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 		""]);
 
 	/// <summary>A type's file in snake case, as Dart names files: <c>RrkScratch</c> is <c>rrk_scratch.dart</c>.</summary>
@@ -45,7 +46,7 @@ internal sealed class DartEmitter : Emitter
 	{
 		Line(Written);
 		Line("// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion");
-		Line($"part of '../{module.Unit}.dart';");
+		Line($"part of '{(parts.Length == 0 ? "" : "../")}../{module.Unit}.dart';");
 	}
 
 	protected override string TypeName(IrType type)

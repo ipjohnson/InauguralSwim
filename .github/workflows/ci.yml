@@ -18,11 +18,8 @@ jobs:
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
-      # TranspileTests fails, instead of skipping, a target test whose tool does not run.
+      # TranspileTests fails, instead of skipping, a target test or a package test whose tool does not run.
       INAUGURALSWIM_REQUIRE_TARGETS: true
-      # The folder that holds the out folder of each target of tests/InauguralSwim.Tests/swim.json, which TranspileTests
-      # writes.
-      WRITTEN: ${{ github.workspace }}/.artifacts/transpile-tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,8 +42,12 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install TypeScript
-        run: npm install --global typescript@7.0.2
+      # npm comes with node. The runner's image holds Maven, which uses the JDK of setup-java through JAVA_HOME.
+      - name: Show the package tools
+        run: |
+          npm --version
+          dart --version
+          mvn --version
 
       - name: Build
         run: dotnet build InauguralSwim.slnx
@@ -56,21 +57,3 @@ jobs:
 
       - name: Check formatting
         run: dotnet format InauguralSwim.slnx --verify-no-changes
-
-      - name: Type-check the written TypeScript
-        working-directory: ${{ env.WRITTEN }}/ts
-        run: |
-          cp "$GITHUB_WORKSPACE/.github/typecheck/tsconfig.json" .
-          tsc --project tsconfig.json
-
-      - name: Analyze the written Dart
-        working-directory: ${{ env.WRITTEN }}/dart
-        run: |
-          cp "$GITHUB_WORKSPACE/.github/typecheck/analysis_options.yaml" .
-          dart analyze --fatal-infos .
-
-      - name: Compile the written Java
-        working-directory: ${{ env.WRITTEN }}/java
-        run: |
-          find example -name '*.java' ! -path example/swim/Main.java > "$RUNNER_TEMP/java-sources.txt"
-          javac -Xlint:all -Werror -d "$RUNNER_TEMP/java-classes" "@$RUNNER_TEMP/java-sources.txt"

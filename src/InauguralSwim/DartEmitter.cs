@@ -12,7 +12,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	private const string Ignored =
-		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion";
+		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_null_comparison, dead_null_aware_expression, invalid_null_aware_operator";
 
 	private const string TypedDataLibrary = "dart:typed_data";
 
@@ -162,6 +162,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Kind.Char => "Uint16List",
 		Kind.Int => "Int32List",
 		Kind.Double => "Float64List",
+		Kind.String => "List<String?>",
 		_ => "List<bool>",
 	};
 
@@ -277,6 +278,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
+		Kind.String => $"List<String?>.filled({Expression(creation.Count)}, null)",
 		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
@@ -285,8 +287,34 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	{
 		Kind.Bool => $"List<bool>.of([{List(literal.Elements)}], growable: false)",
 		Kind.Object => $"<{literal.Type.Reference!.Name}?>[{List(literal.Elements)}]",
+		Kind.String => $"<String?>[{List(literal.Elements)}]",
 		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
 	};
+
+	/// <summary>An interpolated string, in which a char is its unit, a bool is .NET's text and a string that is null is empty.</summary>
+	protected override string ConcatText(Concat concat)
+	{
+		var text = new System.Text.StringBuilder("\"");
+		foreach (var (constant, value) in Pieces(concat))
+		{
+			if (constant is not null)
+			{
+				text.Append(Quote(constant)[1..^1]);
+				continue;
+			}
+
+			var part = value!.Type switch
+			{
+				{ Kind: Kind.Char } => $"String.fromCharCode({Expression(value)})",
+				{ Kind: Kind.Bool } => $"{Operand(value)} ? \"True\" : \"False\"",
+				{ Kind: Kind.String, Nullable: true } => $"{Operand(value)} ?? \"\"",
+				_ => Expression(value),
+			};
+			text.Append("${").Append(part).Append('}');
+		}
+
+		return text.Append('"').ToString();
+	}
 
 	protected override string LambdaText(Lambda lambda)
 	{
@@ -313,6 +341,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Copy =>
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.Chars => $"chars({arguments})",
+			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",

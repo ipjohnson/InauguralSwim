@@ -24,4 +24,10 @@ internal sealed record Profile
 	/// constructors may. Without it the body of a constructor that another calls is a method that both call.
 	/// </summary>
 	public required bool ConstructorCalls { get; init; }
+
+	/// <summary>
+	/// The language has <c>??</c>, which evaluates its left once, as TypeScript and Dart do. Without it <c>a ?? b</c> is
+	/// <c>a != null ? a : b</c>, which writes the left twice.
+	/// </summary>
+	public required bool Coalescing { get; init; }
 }

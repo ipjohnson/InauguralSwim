@@ -66,6 +66,14 @@ internal abstract class Emitter
 
 	protected abstract string ArrayLiteralText(ArrayLiteral literal);
 
+	/// <summary>Strings joined. <see cref="Pieces"/> gives the runs of constant text and the values between them.</summary>
+	protected abstract string ConcatText(Concat concat);
+
+	protected virtual string CoalesceText(Coalesce coalesce) => $"{Operand(coalesce.Left)} ?? {Operand(coalesce.Right)}";
+
+	/// <summary>Whether <see cref="ConcatText"/> is one term, as a template literal or an interpolated string is.</summary>
+	protected virtual bool ConcatIsTerm => true;
+
 	/// <summary>
 	/// <c>: this(...)</c> as the first statement of a constructor. A target without constructor calls never sees one,
 	/// because <see cref="SplitConstructorCalls"/> takes it out.
@@ -215,6 +223,8 @@ internal abstract class Emitter
 		Assign assign => $"{Expression(assign.Target)} = {Expression(assign.Value)}",
 		CompoundAssign assign => $"{Expression(assign.Target)} {Symbol(assign.Op)}= {Expression(assign.Value)}",
 		Conditional conditional => $"{Operand(conditional.Test)} ? {Operand(conditional.WhenTrue)} : {Operand(conditional.WhenFalse)}",
+		Concat concat => ConcatText(concat),
+		Coalesce coalesce => CoalesceText(coalesce),
 		Call call => CallText(call),
 		BoundCall call => BoundText(call),
 		Invoke invoke => InvokeText(invoke),
@@ -239,6 +249,7 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
+			|| (expression is Concat && ConcatIsTerm)
 			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray };
 		return isTerm ? text : $"({text})";
 	}
@@ -254,6 +265,42 @@ internal abstract class Emitter
 		string value => Quote(value),
 		_ => throw new InvalidOperationException(literal.Value.GetType().Name),
 	};
+
+	/// <summary>
+	/// The parts of strings joined, with each run of constants as its text, which is .NET's text of each: a bool is
+	/// <c>True</c> or <c>False</c>, and null is empty. A run whose text is empty is left out.
+	/// </summary>
+	protected static List<(string? Text, Expr? Value)> Pieces(Concat concat)
+	{
+		var pieces = new List<(string? Text, Expr? Value)>();
+		var text = new StringBuilder();
+		foreach (var part in concat.Parts)
+		{
+			var constant = part switch
+			{
+				Literal { Value: string value } => value,
+				Literal { Value: char value } => value.ToString(),
+				Literal { Value: int value } => value.ToString(CultureInfo.InvariantCulture),
+				Literal { Value: bool value } => value ? "True" : "False",
+				NullLiteral => "",
+				_ => null,
+			};
+			if (constant is not null)
+			{
+				text.Append(constant);
+				continue;
+			}
+
+			if (text.Length > 0)
+				pieces.Add((text.ToString(), null));
+			text.Clear();
+			pieces.Add((null, part));
+		}
+
+		if (text.Length > 0)
+			pieces.Add((text.ToString(), null));
+		return pieces;
+	}
 
 	protected static string DoubleText(double value)
 	{

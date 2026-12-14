@@ -45,8 +45,13 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	public static IrType ArrayOf(Kind element) => new(Kind.Array, element);
 
-	/// <summary>What an element of an array holds. An array of objects holds null until it is written, in every target.</summary>
-	public IrType ElementType() => Element == Kind.Object ? new IrType(Kind.Object, Reference: Reference, Nullable: true) : new IrType(Element);
+	/// <summary>What an element of an array holds. An array of objects or of strings holds null until it is written, in every target.</summary>
+	public IrType ElementType() => Element switch
+	{
+		Kind.Object => new IrType(Kind.Object, Reference: Reference, Nullable: true),
+		Kind.String => new IrType(Kind.String, Nullable: true),
+		_ => new IrType(Element),
+	};
 }
 
 internal enum BinaryOp
@@ -95,6 +100,9 @@ internal enum IntrinsicKind
 
 	/// <summary>The UTF-16 units of a string as an array, which is one copy.</summary>
 	Chars,
+
+	/// <summary>A new string of a run of an array of chars: the array, the offset and the length.</summary>
+	StringOf,
 	EmptyArray,
 	Pack,
 	PackedOffset,
@@ -133,6 +141,18 @@ internal sealed record Assign(Expr Target, Expr Value, IrType Type, Place? Place
 internal sealed record CompoundAssign(BinaryOp Op, Expr Target, Expr Value, IrType Type, Place? Place = null) : Expr(Type);
 
 internal sealed record Conditional(Expr Test, Expr WhenTrue, Expr WhenFalse, IrType Type) : Expr(Type);
+
+/// <summary>
+/// Strings joined, of <c>+</c> and of an interpolation. A part is a string, which is empty when it is null, a char, an
+/// int, or a bool, whose text is <c>True</c> or <c>False</c> as .NET writes it.
+/// </summary>
+internal sealed record Concat(IReadOnlyList<Expr> Parts) : Expr(IrType.String);
+
+/// <summary>
+/// <c>??</c>: <see cref="Left"/> when it is not null, and otherwise <see cref="Right"/>, which is evaluated only then.
+/// <see cref="Place"/> is where it is in the C#, which a pass that refuses it reports.
+/// </summary>
+internal sealed record Coalesce(Expr Left, Expr Right, IrType Type, Place? Place = null) : Expr(Type);
 
 /// <summary>
 /// A call of a method or of a getter. A static one has no <see cref="Target"/>. <see cref="Signature"/> is the

@@ -171,7 +171,10 @@ public sealed partial class CommandTests
 
 		var version = Transpiler.Version;
 		folder.Files("*.ts").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
-			["ts/src/array_copy.ts", "ts/src/array_empty.ts", "ts/src/math_clamp.ts", "ts/src/stack_arena.ts", "ts/src/string_chars.ts"]);
+			[
+				"ts/src/array_copy.ts", "ts/src/array_empty.ts", "ts/src/int_parse.ts", "ts/src/math_clamp.ts", "ts/src/stack_arena.ts", "ts/src/string_builder.ts",
+				"ts/src/string_chars.ts", "ts/src/string_from_chars.ts", "ts/src/string_join.ts", "ts/src/string_split.ts", "ts/src/string_trim.ts",
+			]);
 		folder.Read("ts/package.json").Should().StartWith($$"""
 			{
 			  "name": "inauguralswim-runtime",
@@ -190,10 +193,16 @@ public sealed partial class CommandTests
 		folder.Read("ts/tsconfig.json").Should().Contain("\"rootDir\": \"src\"");
 		folder.Read("ts/src/array_empty.ts").Should().Be(Feature.BuiltIn["array_empty"].Files["ts"]);
 		folder.Files("*.dart").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
-			["dart/lib/array_empty.dart", "dart/lib/math_clamp.dart", "dart/lib/stack_arena.dart", "dart/lib/string_chars.dart"]);
+			[
+				"dart/lib/array_empty.dart", "dart/lib/int_parse.dart", "dart/lib/math_clamp.dart", "dart/lib/stack_arena.dart", "dart/lib/string_chars.dart",
+				"dart/lib/string_join.dart", "dart/lib/string_split.dart", "dart/lib/string_trim.dart",
+			]);
 		folder.Read("dart/pubspec.yaml").Should().Contain($"name: inauguralswim_runtime\nversion: {version}\n");
 		folder.Files("*.java").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
-			["java/src/main/java/swim/runtime/ArrayEmpty.java", "java/src/main/java/swim/runtime/MathClamp.java"]);
+			[
+				"java/src/main/java/swim/runtime/ArrayEmpty.java", "java/src/main/java/swim/runtime/IntParse.java", "java/src/main/java/swim/runtime/MathClamp.java",
+				"java/src/main/java/swim/runtime/StringJoin.java", "java/src/main/java/swim/runtime/StringSplit.java", "java/src/main/java/swim/runtime/StringTrim.java",
+			]);
 		folder.Read("java/src/main/java/swim/runtime/MathClamp.java").Should().Contain("package swim.runtime;\n");
 		folder.Read("ts/package.json").Should().Contain("\"./math_clamp\": {");
 		folder.Read("java/src/main/java/swim/runtime/ArrayEmpty.java").Should().Contain("package swim.runtime;");

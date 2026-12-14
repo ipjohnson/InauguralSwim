@@ -106,6 +106,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		IntrinsicKind.Copy => Feature.ArrayCopy,
 		IntrinsicKind.Chars => Feature.StringChars,
+		IntrinsicKind.StringOf => Feature.StringFromChars,
 		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
 		_ => null,
 	};
@@ -115,6 +116,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		IntrinsicKind.Copy => "arrayCopy",
 		IntrinsicKind.Chars => "chars",
+		IntrinsicKind.StringOf => "stringFromChars",
 		IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
 		_ => null,
 	};
@@ -191,6 +193,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Kind.Char => "Uint16Array",
 		Kind.Int => "Int32Array",
 		Kind.Double => "Float64Array",
+		Kind.String => "(string | null)[]",
 		_ => "boolean[]",
 	};
 
@@ -320,15 +323,41 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		Kind.Bool => $"new Array<boolean>({Expression(creation.Count)}).fill(false)",
+		Kind.String => $"new Array<string | null>({Expression(creation.Count)}).fill(null)",
 		Kind.Object => $"new Array<{creation.Type.Reference!.Name} | null>({Expression(creation.Count)}).fill(null)",
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element is Kind.Bool or Kind.Object
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element is Kind.Bool or Kind.Object or Kind.String
 		? $"[{List(literal.Elements)}]"
 		: $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])";
 
 	protected override string ThisCallText(ThisCall call) => $"this.{call.Constructor}({List(call.Arguments)})";
+
+	/// <summary>A template literal, in which a char is its unit, a bool is .NET's text and a string that is null is empty.</summary>
+	protected override string ConcatText(Concat concat)
+	{
+		var text = new System.Text.StringBuilder("`");
+		foreach (var (constant, value) in Pieces(concat))
+		{
+			if (constant is not null)
+			{
+				text.Append(Quote(constant)[1..^1].Replace("`", "\\`", StringComparison.Ordinal).Replace("$", "\\$", StringComparison.Ordinal));
+				continue;
+			}
+
+			var part = value!.Type switch
+			{
+				{ Kind: Kind.Char } => $"String.fromCharCode({Expression(value)})",
+				{ Kind: Kind.Bool } => $"{Operand(value)} ? \"True\" : \"False\"",
+				{ Kind: Kind.String, Nullable: true } => $"{Operand(value)} ?? \"\"",
+				_ => Expression(value),
+			};
+			text.Append("${").Append(part).Append('}');
+		}
+
+		return text.Append('`').ToString();
+	}
 
 	protected override string NewText(New creation) => creation.Constructor is { } name
 		? $"new {creation.Owner.Name}().{name}({List(creation.Arguments)})"
@@ -366,7 +395,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
-			IntrinsicKind.Copy or IntrinsicKind.Chars => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.Copy or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
@@ -488,6 +517,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					Add(conditional.Test, names);
 					Add(conditional.WhenTrue, names);
 					Add(conditional.WhenFalse, names);
+					break;
+				case Concat concat:
+					AddAll(concat.Parts, names);
+					break;
+				case Coalesce coalesce:
+					Add(coalesce.Left, names);
+					Add(coalesce.Right, names);
 					break;
 				case Call call:
 					Add(call.Target, names);

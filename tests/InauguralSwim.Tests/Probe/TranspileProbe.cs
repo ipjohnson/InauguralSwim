@@ -1,3 +1,4 @@
+using System.Globalization;
 using InauguralSwim.Tests.Helpers;
 using InauguralSwim.Tests.Samples;
 
@@ -9,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 23;
+	public const int Count = 25;
 
 	public static int Run(int index) => index switch
 	{
@@ -35,7 +36,9 @@ internal static class TranspileProbe
 		19 => Bound(),
 		20 => Formats(),
 		21 => FrameworkBound(),
-		_ => Clamps(),
+		22 => Clamps(),
+		23 => Texts(),
+		_ => Ints(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -573,6 +576,84 @@ internal static class TranspileProbe
 						sum = Mix(sum, ClampCode(Framework.ClampedBetween(doubles[i], doubles[j], doubles[k])));
 				}
 			}
+		}
+
+		return sum;
+	}
+
+	/// <summary>CsvText's strings, built, searched, split, joined and parsed, each mixed in by its units.</summary>
+	private static int Texts()
+	{
+		var sum = MixText(0, CsvText.Row("ada", 36, 'x', true));
+		sum = MixText(sum, CsvText.Row("", -2, '`', false));
+		sum = MixText(sum, CsvText.Mixed(7, 'm', false, null));
+		sum = MixText(sum, CsvText.Mixed(-12, '0', true, "may"));
+		sum = Mix(sum, CsvText.SumOf("a, 1 ,x\nb,\t-20\n\nc,+300 , z\nd,4x\ne,2147483648\nf", 1));
+		sum = Mix(sum, CsvText.SumOf("", 0));
+		var line = "name=ada;age=36;;city=;x";
+		sum = MixText(sum, CsvText.ValueOf(line, "age") ?? "missing");
+		sum = MixText(sum, CsvText.ValueOf(line, "city") ?? "missing");
+		sum = MixText(sum, CsvText.ValueOf(line, "zip") ?? "missing");
+		sum = Mix(sum, CsvText.Searches("bananas"));
+		sum = Mix(sum, CsvText.Searches(""));
+		sum = Mix(sum, CsvText.Searches("an"));
+		sum = MixText(sum, CsvText.Rejoined(" a ,b,, c\u0085 ,\u00A0d\uFEFF ", ','));
+		sum = MixText(sum, CsvText.Rejoined("", ';'));
+		sum = MixText(sum, CsvText.Rejoined(";;", ';'));
+		sum = MixText(sum, CsvText.Holes("-"));
+		sum = MixText(sum, CsvText.Holes(null));
+		string[] words = ["a", "an", "the", "", "four", "The"];
+		for (var i = 0; i < words.Length; i++)
+		{
+			sum = Mix(sum, CsvText.Weight(words[i]));
+			sum = MixText(sum, CsvText.Describe(words[i]));
+		}
+
+		sum = MixText(sum, CsvText.Describe(null));
+		sum = MixText(sum, CsvText.Describe("y"));
+		var first = new Tag("first");
+		var second = new Tag(null);
+		first.Next = second;
+		sum = MixText(sum, CsvText.Lookup(first, "  padded "));
+		sum = MixText(sum, CsvText.Lookup(second, null));
+		sum = MixText(sum, CsvText.Lookup(null, ""));
+		second.Next = first;
+		sum = MixText(sum, CsvText.Lookup(second, "x"));
+		sum = MixText(sum, CsvText.Reversed("stressed"));
+		sum = MixText(sum, CsvText.Reversed("a\uD83D\uDE00b"));
+		sum = MixText(sum, CsvText.Listed([3, -12, 40]));
+		return MixText(sum, CsvText.Listed([]));
+	}
+
+	/// <summary>The text of ints and int.Parse and int.TryParse of text, which only the digits 0 to 9 and .NET's white space parse.</summary>
+	private static int Ints()
+	{
+		int[] values = [0, 7, -7, 10, -2147483648, 2147483647, 1000000];
+		var sum = 0;
+		for (var i = 0; i < values.Length; i++)
+		{
+			var text = values[i].ToString();
+			sum = MixText(sum, text);
+			sum = Mix(sum, int.Parse(text) == values[i] ? 1 : 0);
+			sum = Mix(sum, int.Parse(text, CultureInfo.InvariantCulture) == values[i] ? 1 : 0);
+			sum = MixText(sum, values[i].ToString(CultureInfo.InvariantCulture));
+		}
+
+		string?[] inputs =
+		[
+			"0", "-0", "+7", " 42 ", "\t-13\n", "\r\v\f9\u000B", "2147483647", "2147483648", "-2147483648", "-2147483649", "007", "  -000123",
+			"", " ", "-", "+", "+-1", "- 1", "1 2", "12a", "0x10", "1e3", "1,000", "1_000", "\u0663", "\u00A012", "12\u00A0", "5\0", "5 \0\0", "5\0 ",
+			"99999999999", "99999999999x", "\uFF11", "1.0", null,
+		];
+		for (var i = 0; i < inputs.Length; i++)
+		{
+			var parsed = int.TryParse(inputs[i], out var value);
+			sum = Mix(sum, parsed ? 1 : 0);
+			sum = Mix(sum, value);
+			if (int.TryParse(inputs[i], CultureInfo.InvariantCulture, out var invariant) != parsed || invariant != value)
+				sum = Mix(sum, -1);
+			if (parsed)
+				sum = Mix(sum, unchecked(int.Parse(inputs[i]!) + int.Parse(inputs[i]!, CultureInfo.InvariantCulture)));
 		}
 
 		return sum;

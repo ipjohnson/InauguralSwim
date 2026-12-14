@@ -1,0 +1,199 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace InauguralSwim;
+
+internal sealed partial class Lowerer
+{
+	/// <summary>The text of the rule <c>format</c>, which refuses the text of a double.</summary>
+	private const string DoubleText =
+		"A double's text differs between .NET and the targets, so double.ToString and a double in a string have no lowering. Write the formatter in the subset, from the digits of ints, or bind one with Bind or a binding file.";
+
+	// The object of the ?. being lowered, which a member binding such as .Length reads, and its type in C#.
+	private Expr? _conditional;
+	private ITypeSymbol? _conditionalType;
+
+	private bool IsText(ExpressionSyntax syntax) => _model.GetTypeInfo(syntax).Type?.SpecialType == SpecialType.System_String;
+
+	/// <summary>A <c>+</c> of strings: its parts, with the parts of each <c>+</c> of strings on either side, in C#'s order.</summary>
+	private Concat LowerConcat(BinaryExpressionSyntax binary)
+	{
+		var parts = new List<Expr>();
+		void Add(ExpressionSyntax side)
+		{
+			if (Unwrap(side) is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } inner && IsText(inner) && !_model.GetConstantValue(inner).HasValue)
+			{
+				Add(inner.Left);
+				Add(inner.Right);
+			}
+			else
+			{
+				parts.Add(Part(side));
+			}
+		}
+
+		Add(binary.Left);
+		Add(binary.Right);
+		return new Concat(parts);
+	}
+
+	/// <summary>An interpolated string, whose holes have no alignment and no format.</summary>
+	private Concat LowerInterpolation(InterpolatedStringExpressionSyntax interpolation)
+	{
+		var parts = new List<Expr>();
+		foreach (var content in interpolation.Contents)
+		{
+			switch (content)
+			{
+				case InterpolatedStringTextSyntax text:
+					// The token keeps a brace doubled, which a raw string does not double.
+					var value = text.TextToken.ValueText;
+					if (!interpolation.StringStartToken.IsKind(SyntaxKind.InterpolatedSingleLineRawStringStartToken)
+						&& !interpolation.StringStartToken.IsKind(SyntaxKind.InterpolatedMultiLineRawStringStartToken))
+						value = value.Replace("{{", "{", StringComparison.Ordinal).Replace("}}", "}", StringComparison.Ordinal);
+					parts.Add(new Literal(value, IrType.String));
+					break;
+				case InterpolationSyntax { AlignmentClause: null, FormatClause: null } hole:
+					parts.Add(Part(hole.Expression));
+					break;
+				default:
+					Report(content, "format", "A hole of an interpolated string has no alignment and no format, whose text differs between .NET and the targets. Format the value in the subset.");
+					break;
+			}
+		}
+
+		return new Concat(parts);
+	}
+
+	/// <summary>
+	/// A part of a string: a string, a char, an int or a bool, whose text every target writes as .NET does. A double's text
+	/// differs, and an enum's is the name of its value, which the targets do not keep.
+	/// </summary>
+	private Expr Part(ExpressionSyntax value)
+	{
+		var type = _model.GetTypeInfo(value).Type;
+		if (type is null && _model.GetConstantValue(value) is { HasValue: true, Value: null })
+			return new NullLiteral(new IrType(Kind.String, Nullable: true));
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum })
+			Report(value, "expression", "An enum's text is the name of its value, which the targets do not keep. Write the text with a switch.");
+		else if (type?.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal)
+			Report(value, "format", DoubleText);
+		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Boolean)
+			return LowerValue(value);
+		else
+			Report(value, "expression", $"A part of a string is a string, a char, an int or a bool. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
+		return new Literal("", IrType.String);
+	}
+
+	/// <summary>
+	/// <c>a?.b</c> as <c>a == null ? null : a.b</c>, which every target writes, so <c>a</c> is written twice and has no
+	/// side effect. A <c>?.</c> that gives a struct, as an int, is the left of <c>??</c>. When <paramref name="otherwise"/>,
+	/// the right of <c>??</c>, is given, the output gives it in the place of null.
+	/// </summary>
+	private Expr LowerConditionalAccess(ConditionalAccessExpressionSyntax access, ExpressionSyntax? otherwise)
+	{
+		var type = _model.GetTypeInfo(access).Type;
+		if (type is null || type.SpecialType == SpecialType.System_Void)
+		{
+			Report(access, "expression", "A ?. that calls a method that returns nothing is a statement of its own.");
+			return Zero;
+		}
+
+		if (type.IsValueType && otherwise is null)
+		{
+			Report(access, "expression", "A ?. that gives a struct, as an int, is the left of ??, as text?.Length ?? 0.");
+			return Zero;
+		}
+
+		var (receiver, value) = ConditionalParts(access);
+		if (otherwise is not null)
+		{
+			var given = LowerValue(otherwise);
+			return new Conditional(Equal(receiver, new NullLiteral(receiver.Type with { Nullable = true })), given, value, value.Type with { Nullable = value.Type.Nullable || given.Type.Nullable });
+		}
+
+		var result = type.IsValueType ? value.Type : value.Type with { Nullable = true };
+		var whenNull = new NullLiteral(result);
+		return new Conditional(Equal(receiver, new NullLiteral(receiver.Type with { Nullable = true })), whenNull, value, result);
+	}
+
+	/// <summary>The object of a <c>?.</c>, and what follows it, which reads the object as one that is not null.</summary>
+	private (Expr Receiver, Expr Value) ConditionalParts(ConditionalAccessExpressionSyntax access)
+	{
+		if (!IsPure(access.Expression))
+			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
+		var receiver = LowerValue(access.Expression);
+		var (outer, outerType) = (_conditional, _conditionalType);
+		_conditional = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
+		_conditionalType = _model.GetTypeInfo(access.Expression).Type;
+		var value = LowerValue(access.WhenNotNull);
+		(_conditional, _conditionalType) = (outer, outerType);
+		return (receiver, value);
+	}
+
+	/// <summary>A <c>?.</c> whose value is not read: <c>if (a != null) a.b();</c>.</summary>
+	private IfElse LowerConditionalEffect(ConditionalAccessExpressionSyntax access)
+	{
+		var (receiver, value) = ConditionalParts(access);
+		return new IfElse(new Binary(BinaryOp.NotEqual, receiver, new NullLiteral(receiver.Type with { Nullable = true }), false, IrType.Bool), new Evaluate(value), null);
+	}
+
+	/// <summary>
+	/// <c>a ?? b</c>. A target without <c>??</c> writes <c>a</c> twice, as <see cref="SplitCoalescing"/> gives it. A
+	/// <c>?.</c> on its left whose member gives a struct or a reference C# knows is not null is one conditional, as
+	/// <c>text == null ? 0 : text.length</c>, which reads the member once.
+	/// </summary>
+	private Expr LowerCoalesce(BinaryExpressionSyntax binary)
+	{
+		if (Unwrap(binary.Left) is ConditionalAccessExpressionSyntax access
+			&& (_model.GetTypeInfo(access).Type is { IsValueType: true } || _model.GetTypeInfo(access.WhenNotNull).Nullability.FlowState == NullableFlowState.NotNull))
+			return LowerConditionalAccess(access, binary.Right);
+		var left = LowerValue(binary.Left);
+		var right = LowerValue(binary.Right);
+		return new Coalesce(left, right, TypeOf(binary), PlaceOf(binary));
+	}
+
+	/// <summary>
+	/// <c>new string(...)</c> of a span or an array of chars, and the run of an array, which copies the units once, as .NET
+	/// does.
+	/// </summary>
+	private Expr LowerNewString(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
+	{
+		var arguments = creation.ArgumentList?.Arguments.Select(argument => argument.Expression).ToList() ?? [];
+		var isChars = constructor.Parameters.Length > 0 && (IsSpan(constructor.Parameters[0].Type) || constructor.Parameters[0].Type is IArrayTypeSymbol)
+			&& constructor.Parameters.Skip(1).All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32);
+		Triple? run = (isChars, arguments.Count) switch
+		{
+			(true, 1) => SpanOf(arguments[0]),
+			(true, 3) => Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false),
+			_ => null,
+		};
+		if (run is not { } chars)
+		{
+			Report(creation, "call", "A new string is of a span of chars, an array of chars, or a run of an array of chars.");
+			return new Literal("", IrType.String);
+		}
+
+		return new Intrinsic(IntrinsicKind.StringOf, [chars.Array, chars.Offset, chars.Count], IrType.String);
+	}
+
+	/// <summary>
+	/// The overload with a string in the place of an interpolated string handler, as <c>StringBuilder.Append(string)</c> of
+	/// <c>Append($"...")</c>, when it has a binding and this one has none.
+	/// </summary>
+	private IMethodSymbol? HandlerOverload(IMethodSymbol method)
+	{
+		static bool IsHandler(ITypeSymbol type) =>
+			type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.Runtime.CompilerServices.InterpolatedStringHandlerAttribute");
+
+		if (IsSource(method) || !method.Parameters.Any(parameter => IsHandler(parameter.Type)))
+			return null;
+		return method.ContainingType.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(other => bindings.Of(other) is not null
+			&& other.IsStatic == method.IsStatic
+			&& other.Parameters.Length == method.Parameters.Length
+			&& other.Parameters.Zip(method.Parameters).All(pair => IsHandler(pair.Second.Type)
+				? pair.First.Type.SpecialType == SpecialType.System_String && pair.First.RefKind == RefKind.None
+				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type) && pair.First.RefKind == pair.Second.RefKind));
+	}
+}

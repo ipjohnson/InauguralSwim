@@ -162,7 +162,6 @@ public sealed class BindingFileTests
 	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"ts\": { \"type\": \"number\" }\n  }\n}\n", 3, "The binding of M:System.Math.Cbrt(System.Double) for ts has the key type, which it does not take. Its keys are template, import and feature.")]
 	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"go\": { \"template\": \"f({0})\" }\n  }\n}\n", 3, "The target go of a binding of M:System.Math.Cbrt(System.Double) is not one of ts, dart, java.")]
 	[Row("{\n  \"M:System.Math.Cbrt(System.Double)\": {\n    \"dart\": { \"template\": \"f({0})\", \"import\": \"'dart:math'\" }\n  }\n}\n", 3, "The import 'dart:math' of a binding for dart is a library")]
-	[Row("{\n  \"P:System.Text.StringBuilder.Length\": {}\n}\n", 2, "The property P:System.Text.StringBuilder.Length has a binding, so it has a getter and no setter.")]
 	[Row("{\n  \"M:System.Exception.ToString\": {}\n}\n", 2, "M:System.Exception.ToString has a binding, so it is not virtual, abstract or override.")]
 	[Row("{\n  \"M:System.Text.StringBuilder.get_Capacity\": {}\n}\n", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property or a type, which a binding file binds.")]
 	[Row("{\n  \"M:System.Math.BigMul(System.Int32,System.Int32)\": {}\n}\n", 2, "M:System.Math.BigMul(System.Int32,System.Int32) has a binding and returns long, which has no lowering.")]

@@ -3,5 +3,11 @@
   "array_copy": { "needs": [] },
   "string_chars": { "needs": [] },
   "stack_arena": { "needs": [] },
-  "math_clamp": { "needs": [], "sources": ["MathClamp.cs"] }
+  "math_clamp": { "needs": [], "sources": ["MathClamp.cs"] },
+  "string_builder": { "needs": [] },
+  "string_from_chars": { "needs": [] },
+  "string_trim": { "needs": [], "sources": ["StringTrim.cs"] },
+  "string_split": { "needs": [], "sources": ["StringSplit.cs"] },
+  "string_join": { "needs": [], "sources": ["StringJoin.cs"] },
+  "int_parse": { "needs": [], "sources": ["IntParse.cs"] }
 }

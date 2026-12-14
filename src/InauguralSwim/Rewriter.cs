@@ -122,6 +122,8 @@ internal abstract class Rewriter
 		Assign node => Rewrite(node),
 		CompoundAssign node => Rewrite(node),
 		Conditional node => Rewrite(node),
+		Concat node => Rewrite(node),
+		Coalesce node => Rewrite(node),
 		Call node => Rewrite(node),
 		BoundCall node => Rewrite(node),
 		Invoke node => Rewrite(node),
@@ -162,6 +164,10 @@ internal abstract class Rewriter
 
 	public virtual Expr Rewrite(Conditional node) =>
 		node with { Test = Expression(node.Test), WhenTrue = Expression(node.WhenTrue), WhenFalse = Expression(node.WhenFalse) };
+
+	public virtual Expr Rewrite(Concat node) => node with { Parts = Expressions(node.Parts) };
+
+	public virtual Expr Rewrite(Coalesce node) => node with { Left = Expression(node.Left), Right = Expression(node.Right) };
 
 	public virtual Expr Rewrite(Call node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
 

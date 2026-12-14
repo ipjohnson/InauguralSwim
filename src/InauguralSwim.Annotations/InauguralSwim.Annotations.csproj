@@ -1,9 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- A library of any .NET references the attributes, so they target netstandard2.0 and take no dependency. -->
+    <!-- The package is the source Annotations.cs, which compiles in the project that references it. The project builds the
+         file in the oldest settings an author may have, netstandard2.0 and C# 7.3 without nullable, so a change that
+         needs a newer compiler fails here. -->
     <TargetFramework>netstandard2.0</TargetFramework>
-    <RootNamespace>InauguralSwim.Annotations</RootNamespace>
-    <Description>The attributes of InauguralSwim's escape hatches: Bind, Native, DotNetOnly and TargetName.</Description>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>InauguralSwim</RootNamespace>
+    <Description>The attributes of InauguralSwim's escape hatches, Bind, Native, DotNetOnly and TargetName, as a source file that compiles into the project as internal classes. The compiler writes no use of them, and the package is a development dependency, so the library's assembly and package carry nothing of InauguralSwim.</Description>
     <PackageTags>$(PackageTags);attributes</PackageTags>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="Annotations.cs" Pack="true" PackagePath="contentFiles/cs/any/InauguralSwim/" BuildAction="Compile" />
+    <None Include="build/InauguralSwim.Annotations.targets" Pack="true" PackagePath="build/" />
+    <None Include="buildMultiTargeting/InauguralSwim.Annotations.targets" Pack="true" PackagePath="buildMultiTargeting/" />
+  </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace InauguralSwim;
 
@@ -83,8 +84,21 @@ public static class Transpiler
 		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
 		var compilation = CSharpCompilation.Create(
 			"Transpiled", trees, [.. References(), .. (references ?? []).Where(File.Exists).Select(path => MetadataReference.CreateFromFile(path))], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-		compilation = compilation.AddSyntaxTrees(
-			Annotations().Where(annotation => compilation.GetTypeByMetadataName(annotation.Name) is null).Select(annotation => CSharpSyntaxTree.ParseText(annotation.Text, options, annotation.Path)));
+		// The sources take the attributes from the file of InauguralSwim.Annotations, as the author's project does.
+		var annotations = CSharpSyntaxTree.ParseText(Annotations(), options, AnnotationsPath);
+		var declared = annotations.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+			.Select(type => compilation.Assembly.GetTypeByMetadataName("InauguralSwim." + type.Identifier.Text))
+			.OfType<INamedTypeSymbol>()
+			.ToList();
+		foreach (var type in declared)
+		{
+			var span = type.Locations[0].GetLineSpan();
+			problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, "csharp", $"The sources declare {type.ToDisplayString()}, which InauguralSwim.Annotations declares. Remove this declaration."));
+		}
+
+		if (declared.Count > 0)
+			return new TranspileResult(problems, new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal));
+		compilation = compilation.AddSyntaxTrees(annotations);
 		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 		{
 			var span = diagnostic.Location.GetLineSpan();
@@ -239,17 +253,14 @@ public static class Transpiler
 		return ([.. entries.Values], features);
 	}
 
-	/// <summary>The sources of the attributes of InauguralSwim.Annotations, each with its full name and its resource name as a path.</summary>
-	private static IEnumerable<(string Name, string Path, string Text)> Annotations()
+	private const string AnnotationsPath = "annotations/Annotations.cs";
+
+	/// <summary>The source of the attributes of InauguralSwim.Annotations, the file the package adds to an author's project.</summary>
+	private static string Annotations()
 	{
-		const string Folder = "annotations/";
-		var assembly = typeof(Transpiler).Assembly;
-		foreach (var resource in assembly.GetManifestResourceNames().Where(name => name.StartsWith(Folder, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
-		{
-			using var stream = assembly.GetManifestResourceStream(resource)!;
-			using var reader = new StreamReader(stream);
-			yield return ("InauguralSwim.Annotations." + Path.GetFileNameWithoutExtension(resource), resource, reader.ReadToEnd());
-		}
+		using var stream = typeof(Transpiler).Assembly.GetManifestResourceStream(AnnotationsPath)!;
+		using var reader = new StreamReader(stream);
+		return reader.ReadToEnd();
 	}
 
 	private static List<MetadataReference> References() =>

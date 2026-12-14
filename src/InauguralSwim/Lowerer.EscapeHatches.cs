@@ -6,13 +6,13 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The escape hatches of docs/escape-hatches.md, which the front end finds by the full names of the attributes of
-/// InauguralSwim.Annotations: a native type, a type or a member for .NET only, and a name in the output.
+/// InauguralSwim.Annotations, in the namespace InauguralSwim: a native type, a type or a member for .NET only, and a name in the output.
 /// </summary>
 internal sealed partial class Lowerer
 {
-	private const string NativeAttribute = "InauguralSwim.Annotations.NativeAttribute";
-	private const string DotNetOnlyAttribute = "InauguralSwim.Annotations.DotNetOnlyAttribute";
-	private const string TargetNameAttribute = "InauguralSwim.Annotations.TargetNameAttribute";
+	private const string NativeAttribute = "InauguralSwim.NativeAttribute";
+	private const string DotNetOnlyAttribute = "InauguralSwim.DotNetOnlyAttribute";
+	private const string TargetNameAttribute = "InauguralSwim.TargetNameAttribute";
 
 	private static bool Has(ISymbol symbol, string attribute) => symbol.GetAttributes().Any(data => data.AttributeClass?.ToDisplayString() == attribute);
 

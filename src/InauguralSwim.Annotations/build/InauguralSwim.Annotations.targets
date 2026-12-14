@@ -1,0 +1,12 @@
+<Project>
+  <!-- NuGet lists a development dependency in the package of the project that references it, unless its PackageReference
+       sets PrivateAssets to all. dotnet add package sets it. The pack fails when it is not set, so the library's package
+       does not depend on InauguralSwim.Annotations. -->
+  <Target Name="_InauguralSwimAnnotationsIsPrivate" BeforeTargets="GenerateNuspec">
+    <ItemGroup>
+      <_InauguralSwimAnnotationsReference Include="@(PackageReference)" Condition="'%(Identity)' == 'InauguralSwim.Annotations'" />
+    </ItemGroup>
+    <Error Condition="'@(_InauguralSwimAnnotationsReference)' != '' and !$([System.String]::Copy('%(_InauguralSwimAnnotationsReference.PrivateAssets)').ToLowerInvariant().Contains('all'))"
+           Text="The PackageReference of InauguralSwim.Annotations has no PrivateAssets=&quot;all&quot;, so this package would depend on it. Add PrivateAssets=&quot;all&quot; to it." />
+  </Target>
+</Project>

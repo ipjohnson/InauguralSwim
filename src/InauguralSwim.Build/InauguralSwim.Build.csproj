@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Runs swim check after compile when the project's folder holds swim.json, and fails the build with each construct outside the subset as an error at its file and line.</Description>
+    <Description>Runs swim check after compile when the project's folder holds swim.json, and fails the build with each construct outside the subset as an error at its file and line. dotnet build -t:SwimBuild writes the packages of swim.json. The package carries the transpiler, so the project needs no tool installed.</Description>
     <PackageTags>$(PackageTags);msbuild</PackageTags>
     <!-- The package is the targets file and the command swim under tools/swim. It adds no assembly and no dependency to
          the project that references it. -->
@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="build/InauguralSwim.Build.targets" Pack="true" PackagePath="build/" />
+    <None Include="buildMultiTargeting/InauguralSwim.Build.targets" Pack="true" PackagePath="buildMultiTargeting/" />
   </ItemGroup>
 
   <!-- The build output of the command: swim.dll, its runtimeconfig and deps, and the assemblies it takes. The apphost is

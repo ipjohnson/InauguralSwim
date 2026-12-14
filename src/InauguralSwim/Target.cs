@@ -181,20 +181,36 @@ public abstract partial class Target
 	private protected virtual string FeatureText(string text) => text;
 
 	/// <summary>
-	/// The file of each feature of the runtime the units use in the target, and of each feature those need, by its path
-	/// under the out folder. A feature without a file in the target writes none.
+	/// The file of a feature of C#, its one class as the target's emitter writes it in the runtime package, where it imports
+	/// another feature from the file beside it. <see cref="FeatureText"/> makes it the file of the runtime's folder.
 	/// </summary>
-	internal IEnumerable<(string Path, string Text)> Runtime(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features) =>
-		Feature.Closure(Features(References.Of(units.SelectMany(unit => unit.Files()))), features)
-			.Where(feature => feature.Files.ContainsKey(Name))
-			.Select(feature => (RuntimeFolder + FeatureFile(feature.Name), FeatureText(feature.Files[Name])));
+	private protected abstract string FeatureSource(Module module, IReadOnlyDictionary<string, Feature> features);
 
 	/// <summary>
-	/// The units as the target's emitter prints them: taken through each pass that its profile selects, in order. What a
-	/// pass refuses is added to <paramref name="problems"/>.
+	/// The file of each feature of the runtime the units use in the target, and of each feature those need, by its path
+	/// under the out folder. A feature of C# among <paramref name="units"/> needs the features its tree uses, and the target
+	/// writes its file from the tree. A feature written by hand without a file in the target writes none.
+	/// </summary>
+	internal IEnumerable<(string Path, string Text)> Runtime(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features)
+	{
+		var csharp = units.Where(unit => unit.IsFeature).ToDictionary(unit => unit.Unit, StringComparer.Ordinal);
+		var used = Features(References.Of(units.Where(unit => !unit.IsFeature).SelectMany(unit => unit.Files())));
+		return Feature.Closure(used, features, feature => csharp.TryGetValue(feature.Name, out var unit) ? Features(References.Of(unit.Files())) : [])
+			.Where(feature => feature.HasFile(Name))
+			.Select(feature => (RuntimeFolder + FeatureFile(feature.Name), FeatureText(FeatureFileText(feature, csharp, features))));
+	}
+
+	/// <summary>The text of a feature's file in the target: written by hand, or written from the rewritten unit of a feature of C#.</summary>
+	private string FeatureFileText(Feature feature, IReadOnlyDictionary<string, LoweredUnit> csharp, IReadOnlyDictionary<string, Feature> features) =>
+		feature.IsCSharp ? FeatureSource(csharp[feature.Name].Files().Single(), features) : feature.Files[Name];
+
+	/// <summary>
+	/// The units as the target's emitter prints them: each call that a binding for the target makes a call of a member of
+	/// a feature of C#, then taken through each pass that its profile selects, in order. What a pass refuses is added to
+	/// <paramref name="problems"/>.
 	/// </summary>
 	internal IReadOnlyList<LoweredUnit> Rewrite(IReadOnlyList<LoweredUnit> units, List<Problem> problems) =>
-		OutputNames.Run(Name, Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(units, (rewritten, pass) => pass.Run(rewritten, problems)), problems);
+		OutputNames.Run(Name, Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(FeatureCalls.Run(Name, units), (rewritten, pass) => pass.Run(rewritten, problems)), problems);
 
 	/// <summary>
 	/// The files that make the target's output a package of its language, such as its manifest, by their path under the
@@ -204,15 +220,17 @@ public abstract partial class Target
 
 	/// <summary>
 	/// Every file of the target for the units, with the features of its runtime they use when it is vendored, its package
-	/// and its native folder, by the path under its out folder. A native type whose file the native folder does not hold is refused at
+	/// and its native folder, by the path under its out folder. The units of features of C# are written only as features of
+	/// the runtime. A native type whose file the native folder does not hold is refused at
 	/// the type, and a native file in the place of a file the transpiler writes is refused at the file.
 	/// </summary>
 	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features, List<Problem> problems)
 	{
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-		foreach (var (path, text) in units.SelectMany(unit => Files(unit, features)).Concat(Published is null ? Runtime(units, features) : []).Concat(Manifest(units)))
+		var own = units.Where(unit => !unit.IsFeature).ToList();
+		foreach (var (path, text) in own.SelectMany(unit => Files(unit, features)).Concat(Published is null ? Runtime(units, features) : []).Concat(Manifest(own)))
 			files.Add(path, text);
-		foreach (var unit in units)
+		foreach (var unit in own)
 		{
 			foreach (var native in unit.Natives)
 			{
@@ -236,14 +254,16 @@ public abstract partial class Target
 
 	/// <summary>
 	/// The runtime package of the target, which <c>swim runtime</c> writes: the file of every feature that has one in the
-	/// target, in <see cref="RuntimePackageFolder"/>, and its manifest, by the path under its folder.
+	/// target, in <see cref="RuntimePackageFolder"/>, and its manifest, by the path under its folder. <paramref name="csharp"/>
+	/// are the rewritten units of the features of C#, each of which has a file.
 	/// </summary>
-	internal IReadOnlyDictionary<string, string> RuntimePackage(IReadOnlyDictionary<string, Feature> features, Dependency package)
+	internal IReadOnlyDictionary<string, string> RuntimePackage(IReadOnlyDictionary<string, Feature> features, IReadOnlyList<LoweredUnit> csharp, Dependency package)
 	{
-		var written = features.Values.Where(feature => feature.Files.ContainsKey(Name)).OrderBy(feature => feature.Name, StringComparer.Ordinal).ToList();
+		var units = csharp.ToDictionary(unit => unit.Unit, StringComparer.Ordinal);
+		var written = features.Values.Where(feature => feature.HasFile(Name)).OrderBy(feature => feature.Name, StringComparer.Ordinal).ToList();
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
 		foreach (var feature in written)
-			files.Add(RuntimePackageFolder + FeatureFile(feature.Name), feature.Files[Name]);
+			files.Add(RuntimePackageFolder + FeatureFile(feature.Name), FeatureFileText(feature, units, features));
 		foreach (var (path, text) in RuntimeManifest(package, [.. written.Select(feature => feature.Name)]))
 			files.Add(path, text);
 		return files;

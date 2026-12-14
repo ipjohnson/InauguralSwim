@@ -81,8 +81,9 @@ An escape hatch keeps a member in C# and writes something else in the targets. `
 a getter writes each call as the target's own expression, with its import, and the member's body runs on .NET only.
 [escape-hatches.md](escape-hatches.md) gives each hatch and the rule `binding`.
 
-`src/InauguralSwim/Runtime` is the hand-written part of each target, in features: the empty arrays, the copy of a run
-of an array, the copy of a string's UTF-16 units, and the arena that `stackalloc` lowers to. Each target writes the
+`src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
+of an array, the copy of a string's UTF-16 units, and the arena that `stackalloc` lowers to, which are written by hand,
+and `Math.Clamp`, which is C# of the subset that each target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
 features and where each target writes them.
@@ -171,6 +172,7 @@ A parser makes it once for its source.
 | `(char)i` | `i & 0xFFFF` | `i & 0xFFFF` | `(char) i` |
 | `Math.Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` | `Math.floor`, `Math.ceil` and so on | `floorToDouble`, `ceilToDouble`, `math.sqrt` and so on | `Math.floor`, `Math.ceil` and so on |
 | `Math.Sign(i)`, `Math.Sign(d)` | `Math.sign` | `i.sign`, `d.sign.toInt()` | `Integer.signum(i)`, `(int) Math.signum(d)` |
+| `Math.Clamp(i, lo, hi)`, `Math.Clamp(d, lo, hi)` | `MathClamp.clampIntIntInt`, `MathClamp.clampDoubleDoubleDouble` of the feature `math_clamp` | `i.clamp(lo, hi)`, `MathClamp.clampDoubleDoubleDouble` | `MathClamp.clamp` of the feature `math_clamp` |
 | `double.PositiveInfinity`, `NegativeInfinity`, `NaN` | `Infinity`, `-Infinity`, `NaN` | `double.infinity`, `double.negativeInfinity`, `double.nan` | `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Double.NaN` |
 | `double.IsNaN(d)` | `Number.isNaN(d)` | `d.isNaN` | `Double.isNaN(d)` |
 
@@ -180,8 +182,15 @@ A parser makes it once for its source.
   outside `unchecked`.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the seven functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
-  `Sign`, of `int` and `double`. Sine, cosine and powers differ between engines, so they come from transpiled code.
-- **The seven and `double.IsNaN` are bindings of the built-in binding file**, `src/InauguralSwim/bindings.json`, which
+  `Sign`, of `int` and `double`, and `Clamp`, which only compares. Sine, cosine and powers differ between engines, so
+  they come from transpiled code.
+- **`Math.Clamp` of `int` and `double` is the feature `math_clamp` of C#**, `src/InauguralSwim/Runtime/csharp/MathClamp.cs`,
+  which keeps .NET's results: a NaN value gives NaN, a NaN bound clamps nothing on its side, -0.0 stays -0.0 against a
+  bound of 0.0, and a least past the most throws. Dart writes its own `clamp` of `int`, which throws `ArgumentError`
+  there. Dart's `clamp` of `double` gives the most for NaN, throws for a NaN least and gives 0.0 for -0.0, so Dart
+  writes the feature for `double`. The throw is the target's error of `throw`, as the table of statements gives it, and
+  no target can catch it, so the probe does not reach it. `CSharpFeatureTests` holds the feature's throw to .NET's.
+- **The seven, `Math.Clamp` and `double.IsNaN` are bindings of the built-in binding file**, `src/InauguralSwim/bindings.json`, which
   ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
   brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
   is. An author's binding file replaces the entry of an id, and binds other members of `Math`, as
@@ -346,7 +355,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
   `member`.
 - Reflection, `dynamic` and regex.
-- A `Math` function outside the seven. A binding file may bind one to each target's own, and a member with a binding
+- A `Math` function outside the seven and `Clamp`. A binding file may bind one to each target's own, and a member with a binding
   may call one on .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
   it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query

@@ -54,6 +54,9 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 
 	internal override string FeatureFile(string feature) => feature + ".dart";
 
+	private protected override string FeatureSource(Module module, IReadOnlyDictionary<string, Feature> features) =>
+		new DartEmitter(feature: true).Emit(module);
+
 	internal override IEnumerable<string> Features(References references) => DartEmitter.Features(references);
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{DartEmitter.FileName(type)}";

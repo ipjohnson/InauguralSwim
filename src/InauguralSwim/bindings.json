@@ -44,6 +44,16 @@
     "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
     "java": { "template": "Math.max({0}, {1})" }
   },
+  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
+    "ts": { "feature": "math_clamp" },
+    "dart": { "template": "{0}.clamp({1}, {2})" },
+    "java": { "feature": "math_clamp" }
+  },
+  "M:System.Math.Clamp(System.Double,System.Double,System.Double)": {
+    "ts": { "feature": "math_clamp" },
+    "dart": { "feature": "math_clamp" },
+    "java": { "feature": "math_clamp" }
+  },
   "M:System.Math.Sign(System.Int32)": {
     "ts": { "template": "Math.sign({0})" },
     "dart": { "template": "{0}.sign" },

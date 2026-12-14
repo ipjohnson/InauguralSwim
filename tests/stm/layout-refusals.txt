@@ -7,7 +7,7 @@
 # them from a run at the pin and keeps these comments.
 #
 # When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
-call 261
+call 259
 expression 766
 initializer 10
 lambda 35
@@ -21,4 +21,4 @@ statement 584
 struct-copy 350
 switch 8
 type 3525
-total 5976
+total 5974

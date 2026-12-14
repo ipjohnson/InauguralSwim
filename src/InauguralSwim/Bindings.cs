@@ -64,9 +64,10 @@ internal sealed record TypeBinding(string Type, string? Import, string? Feature 
 /// <summary>
 /// What a call of a member with a binding is written as in one target: its template, cut into text and the places of the
 /// receiver and the arguments, what a file that calls it imports, and the feature of the runtime it needs, if any.
-/// <see cref="IsTerm"/> is whether the template is one term, which another expression takes without brackets.
+/// <see cref="IsTerm"/> is whether the template is one term, which another expression takes without brackets. A binding
+/// that calls a member of a feature of C# has <see cref="Call"/> and no template.
 /// </summary>
-internal sealed record Binding(IReadOnlyList<Segment> Segments, string? Import, bool IsTerm, string? Feature = null)
+internal sealed record Binding(IReadOnlyList<Segment> Segments, string? Import, bool IsTerm, string? Feature = null, FeatureCall? Call = null)
 {
 	/// <summary>The slot of the receiver. An argument's slot is its index.</summary>
 	public const int This = -1;
@@ -74,9 +75,12 @@ internal sealed record Binding(IReadOnlyList<Segment> Segments, string? Import, 
 	/// <summary>The slots the template writes, in its order.</summary>
 	public IEnumerable<int> Slots => Segments.Where(segment => segment.Slot is not null).Select(segment => segment.Slot!.Value);
 
-	/// <summary>Whether the template writes the receiver, when the call has one, and each argument once, in C#'s order.</summary>
+	/// <summary>
+	/// Whether the template writes the receiver, when the call has one, and each argument once, in C#'s order. A call of a
+	/// member of a feature of C# does, as any call does.
+	/// </summary>
 	public bool WritesInOrder(bool hasThis, int arguments) =>
-		Slots.SequenceEqual(hasThis ? Enumerable.Range(This, arguments + 1) : Enumerable.Range(0, arguments));
+		Call is not null || Slots.SequenceEqual(hasThis ? Enumerable.Range(This, arguments + 1) : Enumerable.Range(0, arguments));
 
 	/// <summary>
 	/// Reads a template: <c>{this}</c> is the receiver, <c>{0}</c>, <c>{1}</c> are the arguments, and <c>{{</c> and

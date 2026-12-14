@@ -4,9 +4,10 @@ using System.Text.RegularExpressions;
 namespace InauguralSwim;
 
 /// <summary>
-/// A feature of the runtime: a named piece of the hand-written code beside what is transpiled, with its file in each
-/// target that has one, by the target's name, and the features it needs. A target without a file for it writes what
-/// needs it with the target's own API. docs/runtime.md gives what a feature is.
+/// A feature of the runtime: a named piece of the code beside what is transpiled, and the features it needs. A feature
+/// written by hand has its file in each target that has one, by the target's name, and a target without a file for it
+/// writes what needs it with the target's own API. A feature of C# has <see cref="Sources"/> in the subset, which every
+/// target transpiles into its file. docs/runtime.md gives what a feature is.
 /// </summary>
 internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs, IReadOnlyDictionary<string, string> Files, Place Place)
 {
@@ -22,8 +23,23 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>The arena that <c>stackalloc</c> lowers to.</summary>
 	public const string StackArena = "stack_arena";
 
+	/// <summary><c>Math.Clamp</c> of <c>int</c> and <c>double</c>, a feature of C#.</summary>
+	public const string MathClamp = "math_clamp";
+
 	/// <summary>The manifest of the built-in features, a resource of the assembly.</summary>
 	private const string Manifest = "runtime/features.json";
+
+	/// <summary>
+	/// The C# files of a feature of C#, which declare one class named <see cref="ClassName"/> of the feature, or none for a
+	/// feature written by hand.
+	/// </summary>
+	public IReadOnlyList<SourceFile> Sources { get; init; } = [];
+
+	/// <summary>Whether the feature is C# of the subset, which every target transpiles, and not written by hand.</summary>
+	public bool IsCSharp => Sources.Count > 0;
+
+	/// <summary>Whether the feature has a file in the target: a feature of C# has one in every target.</summary>
+	public bool HasFile(string target) => IsCSharp || Files.ContainsKey(target);
 
 	/// <summary>
 	/// The built-in features of src/InauguralSwim/Runtime/features.json, by name, each with the file of each target that
@@ -34,8 +50,18 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>Lower case letters, digits and _, starting with a letter, which every target takes in a file's name.</summary>
 	public static bool IsName(string name) => FeatureName().IsMatch(name);
 
+	/// <summary>The class of a feature, its name in Pascal case: <c>array_empty</c> is <c>ArrayEmpty</c>.</summary>
+	public static string ClassName(string feature) =>
+		string.Concat(feature.Split('_', StringSplitOptions.RemoveEmptyEntries).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+
 	/// <summary>The features and each feature they need, each once, in the order of their names.</summary>
-	public static IReadOnlyList<Feature> Closure(IEnumerable<string> used, IReadOnlyDictionary<string, Feature> features)
+	public static IReadOnlyList<Feature> Closure(IEnumerable<string> used, IReadOnlyDictionary<string, Feature> features) => Closure(used, features, _ => []);
+
+	/// <summary>
+	/// The features and each feature they need, each once, in the order of their names. A feature needs those of its
+	/// <see cref="Needs"/> and those <paramref name="uses"/> gives it, which are the features the tree of a feature of C# uses.
+	/// </summary>
+	public static IReadOnlyList<Feature> Closure(IEnumerable<string> used, IReadOnlyDictionary<string, Feature> features, Func<Feature, IEnumerable<string>> uses)
 	{
 		var found = new SortedDictionary<string, Feature>(StringComparer.Ordinal);
 		var next = new Stack<string>(used);
@@ -45,7 +71,7 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 				continue;
 			var feature = features[name];
 			found[name] = feature;
-			foreach (var need in feature.Needs)
+			foreach (var need in feature.Needs.Concat(uses(feature)))
 				next.Push(need);
 		}
 
@@ -55,11 +81,12 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>
 	/// The features of an object of features, as features.json and the key <c>features</c> of a binding file give it: each
 	/// feature's name with an object whose key <c>needs</c> lists the names of the features it needs. A problem is given
-	/// to <paramref name="refuse"/> with the index of its feature in the object, and the feature is left out.
+	/// to <paramref name="refuse"/> with the index of its feature in the object, and the feature is left out. With
+	/// <paramref name="takesSources"/>, as features.json is read, the key <c>sources</c> lists the C# files of a feature of C#.
 	/// </summary>
-	public static List<(string Name, IReadOnlyList<string> Needs, int Index)> Read(JsonElement features, Action<int?, string> refuse)
+	public static List<(string Name, IReadOnlyList<string> Needs, IReadOnlyList<string> Sources, int Index)> Read(JsonElement features, Action<int?, string> refuse, bool takesSources = false)
 	{
-		var read = new List<(string Name, IReadOnlyList<string> Needs, int Index)>();
+		var read = new List<(string Name, IReadOnlyList<string> Needs, IReadOnlyList<string> Sources, int Index)>();
 		if (features.ValueKind != JsonValueKind.Object)
 		{
 			refuse(null, "The features are an object with an entry for each feature, which has the key needs.");
@@ -90,27 +117,28 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 			}
 
 			var needs = new List<string>();
+			var sources = new List<string>();
 			var valid = true;
 			foreach (var key in property.Value.EnumerateObject())
 			{
-				if (key.Name != "needs")
+				if (key.Name != "needs" && !(takesSources && key.Name == "sources"))
 				{
 					Refuse($"The feature {name} has the key {key.Name}, which it does not take. Its key is needs.");
 					valid = false;
 				}
 				else if (key.Value.ValueKind != JsonValueKind.Array || key.Value.EnumerateArray().Any(need => need.ValueKind != JsonValueKind.String))
 				{
-					Refuse($"The needs of the feature {name} are an array of the names of features.");
+					Refuse($"The {key.Name} of the feature {name} are an array of {(key.Name == "needs" ? "the names of features" : "the names of C# files")}.");
 					valid = false;
 				}
 				else
 				{
-					needs.AddRange(key.Value.EnumerateArray().Select(need => need.GetString()!));
+					(key.Name == "needs" ? needs : sources).AddRange(key.Value.EnumerateArray().Select(need => need.GetString()!));
 				}
 			}
 
 			if (valid)
-				read.Add((name, needs, index));
+				read.Add((name, needs, sources, index));
 		}
 
 		return read;
@@ -120,9 +148,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	private static Dictionary<string, Feature> LoadBuiltIn()
 	{
 		using var document = JsonDocument.Parse(Resource(Manifest) ?? throw new InvalidOperationException($"The manifest {Manifest} is not a resource of the assembly."));
-		var listed = Read(document.RootElement, (_, text) => throw new InvalidOperationException($"{Manifest}: {text}"));
+		var listed = Read(document.RootElement, (_, text) => throw new InvalidOperationException($"{Manifest}: {text}"), takesSources: true);
 		var features = new Dictionary<string, Feature>(StringComparer.Ordinal);
-		foreach (var (name, needs, _) in listed)
+		foreach (var (name, needs, sources, _) in listed)
 		{
 			if (needs.FirstOrDefault(need => listed.All(feature => feature.Name != need)) is { } unknown)
 				throw new InvalidOperationException($"{Manifest}: The feature {name} needs {unknown}, which the manifest does not list.");
@@ -130,7 +158,12 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 				.Select(target => (target.Name, Text: Resource("runtime/" + target.FeatureFile(name))))
 				.Where(file => file.Text is not null)
 				.ToDictionary(file => file.Name, file => file.Text!, StringComparer.Ordinal);
-			features.Add(name, new Feature(name, needs, files, new Place("InauguralSwim/" + Manifest, 0)));
+			if (sources.Count > 0 && files.Count > 0)
+				throw new InvalidOperationException($"{Manifest}: The feature {name} is C# and has a file written by hand for {string.Join(", ", files.Keys)}.");
+			var read = sources.Select(source => new SourceFile(
+				"InauguralSwim/runtime/" + source,
+				Resource("runtime/" + source) ?? throw new InvalidOperationException($"{Manifest}: The source {source} of the feature {name} is not a resource of the assembly.")));
+			features.Add(name, new Feature(name, needs, files, new Place("InauguralSwim/" + Manifest, 0)) { Sources = [.. read] });
 		}
 
 		return features;

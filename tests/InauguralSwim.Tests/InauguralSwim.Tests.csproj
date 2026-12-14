@@ -11,6 +11,10 @@
     <PackageReference Include="VerificationGlue.Mocks" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The features of C# of the runtime, which CSharpFeatureTests holds to the members of .NET they replace. -->
+    <Compile Include="../../src/InauguralSwim/Runtime/csharp/*.cs" Link="RuntimeFeatures/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/InauguralSwim/InauguralSwim.csproj" />
     <ProjectReference Include="../../src/InauguralSwim.Annotations/InauguralSwim.Annotations.csproj" />
     <ProjectReference Include="../../src/InauguralSwim.Cli/InauguralSwim.Cli.csproj" />

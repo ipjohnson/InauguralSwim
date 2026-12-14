@@ -10,8 +10,10 @@
     <InternalsVisibleTo Include="InauguralSwim.Tests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The features of the runtime, the hand-written part of each target, and their manifest features.json. Each file is
-         the resource runtime/<file name>, and a feature's file name differs in each target. -->
+    <!-- The features of the runtime and their manifest features.json: a file per target of a hand-written feature, and the
+         C# files of a feature in the subset, which the transpiler lowers and the library does not compile. Each file is the
+         resource runtime/<file name>, and a feature's file name differs in each target. -->
+    <Compile Remove="Runtime/**" />
     <EmbeddedResource Include="Runtime/**" LogicalName="runtime/%(Filename)%(Extension)" />
     <!-- The attributes of InauguralSwim.Annotations, which the transpiler compiles with the sources when they do not declare
          them. It finds the attributes by their full name, so it does not reference the package. -->

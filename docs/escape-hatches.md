@@ -147,23 +147,22 @@ the author cannot put Bind on the member.
 
 ```json
 {
-  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
-    "ts": { "template": "Math.min(Math.max({0}, {1}), {2})" },
-    "dart": { "template": "math.min(math.max({0}, {1}), {2})", "import": "dart:math as math" },
-    "java": { "template": "Math.min(Math.max({0}, {1}), {2})" }
+  "M:System.Double.IsFinite(System.Double)": {
+    "ts": { "template": "Number.isFinite({0})" },
+    "dart": { "template": "{0}.isFinite" },
+    "java": { "template": "Double.isFinite({0})" }
   }
 }
 ```
 
-`Math.Clamp(value, 0, 9)` is `Math.min(Math.max(value, 0), 9)` in TypeScript and Java and
-`math.min(math.max(value, 0), 9)` in Dart. .NET throws when the least is past the most, and the targets give the most
-then, so a call has its least first.
+`double.IsFinite(value)` is `Number.isFinite(value)` in TypeScript, `value.isFinite` in Dart and
+`Double.isFinite(value)` in Java.
 
 ### What an id binds
 
 | Id | What it binds | Keys of a target |
 |---|---|---|
-| `M:Namespace.Type.Method(Type,Type)` | a method, or one overload of it | `template`, `import` and `feature` |
+| `M:Namespace.Type.Method(Type,Type)` | a method, or one overload of it | `template`, `import` and `feature`, or `feature` alone of a feature of C# |
 | `M:Namespace.Type.#ctor(Type)` | a constructor, whose call `new Type(...)` is the template | `template`, `import` and `feature` |
 | `P:Namespace.Type.Property` | the getter of a property | `template`, `import` and `feature` |
 | `T:Namespace.Type` | a class, which a field, a parameter, a return or a local is written as | `type`, `import` and `feature` |
@@ -178,8 +177,13 @@ then, so a call has its least first.
 - **`feature` names the feature of the runtime the binding needs**, a built-in one or one the file lists, as
   [Features of a binding file](#features-of-a-binding-file) gives. A binding whose template is the target's own API
   names none.
+- **`feature` alone, of a feature of C#, calls the feature's member.** The binding has no template and no import, and
+  each call is a call of the static method of the feature's class with the bound method's name, parameters and return,
+  as [runtime.md](runtime.md#a-feature-of-c) gives. `{ "feature": "math_clamp" }` of
+  `M:System.Math.Clamp(System.Double,System.Double,System.Double)` calls `MathClamp.Clamp(double, double, double)`.
+  Only a static method of .NET is bound this way.
 
-The tests' `tests/InauguralSwim.Tests/bindings.json` binds `Math.Clamp` and `StringBuilder`, its constructor, two
+The tests' `tests/InauguralSwim.Tests/bindings.json` binds `Math.Round` to a number of digits and `StringBuilder`, its constructor, two
 overloads of `Append` and `ToString`:
 
 ```json
@@ -242,7 +246,8 @@ The tests' `bindings.json` is this pack, and every target runs it and gives .NET
 ### The built-in binding file
 
 `src/InauguralSwim/bindings.json` ships with the transpiler. It binds the seven functions of `Math` of
-[subset.md](subset.md#numbers), of `int` and `double`, and `double.IsNaN`, with the templates that table gives. An
+[subset.md](subset.md#numbers), of `int` and `double`, `Math.Clamp` and `double.IsNaN`, with the templates and the
+feature `math_clamp` of C# that table gives. An
 author's entry for one of its ids replaces the built-in entry, all of its targets with it:
 
 ```json
@@ -273,7 +278,13 @@ import.
 - **An id is bound once.** A file that binds an id twice, and two files of swim.json that bind one id, are refused at
   the second.
 - **The file is a JSON object.** A file that is not JSON is refused at the line of its error.
-- **A binding's feature is a feature with a file for the binding's target**, refused at the target's line.
+- **A binding's feature is a feature with a file for the binding's target**, refused at the target's line. A feature
+  of C# has one in every target.
+- **A binding of a feature of C# names no template and no import**, and a binding of a feature written by hand has a
+  template. A bound type takes a feature written by hand. A target's entry with neither a template nor a feature is
+  refused. Each is refused at the target's line.
+- **The member that a binding of a feature of C# calls exists.** The bound member is a static method, and the feature's
+  class has a static method of its name, its types of parameters and its return. Each is refused at the target's line.
 - **A feature's name is lower case letters, digits and `_`, starting with a letter**, and is not the name of a
   built-in feature or of a feature another binding file lists. Its only key is `needs`, the names of features. Each is
   refused at the feature's line.

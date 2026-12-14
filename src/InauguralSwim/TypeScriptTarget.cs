@@ -57,6 +57,9 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 
 	internal override string FeatureFile(string feature) => feature + ".ts";
 
+	private protected override string FeatureSource(Module module, IReadOnlyDictionary<string, Feature> features) =>
+		new TypeScriptEmitter(features, feature: true).Emit(module);
+
 	internal override IEnumerable<string> Features(References references) => TypeScriptEmitter.Features(references);
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.ts";

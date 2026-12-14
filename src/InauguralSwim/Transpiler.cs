@@ -47,10 +47,16 @@ public static class Transpiler
 	/// files of each target. A target's passes may refuse what another target writes, so a run with no targets checks only
 	/// what every target refuses. <paramref name="bindingFiles"/> bind members and types of .NET after the built-in
 	/// binding file, and an entry of theirs replaces the built-in one of its id. <paramref name="references"/> are the
-	/// paths of the assemblies the sources compile against beyond the framework.
+	/// paths of the assemblies the sources compile against beyond the framework. Each feature of C# that the units use in
+	/// a target is lowered and taken through the passes with them, and written as a feature of that target's runtime.
 	/// </summary>
 	public static TranspileResult Run(
-		IReadOnlyList<Unit> units, IReadOnlyList<Target> targets, IReadOnlyList<BindingFile>? bindingFiles = null, IReadOnlyList<string>? references = null)
+		IReadOnlyList<Unit> units, IReadOnlyList<Target> targets, IReadOnlyList<BindingFile>? bindingFiles = null, IReadOnlyList<string>? references = null) =>
+		Run(units, targets, bindingFiles, references, Feature.BuiltIn);
+
+	/// <summary>A run with <paramref name="builtIn"/> in place of the built-in features of the runtime, which the tests give.</summary>
+	internal static TranspileResult Run(
+		IReadOnlyList<Unit> units, IReadOnlyList<Target> targets, IReadOnlyList<BindingFile>? bindingFiles, IReadOnlyList<string>? references, IReadOnlyDictionary<string, Feature> builtIn)
 	{
 		ArgumentNullException.ThrowIfNull(units);
 		ArgumentNullException.ThrowIfNull(targets);
@@ -58,7 +64,7 @@ public static class Transpiler
 			throw new ArgumentException($"The target {twice.Key} is given {twice.Count()} times.", nameof(targets));
 
 		var problems = new List<Problem>();
-		var (entries, features) = Entries(bindingFiles ?? [], problems);
+		var (entries, features) = Entries(bindingFiles ?? [], builtIn, problems);
 		foreach (var missing in (references ?? []).Where(path => !File.Exists(path)))
 			problems.Add(new Problem(missing, 0, "csharp", "The assembly that the sources reference does not exist."));
 		foreach (var unit in units)
@@ -78,33 +84,24 @@ public static class Transpiler
 		foreach (var unit in above)
 			problems.Add(new Problem(unit.Name, 0, "unit", $"The unit {unit.Name} uses a unit that uses it."));
 
-		var options = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
-		var trees = units.SelectMany(unit => unit.Sources).Select(source => CSharpSyntaxTree.ParseText(source.Text, options, source.Path)).ToList();
-		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
-		var compilation = CSharpCompilation.Create(
-			"Transpiled", trees, [.. References(), .. (references ?? []).Where(File.Exists).Select(path => MetadataReference.CreateFromFile(path))], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-		compilation = compilation.AddSyntaxTrees(
-			Annotations().Where(annotation => compilation.GetTypeByMetadataName(annotation.Name) is null).Select(annotation => CSharpSyntaxTree.ParseText(annotation.Text, options, annotation.Path)));
-		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
-		{
-			var span = diagnostic.Location.GetLineSpan();
-			problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, "csharp", diagnostic.GetMessage()));
-		}
-
+		// The sources of the features of C# compile with the units, so their calls take the run's bindings.
+		var compilation = Compile([.. units.SelectMany(unit => unit.Sources), .. features.Values.SelectMany(feature => feature.Sources)], references ?? [], problems);
 		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 		var bindings = new Bindings();
-		var lowered = new Lowerer(compilation, units, entries, bindings, problems).Lower();
+		var lowerer = new Lowerer(compilation, units, features, entries, bindings, problems);
+		var lowered = lowerer.Lower();
+		var csharp = LowerFeatures(lowerer, lowered, targets.Count > 0 ? targets : Target.All, features);
 
-		// The output has no namespaces, so a type's name is its own in all the units.
-		foreach (var repeated in lowered.SelectMany(unit => unit.TypeNames()).GroupBy(name => name).Where(group => group.Count() > 1))
+		// The output has no namespaces, so a type's name is its own in all the units and the features of C# they use.
+		foreach (var repeated in lowered.Concat(csharp).SelectMany(unit => unit.TypeNames()).GroupBy(name => name).Where(group => group.Count() > 1))
 			problems.Add(new Problem(repeated.Key, 0, "type", $"The type {repeated.Key} is declared {repeated.Count()} times. The output has no namespaces."));
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 
 		// Two targets may take one pass, and its refusal is reported once.
-		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite(lowered, problems));
+		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite([.. lowered, .. csharp], problems));
 		bindings.Check([.. targets.Select(target => target.Name)], problems);
 		if (problems.Count > 0)
 			return new TranspileResult([.. problems.Distinct()], files);
@@ -128,9 +125,14 @@ public static class Transpiler
 	/// The runtime package of a target, which a target whose runtime is published depends on: every feature of the runtime
 	/// that has a file in the target, a file each, and the package's manifest, by the path under its folder. Its name is
 	/// the target's <see cref="Target.DefaultRuntimeName"/> and its version <see cref="Version"/> when they are not given.
-	/// <paramref name="bindingFiles"/> add their features, which the problems of the result refuse as a run does.
+	/// <paramref name="bindingFiles"/> add their features, which the problems of the result refuse as a run does. Each
+	/// feature of C# is transpiled into its file, with the built-in bindings.
 	/// </summary>
-	public static TranspileResult Runtime(Target target, string? name = null, string? version = null, IReadOnlyList<BindingFile>? bindingFiles = null)
+	public static TranspileResult Runtime(Target target, string? name = null, string? version = null, IReadOnlyList<BindingFile>? bindingFiles = null) =>
+		Runtime(target, name, version, bindingFiles, Feature.BuiltIn);
+
+	/// <summary>The runtime package with <paramref name="builtIn"/> in place of the built-in features of the runtime, which the tests give.</summary>
+	internal static TranspileResult Runtime(Target target, string? name, string? version, IReadOnlyList<BindingFile>? bindingFiles, IReadOnlyDictionary<string, Feature> builtIn)
 	{
 		ArgumentNullException.ThrowIfNull(target);
 		name ??= target.DefaultRuntimeName;
@@ -139,10 +141,25 @@ public static class Transpiler
 			throw new ArgumentException(problem, nameof(name));
 
 		var problems = new List<Problem>();
-		var (_, features) = Entries(bindingFiles ?? [], problems);
+		var (_, features) = Entries(bindingFiles ?? [], builtIn, problems);
 		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+		if (problems.Count > 0)
+			return new TranspileResult(problems, files);
+
+		// The features of C# take the built-in bindings, which are those they call. A binding file's ids may name the
+		// assemblies of its swim.json's references, which the runtime package does not compile against.
+		var csharp = features.Values.Where(feature => feature.IsCSharp).ToList();
+		var compilation = Compile([.. csharp.SelectMany(feature => feature.Sources)], [], problems);
+		if (problems.Count > 0)
+			return new TranspileResult(problems, files);
+		var bindings = new Bindings();
+		var lowerer = new Lowerer(compilation, [], features, BindingFile.BuiltIn.Read(problems).Entries, bindings, problems);
+		lowerer.Lower();
+		var lowered = csharp.Select(feature => lowerer.LowerFeature(feature.Name)).ToList();
+		var rewritten = problems.Count > 0 ? [] : target.Rewrite(lowered, problems);
+		bindings.Check([target.Name], problems);
 		if (problems.Count == 0)
-			files[target.Name] = target.RuntimePackage(features, new Dependency(name, version));
+			files[target.Name] = target.RuntimePackage(features, rewritten, new Dependency(name, version));
 		return new TranspileResult(problems, files);
 	}
 
@@ -181,16 +198,64 @@ public static class Transpiler
 	}
 
 	/// <summary>
+	/// The sources compiled with the implicit usings of an SDK project, the framework and <paramref name="references"/>, and
+	/// with the attributes of InauguralSwim.Annotations that they do not declare. Each error is a problem with the rule csharp.
+	/// </summary>
+	private static CSharpCompilation Compile(IReadOnlyList<SourceFile> sources, IReadOnlyList<string> references, List<Problem> problems)
+	{
+		var options = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
+		var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Text, options, source.Path)).ToList();
+		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
+		var compilation = CSharpCompilation.Create(
+			"Transpiled", trees, [.. References(), .. references.Where(File.Exists).Select(path => MetadataReference.CreateFromFile(path))], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		compilation = compilation.AddSyntaxTrees(
+			Annotations().Where(annotation => compilation.GetTypeByMetadataName(annotation.Name) is null).Select(annotation => CSharpSyntaxTree.ParseText(annotation.Text, options, annotation.Path)));
+		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+		{
+			var span = diagnostic.Location.GetLineSpan();
+			problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, "csharp", diagnostic.GetMessage()));
+		}
+
+		return compilation;
+	}
+
+	/// <summary>
+	/// The features of C# that the units use in any of the targets, with each feature of C# that those use and those need,
+	/// each lowered once. A target writes those it uses itself.
+	/// </summary>
+	private static List<LoweredUnit> LowerFeatures(Lowerer lowerer, IReadOnlyList<LoweredUnit> units, IReadOnlyList<Target> targets, IReadOnlyDictionary<string, Feature> features)
+	{
+		var lowered = new List<LoweredUnit>();
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		var next = new Queue<IReadOnlyList<LoweredUnit>>([units]);
+		while (next.TryDequeue(out var trees))
+		{
+			var references = InauguralSwim.References.Of(trees.SelectMany(unit => unit.Files()));
+			foreach (var feature in Feature.Closure(targets.SelectMany(target => target.Features(references)), features).Where(feature => feature.IsCSharp && seen.Add(feature.Name)))
+			{
+				var unit = lowerer.LowerFeature(feature.Name);
+				lowered.Add(unit);
+				next.Enqueue([unit]);
+			}
+		}
+
+		return lowered;
+	}
+
+	/// <summary>
 	/// The entries of the built-in binding file and of the author's, and the features of the runtime with those the
 	/// author's list, each by its name. An author's entry replaces the built-in one of its id, and an id that two of the
 	/// author's files bind is refused at the second. A feature that another file lists is refused at its line, and so is
 	/// a feature a feature needs that is not one. A binding that needs a feature that is
-	/// not one, or that has no file for the binding's target, is refused at the target's line.
+	/// not one, or that has no file for the binding's target, is refused at the target's line. A binding of a member calls
+	/// the member of a feature of C# with no template and no import, and a binding of a feature written by hand, or of a
+	/// type, has a template or a type.
 	/// </summary>
-	private static (List<BindingEntry> Entries, Dictionary<string, Feature> Features) Entries(IReadOnlyList<BindingFile> files, List<Problem> problems)
+	private static (List<BindingEntry> Entries, Dictionary<string, Feature> Features) Entries(
+		IReadOnlyList<BindingFile> files, IReadOnlyDictionary<string, Feature> builtIn, List<Problem> problems)
 	{
 		var entries = BindingFile.BuiltIn.Read(problems).Entries.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
-		var features = new Dictionary<string, Feature>(Feature.BuiltIn, StringComparer.Ordinal);
+		var features = new Dictionary<string, Feature>(builtIn, StringComparer.Ordinal);
 		var given = new Dictionary<string, Place>(StringComparer.Ordinal);
 		foreach (var file in files)
 		{
@@ -228,8 +293,14 @@ public static class Transpiler
 			{
 				var problem = !features.TryGetValue(target.Feature!, out var feature)
 					? $"The binding of {entry.Id} for {target.Target} needs the feature {target.Feature}, which is not a feature of the runtime or of a binding file."
-					: !feature.Files.ContainsKey(target.Target)
+					: !feature.HasFile(target.Target)
 					? $"The binding of {entry.Id} for {target.Target} needs the feature {target.Feature}, which has no file for {target.Target}."
+					: feature.IsCSharp && target.Type is not null
+					? $"The binding of {entry.Id} for {target.Target} needs the feature {target.Feature}, which is C#. A bound type takes a feature written by hand."
+					: feature.IsCSharp && (target.Template is not null || target.Import is not null)
+					? $"The binding of {entry.Id} for {target.Target} calls a member of the feature {target.Feature}, which is C#, so it has no template and no import."
+					: !feature.IsCSharp && target.Template is null && target.Type is null
+					? $"The binding of {entry.Id} for {target.Target} has no template, which the feature {target.Feature} needs, because it is written by hand."
 					: null;
 				if (problem is not null)
 					problems.Add(new Problem(target.Place.File, target.Place.Line, "binding", problem));

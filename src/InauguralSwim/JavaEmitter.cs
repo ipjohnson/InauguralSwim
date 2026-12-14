@@ -5,8 +5,10 @@ namespace InauguralSwim;
 /// packed span is a long, and <c>stackalloc</c> is a new array, which the JVM's allocator makes cheap. A unit is a
 /// package under the root package, so what C# leaves internal is public here. <paramref name="runtime"/> is the package
 /// of the classes of the features: <c>runtime</c> under the root package, or <c>swim.runtime</c> of the runtime package.
+/// With <paramref name="feature"/> it writes the file of a feature of C#, the class of the package <c>swim.runtime</c>,
+/// which the other features share.
 /// </summary>
-internal sealed class JavaEmitter(string package, string runtime) : Emitter
+internal sealed class JavaEmitter(string package, string runtime, bool feature = false) : Emitter
 {
 	private const string TargetKey = "java";
 
@@ -14,17 +16,18 @@ internal sealed class JavaEmitter(string package, string runtime) : Emitter
 
 	/// <summary>
 	/// The file imports the classes the bindings it calls import, the class of each feature of the runtime it uses, and
-	/// each type it names of another unit, which is another package. Each is imported once.
+	/// each type it names of another unit, which is another package. Each is imported once. A feature's file is in the
+	/// package of the other features.
 	/// </summary>
 	protected override void Header(Module module)
 	{
 		Line("// Written by InauguralSwim from C#. Do not edit.");
-		Line($"package {package}.{module.Unit};");
+		Line(feature ? $"package {JavaTarget.RuntimePackageName};" : $"package {package}.{module.Unit};");
 		var references = References.Of([module]);
 		string[] imports =
 		[
 			.. references.BindingImports(TargetName).Order(StringComparer.Ordinal),
-			.. Features(references).Order(StringComparer.Ordinal).Select(FeatureImport),
+			.. feature ? [] : Features(references).Order(StringComparer.Ordinal).Select(FeatureImport),
 			.. references.Types.Where(type => type.Unit != module.Unit).Select(type => $"{package}.{type.Unit}.{type.Name}"),
 		];
 		imports = [.. imports.Distinct(StringComparer.Ordinal)];
@@ -35,7 +38,7 @@ internal sealed class JavaEmitter(string package, string runtime) : Emitter
 	}
 
 	/// <summary>The class of a feature, which a file imports from the runtime's package. Every import of the runtime is formed here.</summary>
-	private string FeatureImport(string feature) => $"{runtime}.{JavaTarget.FeatureClass(feature)}";
+	private string FeatureImport(string used) => $"{runtime}.{JavaTarget.FeatureClass(used)}";
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them. A stack allocation is a new array.</summary>
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, null);

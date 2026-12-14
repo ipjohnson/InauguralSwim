@@ -3,13 +3,18 @@ using System.Text;
 namespace InauguralSwim.Tests.Samples;
 
 /// <summary>
-/// Members and a type of .NET that the tests' bindings.json binds: Math.Clamp, which is outside the functions of Math
-/// the built-in binding file binds, StringBuilder, which each target writes as a type of its own, and Math.Round to a
-/// number of digits, which each target writes with the feature math_round of the binding file's feature folder.
+/// Members and a type of .NET that bindings bind. The built-in binding file binds Math.Clamp, which TypeScript and Java
+/// write with the feature math_clamp of C#, and Dart with its own clamp of int and the feature of double. The tests'
+/// bindings.json binds StringBuilder, which each target writes as a type of its own, and Math.Round to a number of
+/// digits, which each target writes with the feature math_round of the binding file's feature folder.
 /// </summary>
 internal static class Framework
 {
 	public static int Clamped(int value) => Math.Clamp(value, -3, 7);
+
+	public static int ClampedBetween(int value, int min, int max) => Math.Clamp(value, min, max);
+
+	public static double ClampedBetween(double value, double min, double max) => Math.Clamp(value, min, max);
 
 	public static double Rounded(double value, int digits) => Math.Round(value, digits);
 

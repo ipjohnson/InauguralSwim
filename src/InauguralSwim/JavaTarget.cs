@@ -58,6 +58,10 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit) =>
 		unit.Files().Select(file => ($"{Folder}/{unit.Unit}/{file.Identifier}.java", new JavaEmitter(package).Emit(file)));
 
+	internal override string? ImportProblem(string import) => JavaImport().IsMatch(import)
+		? null
+		: $"The import {import} of a binding for java is the full name of a class, such as java.util.Locale.";
+
 	internal override IEnumerable<(string Path, string Text)> Runtime()
 	{
 		yield return ($"{Folder}/runtime/{RuntimeName}",
@@ -111,6 +115,9 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 
 	[GeneratedRegex("^[A-Za-z0-9_.-]+$")]
 	private static partial Regex MavenId();
+
+	[GeneratedRegex(@"^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)+$")]
+	private static partial Regex JavaImport();
 
 	[GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")]
 	private static partial Regex MavenVersion();

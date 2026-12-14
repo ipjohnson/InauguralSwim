@@ -60,6 +60,10 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 			yield return ($"{Library}{Parts}{unit.Unit}/{DartEmitter.FileName(file.Identifier)}", new DartEmitter(Parts).Emit(file));
 	}
 
+	internal override string? ImportProblem(string import) => DartImport().IsMatch(import)
+		? null
+		: $"The import {import} of a binding for dart is a library, dart:name or a path that ends in .dart, and then as a prefix, or show or hide and names, as dart:math as math.";
+
 	internal override IEnumerable<(string Path, string Text)> Runtime()
 	{
 		yield return ($"{Library}{Parts}{RuntimeName}", RuntimeFile(RuntimeName));
@@ -82,4 +86,7 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 
 	[GeneratedRegex("^[a-z_][a-z0-9_]*$")]
 	private static partial Regex DartName();
+
+	[GeneratedRegex(@"^(dart:[a-z_]+|[^\s']+\.dart)( as [A-Za-z_][A-Za-z0-9_]*| (show|hide) [A-Za-z_$][A-Za-z0-9_$]*(, *[A-Za-z_$][A-Za-z0-9_$]*)*)?$")]
+	private static partial Regex DartImport();
 }

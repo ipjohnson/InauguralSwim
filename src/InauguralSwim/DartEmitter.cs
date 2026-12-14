@@ -14,10 +14,14 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 
 	private const string TypedDataLibrary = "dart:typed_data";
 
+	private const string TargetKey = "dart";
+
 	/// <summary>
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
 	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
-	/// imports what its parts use: dart:math, dart:typed_data, the runtime, and each unit whose types they name.
+	/// imports what its parts use: dart:math, dart:typed_data, what the bindings they call import, the runtime, and each
+	/// unit whose types they name. An import is written once, so a binding that imports dart:math as math shares the
+	/// import of the intrinsics.
 	/// </summary>
 	public static string Library(LoweredUnit unit, string parts)
 	{
@@ -27,7 +31,13 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			libraries.UnionWith([TypedDataLibrary, DartTarget.RuntimeName]);
 		if (references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double))
 			libraries.Add(TypedDataLibrary);
-		string[] platform = [.. new[] { MathLibrary, TypedDataLibrary }.Where(libraries.Contains)];
+		var bound = references.BindingImports(TargetKey).Select(ImportLine).ToList();
+		string[] platform =
+		[
+			.. new[] { MathLibrary, TypedDataLibrary }.Where(libraries.Contains).Select(library => library == MathLibrary ? $"import '{library}' as math;" : $"import '{library}';")
+				.Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal),
+		];
+		string[] packages = [.. bound.Where(line => !IsPlatform(line)).Distinct().Order(StringComparer.Ordinal)];
 		string[] own =
 		[
 			.. libraries.Contains(DartTarget.RuntimeName) ? [parts + DartTarget.RuntimeName] : Array.Empty<string>(),
@@ -35,13 +45,26 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		];
 		return string.Join('\n', [
 			Written,
-			.. platform.Select(library => library == MathLibrary ? $"import '{library}' as math;" : $"import '{library}';"),
+			.. platform,
 			.. platform.Length > 0 ? [""] : Array.Empty<string>(),
+			.. packages,
+			.. packages.Length > 0 ? [""] : Array.Empty<string>(),
 			.. own.Select(library => $"import '{library}';"),
 			.. own.Length > 0 ? [""] : Array.Empty<string>(),
 			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 			""]);
 	}
+
+	/// <summary>The import of a binding, its library and what follows it, as Dart writes it: <c>dart:math as math</c> is <c>import 'dart:math' as math;</c>.</summary>
+	private static string ImportLine(string import)
+	{
+		var space = import.IndexOf(' ', StringComparison.Ordinal);
+		return space < 0 ? $"import '{import}';" : $"import '{import[..space]}'{import[space..]};";
+	}
+
+	private static bool IsPlatform(string line) => line.StartsWith("import 'dart:", StringComparison.Ordinal);
+
+	protected override string TargetName => TargetKey;
 
 	/// <summary>The library other than the unit's own that an intrinsic is written with, or null when it needs none.</summary>
 	private static string? LibraryOf(Intrinsic intrinsic) => intrinsic.Function switch

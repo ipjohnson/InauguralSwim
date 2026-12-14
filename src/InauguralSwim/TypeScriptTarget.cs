@@ -67,6 +67,10 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 			yield return ($"{Source}{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter().Emit(file));
 	}
 
+	internal override string? ImportProblem(string import) => TypeScriptEmitter.ImportClause().IsMatch(import)
+		? null
+		: $"The import {import} of a binding for ts is what TypeScript writes after import: {{ names }} from 'module', * as name from 'module', or name from 'module'.";
+
 	internal override IEnumerable<(string Path, string Text)> Runtime()
 	{
 		yield return ($"{Source}{RuntimePath}", RuntimeFile("swim_runtime.ts"));

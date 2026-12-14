@@ -8,7 +8,7 @@ namespace InauguralSwim;
 /// The front end: reads C# with Roslyn's semantic model and lowers it to the tree of Ir.cs. A construct it has no
 /// lowering for becomes a <see cref="Problem"/>, so what it accepts is the subset of docs/subset.md.
 /// </summary>
-internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyList<Unit> units, List<Problem> problems)
+internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyList<Unit> units, Bindings bindings, List<Problem> problems)
 {
 	private static readonly Literal Zero = new(0, IrType.Int);
 
@@ -41,6 +41,9 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private int _temporaries;
 	private bool _arrayData;
 
+	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
+	private List<Stmt>? _before;
+
 	private enum RootKind
 	{
 		Any,
@@ -54,7 +57,11 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 
 	private readonly record struct Triple(Expr Array, Expr Offset, Expr Count);
 
-	public List<LoweredUnit> Lower() => [.. units.Select(LowerUnit)];
+	public List<LoweredUnit> Lower()
+	{
+		ReadBindings();
+		return [.. units.Select(LowerUnit)];
+	}
 
 	private LoweredUnit LowerUnit(Unit unit)
 	{
@@ -100,16 +107,25 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
-		var path = type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath;
-		var owner = _unitOfPath.GetValueOrDefault(path ?? "", _unit.Name);
-		var reference = new TypeReference(Joined(type), owner, type.TypeKind == TypeKind.Delegate);
+		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate);
 		if (reference.Name == _declaring)
 			return reference;
-		if (owner != _unit.Name && !_unit.Uses.Contains(owner))
-			Report(at, "unit", $"{reference.Name} is in the unit {owner}, which the unit {_unit.Name} does not use.");
-		if (_staticInitializer && owner == _unit.Name)
+		RefuseUnit(type, at);
+		if (_staticInitializer && reference.Unit == _unit.Name)
 			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
+	}
+
+	/// <summary>The unit of a type of the sources, or the unit being lowered for a type of .NET.</summary>
+	private string UnitOf(INamedTypeSymbol type) =>
+		_unitOfPath.GetValueOrDefault(type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath ?? "", _unit.Name);
+
+	/// <summary>Refuses a type of a unit that the unit being lowered does not use, with the rule <c>unit</c>.</summary>
+	private void RefuseUnit(INamedTypeSymbol type, SyntaxNode at)
+	{
+		var owner = UnitOf(type);
+		if (owner != _unit.Name && !_unit.Uses.Contains(owner))
+			Report(at, "unit", $"{Joined(type)} is in the unit {owner}, which the unit {_unit.Name} does not use.");
 	}
 
 	/// <summary>A type's name in the output: a nested type's is joined to the names of the types around it, as <c>OuterInner</c>.</summary>
@@ -267,6 +283,8 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 					case ConstructorDeclarationSyntax declaration:
 						if (LowerConstructor(declaration) is { } constructor)
 							constructors.Add(constructor);
+						break;
+					case MethodDeclarationSyntax or PropertyDeclarationSyntax when bindings.Of(_model.GetDeclaredSymbol(member)!) is not null:
 						break;
 					case MethodDeclarationSyntax declaration:
 						methods.Add(LowerMethod(declaration));
@@ -527,18 +545,21 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private List<Stmt> Body(BlockSyntax? block, ArrowExpressionClauseSyntax? arrow, bool isVoid)
 	{
 		_hoisted.Clear();
+		_before = null;
 		if (block is not null)
 			return LowerBlock(block.Statements, 0);
 		var statements = new List<Stmt>();
 		if (arrow is null)
 			return statements;
 		Hoist(arrow, statements);
+		_before = statements;
 		if (_returnsSpan)
 			statements.Add(SpanReturn(arrow.Expression));
 		else if (isVoid)
 			LowerEffect(arrow.Expression, statements);
 		else
 			LowerReturn(arrow.Expression, statements);
+		_before = null;
 		return statements;
 	}
 
@@ -586,6 +607,14 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	}
 
 	private void LowerStatement(StatementSyntax statement, List<Stmt> into)
+	{
+		var before = _before;
+		_before = into;
+		LowerStatementIn(statement, into);
+		_before = before;
+	}
+
+	private void LowerStatementIn(StatementSyntax statement, List<Stmt> into)
 	{
 		Hoist(statement, into);
 		switch (statement)

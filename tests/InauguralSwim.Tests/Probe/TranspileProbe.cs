@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 19;
+	public const int Count = 20;
 
 	public static int Run(int index) => index switch
 	{
@@ -31,7 +31,8 @@ internal static class TranspileProbe
 		15 => Sorts(),
 		16 => JavaMaths(),
 		17 => RandomLongs(),
-		_ => Members(),
+		18 => Members(),
+		_ => Bound(),
 	};
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
@@ -465,6 +466,25 @@ internal static class TranspileProbe
 		sum = Mix(sum, Ledger.Open("cash", 12).Balance);
 		sum = Mix(sum, new Account("temp", 7).Limit);
 		return Mix(sum, new[] { 1, 2, weights[0] + 2 }[2]);
+	}
+
+	/// <summary>Calls of members with a binding, which each target writes as its own expression.</summary>
+	private static int Bound()
+	{
+		var label = new Label("flow");
+		var sum = Mix(0, Bits.LeadingZeros(1));
+		sum = Mix(sum, Bits.LeadingZeros(-1) + Bits.LeadingZeros(0) * 2);
+		sum = Mix(sum, Bits.LeadingZeros(label.Text.Length << 20) * Math.Max(2, 3));
+
+		// Square writes its argument twice, so a call of Next is read once into a local.
+		var squared = Bits.Square(label.Next());
+		sum = Mix(sum, squared);
+		sum = Mix(sum, Bits.Square(label.Next() + 2));
+		sum = Mix(sum, label.Reads);
+		sum = Mix(sum, (int)(Bits.Pi * 1000000.0));
+		sum = Mix(sum, label.Upper() == "FLOW" ? 1 : 0);
+		sum = Mix(sum, new Label("Swim").Upper().Length);
+		return Mix(sum, (int)Math.Floor(Bits.Pi));
 	}
 }
 

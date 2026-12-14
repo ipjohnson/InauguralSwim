@@ -84,6 +84,7 @@ writes only the one named. A target is an object with these keys:
 | every target | `out` | Required. The folder the target's files are written in, with its runtime. |
 | every target | `name` | The name of the package the target writes. Without it the target writes no manifest, and its files go straight under `out`. |
 | every target | `version` | The version of the package. Required with `name`, and refused without it. |
+| every target | `dependencies` | An object of the packages the target's package depends on, each name with its version as a string, which the manifest lists. Refused without `name`. Empty when left out. |
 | `ts` | `name` | An npm package name: lower case letters, digits, `-`, `.`, `_` and `~`, not starting with `.` or `_`, and up to 214 characters. It may have a scope, as `@example/layout`. |
 | `ts` | `version` | A semantic version, such as `1.2.0` or `1.2.0-beta.1`. |
 | `dart` | `name` | A Dart package name: lower case letters, digits and `_`, not starting with a digit, and not a word Dart reserves. |
@@ -93,6 +94,41 @@ writes only the one named. A target is an object with these keys:
 | `java` | `version` | A Maven version: letters, digits, `.`, `-`, `_` and `+`, starting with a letter or a digit, such as `1.0.0` or `1.0-SNAPSHOT`. |
 | `java` | `groupId` | The Maven group: letters, digits, `.`, `-` and `_`. Required with `name`, and refused without it. |
 | `java` | `artifactId` | The Maven artifact, of the same characters as `groupId`. Required with `name`, and refused without it. |
+| `ts` | `dependencies` | Each name an npm package name, as `name` is. Each version anything npm takes but empty, with no quote, backslash or control character, such as `^2.8.1`. |
+| `dart` | `dependencies` | Each name a Dart package name, as `name` is. Each version a constraint of pub, not empty and with no quote or control character, such as `^1.15.0` or `>=1.15.0 <2.0.0`. |
+| `java` | `dependencies` | Each name `groupId:artifactId`, each of the characters of `groupId`. Each version a Maven version or a range, such as `1.0.0` or `[1.0,2.0)`. |
+
+A dependency is listed as each manifest lists one, sorted by name:
+
+| Target | In the manifest |
+|---|---|
+| `ts` | `"dependencies"` of `package.json`, as `"tslib": "^2.8.1"`. |
+| `dart` | `dependencies:` of `pubspec.yaml`, as `meta: '^1.15.0'`. |
+| `java` | `<dependencies>` of `pom.xml`, a `<dependency>` with its `<groupId>`, `<artifactId>` and `<version>`, of the scope compile. |
+
+A binding that imports a package of the target's registry, such as `mathjs`, needs the package in `dependencies`, as
+[escape-hatches.md](escape-hatches.md#what-it-costs) says.
+
+### `bindings` and `references`
+
+`bindings` lists the [binding files](escape-hatches.md#binding-files), which bind members and classes that the
+sources do not declare, such as those of .NET. `references` lists the assemblies, `.dll` files, that the sources
+compile against beyond the framework, such as a library whose members a binding file binds. Each is a path, and
+both are empty when left out. A path that does not exist is refused with its text.
+
+```json
+{
+  "units": [{ "name": "layout", "folders": ["src/Layout"] }],
+  "bindings": ["bindings/math.json", "bindings/vendor.json"],
+  "references": ["lib/Vendor.dll"],
+  "targets": {
+    "ts": { "out": "out/ts", "name": "@example/layout", "version": "1.0.0", "dependencies": { "vendor": "^2.0.0" } }
+  }
+}
+```
+
+The built-in binding file binds the seven functions of `Math` and `double.IsNaN` before them, and an entry of theirs
+replaces the built-in entry of its id.
 
 ### The packages
 
@@ -102,7 +138,7 @@ the package's name. The runtime is inside the package. The manifests are written
 
 | Target | Files | Build |
 |---|---|---|
-| `ts` | `package.json`, an ES module with an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. Its one dependency is TypeScript 7.0.2, for development. `tsconfig.json` has `strict` and the other strict checks, and compiles `src` to `dist`. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
+| `ts` | `package.json`, an ES module with an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. It depends on TypeScript 7.0.2, for development, and on the `dependencies` of swim.json. `tsconfig.json` has `strict` and the other strict checks, and compiles `src` to `dist`. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
 | `dart` | `pubspec.yaml`, for a Dart SDK of 3.0 or later. Each unit is the library `lib/<unit>.dart`, which another package imports as `package:<name>/<unit>.dart`. The parts of its types are under `lib/src/<unit>` and the runtime is `lib/src/swim_runtime.dart`. `analysis_options.yaml` turns on the analyzer's strict casts, inference and raw types. | `dart pub get`, then `dart analyze`. |
 | `java` | `pom.xml`, a jar for Java 17 or later. The sources are under `src/main/java`. Its compiler runs with `-Xlint:all -Werror`. | `mvn package`, which writes `target/<artifactId>-<version>.jar`. |
 

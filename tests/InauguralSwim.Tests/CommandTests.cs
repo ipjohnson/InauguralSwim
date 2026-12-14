@@ -222,10 +222,22 @@ public sealed class CommandTests
 	}
 
 	[VerifyTest]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "colour": 1 }""", "swim.json has the key colour")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "colour": 1 }""", "swim.json has the key colour, which it does not take. Its keys are units, targets, bindings and references.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "bindings": ["math.json"] }""", "The binding file math.json of swim.json does not exist.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "references": ["lib/Vendor.dll"] }""", "The assembly lib/Vendor.dll of swim.json does not exist.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "bindings": [null] }""", "The bindings of swim.json holds null, where each is a string.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "dependencies": { "tslib": "^2.8.1" } } } }""", "The target ts has the key dependencies and no name.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": ["tslib"] } } }""", "The key dependencies of the target ts is an object of each package's name and its version.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "tslib": 2 } } } }""", "The version of the dependency tslib of the target ts is a string.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "TSLib": "^2.8.1" } } } }""", "The dependency TSLib of the target ts is not an npm package name")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "tslib": "2\"" } } } }""", "The version of the dependency tslib of the target ts is empty or holds a quote")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc", "version": "1.0.0", "dependencies": { "meta-x": "^1.15.0" } } } }""", "The dependency meta-x of the target dart is not a Dart package name")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc", "version": "1.0.0", "dependencies": { "meta": "" } } } }""", "The version of the dependency meta of the target dart is empty or holds a quote or a control character.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc", "dependencies": { "jspecify": "1.0.0" } } } }""", "The dependency jspecify of the target java is not groupId:artifactId")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc", "dependencies": { "org.jspecify:jspecify": "1 0" } } } }""", "The version 1 0 of the dependency org.jspecify:jspecify of the target java is not a Maven version or range")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"], "folder": "src" }] }""", "The unit calc has the key folder")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, name and version.")]
-	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, package, name, version, groupId and artifactId.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "package": "p" } } }""", "The target ts has the key package, which it does not take. Its keys are out, name, version and dependencies.")]
+	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "root": "p" } } }""", "The target java has the key root, which it does not take. Its keys are out, package, name, version, groupId, artifactId and dependencies.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "ts": { "out": "out/ts", "version": "1.0.0" } } }""", "The target ts has the key version and no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "java": { "out": "out/java", "groupId": "com.acme" } } }""", "The target java has the key groupId and no name.")]
 	[Row("""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": { "dart": { "out": "out/dart", "name": "calc" } } }""", "The target dart has a name and no version, which its package needs.")]
@@ -258,6 +270,71 @@ public sealed class CommandTests
 		code.Should().Be(1);
 		error.Should().Contain($"{folder.Config}:0: config: {text}");
 		folder.Exists("out").Should().BeFalse();
+	}
+
+	/// <summary>
+	/// Build takes the binding files of swim.json, and writes the dependencies of each target in its manifest. A problem of
+	/// a binding file is at its line.
+	/// </summary>
+	[VerifyTest]
+	public void BuildTakesTheBindingFilesAndWritesTheDependenciesOfSwimJson()
+	{
+		using var folder = new Scratch();
+		folder.Write("src/Clamp.cs", "internal static class Clamp\n{\n\tpublic static int Of(int value) => Math.Clamp(value, 0, 9);\n}\n");
+		folder.Write("bindings/math.json", """
+			{
+			  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
+			    "ts": { "template": "Math.min(Math.max({0}, {1}), {2})" },
+			    "dart": { "template": "math.min(math.max({0}, {1}), {2})", "import": "dart:math as math" },
+			    "java": { "template": "Math.min(Math.max({0}, {1}), {2})" }
+			  }
+			}
+			""");
+		folder.Write("swim.json", """
+			{
+			  "units": [{ "name": "calc", "folders": ["src"] }],
+			  "bindings": ["bindings/math.json"],
+			  "targets": {
+			    "ts": { "out": "out/ts", "name": "calc", "version": "1.0.0", "dependencies": { "tslib": "^2.8.1", "@acme/b": "1.x" } },
+			    "dart": { "out": "out/dart", "name": "calc", "version": "1.0.0", "dependencies": { "meta": ">=1.15.0 <2.0.0" } },
+			    "java": {
+			      "out": "out/java", "package": "com.acme", "name": "Calc", "version": "1.0", "groupId": "com.acme", "artifactId": "calc",
+			      "dependencies": { "org.jspecify:jspecify": "1.0.0", "com.acme:core": "[1.0,2.0)" }
+			    }
+			  }
+			}
+			""");
+
+		var (code, _, error) = folder.Swim("build");
+
+		code.Should().Be(0, error);
+		folder.Read("out/ts/src/calc/Clamp.ts").Should().Contain("return Math.min(Math.max(value, 0), 9);");
+		folder.Read("out/dart/lib/src/calc/clamp.dart").Should().Contain("return math.min(math.max(value, 0), 9);");
+		folder.Read("out/java/src/main/java/com/acme/calc/Clamp.java").Should().Contain("return Math.min(Math.max(value, 0), 9);");
+		folder.Read("out/ts/package.json").Should().Contain("  },\n  \"dependencies\": {\n    \"@acme/b\": \"1.x\",\n    \"tslib\": \"^2.8.1\"\n  },\n  \"devDependencies\": {");
+		folder.Read("out/dart/pubspec.yaml").Should().EndWith("  sdk: ^3.0.0\ndependencies:\n  meta: '>=1.15.0 <2.0.0'\n");
+		folder.Read("out/java/pom.xml").Should().Contain("""
+			  </properties>
+			  <dependencies>
+			    <dependency>
+			      <groupId>com.acme</groupId>
+			      <artifactId>core</artifactId>
+			      <version>[1.0,2.0)</version>
+			    </dependency>
+			    <dependency>
+			      <groupId>org.jspecify</groupId>
+			      <artifactId>jspecify</artifactId>
+			      <version>1.0.0</version>
+			    </dependency>
+			  </dependencies>
+			  <build>
+			""");
+
+		folder.Write("bindings/math.json", "{\n  \"M:System.Math.Nope\": {}\n}\n");
+		var (refused, _, problems) = folder.Swim("check");
+
+		refused.Should().Be(1);
+		problems.Should().Contain($"{Path.Combine(folder.Path, "bindings", "math.json")}:2: binding: M:System.Math.Nope matches no symbol of the compilation.");
 	}
 
 	[VerifyTest]

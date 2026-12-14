@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 20;
+	public const int Count = 21;
 
 	public static int Run(int index) => index switch
 	{
@@ -32,7 +32,8 @@ internal static class TranspileProbe
 		16 => JavaMaths(),
 		17 => RandomLongs(),
 		18 => Members(),
-		_ => Bound(),
+		19 => Bound(),
+		_ => FrameworkBound(),
 	};
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
@@ -485,6 +486,17 @@ internal static class TranspileProbe
 		sum = Mix(sum, label.Upper() == "FLOW" ? 1 : 0);
 		sum = Mix(sum, new Label("Swim").Upper().Length);
 		return Mix(sum, (int)Math.Floor(Bits.Pi));
+	}
+
+	private static int FrameworkBound()
+	{
+		var sum = 0;
+		for (var i = -6; i <= 10; i++)
+			sum = Mix(sum, Framework.Clamped(i));
+		var joined = Framework.Joined([3, -12, 40]);
+		sum = Mix(sum, joined.Length);
+		sum = Mix(sum, joined == "3, -12, 40" ? 1 : 0);
+		return Mix(sum, Framework.Joined([]).Length);
 	}
 }
 

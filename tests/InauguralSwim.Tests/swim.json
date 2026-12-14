@@ -4,16 +4,28 @@
     { "name": "samples", "uses": ["helpers"], "folders": ["Samples"] },
     { "name": "probe", "uses": ["helpers", "samples"], "folders": ["Probe"] }
   ],
+  "bindings": ["bindings.json"],
   "targets": {
-    "ts": { "out": "../../.artifacts/transpile-tests/ts", "name": "swim-example", "version": "1.0.0" },
-    "dart": { "out": "../../.artifacts/transpile-tests/dart", "name": "swim_example", "version": "1.0.0" },
+    "ts": {
+      "out": "../../.artifacts/transpile-tests/ts",
+      "name": "swim-example",
+      "version": "1.0.0",
+      "dependencies": { "tslib": "^2.8.1" }
+    },
+    "dart": {
+      "out": "../../.artifacts/transpile-tests/dart",
+      "name": "swim_example",
+      "version": "1.0.0",
+      "dependencies": { "meta": "^1.15.0" }
+    },
     "java": {
       "out": "../../.artifacts/transpile-tests/java",
       "package": "example.swim",
       "name": "Swim example",
       "version": "1.0.0",
       "groupId": "example.swim",
-      "artifactId": "swim-example"
+      "artifactId": "swim-example",
+      "dependencies": { "org.jspecify:jspecify": "1.0.0" }
     }
   }
 }

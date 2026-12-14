@@ -5,7 +5,7 @@ namespace InauguralSwim;
 /// <see cref="ThisCall"/> that calls one. The name is <c>of</c> and the <see cref="ConstructorDecl.Signature"/>, such as
 /// <c>ofIntArrayInt</c>. A constructor whose name is a method's, as <c>ofInt</c> is <c>OfInt</c>'s, or a field's, an
 /// auto-property's included, is refused. So is a type with several constructors that extends a class of the sources or
-/// that one extends, because a class's constructor calls its base's by C#'s order only when each has one.
+/// .NET's Exception, or that one extends, because a class's constructor calls its base's by C#'s order only when each has one.
 /// </summary>
 internal sealed class NameConstructors : Pass
 {
@@ -19,11 +19,12 @@ internal sealed class NameConstructors : Pass
 		var extended = units.SelectMany(unit => unit.Classes).Select(declaration => declaration.Base?.Name).OfType<string>().ToHashSet(StringComparer.Ordinal);
 		foreach (var declaration in several)
 		{
-			if (declaration.Base is not null || extended.Contains(declaration.Identifier))
+			if (declaration.Base is not null || declaration.IsException || extended.Contains(declaration.Identifier))
 			{
+				var relation = declaration.Base is not null ? "extends a class" : declaration.IsException ? "extends Exception" : "a class extends it";
 				problems.Add(Refuse(
 					declaration.Constructors[0].Place, "overload",
-					$"{declaration.Identifier} has several constructors and {(declaration.Base is null ? "a class extends it" : "extends a class")}. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call."));
+					$"{declaration.Identifier} has several constructors and {relation}. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call."));
 				continue;
 			}
 

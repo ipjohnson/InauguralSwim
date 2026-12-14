@@ -228,5 +228,35 @@
     "ts": { "template": "{this}.toString()" },
     "dart": { "template": "{this}.toString()" },
     "java": { "template": "{this}.toString()" }
+  },
+  "T:System.ArgumentException": {
+    "ts": { "type": "ArgumentException", "feature": "exceptions" },
+    "dart": { "type": "ArgumentError" },
+    "java": { "type": "IllegalArgumentException" }
+  },
+  "M:System.ArgumentException.#ctor(System.String)": {
+    "ts": { "template": "new ArgumentException({0})", "feature": "exceptions" },
+    "dart": { "template": "ArgumentError({0})" },
+    "java": { "template": "new IllegalArgumentException({0})" }
+  },
+  "T:System.InvalidOperationException": {
+    "ts": { "type": "InvalidOperationException", "feature": "exceptions" },
+    "dart": { "type": "StateError" },
+    "java": { "type": "IllegalStateException" }
+  },
+  "M:System.InvalidOperationException.#ctor(System.String)": {
+    "ts": { "template": "new InvalidOperationException({0})", "feature": "exceptions" },
+    "dart": { "template": "StateError({0})" },
+    "java": { "template": "new IllegalStateException({0})" }
+  },
+  "T:System.IndexOutOfRangeException": {
+    "ts": { "type": "IndexOutOfRangeException", "feature": "exceptions" },
+    "dart": { "type": "RangeError" },
+    "java": { "type": "IndexOutOfBoundsException" }
+  },
+  "M:System.IndexOutOfRangeException.#ctor(System.String)": {
+    "ts": { "template": "new IndexOutOfRangeException({0})", "feature": "exceptions" },
+    "dart": { "template": "RangeError({0})" },
+    "java": { "template": "new IndexOutOfBoundsException({0})" }
   }
 }

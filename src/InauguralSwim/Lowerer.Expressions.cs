@@ -432,11 +432,18 @@ internal sealed partial class Lowerer
 			return Zero;
 		switch (symbol)
 		{
+			case IPropertySymbol { Name: "Message" } message when IsSystemException(message.ContainingType):
+				return LowerMessage(syntax);
+			case IMethodSymbol { MethodKind: MethodKind.LocalFunction }:
+				Report(syntax, "local-function", "A local function is called, and a delegate of one has no lowering. Write a lambda.");
+				return Zero;
 			case IPropertySymbol property when bindings.Of(property) is { } bound:
 				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
 			case IMethodSymbol method when bindings.Of(method) is not null:
 				Report(syntax, "binding", $"{method.Name} has a binding, so it is called and not made a delegate.");
 				return Zero;
+			case ILocalSymbol local when _aliases.TryGetValue(local, out var alias):
+				return alias;
 			case IFieldSymbol { ContainingType.IsTupleType: true } element:
 				return TupleElement(syntax, element);
 			case ILocalSymbol local when IsTuple(local.Type):
@@ -449,7 +456,7 @@ internal sealed partial class Lowerer
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(local.Type, syntax)));
 			case ILocalSymbol local:
-				return new Name(Rename(symbol.Name), LocalType(local, syntax));
+				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
 			case IParameterSymbol { RefKind: RefKind.Out, Type: var type }:
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
 			case IParameterSymbol { Type: var type }:
@@ -541,6 +548,8 @@ internal sealed partial class Lowerer
 			return new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
 		}
 
+		if (method.MethodKind == MethodKind.LocalFunction)
+			return new LocalCall(LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation), IsSpan(method.ReturnType) || IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (bindings.Of(method) is { } bound)
@@ -804,7 +813,10 @@ internal sealed partial class Lowerer
 		return new ArrayLiteral([.. elements.Select(LowerValue)], type);
 	}
 
-	/// <summary>A lambda, which every target writes as a function of its own. It captures <c>this</c> only.</summary>
+	/// <summary>
+	/// A lambda, which every target writes as a function of its own. It captures <c>this</c> and the locals and parameters
+	/// of the member around it, as <see cref="CheckCaptures"/> allows.
+	/// </summary>
 	private Expr LowerLambda(LambdaExpressionSyntax lambda)
 	{
 		if (_model.GetSymbolInfo(lambda).Symbol is not IMethodSymbol symbol)
@@ -814,25 +826,30 @@ internal sealed partial class Lowerer
 		}
 
 		var type = Map(_model.GetTypeInfo(lambda).ConvertedType, lambda);
-		foreach (var name in lambda.DescendantNodes().OfType<IdentifierNameSyntax>())
-		{
-			if (_model.GetSymbolInfo(name).Symbol is { Kind: SymbolKind.Local or SymbolKind.Parameter } captured
-				&& !captured.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == lambda.SyntaxTree && lambda.Span.Contains(reference.Span)))
-				Report(name, "lambda", $"The lambda captures {captured.Name}. A lambda captures this only: Java captures no local that changes.");
-		}
-
-		var returnsSpan = _returnsSpan;
-		_returnsSpan = false;
+		CheckCaptures(lambda, "lambda");
+		var (returnsSpan, tupleReturn, before) = (_returnsSpan, _tupleReturn, _before);
+		(_returnsSpan, _tupleReturn) = (false, null);
 		var parameters = Parameters(symbol, lambda);
 		var returnType = Map(symbol.ReturnType, lambda);
-		List<Stmt> body;
+		var body = new List<Stmt>();
 		if (lambda.Block is { } block)
+		{
 			body = LowerBlock(block.Statements, 0);
-		else if (symbol.ReturnsVoid)
-			body = [new Evaluate(Effect(LowerValue(lambda.ExpressionBody!)))];
+		}
+		else if (lambda.ExpressionBody is ThrowExpressionSyntax thrown)
+		{
+			LowerThrow(thrown.Expression, thrown, body);
+		}
 		else
-			body = [new ReturnValue(LowerValue(lambda.ExpressionBody!))];
-		_returnsSpan = returnsSpan;
+		{
+			_before = body;
+			if (symbol.ReturnsVoid)
+				body.Add(new Evaluate(Effect(LowerValue(lambda.ExpressionBody!))));
+			else
+				body.Add(new ReturnValue(LowerValue(lambda.ExpressionBody!)));
+		}
+
+		(_returnsSpan, _tupleReturn, _before) = (returnsSpan, tupleReturn, before);
 		return new Lambda(parameters, returnType, body, type);
 	}
 

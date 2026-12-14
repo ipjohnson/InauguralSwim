@@ -214,7 +214,8 @@ public sealed class CSharpFeatureTests
 
 	/// <summary>
 	/// A build that calls Math.Clamp of int writes the transpiled feature math_clamp in TypeScript and Java and Dart's own
-	/// clamp. Of double, Dart writes the feature too, because its clamp gives the bound for NaN and 0.0 for -0.0.
+	/// clamp. Of double, Dart writes the feature too, because its clamp gives the bound for NaN and 0.0 for -0.0. The
+	/// feature throws ArgumentException as each target has it, which TypeScript takes from the feature exceptions.
 	/// </summary>
 	[VerifyTest]
 	public void ABuildThatCallsMathClampWritesTheFeatureInTypeScriptAndJavaAndDartsOwnClamp()
@@ -226,14 +227,16 @@ public sealed class CSharpFeatureTests
 
 		ints.Problems.Should().BeEmpty($"{string.Join('\n', ints.Problems)}");
 		doubles.Problems.Should().BeEmpty($"{string.Join('\n', doubles.Problems)}");
-		Runtime(ints, "ts").Should().Equal(["runtime/math_clamp.ts"]);
+		Runtime(ints, "ts").Should().Equal(["runtime/exceptions.ts", "runtime/math_clamp.ts"]);
 		Runtime(ints, "dart").Should().BeEmpty();
 		Runtime(ints, "java").Should().Equal(["com/acme/runtime/MathClamp.java"]);
 		Imports(ints.Files["ts"]["code/Sample.ts"]).Should().Equal(["import { MathClamp } from '../runtime/math_clamp.ts';"]);
 		ints.Files["ts"]["code/Sample.ts"].Should().Contain("return MathClamp.clampIntIntInt(value, 0, 9);");
-		ints.Files["ts"]["runtime/math_clamp.ts"].Should().StartWith("// Written by InauguralSwim from C#. Do not edit.\n\nexport class MathClamp {\n");
+		ints.Files["ts"]["runtime/math_clamp.ts"].Should().StartWith("// Written by InauguralSwim from C#. Do not edit.\nimport { ArgumentException } from './exceptions.ts';\n\nexport class MathClamp {\n");
 		ints.Files["ts"]["runtime/math_clamp.ts"].Should().Contain("static clampDoubleDoubleDouble(value: number, min: number, max: number): number {");
-		ints.Files["ts"]["runtime/math_clamp.ts"].Should().Contain("throw new Error(\"ArgumentException: min is greater than max.\");");
+		ints.Files["ts"]["runtime/math_clamp.ts"].Should().Contain("throw new ArgumentException(\"min is greater than max.\");");
+		ints.Files["java"]["com/acme/runtime/MathClamp.java"].Should().Contain("throw new IllegalArgumentException(\"min is greater than max.\");");
+		doubles.Files["dart"]["runtime/math_clamp.dart"].Should().Contain("throw ArgumentError(\"min is greater than max.\");");
 		ints.Files["dart"]["code/sample.dart"].Should().Contain("return value.clamp(0, 9);");
 		Imports(ints.Files["dart"]["code.dart"]).Should().BeEmpty();
 		Imports(ints.Files["java"]["com/acme/code/Sample.java"]).Should().Equal(["import com.acme.runtime.MathClamp;"]);
@@ -319,7 +322,7 @@ public sealed class CSharpFeatureTests
 		var package = Transpiler.Runtime(new TypeScriptTarget(), null, null, null, builtIn);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		Runtime(result, "ts").Should().Equal(["runtime/cube_root.ts", "runtime/math_clamp.ts", "runtime/stack_arena.ts"]);
+		Runtime(result, "ts").Should().Equal(["runtime/cube_root.ts", "runtime/exceptions.ts", "runtime/math_clamp.ts", "runtime/stack_arena.ts"]);
 		Runtime(result, "dart").Should().Equal(["runtime/cube_root.dart", "runtime/math_clamp.dart", "runtime/stack_arena.dart"]);
 		Runtime(result, "java").Should().Equal(["com/acme/runtime/CubeRoot.java", "com/acme/runtime/MathClamp.java"]);
 		Imports(result.Files["ts"]["code/Sample.ts"]).Should().Equal(["import { CubeRoot } from '../runtime/cube_root.ts';"]);

@@ -183,7 +183,7 @@ public sealed partial class CommandTests
 		var version = Transpiler.Version;
 		folder.Files("*.ts").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
 			[
-				"ts/src/array_copy.ts", "ts/src/array_empty.ts", "ts/src/int_parse.ts", "ts/src/math_clamp.ts", "ts/src/stack_arena.ts", "ts/src/string_builder.ts",
+				"ts/src/array_copy.ts", "ts/src/array_empty.ts", "ts/src/exceptions.ts", "ts/src/int_parse.ts", "ts/src/math_clamp.ts", "ts/src/stack_arena.ts", "ts/src/string_builder.ts",
 				"ts/src/string_chars.ts", "ts/src/string_from_chars.ts", "ts/src/string_join.ts", "ts/src/string_split.ts", "ts/src/string_trim.ts",
 			]);
 		folder.Read("ts/package.json").Should().StartWith($$"""

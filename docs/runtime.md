@@ -45,6 +45,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `Stack` | `stack_arena.dart`: `stack` | none, a new array |
 | `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
+| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException` | `exceptions.ts`: a class of each that extends `Error` | none, `ArgumentError`, `StateError`, `RangeError` | none, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException` |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
 | `string_trim`, C# | `string.Trim()` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |

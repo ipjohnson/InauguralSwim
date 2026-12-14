@@ -20,7 +20,7 @@ dotnet test --solution InauguralSwim.slnx
 dotnet format InauguralSwim.slnx --verify-no-changes
 ```
 
-Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the three
+Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the four
 packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
 ## Layout
@@ -32,6 +32,8 @@ packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag 
 | `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
 | `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its profile, its emitter, its file paths, its runtime and its options. |
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
+| `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`, found by their full names. |
+| `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
 | `src/InauguralSwim/Profile.cs` | `Profile`, the capabilities of a target's language, which select its passes. |
 | `src/InauguralSwim/Rewriter.cs` | `Rewriter`, which rebuilds a unit of the tree node by node. A pass overrides the nodes it changes. |
@@ -40,11 +42,13 @@ packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag 
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
 | `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
+| `src/InauguralSwim.Annotations` | The package `InauguralSwim.Annotations`: the attributes of the escape hatches, for netstandard2.0. The transpiler compiles their source with the sources that do not declare them, and does not reference the package. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]` and `swim check [--config <path>]`. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile, and the command under `tools/swim`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
+| `docs/escape-hatches.md` | `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each and what it costs. |
 | `docs/adding-a-target.md` | What a new target supplies. |
 
 ## Rules

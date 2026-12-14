@@ -17,7 +17,8 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	/// <summary>
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
 	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
-	/// imports what its parts use: dart:math, dart:typed_data, the runtime, and each unit whose types they name.
+	/// imports what its parts use: dart:math, dart:typed_data, the runtime, each unit whose types they name, and each
+	/// native type of its own. A native type's file is a library of its own beside the parts, which the unit exports.
 	/// </summary>
 	public static string Library(LoweredUnit unit, string parts)
 	{
@@ -32,13 +33,17 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		[
 			.. libraries.Contains(DartTarget.RuntimeName) ? [parts + DartTarget.RuntimeName] : Array.Empty<string>(),
 			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
+			.. references.Types.Where(type => type.IsNative && type.Unit == unit.Unit).Select(type => $"{parts}{unit.Unit}/{FileName(type.Name)}"),
 		];
+		string[] natives = [.. unit.Natives.Select(native => $"{parts}{unit.Unit}/{FileName(native.Identifier)}")];
 		return string.Join('\n', [
 			Written,
 			.. platform.Select(library => library == MathLibrary ? $"import '{library}' as math;" : $"import '{library}';"),
 			.. platform.Length > 0 ? [""] : Array.Empty<string>(),
 			.. own.Select(library => $"import '{library}';"),
 			.. own.Length > 0 ? [""] : Array.Empty<string>(),
+			.. natives.Select(library => $"export '{library}';"),
+			.. natives.Length > 0 ? [""] : Array.Empty<string>(),
 			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 			""]);
 	}
@@ -132,7 +137,7 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		foreach (var method in declaration.Methods)
 		{
 			var modifiers = method.IsStatic ? "static " : "";
-			var signature = method.IsGetter ? $"get {Camel(method.Identifier)}" : $"{Camel(method.Identifier)}({Parameters(method.Parameters)})";
+			var signature = method.IsGetter ? $"get {method.Identifier}" : $"{method.Identifier}({Parameters(method.Parameters)})";
 			Line();
 			Open($"{modifiers}{TypeName(method.ReturnType)} {signature}");
 			Statements(method.Body);

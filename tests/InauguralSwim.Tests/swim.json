@@ -5,10 +5,11 @@
     { "name": "probe", "uses": ["helpers", "samples"], "folders": ["Probe"] }
   ],
   "targets": {
-    "ts": { "out": "../../.artifacts/transpile-tests/ts", "name": "swim-example", "version": "1.0.0" },
-    "dart": { "out": "../../.artifacts/transpile-tests/dart", "name": "swim_example", "version": "1.0.0" },
+    "ts": { "out": "../../.artifacts/transpile-tests/ts", "native": "Native/ts", "name": "swim-example", "version": "1.0.0" },
+    "dart": { "out": "../../.artifacts/transpile-tests/dart", "native": "Native/dart", "name": "swim_example", "version": "1.0.0" },
     "java": {
       "out": "../../.artifacts/transpile-tests/java",
+      "native": "Native/java",
       "package": "example.swim",
       "name": "Swim example",
       "version": "1.0.0",

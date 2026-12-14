@@ -285,6 +285,8 @@ internal sealed partial class Lowerer
 				return LowerElement(element);
 			case InvocationExpressionSyntax invocation:
 				return LowerInvocation(invocation);
+			case BaseObjectCreationExpressionSyntax creation when DotNetOnly(_model.GetSymbolInfo(creation).Symbol) is not null:
+				return Zero;
 			case BaseObjectCreationExpressionSyntax { Initializer: null, ArgumentList: { } arguments } creation
 				when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType):
 				return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(arguments, constructor), TypeOf(creation));
@@ -350,6 +352,8 @@ internal sealed partial class Lowerer
 		}
 
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
+		if (DotNetOnly(symbol) is not null)
+			return Zero;
 		switch (symbol)
 		{
 			case ILocalSymbol local:
@@ -411,6 +415,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (DotNetOnly(method) is not null)
+			return Zero;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method), Map(method.ReturnType, invocation));
 		if (Bulk(invocation, method) is { } bulk)

@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 18;
+	public const int Count = 19;
 
 	public static int Run(int index) => index switch
 	{
@@ -30,8 +30,14 @@ internal static class TranspileProbe
 		14 => Bulk(),
 		15 => Sorts(),
 		16 => JavaMaths(),
-		_ => RandomLongs(),
+		17 => RandomLongs(),
+		_ => Formats(),
 	};
+
+	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
+	// numbers of decimals each is written with.
+	private static readonly double[] Amounts = [3.14159, -2.71828, 1234.5678, 1.005, 99.995, 1e-7, 42.0, 123456789.987654, 0.125, 2.5, -0.5, -0.001];
+	private static readonly int[] Places = [0, 1, 2, 3, 6];
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
 
@@ -391,6 +397,35 @@ internal static class TranspileProbe
 		if (value == 0.0)
 			return 1.0 / value > 0.0 ? 0 : -9999999;
 		return (int)Math.Floor(value * 1024.0);
+	}
+
+	/// <summary>The native FixedText, which each target writes by hand, and PriceText, which the targets transpile over it.</summary>
+	private static int Formats()
+	{
+		var sum = 0;
+		for (var p = 0; p < Places.Length; p++)
+		{
+			var text = new FixedText(Places[p]);
+			sum = Mix(sum, text.Digits);
+			for (var a = 0; a < Amounts.Length; a++)
+				sum = MixText(sum, text.Format(Amounts[a]));
+		}
+
+		for (var cents = -250; cents <= 250; cents += 125)
+		{
+			var price = PriceText.ToString(cents);
+			sum = MixText(sum, price);
+			sum = Mix(sum, price.Length);
+		}
+
+		return sum;
+	}
+
+	private static int MixText(int sum, string text)
+	{
+		for (var i = 0; i < text.Length; i++)
+			sum = Mix(sum, text[i]);
+		return sum;
 	}
 
 	/// <summary>ELK's use of java.util.Random: nextLong from the root graph's Random, then setSeed of it before each try.</summary>

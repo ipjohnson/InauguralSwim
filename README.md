@@ -22,6 +22,10 @@ changes, and a `Math` function whose result IEEE 754 does not fix. Generics, int
 [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset and the lowering
 of each construct to every target.
 
+What does not port stays in C# behind an escape hatch. A class marked `[Native]` is written by hand in each target, a
+type or a member marked `[DotNetOnly]` is left out of every target, and `[TargetName]` gives a type or a member another
+name in the output.
+
 ## Install
 
 The packages need the .NET 10 SDK.
@@ -31,6 +35,7 @@ The packages need the .NET 10 SDK.
 | `InauguralSwim.Tool` | The command `swim`, a .NET tool: `dotnet tool install --global InauguralSwim.Tool --prerelease`. |
 | `InauguralSwim.Build` | MSBuild targets that run `swim check` after compile when the project's folder holds `swim.json`, so a construct outside the subset fails `dotnet build` with an error at its file and line. |
 | `InauguralSwim` | The library the command runs, for a program that transpiles without the command. |
+| `InauguralSwim.Annotations` | The attributes of the escape hatches, `[Native]`, `[DotNetOnly]` and `[TargetName]`, for netstandard2.0 and with no dependency. |
 
 A library references InauguralSwim.Build in its project file:
 
@@ -62,6 +67,8 @@ output in each language.
   lowering of each construct to TypeScript, Dart and Java.
 - [docs/config.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/config.md): `swim.json`, the command and
   InauguralSwim.Build.
+- [docs/escape-hatches.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/escape-hatches.md): native types,
+  members for .NET only and names in the output.
 - [docs/adding-a-target.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/adding-a-target.md): what a new
   target language supplies.
 

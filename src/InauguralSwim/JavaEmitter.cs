@@ -88,7 +88,7 @@ internal sealed class JavaEmitter(string package) : Emitter
 		{
 			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "");
 			Line();
-			Open($"{modifiers}{TypeName(method.ReturnType)} {Camel(method.Identifier)}({Parameters(method.Parameters)})");
+			Open($"{modifiers}{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)})");
 			Statements(method.Body);
 			Close();
 		}
@@ -120,13 +120,13 @@ internal sealed class JavaEmitter(string package) : Emitter
 	protected override string CallText(Call call)
 	{
 		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
-		return $"{target}.{Camel(call.Method)}({List(call.Arguments)})";
+		return $"{target}.{call.Method}({List(call.Arguments)})";
 	}
 
 	protected override string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}.invoke({List(invoke.Arguments)})";
 
 	protected override string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}::{Camel(reference.Method)}";
+		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}::{reference.Method}";
 
 	protected override string NonNullText(NonNull nonNull) => Expression(nonNull.Operand);
 

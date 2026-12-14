@@ -71,6 +71,8 @@ public static class Transpiler
 		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
 		var compilation = CSharpCompilation.Create(
 			"Transpiled", trees, References(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		compilation = compilation.AddSyntaxTrees(
+			Annotations().Where(annotation => compilation.GetTypeByMetadataName(annotation.Name) is null).Select(annotation => CSharpSyntaxTree.ParseText(annotation.Text, options, annotation.Path)));
 		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 		{
 			var span = diagnostic.Location.GetLineSpan();
@@ -83,8 +85,7 @@ public static class Transpiler
 		var lowered = new Lowerer(compilation, units, problems).Lower();
 
 		// The output has no namespaces, so a type's name is its own in all the units.
-		foreach (var repeated in lowered.SelectMany(module => module.Classes.Select(declaration => declaration.Identifier).Concat(module.Delegates.Select(declaration => declaration.Identifier)))
-			.GroupBy(name => name).Where(group => group.Count() > 1))
+		foreach (var repeated in lowered.SelectMany(unit => unit.TypeNames()).GroupBy(name => name).Where(group => group.Count() > 1))
 			problems.Add(new Problem(repeated.Key, 0, "type", $"The type {repeated.Key} is declared {repeated.Count()} times. The output has no namespaces."));
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
@@ -94,8 +95,11 @@ public static class Transpiler
 		if (problems.Count > 0)
 			return new TranspileResult([.. problems.Distinct()], files);
 
+		// A target refuses a native type whose file its native folder does not hold.
 		foreach (var target in targets)
-			files[target.Name] = target.Write(rewritten[target.Name]);
+			files[target.Name] = target.Write(rewritten[target.Name], problems);
+		if (problems.Count > 0)
+			return new TranspileResult(problems, new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal));
 		return new TranspileResult(problems, files);
 	}
 
@@ -131,6 +135,19 @@ public static class Transpiler
 				.Order(StringComparer.Ordinal)
 				.Select(path => new SourceFile(path, File.ReadAllText(path))),
 		];
+	}
+
+	/// <summary>The sources of the attributes of InauguralSwim.Annotations, each with its full name and its resource name as a path.</summary>
+	private static IEnumerable<(string Name, string Path, string Text)> Annotations()
+	{
+		const string Folder = "annotations/";
+		var assembly = typeof(Transpiler).Assembly;
+		foreach (var resource in assembly.GetManifestResourceNames().Where(name => name.StartsWith(Folder, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+		{
+			using var stream = assembly.GetManifestResourceStream(resource)!;
+			using var reader = new StreamReader(stream);
+			yield return ("InauguralSwim.Annotations." + Path.GetFileNameWithoutExtension(resource), resource, reader.ReadToEnd());
+		}
 	}
 
 	private static List<MetadataReference> References() =>

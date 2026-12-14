@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/InauguralSwim/InauguralSwim.csproj" />
+    <ProjectReference Include="../../src/InauguralSwim.Annotations/InauguralSwim.Annotations.csproj" />
     <ProjectReference Include="../../src/InauguralSwim.Cli/InauguralSwim.Cli.csproj" />
   </ItemGroup>
 </Project>

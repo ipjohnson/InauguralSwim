@@ -25,6 +25,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
+	private readonly List<OutputName> _names = [];
 	private readonly Dictionary<string, string> _unitOfPath = units.SelectMany(unit => unit.Sources.Select(source => (source.Path, unit.Name)))
 		.ToDictionary(pair => pair.Path, pair => pair.Name, StringComparer.Ordinal);
 	private Unit _unit = null!;
@@ -55,41 +56,66 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	private LoweredUnit LowerUnit(Unit unit)
 	{
 		_unit = unit;
+		_names.Clear();
 		var classes = new List<ClassDecl>();
 		var delegates = new List<DelegateDecl>();
+		var natives = new List<NativeType>();
 		var merged = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 		foreach (var tree in compilation.SyntaxTrees.Where(tree => _unitOfPath.GetValueOrDefault(tree.FilePath) == unit.Name))
 		{
 			_model = compilation.GetSemanticModel(tree);
-			foreach (var node in tree.GetRoot().DescendantNodes())
+
+			// The front end does not read inside a native type or a type for .NET only, which may use anything.
+			foreach (var node in tree.GetRoot().DescendantNodes(node => !IsEscaped(node)))
 			{
 				switch (node)
 				{
+					case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax when _model.GetDeclaredSymbol(node) is { } escaped && Has(escaped, DotNetOnlyAttribute):
+						break;
 					case BaseTypeDeclarationSyntax type when type.Parent is TypeDeclarationSyntax:
 						Report(type, "type", "A nested type has no lowering.");
+						break;
+					case BaseTypeDeclarationSyntax type when _model.GetDeclaredSymbol(type) is { } native && IsNative(native):
+						if (merged.Add(native))
+						{
+							natives.Add(LowerNative(native));
+							NamesOf(native);
+						}
+
 						break;
 					case TypeDeclarationSyntax type:
 						// A partial type is lowered once, from all its parts, where its first part is.
 						var symbol = _model.GetDeclaredSymbol(type)!;
 						_declaring = symbol.Name;
 						if (merged.Add(symbol) && LowerType(symbol) is { } lowered)
+						{
 							classes.Add(lowered);
+							NamesOf(symbol);
+						}
+
 						break;
 					case DelegateDeclarationSyntax declaration:
 						_declaring = declaration.Identifier.Text;
-						var invoke = _model.GetDeclaredSymbol(declaration)!.DelegateInvokeMethod!;
+						RefuseDotNetOnly(declaration);
+						var function = _model.GetDeclaredSymbol(declaration)!;
+						var invoke = function.DelegateInvokeMethod!;
 						delegates.Add(new DelegateDecl(declaration.Identifier.Text, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration)));
+						Names(function, function.Name, null);
 						break;
 					case EnumDeclarationSyntax declaration:
 						_declaring = declaration.Identifier.Text;
 						if (LowerEnum(declaration) is { } constants)
+						{
 							classes.Add(constants);
+							NamesOf(_model.GetDeclaredSymbol(declaration)!);
+						}
+
 						break;
 				}
 			}
 		}
 
-		return new LoweredUnit(unit.Name, classes, delegates);
+		return new LoweredUnit(unit.Name, classes, delegates) { Natives = natives, Names = [.. _names] };
 	}
 
 	/// <summary>
@@ -100,7 +126,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	{
 		var path = type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath;
 		var owner = _unitOfPath.GetValueOrDefault(path ?? "", _unit.Name);
-		var reference = new TypeReference(type.Name, owner, type.TypeKind == TypeKind.Delegate);
+		var reference = new TypeReference(type.Name, owner, type.TypeKind == TypeKind.Delegate, IsNative(type));
 		if (type.Name == _declaring)
 			return reference;
 		if (owner != _unit.Name && !_unit.Uses.Contains(owner))
@@ -110,9 +136,11 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		return reference;
 	}
 
-	private void Report(SyntaxNode node, string rule, string text)
+	private void Report(SyntaxNode node, string rule, string text) => Report(node.GetLocation(), rule, text);
+
+	private void Report(Location location, string rule, string text)
 	{
-		var span = node.GetLocation().GetLineSpan();
+		var span = location.GetLineSpan();
 		var problem = new Problem(span.Path, span.StartLinePosition.Line + 1, rule, text);
 		if (!problems.Contains(problem))
 			problems.Add(problem);
@@ -242,6 +270,10 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			_model = compilation.GetSemanticModel(type.SyntaxTree);
 			foreach (var member in type.Members)
 			{
+				// A member for .NET only is left out, and so may use anything. A nested type is the unit's to refuse.
+				if (member is BaseTypeDeclarationSyntax || IsDotNetOnly(member))
+					continue;
+				RefuseDotNetOnly(member);
 				switch (member)
 				{
 					case FieldDeclarationSyntax field:
@@ -263,8 +295,6 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 					case PropertyDeclarationSyntax declaration:
 						if (LowerGetter(declaration) is { } getter)
 							methods.Add(getter);
-						break;
-					case BaseTypeDeclarationSyntax:
 						break;
 					default:
 						Report(member, "member", $"{member.Kind()} has no lowering.");
@@ -305,7 +335,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			return null;
 		}
 
-		var constants = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue)
+		var constants = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue && !Has(field, DotNetOnlyAttribute))
 			.Select(field => new FieldDecl(field.Name, IrType.Int, true, true, false, new Literal((int)field.ConstantValue!, IrType.Int)));
 		return new ClassDecl(symbol.Name, true, [.. constants], [], []);
 	}
@@ -356,7 +386,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			Report(declaration.TypeParameterList, "member", "A generic method has no lowering.");
 		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
 			Report(declaration, "member", "A partial method has no lowering.");
-		if (method.ContainingType.GetMembers(method.Name).Length > 1)
+		if (method.ContainingType.GetMembers(method.Name).Count(member => !Has(member, DotNetOnlyAttribute)) > 1)
 			Report(declaration, "overload", $"{method.Name} is overloaded, and TypeScript and Dart have no overloads.");
 		if (method.IsExtensionMethod || method.IsAsync || method.IsVirtual || method.IsOverride || method.IsAbstract)
 			Report(declaration, "member", "Extension, async, virtual, override and abstract methods have no lowering.");

@@ -82,12 +82,6 @@ internal abstract class Emitter
 		Line("}" + trailer);
 	}
 
-	protected static string Camel(string name)
-	{
-		var camel = char.ToLowerInvariant(name[0]) + name[1..];
-		return camel is "new" or "default" or "switch" or "is" or "in" or "do" or "for" or "if" ? camel + "_" : camel;
-	}
-
 	protected static string Suffix(Kind element) => element switch
 	{
 		Kind.Char => "U16",
@@ -299,13 +293,13 @@ internal abstract class Emitter
 	protected virtual string CallText(Call call)
 	{
 		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
-		return call.IsGetter ? $"{target}.{Camel(call.Method)}" : $"{target}.{Camel(call.Method)}({List(call.Arguments)})";
+		return call.IsGetter ? $"{target}.{call.Method}" : $"{target}.{call.Method}({List(call.Arguments)})";
 	}
 
 	protected virtual string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}({List(invoke.Arguments)})";
 
 	protected virtual string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}.{Camel(reference.Method)}";
+		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}.{reference.Method}";
 
 	protected virtual string NonNullText(NonNull nonNull) => Operand(nonNull.Operand) + "!";
 

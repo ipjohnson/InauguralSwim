@@ -28,12 +28,14 @@ internal sealed partial class Lowerer
 	private (TypeReference? Base, List<TypeReference> Interfaces) Hierarchy(INamedTypeSymbol symbol, IReadOnlyList<TypeDeclarationSyntax> parts)
 	{
 		var at = (SyntaxNode?)parts.Select(part => part.BaseList).FirstOrDefault(list => list is not null) ?? parts[0];
+		// A class that extends Exception is an exception of each target, which IsException marks.
 		TypeReference? extended = null;
-		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType })
+		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType } && !IsSystemException(baseType))
 			extended = Inherited(baseType, at, "class");
-		// A record implements IEquatable of itself, which C# writes for it and its equality replaces.
+		// A record implements IEquatable of itself, which C# writes for it and its equality replaces. IDisposable is what
+		// using calls Dispose of, which is a method of the class in the targets.
 		var declared = symbol.Interfaces.Where(implemented => !(symbol.IsRecord && implemented is { Name: "IEquatable", TypeArguments: [var self] }
-			&& SymbolEqualityComparer.Default.Equals(self, symbol))).ToList();
+			&& SymbolEqualityComparer.Default.Equals(self, symbol)) && !(symbol.TypeKind == TypeKind.Class && IsDisposable(implemented))).ToList();
 		var interfaces = declared.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
 		if (symbol.TypeKind == TypeKind.Struct && declared.Count > 0)
 			Report(at, "type", "A struct implements no interface, because the targets share one object where C# copies a struct.");
@@ -220,38 +222,6 @@ internal sealed partial class Lowerer
 		if (!IsPure(value))
 			Report(value, "expression", "The object of as is written twice in the output, so it has no side effect.");
 		return new TypeAs(LowerValue(value), tested, new IrType(Kind.Object, Reference: tested, Nullable: true), PlaceOf(at));
-	}
-
-	/// <summary>
-	/// <c>x is T</c>, <c>x is T t</c>, and either with <c>not</c>. A local the pattern declares is declared before the
-	/// statement, as one <c>out var</c> declares is, and the test assigns it the object or null.
-	/// </summary>
-	private Expr LowerPattern(IsPatternExpressionSyntax test)
-	{
-		var (pattern, negated) = test.Pattern is UnaryPatternSyntax { RawKind: (int)SyntaxKind.NotPattern } not ? (not.Pattern, true) : (test.Pattern, false);
-		Expr result;
-		switch (pattern)
-		{
-			case TypePatternSyntax typed:
-				result = LowerTypeTest(test.Expression, typed.Type, test);
-				break;
-			case DeclarationPatternSyntax { Designation: SingleVariableDesignationSyntax single } declared
-				when _model.GetDeclaredSymbol(single) is ILocalSymbol local && IsRead(local):
-				if (!_hoisted.Contains(local))
-					Report(declared, "expression", "A pattern declares its local in a statement of a method's body, which the output declares it before.");
-				var type = LocalType(local, single);
-				var held = new Name(Rename(local.Name), type);
-				var value = LowerTypeAs(test.Expression, declared.Type, test);
-				return new Binary(negated ? BinaryOp.Equal : BinaryOp.NotEqual, new Assign(held, value, type), new NullLiteral(type), false, IrType.Bool);
-			case DeclarationPatternSyntax declared:
-				result = LowerTypeTest(test.Expression, declared.Type, test);
-				break;
-			default:
-				Report(test.Pattern, "expression", "A pattern of is is null, a type or a type with a name, or not one of them.");
-				return new Literal(false, IrType.Bool);
-		}
-
-		return negated ? new Unary(UnaryOp.Not, result, false, IrType.Bool) : result;
 	}
 
 	/// <summary>Whether the member that declares a local names it anywhere after its declaration.</summary>

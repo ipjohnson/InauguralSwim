@@ -22,7 +22,7 @@ internal sealed class References : Rewriter
 
 	/// <summary>
 	/// The types of the sources the files write by name, in a declared type, a created object or array, the class of a
-	/// static member, a base class, an interface, a type test or a cast. A type an expression only has, such as the
+	/// static member, a base class, an interface, a type test, a cast or a catch clause. A type an expression only has, such as the
 	/// object a call is made on, is not written.
 	/// </summary>
 	public IEnumerable<TypeReference> Types => _types.OrderBy(type => type.Unit, StringComparer.Ordinal).ThenBy(type => type.Name, StringComparer.Ordinal);
@@ -124,6 +124,27 @@ internal sealed class References : Rewriter
 	public override Stmt Rewrite(StackAllocate node)
 	{
 		_allocations.Add(node);
+		return base.Rewrite(node);
+	}
+
+	public override Stmt Rewrite(Throw node)
+	{
+		if (node.Error is { } error)
+			Write(new IrType(Kind.Object, Reference: error));
+		return base.Rewrite(node);
+	}
+
+	public override CatchClause Rewrite(CatchClause clause)
+	{
+		if (clause.Type is { } type)
+			Write(type);
+		return base.Rewrite(clause);
+	}
+
+	public override Stmt Rewrite(LocalFunction node)
+	{
+		Write(node.Parameters);
+		Write(node.ReturnType);
 		return base.Rewrite(node);
 	}
 

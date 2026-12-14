@@ -179,9 +179,14 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			ClassKind.Interface => "abstract interface",
 			_ => "final",
 		};
+		// An exception of the sources implements Dart's Exception, which has no message, so the class holds its own.
+		var isRootException = declaration.IsException && declaration.Base is null;
 		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : "";
-		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
+		var implemented = declaration.Interfaces.Select(ReferenceName).Concat(isRootException ? ["Exception"] : []).ToList();
+		var implements = implemented.Count > 0 ? " implements " + string.Join(", ", implemented) : "";
 		Open($"{modifier} class {declaration.Identifier}{extends}{implements}");
+		if (isRootException)
+			Line("final String message;");
 		foreach (var field in declaration.Fields)
 		{
 			var type = TypeName(field.Type);
@@ -210,6 +215,11 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			{
 				body = body.Skip(1).ToList();
 				initializer = call.Arguments.Count > 0 ? $" : super({List(call.Arguments)})" : "";
+			}
+			else if (body is [ExceptionCall exception, ..])
+			{
+				body = body.Skip(1).ToList();
+				initializer = $" : message = {Expression(exception.Message)}";
 			}
 
 			Open($"{declaration.Identifier}{(constructor.Name is null ? "" : "." + constructor.Name)}({Parameters(constructor.Parameters)}){initializer}");
@@ -331,7 +341,23 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Line("}");
 	}
 
-	protected override string ThrowText(string message) => $"throw StateError({Quote(message)})";
+	protected override string ThrowText(string message, TypeReference? error) => $"throw {(error is null ? "Exception" : ReferenceName(error))}({Quote(message)})";
+
+	protected override string RethrowText(Rethrow rethrow) => "rethrow";
+
+	// Dart's RangeError, which IndexOutOfRangeException is, extends ArgumentError, and .NET's ArgumentException is not its base.
+	protected override string CatchTest(IrType type, string caught)
+	{
+		var name = ReferenceName(type.Reference!);
+		return name == "ArgumentError" ? $"{caught} is ArgumentError && {caught} is! RangeError" : $"{caught} is {name}";
+	}
+
+	protected override void LocalFunctionStatement(LocalFunction function)
+	{
+		var body = LambdaBody(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void), out var isExpression);
+		var header = $"{TypeName(function.ReturnType)} {function.Identifier}({Parameters(function.Parameters)})";
+		Line(isExpression ? $"{header} => {body};" : $"{header} {body}");
+	}
 
 	protected override string DollarText => "\\$";
 

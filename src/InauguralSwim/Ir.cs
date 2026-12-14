@@ -13,7 +13,7 @@ internal enum Kind
 	Char,
 	String,
 
-	/// <summary>A returned span: its offset and its length in one number. docs/transpile/subset.md gives the packing.</summary>
+	/// <summary>A returned span: its offset and its length in one number. docs/subset.md gives the packing.</summary>
 	Packed,
 	Array,
 	Object,
@@ -233,7 +233,7 @@ internal sealed record Module(string Unit, IReadOnlyList<ClassDecl> Classes, IRe
 	public string Identifier => Delegates is [var declaration] ? declaration.Identifier : Classes[0].Identifier;
 }
 
-/// <summary>A construct the transpiler does not lower, with the place and the rule of docs/transpile/subset.md.</summary>
+/// <summary>A construct the transpiler does not lower, with the place and the rule of docs/subset.md.</summary>
 public sealed record Problem(string File, int Line, string Rule, string Text)
 {
 	public override string ToString() => $"{File}:{Line}: {Rule}: {Text}";

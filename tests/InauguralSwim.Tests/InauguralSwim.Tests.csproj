@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The emitters write wrapping arithmetic only inside unchecked, so an overflow of the helpers or the samples outside
+         it throws in the build the tests run. The Release build keeps .NET's unchecked arithmetic. -->
+    <CheckForOverflowUnderflow Condition="'$(Configuration)' != 'Release'">true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="VerificationGlue.Tests" />
+    <PackageReference Include="VerificationGlue" />
+    <PackageReference Include="VerificationGlue.Mocks" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/InauguralSwim/InauguralSwim.csproj" />
+  </ItemGroup>
+</Project>

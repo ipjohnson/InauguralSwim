@@ -367,7 +367,7 @@ public sealed partial class TranspileTests
 	[Row("internal sealed class Other\n{\n}\n\ninternal static class Sample\n{\n\tprivate static readonly Other Shared = new Other();\n}\n", "load", 7)]
 	[Row("internal static partial class Sample\n{\n\tstatic partial void Hook();\n}\n", "member", 3)]
 	[Row("internal ref struct Cursor\n{\n\tpublic int At;\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Cursor cursor) => cursor.At;\n}\n", "struct-copy", 8)]
-	[Row("internal static class Sample\n{\n\t[InauguralSwim.Annotations.TargetName(\"scale\")]\n\tpublic static int Scale(int value) => value;\n\n\tpublic static double Scale(double value) => value;\n}\n", "target-name", 3)]
+	[Row("internal static class Sample\n{\n\t[InauguralSwim.TargetName(\"scale\")]\n\tpublic static int Scale(int value) => value;\n\n\tpublic static double Scale(double value) => value;\n}\n", "target-name", 3)]
 	public void AConstructOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
@@ -705,7 +705,7 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile(
 			"Sample.cs",
-			"using InauguralSwim.Annotations;\n\ninternal static class Sample\n{\n\t[Bind(\"ts\", \"Math.sin({0})\")]\n\t[Bind(\"dart\", \"math.sin({0})\", Import = \"dart:math as math\")]\n\tpublic static double Sine(double x) => Math.Sin(x);\n\n\tpublic static double Twice(double x) => Sine(x) * 2.0;\n}\n");
+			"using InauguralSwim;\n\ninternal static class Sample\n{\n\t[Bind(\"ts\", \"Math.sin({0})\")]\n\t[Bind(\"dart\", \"math.sin({0})\", Import = \"dart:math as math\")]\n\tpublic static double Sine(double x) => Math.Sin(x);\n\n\tpublic static double Twice(double x) => Sine(x) * 2.0;\n}\n");
 		var units = new[] { new Unit("code", [], [source]) };
 
 		var withJava = Transpiler.Run(units, Target.All);
@@ -743,7 +743,7 @@ public sealed partial class TranspileTests
 	[Row("[Bind(\"ts\", \"g({0})\")]\n\tpublic int G(int a) => a;\n\n\tpublic Func<int, int> Make() => G;", 12)]
 	public void ABindingThatCannotBeWrittenIsRefusedAtItsLineWithTheRuleBinding(string member, int line)
 	{
-		var source = "using InauguralSwim.Annotations;\n\ninternal sealed class Sample\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t" + member + "\n}\n";
+		var source = "using InauguralSwim;\n\ninternal sealed class Sample\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t" + member + "\n}\n";
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
@@ -757,7 +757,7 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile(
 			"Counter.cs",
-			"using InauguralSwim.Annotations;\n\ninternal sealed class Counter\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t[Bind(\"ts\", \"{1} - {0}\")]\n\t[Bind(\"dart\", \"{1} - {0}\")]\n\t[Bind(\"java\", \"{1} - {0}\")]\n\tpublic static int Back(int a, int b) => b - a;\n\n\tpublic int Use(int k) => Back(Next(), Next() * k) + Back(k, 1);\n}\n");
+			"using InauguralSwim;\n\ninternal sealed class Counter\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t[Bind(\"ts\", \"{1} - {0}\")]\n\t[Bind(\"dart\", \"{1} - {0}\")]\n\t[Bind(\"java\", \"{1} - {0}\")]\n\tpublic static int Back(int a, int b) => b - a;\n\n\tpublic int Use(int k) => Back(Next(), Next() * k) + Back(k, 1);\n}\n");
 
 		var result = Transpile([source]);
 
@@ -773,7 +773,7 @@ public sealed partial class TranspileTests
 	{
 		var angles = new SourceFile(
 			"Angles.cs",
-			"using InauguralSwim.Annotations;\n\ninternal static class Angles\n{\n\t[Bind(\"ts\", \"sin({0})\", Import = \"{ sin } from 'mathjs'\")]\n\t[Bind(\"dart\", \"trig.sin({0})\", Import = \"package:trig/trig.dart as trig\")]\n\t[Bind(\"java\", \"Trig.sin({0})\", Import = \"org.trig.Trig\")]\n\tpublic static double Sin(double x) => Math.Sin(x);\n\n\t[Bind(\"ts\", \"cos({0})\", Import = \"{ cos, sin } from 'mathjs'\")]\n\t[Bind(\"dart\", \"trig.cos({0})\", Import = \"package:trig/trig.dart as trig\")]\n\t[Bind(\"java\", \"Trig.cos({0})\", Import = \"org.trig.Trig\")]\n\tpublic static double Cos(double x) => Math.Cos(x);\n}\n");
+			"using InauguralSwim;\n\ninternal static class Angles\n{\n\t[Bind(\"ts\", \"sin({0})\", Import = \"{ sin } from 'mathjs'\")]\n\t[Bind(\"dart\", \"trig.sin({0})\", Import = \"package:trig/trig.dart as trig\")]\n\t[Bind(\"java\", \"Trig.sin({0})\", Import = \"org.trig.Trig\")]\n\tpublic static double Sin(double x) => Math.Sin(x);\n\n\t[Bind(\"ts\", \"cos({0})\", Import = \"{ cos, sin } from 'mathjs'\")]\n\t[Bind(\"dart\", \"trig.cos({0})\", Import = \"package:trig/trig.dart as trig\")]\n\t[Bind(\"java\", \"Trig.cos({0})\", Import = \"org.trig.Trig\")]\n\tpublic static double Cos(double x) => Math.Cos(x);\n}\n");
 		var user = new SourceFile("User.cs", "internal static class User\n{\n\tpublic static double Both(double x) => Angles.Sin(x) + Angles.Cos(x) + Angles.Sin(x + 1.0);\n}\n");
 
 		var result = Transpile([angles, user]);
@@ -868,7 +868,7 @@ public sealed partial class TranspileTests
 	}
 
 	private const string Clock =
-		"using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\tprivate readonly int[] _ticks = [1, 2];\n\tprivate long _calls;\n\n\tpublic Clock(int start)\n\t{\n\t\t_calls = start;\n\t}\n\n\tpublic int Now() => System.Linq.Enumerable.Sum(_ticks) + $\"{_calls}\".Length;\n\n\tpublic int Start { get; } = 1;\n}\n";
+		"using InauguralSwim;\n\n[Native]\ninternal sealed class Clock\n{\n\tprivate readonly int[] _ticks = [1, 2];\n\tprivate long _calls;\n\n\tpublic Clock(int start)\n\t{\n\t\t_calls = start;\n\t}\n\n\tpublic int Now() => System.Linq.Enumerable.Sum(_ticks) + $\"{_calls}\".Length;\n\n\tpublic int Start { get; } = 1;\n}\n";
 
 	private const string ClockUser = "internal static class User\n{\n\tpublic static int Read() => new Clock(3).Now() + new Clock(4).Start;\n}\n";
 
@@ -966,7 +966,7 @@ public sealed partial class TranspileTests
 	[Row("public T Echo<T>(T value) => value;", 6)]
 	public void AMemberOfANativeTypeThatOtherTypesCallIsRefusedOutsideTheSubset(string member, int line)
 	{
-		var source = "using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\t" + member + "\n}\n";
+		var source = "using InauguralSwim;\n\n[Native]\ninternal sealed class Clock\n{\n\t" + member + "\n}\n";
 
 		var result = Transpiler.Run([new Unit("code", [], [new SourceFile("Clock.cs", source)])], WithNatives(ClockFiles));
 
@@ -980,7 +980,7 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile(
 			"Calc.cs",
-			"using InauguralSwim.Annotations;\n\ninternal enum Mode\n{\n\tFast,\n\t[DotNetOnly]\n\tTrace,\n}\n\ninternal sealed class Calc\n{\n\tpublic int Value;\n\n\tpublic Calc(int value)\n\t{\n\t\tValue = value;\n\t}\n\n\t[DotNetOnly]\n\tpublic Calc(string text)\n\t{\n\t\tValue = int.Parse(text);\n\t}\n\n\tpublic static int Twice(int value) => value * 2;\n\n\t[DotNetOnly]\n\tpublic static long Twice(long value) => value * 2;\n\n\t[DotNetOnly]\n\tpublic override string ToString() => $\"Calc {Value}\";\n\n\t[DotNetOnly]\n\tprivate sealed class View\n\t{\n\t\tpublic List<int> Shown = new();\n\t}\n}\n\n[DotNetOnly]\ninternal static class Debug\n{\n\tpublic static string Dump(Calc calc) => calc.ToString();\n}\n");
+			"using InauguralSwim;\n\ninternal enum Mode\n{\n\tFast,\n\t[DotNetOnly]\n\tTrace,\n}\n\ninternal sealed class Calc\n{\n\tpublic int Value;\n\n\tpublic Calc(int value)\n\t{\n\t\tValue = value;\n\t}\n\n\t[DotNetOnly]\n\tpublic Calc(string text)\n\t{\n\t\tValue = int.Parse(text);\n\t}\n\n\tpublic static int Twice(int value) => value * 2;\n\n\t[DotNetOnly]\n\tpublic static long Twice(long value) => value * 2;\n\n\t[DotNetOnly]\n\tpublic override string ToString() => $\"Calc {Value}\";\n\n\t[DotNetOnly]\n\tprivate sealed class View\n\t{\n\t\tpublic List<int> Shown = new();\n\t}\n}\n\n[DotNetOnly]\ninternal static class Debug\n{\n\tpublic static string Dump(Calc calc) => calc.ToString();\n}\n");
 
 		var result = Transpile([source]);
 
@@ -1014,7 +1014,7 @@ public sealed partial class TranspileTests
 	{
 		var marked = new SourceFile(
 			"Marked.cs",
-			"using InauguralSwim.Annotations;\n\ninternal enum Mode\n{\n\tFast,\n\t[DotNetOnly]\n\tTrace,\n}\n\ninternal sealed class Calc\n{\n\tpublic int Value;\n\n\t[DotNetOnly]\n\tpublic Calc(string text)\n\t{\n\t\tValue = int.Parse(text);\n\t}\n\n\t[DotNetOnly]\n\tpublic static string Show(int value) => $\"{value}\";\n}\n\n[DotNetOnly]\ninternal static class Debug\n{\n\tpublic static string Dump(int value) => $\"{value}\";\n}\n\n[DotNetOnly]\ninternal sealed class Log\n{\n}\n");
+			"using InauguralSwim;\n\ninternal enum Mode\n{\n\tFast,\n\t[DotNetOnly]\n\tTrace,\n}\n\ninternal sealed class Calc\n{\n\tpublic int Value;\n\n\t[DotNetOnly]\n\tpublic Calc(string text)\n\t{\n\t\tValue = int.Parse(text);\n\t}\n\n\t[DotNetOnly]\n\tpublic static string Show(int value) => $\"{value}\";\n}\n\n[DotNetOnly]\ninternal static class Debug\n{\n\tpublic static string Dump(int value) => $\"{value}\";\n}\n\n[DotNetOnly]\ninternal sealed class Log\n{\n}\n");
 		var user = new SourceFile("User.cs", "internal static class User\n{\n\t" + member + "\n}\n");
 
 		var result = Transpile([marked, user]);
@@ -1029,7 +1029,7 @@ public sealed partial class TranspileTests
 	{
 		var book = new SourceFile(
 			"Book.cs",
-			"using InauguralSwim.Annotations;\n\n[TargetName(\"Ledger\")]\ninternal sealed class Book\n{\n\t[TargetName(\"total\", Target = \"java\")]\n\tpublic int Sum;\n\n\t[TargetName(\"pageCount\")]\n\tpublic int Pages { get; set; }\n\n\t[TargetName(\"countAll\")]\n\t[TargetName(\"CountAll\", Target = \"dart\")]\n\tpublic int Count() => Sum;\n}\n");
+			"using InauguralSwim;\n\n[TargetName(\"Ledger\")]\ninternal sealed class Book\n{\n\t[TargetName(\"total\", Target = \"java\")]\n\tpublic int Sum;\n\n\t[TargetName(\"pageCount\")]\n\tpublic int Pages { get; set; }\n\n\t[TargetName(\"countAll\")]\n\t[TargetName(\"CountAll\", Target = \"dart\")]\n\tpublic int Count() => Sum;\n}\n");
 		var reader = new SourceFile("Reader.cs", "internal static class Reader\n{\n\tpublic static int Read(Book book) => book.Count() + book.Sum;\n\n\tpublic static Book Make() => new Book();\n}\n");
 
 		var result = Transpile([book, reader]);
@@ -1058,7 +1058,7 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile(
 			"Sample.cs",
-			"using InauguralSwim.Annotations;\n\n[TargetName(\"Other\", Target = \"dart\")]\ninternal static class Sample\n{\n}\n\ninternal static class Other\n{\n}\n");
+			"using InauguralSwim;\n\n[TargetName(\"Other\", Target = \"dart\")]\ninternal static class Sample\n{\n}\n\ninternal static class Other\n{\n}\n");
 
 		var result = Transpile([source]);
 
@@ -1075,7 +1075,7 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile(
 			"Signal.cs",
-			"using InauguralSwim.Annotations;\n\ninternal static class Trig\n{\n\t[Bind(\"ts\", \"Math.sin({0})\")]\n\t[Bind(\"dart\", \"math.sin({0})\", Import = \"dart:math as math\")]\n\t[Bind(\"java\", \"Math.sin({0})\")]\n\tpublic static double Sin(double x) => Helper(x);\n\n\t[DotNetOnly]\n\tprivate static double Helper(double x) => Math.Sin(x);\n}\n\n[TargetName(\"Wave\")]\ninternal static class Signal\n{\n\tpublic static double At(double x) => Trig.Sin(x);\n}\n");
+			"using InauguralSwim;\n\ninternal static class Trig\n{\n\t[Bind(\"ts\", \"Math.sin({0})\")]\n\t[Bind(\"dart\", \"math.sin({0})\", Import = \"dart:math as math\")]\n\t[Bind(\"java\", \"Math.sin({0})\")]\n\tpublic static double Sin(double x) => Helper(x);\n\n\t[DotNetOnly]\n\tprivate static double Helper(double x) => Math.Sin(x);\n}\n\n[TargetName(\"Wave\")]\ninternal static class Signal\n{\n\tpublic static double At(double x) => Trig.Sin(x);\n}\n");
 
 		var result = Transpile([source]);
 
@@ -1088,21 +1088,30 @@ public sealed partial class TranspileTests
 			files.Where(file => file.Value.Contains("elper", StringComparison.Ordinal)).Select(file => file.Key).Should().BeEmpty();
 	}
 
-	/// <summary>A library may declare the attributes itself, and the transpiler finds them by their full names.</summary>
+	/// <summary>
+	/// The transpiler compiles the sources with the attributes of InauguralSwim.Annotations, so a source that declares a type
+	/// of one of their full names is refused at the type. A type of another namespace is the source's own.
+	/// </summary>
 	[VerifyTest]
-	public void TheAttributesAreFoundByTheirFullNamesWhenTheSourcesDeclareThem()
+	public void ASourceThatDeclaresAnAttributeOfInauguralSwimAnnotationsIsRefused()
 	{
 		var attribute = new SourceFile(
 			"DotNetOnlyAttribute.cs",
-			"namespace InauguralSwim.Annotations;\n\n[DotNetOnly]\n[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]\ninternal sealed class DotNetOnlyAttribute : Attribute\n{\n}\n");
+			"namespace InauguralSwim;\n\n[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]\ninternal sealed class DotNetOnlyAttribute : Attribute\n{\n}\n");
+		var own = new SourceFile(
+			"NativeAttribute.cs",
+			"namespace Library;\n\n[InauguralSwim.DotNetOnly]\n[AttributeUsage(AttributeTargets.Class)]\ninternal sealed class NativeAttribute : Attribute\n{\n}\n");
 		var source = new SourceFile(
 			"Sample.cs",
-			"using InauguralSwim.Annotations;\n\ninternal static class Sample\n{\n\t[DotNetOnly]\n\tpublic static string Show(int value) => $\"{value}\";\n}\n");
+			"using InauguralSwim;\n\ninternal static class Sample\n{\n\t[DotNetOnly]\n\tpublic static string Show(int value) => $\"{value}\";\n}\n");
 
-		var result = Transpile([attribute, source]);
+		var refused = Transpile([attribute, own, source]);
+		var kept = Transpile([own, source]);
 
-		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts"]["code/Sample.ts"].Should().NotContain("show");
+		refused.Problems.Should().Equal(
+			[new Problem("DotNetOnlyAttribute.cs", 4, "csharp", "The sources declare InauguralSwim.DotNetOnlyAttribute, which InauguralSwim.Annotations declares. Remove this declaration.")]);
+		kept.Problems.Should().BeEmpty($"{string.Join('\n', kept.Problems)}");
+		kept.Files["ts"]["code/Sample.ts"].Should().NotContain("show");
 	}
 
 	/// <summary>Each target with the native files of <paramref name="files"/>, by the target's name, in the folder native/&lt;target&gt;.</summary>

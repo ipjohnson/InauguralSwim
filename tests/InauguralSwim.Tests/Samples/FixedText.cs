@@ -1,5 +1,4 @@
 using System.Globalization;
-using InauguralSwim.Annotations;
 
 namespace InauguralSwim.Tests.Samples;
 

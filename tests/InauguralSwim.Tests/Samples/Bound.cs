@@ -1,5 +1,4 @@
 using System.Numerics;
-using InauguralSwim.Annotations;
 
 namespace InauguralSwim.Tests.Samples;
 

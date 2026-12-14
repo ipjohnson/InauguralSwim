@@ -8,8 +8,8 @@ It is for libraries of logic and algorithms that must behave the same in several
 code, checksums and numeric routines. The C# stays the one source. It keeps its speed, because spans and `stackalloc`
 are in the subset, and the TypeScript it writes allocates nothing per call.
 
-An author lists the library's folders in `swim.json` and runs `swim build`, which writes each target the file lists as
-a package that the language's own tools build: npm and `tsc`, `dart pub`, and Maven.
+An author lists the library's folders in `swim.json` and runs `dotnet build -t:SwimBuild`, which writes each target the
+file lists as a package that the language's own tools build: npm and `tsc`, `dart pub`, and Maven.
 
 ## What it refuses
 
@@ -28,22 +28,28 @@ out of every target, and `[TargetName]` gives a type or a member another name in
 
 ## Install
 
-The packages need the .NET 10 SDK.
-
-| Package | What it is |
-|---|---|
-| `InauguralSwim.Tool` | The command `swim`, a .NET tool: `dotnet tool install --global InauguralSwim.Tool --prerelease`. |
-| `InauguralSwim.Build` | MSBuild targets that run `swim check` after compile when the project's folder holds `swim.json`, so a construct outside the subset fails `dotnet build` with an error at its file and line. |
-| `InauguralSwim.Annotations` | The attributes of the escape hatches: `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`. netstandard2.0, with no dependency. |
-| `InauguralSwim` | The library the command runs, for a program that transpiles without the command. |
-
-A library references InauguralSwim.Build in its project file:
+The packages need the .NET 10 SDK. A library installs InauguralSwim with one package reference, or two when it uses the
+escape hatches:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Build" Version="0.1.0-alpha" />
+  <PackageReference Include="InauguralSwim.Build" Version="0.1.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Annotations" Version="0.1.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
+
+| Package | What it is |
+|---|---|
+| `InauguralSwim.Build` | MSBuild targets and the transpiler under `tools/swim`. `dotnet build` runs `swim check` after compile when the project's folder holds `swim.json`, so a construct outside the subset fails the build with an error at its file and line. `dotnet build -t:SwimBuild` writes the packages. It needs no tool installed. |
+| `InauguralSwim.Annotations` | The attributes of the escape hatches, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]` in the namespace `InauguralSwim`, as one source file of internal classes. |
+| `InauguralSwim.Tool` | The command `swim`, a .NET tool: `dotnet tool install --global InauguralSwim.Tool --prerelease`. |
+| `InauguralSwim` | The library the command runs, for a program that transpiles without the command. |
+
+Nothing of InauguralSwim.Build or InauguralSwim.Annotations ships with the library. Both are development dependencies,
+and `PrivateAssets="all"` keeps them out of its package, which `dotnet add package` writes too. A pack without it fails.
+The attributes are marked `[Conditional]`, so the compiler writes no use of them into the library's assembly.
+[docs/escape-hatches.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/escape-hatches.md) gives the
+details.
 
 `<SwimCheck>false</SwimCheck>` in the project turns the check off.
 
@@ -54,12 +60,11 @@ with a `swim.json` for the three targets. From its folder:
 
 ```bash
 dotnet build
-swim build
+dotnet build -t:SwimBuild
 ```
 
-`dotnet build` compiles the library and checks it against the subset. `swim build` writes `out/ts`, `out/dart` and
-`out/java`, each a package. `swim check` prints the problems and writes nothing. The sample's README shows one type's
-output in each language.
+`dotnet build` compiles the library and checks it against the subset. `dotnet build -t:SwimBuild` writes `out/ts`,
+`out/dart` and `out/java`, each a package. The sample's README shows one type's output in each language.
 
 ## Documents
 

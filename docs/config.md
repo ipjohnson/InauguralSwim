@@ -197,7 +197,8 @@ the package's name. The runtime is inside the package when it is vendored, and a
 ## The command
 
 `dotnet tool install --global InauguralSwim.Tool --prerelease` installs the command `swim`, which needs the .NET 10
-SDK or a later one.
+SDK or a later one. A project that references [InauguralSwim.Build](#inauguralswimbuild) runs the same command from
+the package, with no tool installed.
 
 ```text
 swim build [--config <path>] [--target <name>] [--format text|msbuild]
@@ -229,20 +230,30 @@ From the repository, `dotnet run --project src/InauguralSwim.Cli -- build --conf
 
 ## InauguralSwim.Build
 
-The package InauguralSwim.Build runs `swim check --format msbuild` after compile, when the folder of the project that
-references it holds `swim.json`. MSBuild logs each problem as an error at its file and line, so `dotnet build` fails and
-an editor shows the error at that line.
+The package InauguralSwim.Build is the whole install of the transpiler. It runs `swim check --format msbuild` after
+compile, when the folder of the project that references it holds `swim.json`. MSBuild logs each problem as an error at
+its file and line, so `dotnet build` fails and an editor shows the error at that line. `dotnet build -t:SwimBuild` runs
+`swim build --format msbuild`, which writes the targets of `swim.json`.
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Build" Version="0.1.0-alpha" />
+  <PackageReference Include="InauguralSwim.Build" Version="0.1.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
+`dotnet add package InauguralSwim.Build --prerelease` writes the reference with `PrivateAssets` too. A library that uses
+the escape hatches references InauguralSwim.Annotations as well, as
+[escape-hatches.md](escape-hatches.md) gives.
+
+- The package carries the command under `tools/swim`, so the project needs no tool installed, and the version of the
+  transpiler is the version of the reference. It runs the command with the `dotnet` that runs MSBuild, or the one on
+  the path.
 - MSBuild logs each warning of the command as a warning at its file and line.
-- The package carries the command, so the project needs no tool installed. It runs the command with the `dotnet` that
-  runs MSBuild, or the one on the path.
 - The check runs again when a `Compile` item, `swim.json` or the package changes, and not on a build that changes
   none of them. A unit's folders outside the project are not `Compile` items, so a change there alone does not run it.
-- `<SwimCheck>false</SwimCheck>` in the project, or `-p:SwimCheck=false` on the command line, turns it off.
-- It is a development dependency, so a project that references the library does not take it.
+- `<SwimCheck>false</SwimCheck>` in the project, or `-p:SwimCheck=false` on the command line, turns the check off.
+- `-t:SwimBuild` runs only the target SwimBuild, which does not compile the project. `-t:Build;SwimBuild` does both.
+  `-p:SwimTarget=ts` writes the one target named, as `--target` does. SwimBuild fails when the project's folder holds no
+  `swim.json`.
+- It is a development dependency, and `PrivateAssets="all"` keeps it out of the library's package. A pack of a project
+  whose reference has no `PrivateAssets="all"` fails with an error that says so.

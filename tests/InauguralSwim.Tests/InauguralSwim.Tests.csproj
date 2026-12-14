@@ -6,6 +6,10 @@
     <CheckForOverflowUnderflow Condition="'$(Configuration)' != 'Release'">true</CheckForOverflowUnderflow>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The attributes of the samples, from the file InauguralSwim.Annotations adds to an author's project. -->
+    <Compile Include="../../src/InauguralSwim.Annotations/Annotations.cs" Link="Annotations.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="VerificationGlue.Tests" />
     <PackageReference Include="VerificationGlue" />
     <PackageReference Include="VerificationGlue.Mocks" />
@@ -16,7 +20,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/InauguralSwim/InauguralSwim.csproj" />
-    <ProjectReference Include="../../src/InauguralSwim.Annotations/InauguralSwim.Annotations.csproj" />
     <ProjectReference Include="../../src/InauguralSwim.Cli/InauguralSwim.Cli.csproj" />
   </ItemGroup>
 </Project>

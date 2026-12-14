@@ -65,15 +65,15 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim/Runtime` | The runtime, the part of each target beside the units: `features.json`, the manifest of the features, their needs and the C# sources of a feature of C#, the file of each feature written by hand in `<target>/`, and the sources of each feature of C# in `csharp/`. The transpiler writes the features the units use. |
 | `src/InauguralSwim/Feature.cs` | `Feature`, a feature of the runtime with its files or its C# sources and its needs: the built-in features of the manifest and the closure of the features a build uses. |
 | `src/InauguralSwim/RuntimeMode.cs` | `RuntimeMode`, the values of a target's key `runtime`, vendored or published, and the rule of the warning of a public member that names a type of the vendored runtime. |
-| `src/InauguralSwim.Annotations` | The package `InauguralSwim.Annotations`, netstandard2.0 with no dependency: the attributes of the escape hatches. The transpiler finds them by full name and compiles their source when the sources do not declare them. |
+| `src/InauguralSwim.Annotations` | The source-only package `InauguralSwim.Annotations`: `Annotations.cs`, the attributes of the escape hatches as internal classes in the namespace `InauguralSwim`, each `[Conditional]`, which compiles into the author's project and in C# 7.3. The transpiler compiles the same file with the sources and finds the attributes by full name. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]`, `swim check [--config <path>]` and `swim runtime --target <name> --out <folder>`, which writes a target's runtime package. It packs as the .NET tool `InauguralSwim.Tool`. |
-| `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile, and the command under `tools/swim`. |
+| `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile and `swim build` on the target `SwimBuild`, and the command under `tools/swim`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `tests/stm` | The run against SplashTheMusical: `commit.txt`, the pinned commit; `swim.json`, its units; `layout.swim.json`, the unit of its layout project; `layout-refusals.txt`, that unit's problems by rule; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
-| `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages. |
+| `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages, and packs it to check that its package and assembly carry nothing of InauguralSwim. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
 | `docs/runtime.md` | The runtime: the three levels a member of .NET is written at, what a feature is, where each target writes it, and who trims in each target. |
-| `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each, what the transpiler checks and what each costs. |
+| `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations and what of them ships, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each, what the transpiler checks and what each costs. |
 | `docs/adding-a-target.md` | What a new target supplies. |
 
 ## Rules

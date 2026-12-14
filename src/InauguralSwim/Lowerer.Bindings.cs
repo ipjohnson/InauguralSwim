@@ -7,7 +7,7 @@ namespace InauguralSwim;
 
 internal sealed partial class Lowerer
 {
-	private const string BindAttribute = "InauguralSwim.Annotations.BindAttribute";
+	private const string BindAttribute = "InauguralSwim.BindAttribute";
 
 	/// <summary>
 	/// Fills <see cref="Bindings"/> from the entries of the binding files, types first, and from the attribute Bind of each

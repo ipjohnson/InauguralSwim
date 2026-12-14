@@ -1,7 +1,7 @@
 namespace Quickstart;
 
 /// <summary>The count, mean, variance and range of a run of numbers, kept in one pass with Welford's method.</summary>
-public sealed class RunningStats
+public sealed partial class RunningStats
 {
 	private int _count;
 	private double _mean;

@@ -10,18 +10,33 @@ An escape hatch keeps in C# what does not port, without losing the rest of the l
 | `[DotNetOnly]` | a type or a member | Nothing. Transpiled code that uses it is refused. |
 | `[TargetName("name")]` | a type or a member | The type or member under that name, in every target or in the one `Target` names. |
 
-The attributes are in the package InauguralSwim.Annotations, in the namespace `InauguralSwim.Annotations`. It targets
-netstandard2.0 and has no dependency, so any library references it:
+The attributes are in the package InauguralSwim.Annotations, in the namespace `InauguralSwim`. The package is one source
+file, `Annotations.cs`, which compiles into the project as four internal classes. It has no assembly and no dependency,
+and the file compiles in C# 7.3 and later, so any library references it:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Annotations" Version="0.1.0-alpha" />
+  <PackageReference Include="InauguralSwim.Annotations" Version="0.1.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
-The transpiler finds the attributes by their full names, such as `InauguralSwim.Annotations.NativeAttribute`. It does
-not reference the package. When the sources do not declare an attribute, the transpiler compiles its declaration from
-the package's own source with them.
+`dotnet add package InauguralSwim.Annotations --prerelease` writes the reference with `PrivateAssets` too.
+
+Nothing of the package ships with the library:
+
+- **No dependency.** The package is a development dependency, and `PrivateAssets="all"` keeps it out of the library's
+  package. A pack of a project whose reference of InauguralSwim.Annotations or InauguralSwim.Build has no
+  `PrivateAssets="all"` fails with an error that says so.
+- **No attribute.** Each attribute is marked `[Conditional("INAUGURALSWIM_ANNOTATIONS")]`, so the compiler writes no use
+  of it into the assembly. The assembly holds the four classes, which are internal, and no type or member carries one.
+  A project that defines `INAUGURALSWIM_ANNOTATIONS` keeps the uses.
+- **Internal classes.** Two assemblies that both reference the package each have their own copy. When one sees the
+  other's internals, by `InternalsVisibleTo`, it gets the warning CS0436 for each attribute it uses.
+
+The transpiler reads the unit's folders, not the project, so it does not see the package's file. It compiles the same
+file, which it carries, with the sources, and finds the attributes by their full names, such as
+`InauguralSwim.NativeAttribute`. A source that declares a type of one of those names is refused with the rule `csharp`
+at the type.
 
 `tests/InauguralSwim.Tests/Samples/Bound.cs` binds members, and `FixedText.cs` and `PriceText.cs` use the other three.
 Every target runs them in `TranspileTests`.
@@ -36,7 +51,7 @@ of the member is written as the template.
 as a count of leading zero bits or an upper case of text, or for a library of the target's that the author depends on.
 
 ```csharp
-using InauguralSwim.Annotations;
+using InauguralSwim;
 
 internal static class Trig
 {
@@ -371,7 +386,7 @@ parameter is three parameters, its array, its offset and its length.
 
 ```csharp
 using System.Globalization;
-using InauguralSwim.Annotations;
+using InauguralSwim;
 
 [Native]
 internal sealed class FixedText

@@ -1,0 +1,4 @@
+<Project>
+  <!-- A project of several target frameworks packs in its outer build, which imports this file. -->
+  <Import Project="../build/InauguralSwim.Annotations.targets" />
+</Project>

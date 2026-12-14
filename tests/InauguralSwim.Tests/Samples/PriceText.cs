@@ -1,5 +1,3 @@
-using InauguralSwim.Annotations;
-
 namespace InauguralSwim.Tests.Samples;
 
 /// <summary>

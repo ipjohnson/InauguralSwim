@@ -1,0 +1,4 @@
+<Project>
+  <!-- A project of several target frameworks runs SwimBuild and packs in its outer build, which imports this file. -->
+  <Import Project="../build/InauguralSwim.Build.targets" />
+</Project>

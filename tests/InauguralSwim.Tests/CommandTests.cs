@@ -20,7 +20,7 @@ public sealed partial class CommandTests
 		"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n";
 
 	private const string Clock =
-		"using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\tpublic int Now() => Environment.TickCount;\n}\n";
+		"using InauguralSwim;\n\n[Native]\ninternal sealed class Clock\n{\n\tpublic int Now() => Environment.TickCount;\n}\n";
 
 	private const string ClockUser = "internal static class User\n{\n\tpublic static int Read() => new Clock().Now();\n}\n";
 

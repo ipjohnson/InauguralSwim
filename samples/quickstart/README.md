@@ -2,28 +2,29 @@
 
 A small C# library of logic, which InauguralSwim writes as a TypeScript, a Dart and a Java package. `src/Luhn.cs` checks
 the Luhn digit of card numbers, and `src/RunningStats.cs` keeps the mean, the variance and the range of a run of numbers.
+`src/RunningStats.DotNet.cs` adds `AddRange` and `ToString`, which are marked `[DotNetOnly]`, so no target has them.
 `swim.json` lists the one unit `logic`, read from `src`, and the three targets, each with a package name.
 
 ## The commands
 
-Install the command `swim`, then build the library and write its targets:
+Build the library, then write its targets:
 
 ```bash
-dotnet tool install --global InauguralSwim.Tool --prerelease
 cd samples/quickstart
 dotnet build
-swim build
+dotnet build -t:SwimBuild
 ```
 
-`dotnet build` compiles the library. `Quickstart.csproj` references the package InauguralSwim.Build, which runs
-`swim check` after compile. A construct outside the subset fails the build with an error at its file and line, which an
-editor shows at that line:
+`Quickstart.csproj` references two packages, and needs no tool installed. InauguralSwim.Build carries the transpiler. It
+runs `swim check` after compile, and `swim build` on `dotnet build -t:SwimBuild`. InauguralSwim.Annotations adds the
+attributes of the escape hatches, such as `[DotNetOnly]`, as a source file. A construct outside the subset fails the
+build with an error at its file and line, which an editor shows at that line:
 
 ```text
 /path/to/quickstart/src/Wide.cs(7): error SWIMtype: The type long has no lowering.
 ```
 
-`swim build` writes a package of each language under `out`, and each builds with its own tools:
+`dotnet build -t:SwimBuild` writes a package of each language under `out`, and each builds with its own tools:
 
 ```bash
 cd out/ts && npm install && npx tsc
@@ -33,6 +34,10 @@ cd out/java && mvn package
 
 The TypeScript package exports `quickstart/logic`, the Dart package is imported as `package:quickstart/logic.dart`, and
 the Java classes are in the package `com.example.quickstart.logic` of the artifact `com.example:quickstart`.
+
+`dotnet pack` writes the library's own package, which lists no InauguralSwim package as a dependency. Both references
+set `PrivateAssets="all"`, and the pack fails without it. The library's assembly has no InauguralSwim attribute on any
+type or member, because the attributes are marked `[Conditional]`.
 
 `Directory.Build.props` and `Directory.Packages.props` are empty. They keep the build settings of the InauguralSwim
 repository out of the sample, and a project of your own does not need them.

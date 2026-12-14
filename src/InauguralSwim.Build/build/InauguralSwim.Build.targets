@@ -1,8 +1,9 @@
 <Project>
-  <!-- Runs swim check after compile when the project's folder holds swim.json. swim prints each problem as MSBuild's
-       canonical error, file(line): error SWIM<rule>: text, which Exec logs as an error at that file and line, and each
-       warning as file(line): warning SWIM<rule>: text, which Exec logs as a warning. Set SwimCheck to false to turn it
-       off. -->
+  <!-- Runs swim check after compile when the project's folder holds swim.json, and swim build when the author calls the
+       target SwimBuild, as dotnet build -t:SwimBuild. Both run the command of the package's tools/swim. swim prints each
+       problem as MSBuild's canonical error, file(line): error SWIM<rule>: text, which Exec logs as an error at that file
+       and line, and each warning as file(line): warning SWIM<rule>: text, which Exec logs as a warning. Set SwimCheck to
+       false to turn the check off, and SwimTarget to a target of swim.json to build only that one. -->
   <PropertyGroup>
     <SwimCheck Condition="'$(SwimCheck)' == ''">true</SwimCheck>
     <_SwimConfig>$(MSBuildProjectDirectory)/swim.json</_SwimConfig>
@@ -10,6 +11,7 @@
     <!-- The dotnet that runs MSBuild, or the one on the path when MSBuild does not run under dotnet. -->
     <_SwimHost Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</_SwimHost>
     <_SwimHost Condition="'$(_SwimHost)' == ''">dotnet</_SwimHost>
+    <_SwimTargetArgument Condition="'$(SwimTarget)' != ''"> --target &quot;$(SwimTarget)&quot;</_SwimTargetArgument>
   </PropertyGroup>
 
   <!-- The check runs again when a Compile item, swim.json or the command changes. It writes the stamp only when swim.json's
@@ -31,5 +33,27 @@
     <ItemGroup>
       <FileWrites Include="$(IntermediateOutputPath)swim.check.stamp" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="SwimBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(_SwimConfig)')" Text="SwimBuild writes the targets of swim.json, and the project's folder holds no swim.json." />
+    <Exec Command="&quot;$(_SwimHost)&quot; &quot;$(_SwimDll)&quot; build --config &quot;$(_SwimConfig)&quot; --format msbuild$(_SwimTargetArgument)"
+          WorkingDirectory="$(MSBuildProjectDirectory)"
+          EchoOff="true"
+          IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_SwimExitCode" />
+    </Exec>
+    <Error Condition="'$(_SwimExitCode)' != '0' and '$(_SwimExitCode)' != '1'" Text="swim build exited with $(_SwimExitCode)." />
+  </Target>
+
+  <!-- NuGet lists a development dependency in the package of the project that references it, unless its PackageReference
+       sets PrivateAssets to all. dotnet add package sets it. The pack fails when it is not set, so the library's package
+       does not depend on InauguralSwim.Build. -->
+  <Target Name="_InauguralSwimBuildIsPrivate" BeforeTargets="GenerateNuspec">
+    <ItemGroup>
+      <_InauguralSwimBuildReference Include="@(PackageReference)" Condition="'%(Identity)' == 'InauguralSwim.Build'" />
+    </ItemGroup>
+    <Error Condition="'@(_InauguralSwimBuildReference)' != '' and !$([System.String]::Copy('%(_InauguralSwimBuildReference.PrivateAssets)').ToLowerInvariant().Contains('all'))"
+           Text="The PackageReference of InauguralSwim.Build has no PrivateAssets=&quot;all&quot;, so this package would depend on it. Add PrivateAssets=&quot;all&quot; to it." />
   </Target>
 </Project>

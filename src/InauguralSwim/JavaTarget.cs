@@ -54,13 +54,21 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 			options.Report(
 				$"The package {configured} of the target java is not a root package: lower case words of letters, digits and _ joined by dots, none of them a word Java reserves, and not under java.");
 
-		if (options.Package("version", "groupId", "artifactId") is not [var name, var version, var groupId, var artifactId])
+		var coordinates = options.Package("version", "groupId", "artifactId");
+		var dependencies = options.Dependencies(dependency =>
+			options.Check(
+				dependency.Name.Split(':') is [var group, var artifact] && MavenId().IsMatch(group) && MavenId().IsMatch(artifact),
+				$"The dependency {dependency.Name} of the target java is not groupId:artifactId, each of letters, digits, ., - and _.")
+			& options.Check(
+				MavenRange().IsMatch(dependency.Version),
+				$"The version {dependency.Version} of the dependency {dependency.Name} of the target java is not a Maven version or range: letters, digits, ., -, _, +, brackets and commas."));
+		if (coordinates is not [var name, var version, var groupId, var artifactId])
 			return new JavaTarget(root);
 		var valid = options.Check(name.Length > 0 && !name.Any(char.IsControl), "The name of the target java is empty or holds a control character.");
 		valid &= options.Check(MavenVersion().IsMatch(version), $"The version {version} of the target java is not a Maven version: letters, digits, ., -, _ and +, starting with a letter or a digit.");
 		valid &= options.Check(MavenId().IsMatch(groupId), $"The groupId {groupId} of the target java is not a Maven id: letters, digits, ., - and _.");
 		valid &= options.Check(MavenId().IsMatch(artifactId), $"The artifactId {artifactId} of the target java is not a Maven id: letters, digits, ., - and _.");
-		return new JavaTarget(root, valid ? new Pom(name, version, groupId, artifactId) : null);
+		return new JavaTarget(root, valid ? new Pom(name, version, groupId, artifactId, dependencies) : null);
 	}
 
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit) =>
@@ -80,6 +88,16 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	{
 		if (pom is null)
 			yield break;
+		var dependencies = pom.Dependencies.Count == 0
+			? ""
+			: "  <dependencies>\n" + string.Concat(pom.Dependencies.Select(dependency => $"""
+				    <dependency>
+				      <groupId>{dependency.Name.Split(':')[0]}</groupId>
+				      <artifactId>{dependency.Name.Split(':')[1]}</artifactId>
+				      <version>{dependency.Version}</version>
+				    </dependency>
+
+				""")) + "  </dependencies>\n";
 		yield return ("pom.xml", $"""
 			<?xml version="1.0" encoding="UTF-8"?>
 			<!-- Written by InauguralSwim from swim.json. Do not edit. -->
@@ -94,7 +112,7 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 			    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 			    <maven.compiler.release>{Release}</maven.compiler.release>
 			  </properties>
-			  <build>
+			{dependencies}  <build>
 			    <plugins>
 			      <plugin>
 			        <groupId>org.apache.maven.plugins</groupId>
@@ -130,6 +148,9 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	[GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._+-]*$")]
 	private static partial Regex MavenVersion();
 
-	/// <summary>The coordinates and the name of the Maven project a package is.</summary>
-	internal sealed record Pom(string Name, string Version, string GroupId, string ArtifactId);
+	[GeneratedRegex(@"^([A-Za-z0-9][A-Za-z0-9._+-]*|[\[(][A-Za-z0-9._+,-]*[\])])$")]
+	private static partial Regex MavenRange();
+
+	/// <summary>The coordinates, the name and the dependencies of the Maven project a package is. A dependency's name is groupId:artifactId.</summary>
+	internal sealed record Pom(string Name, string Version, string GroupId, string ArtifactId, IReadOnlyList<Dependency> Dependencies);
 }

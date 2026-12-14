@@ -42,6 +42,9 @@ internal abstract class Emitter
 
 	protected abstract string TypeName(IrType type);
 
+	/// <summary>The name of a type the tree names: a type of the sources by its own, and a bound type of .NET by its binding for the target.</summary>
+	protected string ReferenceName(TypeReference reference) => reference.Bound is { } bound ? bound[TargetName].Type : reference.Name;
+
 	protected abstract string Declaration(Declare declaration);
 
 	protected abstract void Stack(StackAllocate allocation);
@@ -236,11 +239,7 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
-			|| expression is Intrinsic
-			{
-				Function: IntrinsicKind.Floor or IntrinsicKind.Ceiling or IntrinsicKind.Sqrt or IntrinsicKind.Abs or IntrinsicKind.Min or IntrinsicKind.Max
-				or IntrinsicKind.IsNaN or IntrinsicKind.Chars or IntrinsicKind.EmptyArray,
-			};
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray };
 		return isTerm ? text : $"({text})";
 	}
 

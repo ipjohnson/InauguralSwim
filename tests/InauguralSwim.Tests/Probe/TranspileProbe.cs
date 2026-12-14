@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 21;
+	public const int Count = 22;
 
 	public static int Run(int index) => index switch
 	{
@@ -33,7 +33,8 @@ internal static class TranspileProbe
 		17 => RandomLongs(),
 		18 => Members(),
 		19 => Bound(),
-		_ => Formats(),
+		20 => Formats(),
+		_ => FrameworkBound(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -520,6 +521,17 @@ internal static class TranspileProbe
 		sum = Mix(sum, label.Upper() == "FLOW" ? 1 : 0);
 		sum = Mix(sum, new Label("Swim").Upper().Length);
 		return Mix(sum, (int)Math.Floor(Bits.Pi));
+	}
+
+	private static int FrameworkBound()
+	{
+		var sum = 0;
+		for (var i = -6; i <= 10; i++)
+			sum = Mix(sum, Framework.Clamped(i));
+		var joined = Framework.Joined([3, -12, 40]);
+		sum = Mix(sum, joined.Length);
+		sum = Mix(sum, joined == "3, -12, 40" ? 1 : 0);
+		return Mix(sum, Framework.Joined([]).Length);
 	}
 }
 

@@ -55,13 +55,21 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 
 	internal override Target Configure(TargetOptions options)
 	{
-		if (options.Package("version") is not [var name, var version])
+		var package = options.Package("version");
+		var dependencies = options.Dependencies(dependency =>
+			options.Check(
+				dependency.Name.Length <= 214 && NpmName().IsMatch(dependency.Name),
+				$"The dependency {dependency.Name} of the target ts is not an npm package name: lower case letters, digits, -, ., _ and ~, not starting with . or _, and an @scope/ before it when it has one.")
+			& options.Check(
+				dependency.Version.Length > 0 && !dependency.Version.Any(c => char.IsControl(c) || c is '"' or '\\'),
+				$"The version of the dependency {dependency.Name} of the target ts is empty or holds a quote, a backslash or a control character."));
+		if (package is not [var name, var version])
 			return this;
 		var valid = options.Check(
 			name.Length <= 214 && NpmName().IsMatch(name),
 			$"The name {name} of the target ts is not an npm package name: lower case letters, digits, -, ., _ and ~, not starting with . or _, and an @scope/ before it when it has one.");
 		valid &= options.Check(IsSemanticVersion(version), $"The version {version} of the target ts is not a semantic version, such as 1.2.0.");
-		return valid ? new TypeScriptTarget(new PackageInfo(name, version)) : this;
+		return valid ? new TypeScriptTarget(new PackageInfo(name, version, dependencies)) : this;
 	}
 
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
@@ -84,6 +92,9 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 	{
 		if (package is null)
 			yield break;
+		var dependencies = package.Dependencies.Count == 0
+			? ""
+			: $"  \"dependencies\": {{\n{string.Join(",\n", package.Dependencies.Select(dependency => $"    \"{dependency.Name}\": \"{dependency.Version}\""))}\n  }},\n";
 		var exports = units.Select(unit => unit.Unit).Order(StringComparer.Ordinal).Select(unit => $$"""
 			    "./{{unit}}": {
 			      "types": "./dist/{{unit}}.d.ts",
@@ -102,7 +113,7 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 			  "scripts": {
 			    "build": "tsc"
 			  },
-			  "devDependencies": {
+			{{dependencies}}  "devDependencies": {
 			    "typescript": "{{TypeScriptVersion}}"
 			  }
 			}

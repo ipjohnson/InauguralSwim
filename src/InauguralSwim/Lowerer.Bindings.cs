@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,12 +10,31 @@ internal sealed partial class Lowerer
 	private const string BindAttribute = "InauguralSwim.Annotations.BindAttribute";
 
 	/// <summary>
-	/// Fills <see cref="Bindings"/> from the attribute Bind of each method and property of the units. The transpiler finds
-	/// the attribute by its full name. A binding that is refused is reported at the attribute's line, and its member is
-	/// still bound, so its body is not lowered.
+	/// Fills <see cref="Bindings"/> from the entries of the binding files, types first, and from the attribute Bind of each
+	/// method and property of the units. The transpiler finds the attribute by its full name. A binding that is refused is
+	/// reported at its attribute's or its target's line, and its member is still bound, so its body is not lowered.
 	/// </summary>
 	private void ReadBindings()
 	{
+		var symbols = new List<(BindingEntry Entry, ISymbol Symbol)>();
+		foreach (var entry in entries)
+		{
+			void Refuse(string text) => problems.Add(new Problem(entry.Place.File, entry.Place.Line, "binding", text));
+
+			var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(entry.Id, compilation);
+			if (symbol is null)
+				Refuse($"{entry.Id} matches no symbol of the compilation.");
+			else if (IsSource(symbol))
+				Refuse($"{entry.Id} is declared in the sources, where the attribute Bind binds it.");
+			else
+				symbols.Add((entry, symbol));
+		}
+
+		foreach (var (entry, symbol) in symbols.Where(pair => pair.Symbol is INamedTypeSymbol))
+			ReadType(entry, (INamedTypeSymbol)symbol);
+		foreach (var (entry, symbol) in symbols.Where(pair => pair.Symbol is not INamedTypeSymbol))
+			ReadMember(entry, symbol);
+
 		foreach (var tree in compilation.SyntaxTrees.Where(tree => _unitOfPath.ContainsKey(tree.FilePath)))
 		{
 			var model = compilation.GetSemanticModel(tree);
@@ -46,26 +66,10 @@ internal sealed partial class Lowerer
 		};
 		var span = at.GetLocation().GetLineSpan();
 		var line = new Place(span.Path, span.StartLinePosition.Line + 1);
-		bindings.Declare(member, line);
 		var name = $"{member.ContainingType.Name}.{member.Name}";
-		var (parameters, returns) = member switch
-		{
-			IMethodSymbol method => (method.Parameters, method.ReturnType),
-			_ => (((IPropertySymbol)member).Parameters, ((IPropertySymbol)member).Type),
-		};
-
-		void Refuse(string text) => problems.Add(new Problem(line.File, line.Line, "binding", text));
-
-		if (member is IPropertySymbol { SetMethod: not null })
-			Refuse($"The property {name} has a binding, so it has a getter and no setter.");
-		if (member is IMethodSymbol { IsGenericMethod: true } or IMethodSymbol { IsExtensionMethod: true })
-			Refuse($"The method {name} has a binding, so it is not generic and not an extension method.");
-		if (member.IsVirtual || member.IsAbstract || member.IsOverride)
-			Refuse($"{name} has a binding, so it is not virtual, abstract or override.");
-		foreach (var parameter in parameters.Where(parameter => parameter.RefKind != RefKind.None || parameter.IsParams || IsSpan(parameter.Type) || !Lowers(parameter.Type)))
-			Refuse($"The parameter {parameter.Name} of {name} is one value of a type of the subset, because {name} has a binding: not a span, and not ref, out, in or params.");
-		if (IsSpan(returns) || !Lowers(returns))
-			Refuse($"{name} has a binding and returns {returns.ToDisplayString()}, which has no lowering.");
+		bindings.Declare(member, name, line);
+		CheckBound(member, name, text => problems.Add(new Problem(line.File, line.Line, "binding", text)));
+		var parameters = ParametersOf(member);
 
 		foreach (var attribute in attributes)
 		{
@@ -100,6 +104,89 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// An entry of a binding file for a type of .NET: a class that is not generic or static. Each target gives the type it
+	/// writes and its import, checked at the target's line.
+	/// </summary>
+	private void ReadType(BindingEntry entry, INamedTypeSymbol type)
+	{
+		if (type is not { TypeKind: TypeKind.Class, IsGenericType: false, IsStatic: false })
+		{
+			problems.Add(new Problem(entry.Place.File, entry.Place.Line, "binding", $"{entry.Id} has a binding, so it is a class that is not generic or static."));
+			return;
+		}
+
+		bindings.DeclareType(type, entry.Id, entry.Place);
+		foreach (var given in entry.Targets)
+		{
+			if (given.Import is not null && Target.ByName[given.Target].ImportProblem(given.Import) is { } refused)
+				problems.Add(new Problem(given.Place.File, given.Place.Line, "binding", refused));
+			else
+				bindings.AddType(type, given.Target, new TypeBinding(given.Type!, given.Import));
+		}
+	}
+
+	/// <summary>
+	/// An entry of a binding file for a method, a constructor or a property of .NET, with the checks of the attribute
+	/// Bind: the member's at the id's line, and each template's and import's at its target's line.
+	/// </summary>
+	private void ReadMember(BindingEntry entry, ISymbol member)
+	{
+		void Refuse(Place place, string text) => problems.Add(new Problem(place.File, place.Line, "binding", text));
+
+		if (member is not (IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } or IPropertySymbol { IsIndexer: false }))
+		{
+			Refuse(entry.Place, $"{entry.Id} is not a method, a constructor, a property or a type, which a binding file binds. A getter is bound by the id of its property.");
+			return;
+		}
+
+		bindings.Declare(member, entry.Id, entry.Place);
+		CheckBound(member, entry.Id, text => Refuse(entry.Place, text));
+		var parameters = ParametersOf(member);
+		foreach (var given in entry.Targets)
+		{
+			var binding = Binding.Read(given.Template!, given.Import, HasThis(member), parameters.Length, out var problem);
+			if (binding is null)
+				Refuse(given.Place, $"The binding of {entry.Id} for {given.Target}: {problem}");
+			else if (given.Import is not null && Target.ByName[given.Target].ImportProblem(given.Import) is { } refused)
+				Refuse(given.Place, refused);
+			else
+				bindings.Add(member, given.Target, binding);
+		}
+	}
+
+	/// <summary>
+	/// Refuses a bound member that the output cannot call: a property with a setter, a generic or extension method, a
+	/// member that is virtual, abstract or override, and a parameter or a return outside the subset. An override of .NET
+	/// in a sealed type is taken, because each call of it is of that type.
+	/// </summary>
+	private void CheckBound(ISymbol member, string name, Action<string> refuse)
+	{
+		var parameters = ParametersOf(member);
+		var returns = member switch
+		{
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => constructor.ContainingType,
+			IMethodSymbol method => method.ReturnType,
+			_ => ((IPropertySymbol)member).Type,
+		};
+		var isSealed = !IsSource(member) && (member.IsSealed || member.ContainingType.IsSealed);
+		if (member is IPropertySymbol { SetMethod: not null })
+			refuse($"The property {name} has a binding, so it has a getter and no setter.");
+		if (member is IMethodSymbol { IsGenericMethod: true } or IMethodSymbol { IsExtensionMethod: true })
+			refuse($"The method {name} has a binding, so it is not generic and not an extension method.");
+		if (member.IsVirtual || member.IsAbstract || (member.IsOverride && !isSealed))
+			refuse($"{name} has a binding, so it is not virtual, abstract or override.");
+		foreach (var parameter in parameters.Where(parameter => parameter.RefKind != RefKind.None || parameter.IsParams || IsSpan(parameter.Type) || !Lowers(parameter.Type)))
+			refuse($"The parameter {parameter.Name} of {name} is one value of a type of the subset, because {name} has a binding: not a span, and not ref, out, in or params.");
+		if (IsSpan(returns) || !Lowers(returns))
+			refuse($"{name} has a binding and returns {returns.ToDisplayString()}, which has no lowering.");
+	}
+
+	private static ImmutableArray<IParameterSymbol> ParametersOf(ISymbol member) => member is IMethodSymbol method ? method.Parameters : ((IPropertySymbol)member).Parameters;
+
+	/// <summary>Whether a call of the member has a receiver, which a template writes as <c>{this}</c>.</summary>
+	private static bool HasThis(ISymbol member) => !member.IsStatic && member is not IMethodSymbol { MethodKind: MethodKind.Constructor };
+
+	/// <summary>
 	/// A call of a member with a binding. When every binding writes the receiver and the arguments once each and in C#'s
 	/// order, they are written in place. Otherwise each one that is not a name or a constant is read once into a local
 	/// before the statement, in C#'s order, so every target evaluates each once and in C#'s order.
@@ -107,6 +194,7 @@ internal sealed partial class Lowerer
 	private Expr LowerBound(ExpressionSyntax syntax, ISymbol member, Expr? receiver, List<Expr> arguments, IReadOnlyDictionary<string, Binding> bound, IrType type)
 	{
 		RefuseUnit(member.ContainingType, syntax);
+		var name = member is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new " + member.ContainingType.Name : member.Name;
 		List<Expr> values = receiver is null ? arguments : [receiver, .. arguments];
 		var inPlace = bound.Values.All(binding => binding.WritesInOrder(receiver is not null, arguments.Count));
 		if (!inPlace && values.Any(value => !IsName(value)))
@@ -115,7 +203,7 @@ internal sealed partial class Lowerer
 			{
 				Report(
 					syntax, "binding",
-					$"A binding of {member.Name} writes a value twice, not at all or out of C#'s order, so the output reads the call's values into locals before its statement, which here would change what runs first. Assign the values to locals first.");
+					$"A binding of {name} writes a value twice, not at all or out of C#'s order, so the output reads the call's values into locals before its statement, which here would change what runs first. Assign the values to locals first.");
 			}
 			else
 			{
@@ -124,8 +212,8 @@ internal sealed partial class Lowerer
 		}
 
 		return receiver is null
-			? new BoundCall(member.Name, null, values, bound, type)
-			: new BoundCall(member.Name, values[0], [.. values.Skip(1)], bound, type);
+			? new BoundCall(name, null, values, bound, type)
+			: new BoundCall(name, values[0], [.. values.Skip(1)], bound, type);
 	}
 
 	/// <summary>A value read into a local before the statement, unless it is a name or a constant.</summary>

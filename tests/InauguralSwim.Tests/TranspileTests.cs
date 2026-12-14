@@ -143,6 +143,9 @@ public sealed class TranspileTests
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Should().Contain("lib/src/swim_runtime.dart");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
+		result.Files["dart"]["pubspec.yaml"].Should().Contain("dependencies:\n  meta: '^1.15.0'\n");
+		result.Files["ts"]["package.json"].Should().Contain("\"dependencies\": {\n    \"tslib\": \"^2.8.1\"\n  },");
+		result.Files["java"]["pom.xml"].Should().Contain("<groupId>org.jspecify</groupId>\n      <artifactId>jspecify</artifactId>\n      <version>1.0.0</version>");
 		result.Files["dart"].Keys.Should().Contain("analysis_options.yaml");
 
 		// FixedText is native, PriceText.ToString is textOf in Dart, and PriceText.LogLine is for .NET only.
@@ -191,7 +194,7 @@ public sealed class TranspileTests
 			path,
 			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static long Twice(long value) => value * 2;\n}\n");
 
-		var result = Transpiler.Run(Units(wide), Target.All);
+		var result = Transpiler.Run(Units(wide), Target.All, SwimJson().ReadBindings());
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type long has no lowering."));
@@ -1178,7 +1181,11 @@ public sealed class TranspileTests
 
 	private static string[] Imports(string file) => [.. file.Split('\n').Where(line => line.StartsWith("import ", StringComparison.Ordinal))];
 
-	private static TranspileResult Subset() => Transpiler.Run(Units(), [.. SwimJson().Targets.Select(target => target.Target)]);
+	private static TranspileResult Subset()
+	{
+		var config = SwimJson();
+		return Transpiler.Run(Units(), [.. config.Targets.Select(target => target.Target)], config.ReadBindings(), config.References);
+	}
 
 	/// <summary>Sources as the one unit <c>code</c>, written in every target with its default options.</summary>
 	private static TranspileResult Transpile(IReadOnlyList<SourceFile> sources) => Transpile([new Unit("code", [], sources)]);

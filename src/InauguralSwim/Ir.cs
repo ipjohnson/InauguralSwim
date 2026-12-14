@@ -21,10 +21,11 @@ internal enum Kind
 }
 
 /// <summary>
-/// A type of the sources that the tree names, with its unit. An emitter writes its name, and a file that writes it
-/// imports it from <see cref="Unit"/>. <see cref="IsNative"/> is a type each target takes from its native folder.
+/// A type that the tree names. A type of the sources has its unit: an emitter writes its name, and a file that writes it
+/// imports it from <see cref="Unit"/>. <see cref="IsNative"/> is a type each target takes from its native folder. A type
+/// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit.
 /// </summary>
-internal sealed record TypeReference(string Name, string Unit, bool IsDelegate, bool IsNative = false);
+internal sealed record TypeReference(string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null);
 
 /// <summary>
 /// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
@@ -84,17 +85,6 @@ internal enum Conversion
 
 internal enum IntrinsicKind
 {
-	Floor,
-	Ceiling,
-	Sqrt,
-	Abs,
-	Min,
-	Max,
-
-	/// <summary>Math.Sign, an int, of an int or a double.</summary>
-	Sign,
-	IsNaN,
-
 	/// <summary>Writes a value to a run of an array: the array, the offset, the length and the value.</summary>
 	Fill,
 

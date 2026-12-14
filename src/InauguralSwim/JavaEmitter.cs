@@ -43,7 +43,7 @@ internal sealed class JavaEmitter(string package) : Emitter
 		Kind.String => "String",
 		Kind.Packed => "long",
 		Kind.Array => ElementName(type) + "[]",
-		_ => type.Reference!.Name,
+		_ => ReferenceName(type.Reference!),
 	};
 
 	private static string ElementName(IrType array) => array.Element == Kind.Object ? array.Reference!.Name : ElementName(array.Element);
@@ -175,20 +175,11 @@ internal sealed class JavaEmitter(string package) : Emitter
 		var arguments = List(intrinsic.Arguments);
 		return intrinsic.Function switch
 		{
-			IntrinsicKind.Floor => $"Math.floor({arguments})",
-			IntrinsicKind.Ceiling => $"Math.ceil({arguments})",
-			IntrinsicKind.Sign when intrinsic.Arguments[0].Type.Kind == Kind.Double => $"(int) Math.signum({arguments})",
-			IntrinsicKind.Sign => $"Integer.signum({arguments})",
-			IntrinsicKind.IsNaN => $"Double.isNaN({arguments})",
 			IntrinsicKind.Fill when IsWhole(intrinsic.Arguments[0], intrinsic.Arguments[1], intrinsic.Arguments[2]) =>
 				$"java.util.Arrays.fill({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"java.util.Arrays.fill({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
-			IntrinsicKind.Sqrt => $"Math.sqrt({arguments})",
-			IntrinsicKind.Abs => $"Math.abs({arguments})",
-			IntrinsicKind.Min => $"Math.min({arguments})",
-			IntrinsicKind.Max => $"Math.max({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
 			IntrinsicKind.EmptyArray => $"{RuntimeClass}.EMPTY_{Suffix(intrinsic.Type.Element)}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",

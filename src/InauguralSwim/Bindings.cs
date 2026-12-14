@@ -4,38 +4,59 @@ using Microsoft.CodeAnalysis;
 namespace InauguralSwim;
 
 /// <summary>
-/// The bindings of a run: for a member and a target, what a call of the member is written as. The front end fills it
-/// from the attribute Bind of the sources. A member with a binding is not lowered, and it has a binding for each target
-/// listed, which <see cref="Check"/> holds.
+/// The bindings of a run: for a member and a target, what a call of the member is written as, and for a type of .NET and
+/// a target, the target's type. The front end fills it from the attribute Bind of the sources and from the binding
+/// files. A member with a binding is not lowered, and a member or a type with a binding has one for each target listed,
+/// which <see cref="Check"/> holds.
 /// </summary>
 internal sealed class Bindings
 {
 	private readonly Dictionary<ISymbol, Member> _members = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<ISymbol, BoundType> _types = new(SymbolEqualityComparer.Default);
 
-	/// <summary>Marks a member as bound, so it is not lowered, before its bindings are added.</summary>
-	public void Declare(ISymbol member, Place place) =>
-		_members.TryAdd(member.OriginalDefinition, new Member($"{member.ContainingType.Name}.{member.Name}", place, new Dictionary<string, Binding>(StringComparer.Ordinal)));
+	/// <summary>Marks a member as bound under the name its problems give, so it is not lowered, before its bindings are added.</summary>
+	public void Declare(ISymbol member, string name, Place place) =>
+		_members.TryAdd(member.OriginalDefinition, new Member(name, place, new Dictionary<string, Binding>(StringComparer.Ordinal)));
 
 	public void Add(ISymbol member, string target, Binding binding) => _members[member.OriginalDefinition].Targets.Add(target, binding);
 
 	/// <summary>The member's binding for each target, or null when the member has none.</summary>
 	public IReadOnlyDictionary<string, Binding>? Of(ISymbol member) => _members.GetValueOrDefault(member.OriginalDefinition)?.Targets;
 
-	/// <summary>Refuses each member that has a binding for some targets and none for a listed one, with the rule <c>binding</c>.</summary>
+	/// <summary>Marks a type of .NET as bound, so the tree names it by <see cref="TypeOf"/>, before its bindings are added.</summary>
+	public void DeclareType(INamedTypeSymbol type, string name, Place place)
+	{
+		var targets = new Dictionary<string, TypeBinding>(StringComparer.Ordinal);
+		_types.TryAdd(type.OriginalDefinition, new BoundType(name, place, targets, new TypeReference(type.Name, "", false, Bound: targets)));
+	}
+
+	public void AddType(INamedTypeSymbol type, string target, TypeBinding binding) => _types[type.OriginalDefinition].Targets.Add(target, binding);
+
+	/// <summary>The reference the tree names a bound type by, whose <see cref="TypeReference.Bound"/> gives each target's type, or null when the type has no binding.</summary>
+	public TypeReference? TypeOf(ITypeSymbol? type) => type is null ? null : _types.GetValueOrDefault(type.OriginalDefinition)?.Reference;
+
+	/// <summary>Refuses each member and type that has a binding for some targets and none for a listed one, with the rule <c>binding</c>.</summary>
 	public void Check(IReadOnlyList<string> targets, List<Problem> problems)
 	{
-		foreach (var member in _members.Values)
+		var bound = _members.Values.Select(member => (member.Name, member.Place, Targets: (IReadOnlyCollection<string>)member.Targets.Keys))
+			.Concat(_types.Values.Select(type => (type.Name, type.Place, Targets: (IReadOnlyCollection<string>)type.Targets.Keys)));
+		foreach (var (name, place, given) in bound)
 		{
-			foreach (var target in targets.Where(target => !member.Targets.ContainsKey(target)))
+			foreach (var target in targets.Where(target => !given.Contains(target)))
 			{
-				var given = member.Targets.Count == 0 ? "no target" : string.Join(" and ", member.Targets.Keys.Order(StringComparer.Ordinal));
-				problems.Add(new Problem(member.Place.File, member.Place.Line, "binding", $"{member.Name} has a binding for {given} and none for {target}, which swim.json lists."));
+				var listed = given.Count == 0 ? "no target" : string.Join(" and ", given.Order(StringComparer.Ordinal));
+				problems.Add(new Problem(place.File, place.Line, "binding", $"{name} has a binding for {listed} and none for {target}, which swim.json lists."));
 			}
 		}
 	}
 
 	private sealed record Member(string Name, Place Place, Dictionary<string, Binding> Targets);
+
+	private sealed record BoundType(string Name, Place Place, Dictionary<string, TypeBinding> Targets, TypeReference Reference);
 }
+
+/// <summary>What a bound type of .NET is in one target: the type the target writes, and what a file that writes it imports.</summary>
+internal sealed record TypeBinding(string Type, string? Import);
 
 /// <summary>
 /// What a call of a member with a binding is written as in one target: its template, cut into text and the places of the

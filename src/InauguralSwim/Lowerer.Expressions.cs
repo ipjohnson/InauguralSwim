@@ -328,6 +328,10 @@ internal sealed partial class Lowerer
 			case QueryExpressionSyntax:
 				Report(syntax, "linq", "A query expression is LINQ, which is not in the subset. Write a loop.");
 				return Zero;
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
+				if (creation.Initializer is not null)
+					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
+				return LowerBound(creation, constructor, null, Arguments(creation.ArgumentList, constructor, creation), bound, TypeOf(creation) with { Nullable = false });
 			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
 				return Zero;
 		}
@@ -469,11 +473,6 @@ internal sealed partial class Lowerer
 		}
 		if (Bulk(invocation, method) is { } bulk)
 			return bulk;
-		if (method is { Name: "IsNaN", ContainingType.SpecialType: SpecialType.System_Double } && method.Parameters is [{ Type.SpecialType: SpecialType.System_Double }])
-			return new Intrinsic(IntrinsicKind.IsNaN, Arguments(invocation.ArgumentList, method, invocation), IrType.Bool);
-		if (method.ContainingType is { Name: "Math", ContainingNamespace.Name: "System" } && MathIntrinsic(method.Name) is { } intrinsic
-			&& method.Parameters.All(parameter => Primitive(parameter.Type) is Kind.Int or Kind.Double))
-			return new Intrinsic(intrinsic, Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (IsSource(method) && method.MethodKind == MethodKind.Ordinary)
 		{
 			if (!IsSpan(method.ReturnType))
@@ -488,19 +487,6 @@ internal sealed partial class Lowerer
 			Report(invocation, "call", $"{method.ContainingType.ToDisplayString()}.{method.Name} has no lowering.");
 		return Zero;
 	}
-
-	// The functions every target computes to the same bits. Sine, cosine and powers are not among them.
-	private static IntrinsicKind? MathIntrinsic(string name) => name switch
-	{
-		"Floor" => IntrinsicKind.Floor,
-		"Ceiling" => IntrinsicKind.Ceiling,
-		"Sign" => IntrinsicKind.Sign,
-		"Sqrt" => IntrinsicKind.Sqrt,
-		"Abs" => IntrinsicKind.Abs,
-		"Min" => IntrinsicKind.Min,
-		"Max" => IntrinsicKind.Max,
-		_ => null,
-	};
 
 	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type) =>
 		new(method.IsStatic ? null : Receiver(invocation.Expression), Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation),

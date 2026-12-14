@@ -39,9 +39,12 @@ public static class Transpiler
 	/// <summary>
 	/// Checks and lowers the units, takes them through the passes of each target, and when nothing is refused writes the
 	/// files of each target. A target's passes may refuse what another target writes, so a run with no targets checks only
-	/// what every target refuses.
+	/// what every target refuses. <paramref name="bindingFiles"/> bind members and types of .NET after the built-in
+	/// binding file, and an entry of theirs replaces the built-in one of its id. <paramref name="references"/> are the
+	/// paths of the assemblies the sources compile against beyond the framework.
 	/// </summary>
-	public static TranspileResult Run(IReadOnlyList<Unit> units, IReadOnlyList<Target> targets)
+	public static TranspileResult Run(
+		IReadOnlyList<Unit> units, IReadOnlyList<Target> targets, IReadOnlyList<BindingFile>? bindingFiles = null, IReadOnlyList<string>? references = null)
 	{
 		ArgumentNullException.ThrowIfNull(units);
 		ArgumentNullException.ThrowIfNull(targets);
@@ -49,6 +52,9 @@ public static class Transpiler
 			throw new ArgumentException($"The target {twice.Key} is given {twice.Count()} times.", nameof(targets));
 
 		var problems = new List<Problem>();
+		var entries = Entries(bindingFiles ?? [], problems);
+		foreach (var missing in (references ?? []).Where(path => !File.Exists(path)))
+			problems.Add(new Problem(missing, 0, "csharp", "The assembly that the sources reference does not exist."));
 		foreach (var unit in units)
 		{
 			if (unit.Name.Length == 0 || !unit.Name.All(c => c is >= 'a' and <= 'z') || unit.Name == "runtime")
@@ -70,7 +76,7 @@ public static class Transpiler
 		var trees = units.SelectMany(unit => unit.Sources).Select(source => CSharpSyntaxTree.ParseText(source.Text, options, source.Path)).ToList();
 		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
 		var compilation = CSharpCompilation.Create(
-			"Transpiled", trees, References(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+			"Transpiled", trees, [.. References(), .. (references ?? []).Where(File.Exists).Select(path => MetadataReference.CreateFromFile(path))], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 		compilation = compilation.AddSyntaxTrees(
 			Annotations().Where(annotation => compilation.GetTypeByMetadataName(annotation.Name) is null).Select(annotation => CSharpSyntaxTree.ParseText(annotation.Text, options, annotation.Path)));
 		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
@@ -83,7 +89,7 @@ public static class Transpiler
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 		var bindings = new Bindings();
-		var lowered = new Lowerer(compilation, units, bindings, problems).Lower();
+		var lowered = new Lowerer(compilation, units, entries, bindings, problems).Lower();
 
 		// The output has no namespaces, so a type's name is its own in all the units.
 		foreach (var repeated in lowered.SelectMany(unit => unit.TypeNames()).GroupBy(name => name).Where(group => group.Count() > 1))
@@ -137,6 +143,29 @@ public static class Transpiler
 				.Order(StringComparer.Ordinal)
 				.Select(path => new SourceFile(path, File.ReadAllText(path))),
 		];
+	}
+
+	/// <summary>
+	/// The entries of the built-in binding file and of the author's, by id. An author's entry replaces the built-in one of
+	/// its id, and an id that two of the author's files bind is refused at the second.
+	/// </summary>
+	private static List<BindingEntry> Entries(IReadOnlyList<BindingFile> files, List<Problem> problems)
+	{
+		var entries = BindingFile.BuiltIn.Read(problems).ToDictionary(entry => entry.Id, StringComparer.Ordinal);
+		var given = new Dictionary<string, Place>(StringComparer.Ordinal);
+		foreach (var entry in files.SelectMany(file => file.Read(problems)))
+		{
+			if (given.TryGetValue(entry.Id, out var first))
+			{
+				problems.Add(new Problem(entry.Place.File, entry.Place.Line, "binding", $"{entry.Id} is bound in {first.File} at line {first.Line} too."));
+				continue;
+			}
+
+			given[entry.Id] = entry.Place;
+			entries[entry.Id] = entry;
+		}
+
+		return [.. entries.Values];
 	}
 
 	/// <summary>The sources of the attributes of InauguralSwim.Annotations, each with its full name and its resource name as a path.</summary>

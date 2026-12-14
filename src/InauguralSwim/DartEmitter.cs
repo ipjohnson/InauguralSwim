@@ -10,8 +10,6 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
-	private const string MathLibrary = "dart:math";
-
 	private const string TypedDataLibrary = "dart:typed_data";
 
 	private const string TargetKey = "dart";
@@ -19,10 +17,10 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	/// <summary>
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
 	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
-	/// imports what its parts use: dart:math, dart:typed_data, what the bindings they call import, the runtime, each unit
-	/// whose types they name, and each native type of its own. An import is written once, so a binding that imports
-	/// dart:math as math shares the import of the intrinsics. A native type's file is a library of its own beside the
-	/// parts, which the unit exports.
+	/// imports what its parts use: dart:typed_data, what the bindings they call and the bound types they write import, the
+	/// runtime, each unit whose types they name, and each native type of its own. An import is written once, so the
+	/// bindings that import dart:math as math share one. A native type's file is a library of its own beside the parts,
+	/// which the unit exports.
 	/// </summary>
 	public static string Library(LoweredUnit unit, string parts)
 	{
@@ -35,7 +33,7 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		var bound = references.BindingImports(TargetKey).Select(ImportLine).ToList();
 		string[] platform =
 		[
-			.. new[] { MathLibrary, TypedDataLibrary }.Where(libraries.Contains).Select(library => library == MathLibrary ? $"import '{library}' as math;" : $"import '{library}';")
+			.. (libraries.Contains(TypedDataLibrary) ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>())
 				.Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal),
 		];
 		string[] packages = [.. bound.Where(line => !IsPlatform(line)).Distinct().Order(StringComparer.Ordinal)];
@@ -74,7 +72,6 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	/// <summary>The library other than the unit's own that an intrinsic is written with, or null when it needs none.</summary>
 	private static string? LibraryOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
-		IntrinsicKind.Sqrt or IntrinsicKind.Min or IntrinsicKind.Max => MathLibrary,
 		IntrinsicKind.Chars or IntrinsicKind.EmptyArray => DartTarget.RuntimeName,
 		_ => null,
 	};
@@ -111,7 +108,7 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			Kind.Double => "double",
 			Kind.String => "String",
 			Kind.Array => type.Element == Kind.Object ? $"List<{type.Reference!.Name}?>" : ArrayName(type.Element),
-			Kind.Object or Kind.Delegate => type.Reference!.Name,
+			Kind.Object or Kind.Delegate => ReferenceName(type.Reference!),
 			_ => "int",
 		};
 		return type.Nullable ? name + "?" : name;
@@ -268,19 +265,10 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 		var arguments = List(intrinsic.Arguments);
 		return intrinsic.Function switch
 		{
-			IntrinsicKind.Floor => Operand(intrinsic.Arguments[0]) + ".floorToDouble()",
-			IntrinsicKind.Ceiling => Operand(intrinsic.Arguments[0]) + ".ceilToDouble()",
-			IntrinsicKind.Sign when intrinsic.Arguments[0].Type.Kind == Kind.Double => Operand(intrinsic.Arguments[0]) + ".sign.toInt()",
-			IntrinsicKind.Sign => Operand(intrinsic.Arguments[0]) + ".sign",
-			IntrinsicKind.IsNaN => Operand(intrinsic.Arguments[0]) + ".isNaN",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fillRange({Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Copy =>
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
-			IntrinsicKind.Sqrt => $"math.sqrt({arguments})",
-			IntrinsicKind.Abs => Operand(intrinsic.Arguments[0]) + ".abs()",
-			IntrinsicKind.Min => $"math.min({arguments})",
-			IntrinsicKind.Max => $"math.max({arguments})",
 			IntrinsicKind.Chars => $"chars({arguments})",
 			IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",

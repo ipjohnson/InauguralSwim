@@ -8,7 +8,8 @@ namespace InauguralSwim;
 /// The front end: reads C# with Roslyn's semantic model and lowers it to the tree of Ir.cs. A construct it has no
 /// lowering for becomes a <see cref="Problem"/>, so what it accepts is the subset of docs/subset.md.
 /// </summary>
-internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyList<Unit> units, Bindings bindings, List<Problem> problems)
+internal sealed partial class Lowerer(
+	CSharpCompilation compilation, IReadOnlyList<Unit> units, IReadOnlyList<BindingEntry> entries, Bindings bindings, List<Problem> problems)
 {
 	private static readonly Literal Zero = new(0, IrType.Int);
 
@@ -229,6 +230,8 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			return new IrType(Kind.Delegate, Reference: Owner(function, at), Nullable: nullable);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } named && IsSource(named))
 			return new IrType(Kind.Object, Reference: Owner(named, at), Nullable: nullable);
+		if (bindings.TypeOf(type) is { } bound)
+			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
 		if (IsSpan(type))
 			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
 		else
@@ -237,12 +240,13 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 	}
 
 	/// <summary>Whether <see cref="Map"/> lowers the type without a problem.</summary>
-	private static bool Lowers(ITypeSymbol? type) =>
+	private bool Lowers(ITypeSymbol? type) =>
 		Primitive(type) != Kind.Object
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool
 				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class } element && IsSource(element))))
-		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct } named && IsSource(named));
+		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct } named && IsSource(named))
+		|| bindings.TypeOf(type) is not null;
 
 	/// <summary>
 	/// Refuses the type of a value that a member, an index or a creation is used on, when the value is not a span and

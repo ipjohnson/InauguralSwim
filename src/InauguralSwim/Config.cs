@@ -17,11 +17,13 @@ public sealed class Config
 {
 	public const string FileName = "swim.json";
 
-	private Config(string folder, IReadOnlyList<UnitConfig> units, IReadOnlyList<TargetConfig> targets)
+	private Config(string folder, IReadOnlyList<UnitConfig> units, IReadOnlyList<TargetConfig> targets, IReadOnlyList<string> bindings, IReadOnlyList<string> references)
 	{
 		Folder = folder;
 		Units = units;
 		Targets = targets;
+		Bindings = bindings;
+		References = references;
 	}
 
 	/// <summary>A unit's exclude when it gives none: every folder named Platform, which is written by hand per target.</summary>
@@ -34,6 +36,12 @@ public sealed class Config
 
 	/// <summary>The targets swim.json lists, in its order.</summary>
 	public IReadOnlyList<TargetConfig> Targets { get; }
+
+	/// <summary>The full paths of the binding files, in the order swim.json lists them.</summary>
+	public IReadOnlyList<string> Bindings { get; }
+
+	/// <summary>The full paths of the assemblies the sources compile against beyond the framework.</summary>
+	public IReadOnlyList<string> References { get; }
 
 	/// <summary>
 	/// Reads swim.json, or gives null and adds the problems that refuse it. A problem names the file as
@@ -70,7 +78,7 @@ public sealed class Config
 
 		var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
 		foreach (var key in Keys(json.Unknown))
-			Report($"swim.json has the key {key}, which it does not take. Its keys are units and targets.");
+			Report($"swim.json has the key {key}, which it does not take. Its keys are units, targets, bindings and references.");
 
 		var units = new List<UnitConfig>();
 		if (json.Units is not { Count: > 0 })
@@ -137,8 +145,23 @@ public sealed class Config
 				targets.Add(new TargetConfig(target, Path.GetFullPath(Path.Combine(folder, entry.Out))));
 		}
 
-		return problems.Count > count ? null : new Config(folder, units, targets);
+		var bindings = Files("bindings", "binding file", json.Bindings);
+		var references = Files("references", "assembly", json.References);
+		return problems.Count > count ? null : new Config(folder, units, targets, bindings, references);
+
+		List<string> Files(string key, string what, List<string?>? paths)
+		{
+			if (paths?.Contains(null) == true)
+				Report($"The {key} of swim.json holds null, where each is a string.");
+			var full = (paths ?? []).OfType<string>().Select(relative => (Relative: relative, Full: Path.GetFullPath(Path.Combine(folder, relative)))).ToList();
+			foreach (var (relative, _) in full.Where(path => !File.Exists(path.Full)))
+				Report($"The {what} {relative} of swim.json does not exist.");
+			return [.. full.Select(path => path.Full)];
+		}
 	}
+
+	/// <summary>The binding files with their text, each at its full path.</summary>
+	public IReadOnlyList<BindingFile> ReadBindings() => [.. Bindings.Select(path => new BindingFile(path, File.ReadAllText(path)))];
 
 	/// <summary>The units with the C# files of their folders, less those that their exclude globs match.</summary>
 	public IReadOnlyList<Unit> ReadUnits() =>
@@ -172,6 +195,10 @@ internal sealed class ConfigJson
 	public List<UnitJson?>? Units { get; set; }
 
 	public Dictionary<string, TargetJson?>? Targets { get; set; }
+
+	public List<string?>? Bindings { get; set; }
+
+	public List<string?>? References { get; set; }
 
 	[JsonExtensionData]
 	public Dictionary<string, JsonElement>? Unknown { get; set; }

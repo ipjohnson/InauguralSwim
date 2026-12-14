@@ -178,7 +178,12 @@ A parser makes it once for its source.
   outside `unchecked`.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the seven functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
-  `Sign`. Sine, cosine and powers differ between engines, so they come from transpiled code.
+  `Sign`, of `int` and `double`. Sine, cosine and powers differ between engines, so they come from transpiled code.
+- **The seven and `double.IsNaN` are bindings of the built-in binding file**, `src/InauguralSwim/bindings.json`, which
+  ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
+  brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
+  is. An author's binding file replaces the entry of an id, and binds other members of `Math`, as
+  [escape-hatches.md](escape-hatches.md#binding-files) gives it.
 - **`Math.Sign` is of a number that is not NaN.** .NET and Dart throw on NaN, TypeScript gives NaN and Java gives 0.
   TypeScript gives -0 for -0.0, which is 0 as an int.
 - **A constant is folded** by Roslyn and written as a literal. An infinity and NaN have no literal, so each target
@@ -339,8 +344,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
   `member`.
 - Reflection, `dynamic` and regex.
-- A `Math` function outside the seven. A member with a binding may call one on .NET and the target's own in each
-  target, as [escape-hatches.md](escape-hatches.md#bind) gives it.
+- A `Math` function outside the seven. A binding file may bind one to each target's own, and a member with a binding
+  may call one on .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
   it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query
   expression with the rule `linq`.

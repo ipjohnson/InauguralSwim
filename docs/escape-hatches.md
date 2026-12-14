@@ -5,6 +5,7 @@ An escape hatch keeps in C# what does not port, without losing the rest of the l
 | Attribute | On | What the targets get |
 |---|---|---|
 | `[Bind(target, template)]` | a method or a getter | Each call written as the target's own expression, with its import. |
+| A [binding file](#binding-files) of swim.json | a method, a constructor, a getter or a class of another assembly | The same as Bind, and a class written as the target's own type, with its import. |
 | `[Native]` | a class or a static class | The type from a file written by hand in each target's native folder. |
 | `[DotNetOnly]` | a type or a member | Nothing. Transpiled code that uses it is refused. |
 | `[TargetName("name")]` | a type or a member | The type or member under that name, in every target or in the one `Target` names. |
@@ -127,11 +128,131 @@ Each problem has the rule `binding`.
 - **A call costs what the template costs**, with no call of its own. A value read into a local costs the local.
 - **A local is declared in every target** when one target's template needs it, because the targets share one tree.
 - **A package the template imports is the author's to add** to the target's package. A binding that imports a module
-  other than a platform's, such as `mathjs`, needs it in the package's dependencies.
+  other than a platform's, such as `mathjs`, needs it in the `dependencies` of its target in
+  [swim.json](config.md#targets), which the target's manifest lists.
 
 `tests/InauguralSwim.Tests/Samples/Bound.cs` binds static methods, a static getter with an import in Dart, a template
 that writes its argument twice, and an instance method with `{this}` and an import in Java. Every target runs it in
 `TranspileTests` and gives .NET's results.
+
+## Binding files
+
+A binding file binds members and classes that the sources do not declare, such as those of .NET or of a library the
+sources reference. It is JSON, and swim.json lists it in [`bindings`](config.md#bindings-and-references). Each key is
+the documentation comment id of what it binds, as the C# compiler writes it in a documentation file, and its value
+has a key for each target.
+
+**When to use it.** For a member of .NET or of another assembly that has a function of the target's own library, where
+the author cannot put Bind on the member.
+
+```json
+{
+  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
+    "ts": { "template": "Math.min(Math.max({0}, {1}), {2})" },
+    "dart": { "template": "math.min(math.max({0}, {1}), {2})", "import": "dart:math as math" },
+    "java": { "template": "Math.min(Math.max({0}, {1}), {2})" }
+  }
+}
+```
+
+`Math.Clamp(value, 0, 9)` is `Math.min(Math.max(value, 0), 9)` in TypeScript and Java and
+`math.min(math.max(value, 0), 9)` in Dart. .NET throws when the least is past the most, and the targets give the most
+then, so a call has its least first.
+
+### What an id binds
+
+| Id | What it binds | Keys of a target |
+|---|---|---|
+| `M:Namespace.Type.Method(Type,Type)` | a method, or one overload of it | `template` and `import` |
+| `M:Namespace.Type.#ctor(Type)` | a constructor, whose call `new Type(...)` is the template | `template` and `import` |
+| `P:Namespace.Type.Property` | the getter of a property | `template` and `import` |
+| `T:Namespace.Type` | a class, which a field, a parameter, a return or a local is written as | `type` and `import` |
+
+- **A template is the template of [Bind](#the-template)**, with `{this}` the receiver of an instance member, and an
+  import has the form of [its target](#what-a-file-imports). A constructor has no `{this}`.
+- **The type of a class is what the target writes** for a field, a parameter, a return or a local of the class, such
+  as `string[]`, `StringBuffer` or `StringBuilder`. A file that writes the type imports its `import`, and a file that
+  only calls a member of the class does not. A member of the class that returns it or takes it is in the subset once
+  the class is bound.
+- **Each value once and in C#'s order** holds as for Bind.
+
+The tests' `tests/InauguralSwim.Tests/bindings.json` binds `Math.Clamp` and `StringBuilder`, its constructor, two
+overloads of `Append` and `ToString`:
+
+```json
+{
+  "T:System.Text.StringBuilder": {
+    "ts": { "type": "string[]" },
+    "dart": { "type": "StringBuffer" },
+    "java": { "type": "StringBuilder" }
+  },
+  "M:System.Text.StringBuilder.#ctor": {
+    "ts": { "template": "[]" },
+    "dart": { "template": "StringBuffer()" },
+    "java": { "template": "new StringBuilder()" }
+  },
+  "M:System.Text.StringBuilder.Append(System.String)": {
+    "ts": { "template": "{this}.push({0})" },
+    "dart": { "template": "{this}.write({0})" },
+    "java": { "template": "{this}.append({0})" }
+  },
+  "M:System.Text.StringBuilder.ToString": {
+    "ts": { "template": "{this}.join(\"\")" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "{this}.toString()" }
+  }
+}
+```
+
+`var text = new StringBuilder();` is `let text: string[] = [];` in TypeScript, `StringBuffer text = StringBuffer();` in
+Dart and `StringBuilder text = new StringBuilder();` in Java. `Samples/Framework.cs` uses them, and every target runs
+it in `TranspileTests` and gives .NET's results. The TypeScript `push` returns a number where `Append` returns the
+builder, so the sample calls `Append` as a statement and does not chain it.
+
+### The built-in binding file
+
+`src/InauguralSwim/bindings.json` ships with the transpiler. It binds the seven functions of `Math` of
+[subset.md](subset.md#numbers), of `int` and `double`, and `double.IsNaN`, with the templates that table gives. An
+author's entry for one of its ids replaces the built-in entry, all of its targets with it:
+
+```json
+{
+  "M:System.Math.Abs(System.Int32)": {
+    "ts": { "template": "abs32({0})", "import": "{ abs32 } from './abs.ts'" },
+    "dart": { "template": "{0}.abs()" },
+    "java": { "template": "StrictMath.abs({0})" }
+  }
+}
+```
+
+### What the transpiler checks
+
+Each problem has the rule `binding`, at the file and the line of the id, or of the target for a template, a type or an
+import.
+
+- **The checks of Bind**: a member or a class has a binding for each target swim.json lists, a template and an import
+  are read as Bind reads them, and the member is one the output can call. An override is taken when its class or the
+  member is sealed, as `StringBuilder.ToString` is, because every call of it is of that class.
+- **An id matches a symbol of the compilation**, the sources with the framework and the assemblies of `references`.
+  An id that matches none is refused with its text, as `M:System.Math.Nope matches no symbol of the compilation.`
+- **An id is not of a symbol of the sources**, which Bind binds.
+- **An id starts with `M:`, `P:` or `T:`**, and names a method, a constructor, a property that is not an indexer, or a
+  class that is not generic or static. A getter is bound by the id of its property.
+- **A target is one of `ts`, `dart` and `java`**, with the keys of the table above and no other, each a string.
+- **An id is bound once.** A file that binds an id twice, and two files of swim.json that bind one id, are refused at
+  the second.
+- **The file is a JSON object.** A file that is not JSON is refused at the line of its error.
+
+### What it costs
+
+What Bind costs, a binding file costs. And:
+
+- **A bound class is the target's type with the target's behaviour.** The transpiler does not check that its members
+  behave as .NET's, and the author's tests do. A class's value is a reference in every target, as an object of the
+  sources is. An array of a bound class has no lowering.
+- **An assembly of `references` is compiled against, not transpiled.** Its members that the sources call need a
+  binding each, and a call of one without a binding is refused with the rule `call` or `type`, as any member of .NET
+  is.
 
 ## Native
 

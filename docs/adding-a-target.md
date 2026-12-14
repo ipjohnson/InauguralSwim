@@ -50,6 +50,11 @@ selected without `InterfaceTypes`, because TypeScript erases an interface, and r
 `CheckBaseImports` is selected without `BaseImportCycles`, because a TypeScript module runs its imports first, and
 refuses a base class that names a class extending it, directly or through the types it names.
 
+`Tuples`, which TypeScript and Dart have and Java does not, selects `TuplesAsClasses` without it, which makes each shape
+of tuple a unit's methods return a class of the unit. `Coalesce`, which TypeScript and Dart have and Java does not,
+selects `CoalesceAsConditional` without it, which writes `a ?? b` as a conditional and refuses a left with a side
+effect.
+
 ## What a target supplies
 
 | What | Where | Example |

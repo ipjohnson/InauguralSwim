@@ -182,6 +182,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Void => "void",
 			Kind.Bool => "boolean",
 			Kind.String => "string",
+			Kind.Long => "bigint",
+			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
 			Kind.Array => ArrayName(type),
 			Kind.Object or Kind.Delegate => ReferenceName(type.Reference!),
 			_ => "number",
@@ -265,7 +267,40 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Close();
 		}
 
+		if (declaration.IsValue)
+			ValueMembers(declaration);
 		Close();
+	}
+
+	/// <summary>
+	/// The members of a value type: <c>equals</c>, which compares the instance fields as C# compares a record's, and
+	/// <c>copy</c>, which a with expression calls, and which copies the fields without running a constructor.
+	/// </summary>
+	private void ValueMembers(ClassDecl declaration)
+	{
+		var fields = ValueFields(declaration);
+		var name = declaration.Identifier;
+		Line();
+		Open($"equals({(fields.Count == 0 ? "_" : "")}other: {name}): boolean");
+		Line($"return {(fields.Count == 0 ? "true" : string.Join(" && ", fields.Select(FieldEquals)))};");
+		Close();
+		Line();
+		Open($"copy(): {name}");
+		Line($"return Object.assign(Object.create({name}.prototype) as {name}, this);");
+		Close();
+	}
+
+	private static string FieldEquals(FieldDecl field)
+	{
+		var mine = "this." + field.Identifier;
+		var other = "other." + field.Identifier;
+		return field.Type switch
+		{
+			{ Kind: Kind.Double } => $"({mine} === {other} || (Number.isNaN({mine}) && Number.isNaN({other})))",
+			{ Kind: Kind.Object, Reference.IsValue: true, Nullable: false } => $"{mine}.equals({other})",
+			{ Kind: Kind.Object, Reference.IsValue: true } => $"({mine} === null ? {other} === null : {other} !== null && {mine}.equals({other}))",
+			_ => $"{mine} === {other}",
+		};
 	}
 
 	/// <summary>An interface: a getter is a property, which is readonly without a setter, and a method is its signature.</summary>
@@ -295,11 +330,12 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	private string ParameterText(Parameter parameter) => $"{parameter.Identifier}: {TypeName(parameter.Type)}";
 
-	private static string? Default(IrType type) => type.Kind switch
+	private static string? Default(IrType type) => type switch
 	{
-		Kind.Int or Kind.Double or Kind.Char or Kind.Packed => "0",
-		Kind.Bool => "false",
-		_ when type.Nullable => "null",
+		{ Nullable: true } => "null",
+		{ Kind: Kind.Long } => "0n",
+		{ Kind: Kind.Int or Kind.UInt or Kind.Double or Kind.Char or Kind.Packed } => "0",
+		{ Kind: Kind.Bool } => "false",
 		_ => null,
 	};
 
@@ -341,10 +377,39 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string CharText(char value) => ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+	protected override string LongText(long value) => base.LongText(value) + "n";
+
 	protected override string BinaryText(Binary binary)
 	{
 		var left = Operand(binary.Left);
 		var right = Operand(binary.Right);
+
+		// A long is a bigint, which keeps every bit, so a result that C# wraps is wrapped to 64 bits, and a shift's count is a bigint.
+		if (binary.Type.Kind == Kind.Long)
+		{
+			return binary.Op switch
+			{
+				BinaryOp.ShiftLeft => $"BigInt.asIntN(64, {left} << {Count(binary.Right)})",
+				BinaryOp.ShiftRight => $"{left} >> {Count(binary.Right)}",
+				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asIntN(64, {left} {Symbol(binary.Op)} {right})",
+				_ => base.BinaryText(binary),
+			};
+		}
+
+		// A uint is a number from 0 to 2^32, and the bitwise operators give an int, which >>> 0 reads as unsigned.
+		if (binary.Type.Kind == Kind.UInt)
+		{
+			return binary.Op switch
+			{
+				BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)}) >>> 0",
+				BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({left} {Symbol(binary.Op)} {right}) >>> 0",
+				BinaryOp.ShiftLeft or BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor => $"({left} {Symbol(binary.Op)} {right}) >>> 0",
+				BinaryOp.ShiftRight => $"{left} >>> {right}",
+				BinaryOp.Divide => $"Math.trunc({left} / {right})",
+				_ => base.BinaryText(binary),
+			};
+		}
+
 		return binary.Op switch
 		{
 			BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)})",
@@ -356,8 +421,16 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		};
 	}
 
-	protected override string UnaryText(Unary unary) =>
-		unary is { Op: UnaryOp.Negate, Wrap: true } ? $"(-{Operand(unary.Operand)}) | 0" : base.UnaryText(unary);
+	/// <summary>A shift's count of a long, a bigint of its low 6 bits.</summary>
+	private string Count(Expr count) => count is Literal ? Masked(count, 63) + "n" : $"BigInt({Masked(count, 63)})";
+
+	protected override string UnaryText(Unary unary) => unary switch
+	{
+		{ Op: UnaryOp.Negate, Wrap: true, Type.Kind: Kind.Long } => $"BigInt.asIntN(64, -{Operand(unary.Operand)})",
+		{ Op: UnaryOp.Negate, Wrap: true } => $"(-{Operand(unary.Operand)}) | 0",
+		{ Op: UnaryOp.BitNot, Type.Kind: Kind.UInt } => $"~{Operand(unary.Operand)} >>> 0",
+		_ => base.UnaryText(unary),
+	};
 
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
@@ -427,10 +500,21 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string ConvertText(Convert conversion) => conversion.Conversion switch
 	{
-		Conversion.DoubleToInt => $"Math.trunc({Expression(conversion.Operand)})",
+		Conversion.DoubleToInt or Conversion.DoubleToUInt => $"Math.trunc({Expression(conversion.Operand)})",
 		Conversion.IntToChar => $"{Operand(conversion.Operand)} & 0xFFFF",
+		Conversion.IntToLong or Conversion.UIntToLong => $"BigInt({Expression(conversion.Operand)})",
+		Conversion.LongToInt => $"Number(BigInt.asIntN(32, {Expression(conversion.Operand)}))",
+		Conversion.LongToUInt => $"Number(BigInt.asUintN(32, {Expression(conversion.Operand)}))",
+		Conversion.LongToDouble => $"Number({Expression(conversion.Operand)})",
+		Conversion.DoubleToLong => $"BigInt(Math.trunc({Expression(conversion.Operand)}))",
+		Conversion.IntToUInt => $"{Operand(conversion.Operand)} >>> 0",
+		Conversion.UIntToInt => $"{Operand(conversion.Operand)} | 0",
 		_ => Expression(conversion.Operand),
 	};
+
+	protected override string TupleNewText(TupleNew tuple) => $"[{List(tuple.Elements)}]";
+
+	protected override string TupleItemText(TupleItem item) => $"{Operand(item.Tuple)}[{item.Index}]";
 
 	protected override string IntrinsicText(Intrinsic intrinsic)
 	{
@@ -466,6 +550,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			Literal or NullLiteral or Name or ThisRef => true,
 			NonNull nonNull => IsPure(nonNull.Operand),
+			TupleItem item => IsPure(item.Tuple),
 			Binary binary => IsPure(binary.Left) && IsPure(binary.Right),
 			Unary unary => IsPure(unary.Operand),
 			Convert conversion => IsPure(conversion.Operand),
@@ -570,10 +655,6 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				case Concat concat:
 					AddAll(concat.Parts, names);
 					break;
-				case Coalesce coalesce:
-					Add(coalesce.Left, names);
-					Add(coalesce.Right, names);
-					break;
 				case Call call:
 					Add(call.Target, names);
 					AddAll(call.Arguments, names);
@@ -627,6 +708,20 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case Intrinsic intrinsic:
 					AddAll(intrinsic.Arguments, names);
+					break;
+				case TupleNew tuple:
+					AddAll(tuple.Elements, names);
+					break;
+				case TupleItem item:
+					Add(item.Tuple, names);
+					break;
+				case Coalesce coalesce:
+					Add(coalesce.Left, names);
+					Add(coalesce.Right, names);
+					break;
+				case ValueEquals equals:
+					Add(equals.Left, names);
+					Add(equals.Right, names);
 					break;
 			}
 		}

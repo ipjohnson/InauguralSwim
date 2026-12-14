@@ -42,7 +42,12 @@ internal abstract class Rewriter
 
 	// Types
 
-	public virtual IrType Rewrite(IrType type) => type.Reference is { } reference ? type with { Reference = Rewrite(reference) } : type;
+	public virtual IrType Rewrite(IrType type)
+	{
+		if (type.Reference is { } reference)
+			type = type with { Reference = Rewrite(reference) };
+		return type.Elements is { } elements ? type with { Elements = [.. elements.Select(Rewrite)] } : type;
+	}
 
 	public virtual TypeReference Rewrite(TypeReference reference) => reference;
 
@@ -132,7 +137,6 @@ internal abstract class Rewriter
 		CompoundAssign node => Rewrite(node),
 		Conditional node => Rewrite(node),
 		Concat node => Rewrite(node),
-		Coalesce node => Rewrite(node),
 		Call node => Rewrite(node),
 		BoundCall node => Rewrite(node),
 		Invoke node => Rewrite(node),
@@ -146,6 +150,10 @@ internal abstract class Rewriter
 		CharAt node => Rewrite(node),
 		Convert node => Rewrite(node),
 		Intrinsic node => Rewrite(node),
+		TupleNew node => Rewrite(node),
+		TupleItem node => Rewrite(node),
+		Coalesce node => Rewrite(node),
+		ValueEquals node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {expression.GetType().Name}."),
 	};
 
@@ -184,8 +192,6 @@ internal abstract class Rewriter
 
 	public virtual Expr Rewrite(Concat node) => node with { Parts = Expressions(node.Parts) };
 
-	public virtual Expr Rewrite(Coalesce node) => node with { Left = Expression(node.Left), Right = Expression(node.Right) };
-
 	public virtual Expr Rewrite(Call node) => node with { Target = Optional(node.Target), Owner = Rewrite(node.Owner), Arguments = Expressions(node.Arguments) };
 
 	public virtual Expr Rewrite(BoundCall node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
@@ -212,6 +218,14 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(Convert node) => node with { Operand = Expression(node.Operand) };
 
 	public virtual Expr Rewrite(Intrinsic node) => node with { Arguments = Expressions(node.Arguments) };
+
+	public virtual Expr Rewrite(TupleNew node) => node with { Elements = Expressions(node.Elements) };
+
+	public virtual Expr Rewrite(TupleItem node) => node with { Tuple = Expression(node.Tuple) };
+
+	public virtual Expr Rewrite(Coalesce node) => node with { Left = Expression(node.Left), Right = Expression(node.Right) };
+
+	public virtual Expr Rewrite(ValueEquals node) => node with { Left = Expression(node.Left), Right = Expression(node.Right) };
 
 	private List<Parameter> Parameters(IEnumerable<Parameter> parameters) => [.. parameters.Select(parameter => parameter with { Type = Rewrite(parameter.Type) })];
 

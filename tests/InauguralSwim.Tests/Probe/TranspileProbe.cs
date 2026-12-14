@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 26;
+	public const int Count = 30;
 
 	public static int Run(int index) => index switch
 	{
@@ -38,7 +38,11 @@ internal static class TranspileProbe
 		21 => FrameworkBound(),
 		22 => Clamps(),
 		23 => Inheritance(),
-		24 => Texts(),
+		24 => Longs(),
+		25 => Records(),
+		26 => Tuples(),
+		27 => Nullables(),
+		28 => Texts(),
 		_ => Ints(),
 	};
 
@@ -580,6 +584,161 @@ internal static class TranspileProbe
 		}
 
 		return sum;
+	}
+
+	/// <summary>long and uint: a sum past 2^53, a generator and a hash that wrap, and the operators and conversions of each.</summary>
+	private static int Longs()
+	{
+		var total = LongMath.SumOfCubes(20000);
+		var sum = Mix(0, total > LongMath.DoubleExact ? 1 : 0);
+		sum = Mix(sum, LongMath.High(total));
+		sum = Mix(sum, LongMath.Low(total));
+		sum = Mix(sum, (int)(total % 1000000007));
+		sum = Mix(sum, (int)(total / 4000000000000L));
+		sum = Mix(sum, (int)(LongMath.Ratio(total, 3) / 1e9));
+		var state = 42L;
+		for (var i = 0; i < 100; i++)
+		{
+			state = LongMath.Next(state);
+			sum = Mix(sum, LongMath.High(state));
+			sum = Mix(sum, LongMath.Low(state));
+			sum = Mix(sum, LongMath.Bits(LongMath.Fold(state)));
+		}
+
+		sum = Mix(sum, (int)LongMath.Divide(-7, 2) * 10 + (int)LongMath.Rest(-7, 3));
+		sum = Mix(sum, LongMath.High(LongMath.Shifted(-3, 40)) + LongMath.Low(LongMath.Shifted(5, 67)));
+		sum = Mix(sum, LongMath.High(LongMath.Truncated(-2.75e10 / 7)) + LongMath.Low(LongMath.Truncated(1e15 + 0.75)));
+		sum = Mix(sum, LongMath.High(long.MinValue));
+		sum = Mix(sum, LongMath.Low(long.MaxValue));
+		sum = Mix(sum, LongMath.High(LongMath.Unsigned(-1)) * 10 + LongMath.Low(LongMath.Unsigned(-1)));
+		ReadOnlySpan<char> word = "swim";
+		sum = Mix(sum, LongMath.Bits(LongMath.Fnv(word)));
+		sum = Mix(sum, LongMath.Bits(LongMath.Fnv(word.Slice(4))));
+		sum = Mix(sum, LongMath.Below(3000000000u, 5) ? 1 : 0);
+		sum = Mix(sum, LongMath.Below(5, 3000000000u) ? 1 : 0);
+		sum = Mix(sum, LongMath.Bits(LongMath.Halve(4000000000u)));
+		sum = Mix(sum, LongMath.Bits(LongMath.Spread(0x80000001u)));
+		sum = Mix(sum, LongMath.Bits(LongMath.Grown(2147483000u)));
+		var mixed = LongMath.Mixed(4000000000u, -5);
+		sum = Mix(sum, LongMath.High(mixed) * 7 + LongMath.Low(mixed));
+		uint big = 4294967295;
+		double asDouble = big;
+		return Mix(sum, (int)(asDouble / 1000.0));
+	}
+
+	/// <summary>Records and readonly structs compared by value, and copies made with with expressions.</summary>
+	private static int Records()
+	{
+		var origin = new Point(0, 0);
+		var a = new Point(3, -4);
+		var b = origin.Moved(3, -4);
+		var sum = Mix(0, a == b ? 1 : 0);
+		sum = Mix(sum, a != b ? 1 : 0);
+		sum = Mix(sum, a.Equals(origin) ? 1 : 0);
+		var c = a with { Y = 4 };
+		sum = Mix(sum, c.Manhattan * 10 + a.Manhattan);
+		sum = Mix(sum, a == c ? 1 : 0);
+		sum = Mix(sum, a.Y);
+		Point? none = null;
+		sum = Mix(sum, none is null ? 1 : 0);
+
+		var price = new Money(9007199254740993, "EUR");
+		var total = price.Plus(new Money(2, "EUR"));
+		var expected = new Money(9007199254740995, "EUR");
+		var dollars = expected with { Currency = "USD" };
+		sum = Mix(sum, total == expected ? 1 : 0);
+		sum = Mix(sum, total == dollars ? 1 : 0);
+		sum = Mix(sum, LongMath.Low(total.Cents) + price.Currency.Length);
+
+		var unit = new Interval(0.0, 1.0);
+		var wide = unit.Widened(0.5);
+		var shared = unit;
+		sum = Mix(sum, (int)(wide.Width * 10.0));
+		sum = Mix(sum, unit.Equals(new Interval(-0.0, 1.0)) ? 1 : 0);
+		sum = Mix(sum, unit.Equals(wide) ? 1 : 0);
+		sum = Mix(sum, shared.Equals(unit) ? 1 : 0);
+		var nan = new Interval(double.NaN, 1.0);
+		sum = Mix(sum, nan.Equals(new Interval(double.NaN, 1.0)) ? 1 : 0);
+
+		var marker = new Marker("peak", a, double.NaN, null);
+		var same = new Marker("peak", new Point(3, -4), double.NaN, null);
+		var ranked = same with { Rank = 2 };
+		sum = Mix(sum, marker == same ? 1 : 0);
+		sum = Mix(sum, marker == ranked ? 1 : 0);
+		sum = Mix(sum, ranked.Rank ?? -1);
+		var zero = new Marker("z", origin, 0.0, 1);
+		var negative = zero with { Weight = -0.0 };
+		sum = Mix(sum, zero == negative ? 1 : 0);
+
+		var settings = new Settings { Depth = 5 };
+		var again = new Settings { Depth = 5 };
+		var scaled = settings with { Scale = 2.5 };
+		sum = Mix(sum, settings == again ? 1 : 0);
+		sum = Mix(sum, settings == scaled ? 1 : 0);
+		return Mix(sum, scaled.Depth * 100 + (int)(scaled.Scale * 10.0) + scaled.Mode.Length);
+	}
+
+	/// <summary>Tuples that methods return, deconstructed and read by element, tuple locals and swaps.</summary>
+	private static int Tuples()
+	{
+		var (quotient, remainder) = Pairs.DivMod(47, 5);
+		var sum = Mix(quotient, remainder);
+		sum = Mix(sum, Pairs.DivMod(-47, 5).Remainder);
+		int[] values = [4, -9, 17, 3];
+		var range = Pairs.Range(values);
+		sum = Mix(sum, range.Least * 1000 + range.Most * 10 + range.Count);
+		var (_, most, _) = Pairs.Range([]);
+		sum = Mix(sum, most);
+		var named = Pairs.Named("swim", 5);
+		sum = Mix(sum, named.Name.Length + LongMath.Low(named.Total) + LongMath.High(named.Total));
+		sum = Mix(sum, Pairs.Gcd(1071, 462));
+		var pair = (Left: 1, Right: 2);
+		var copy = pair;
+		copy.Left = 10;
+		(pair.Left, pair.Right) = (pair.Right, pair.Left);
+		sum = Mix(sum, pair.Left * 100 + pair.Right * 10 + copy.Left);
+		pair = (7, pair.Left);
+		sum = Mix(sum, pair.Left * 10 + pair.Right);
+		var nearest = Pairs.Nearest(new Point(5, 5), new Point(-1, 2));
+		sum = Mix(sum, nearest.Index * 100 + nearest.At.X);
+		int q;
+		int r;
+		(q, r) = Pairs.BySeven(100);
+		return Mix(sum, q * 10 + r);
+	}
+
+	/// <summary>int?, double? and bool?: HasValue, Value, GetValueOrDefault and ??, in fields, returns and locals.</summary>
+	private static int Nullables()
+	{
+		var gauge = new Gauge();
+		var sum = Mix(0, gauge.Last.HasValue ? 1 : 0);
+		sum = Mix(sum, gauge.LastOr(-1));
+		gauge.Record(12);
+		gauge.Record(-3);
+		var last = gauge.Last;
+		sum = Mix(sum, last ?? 0);
+		sum = Mix(sum, gauge.Reads);
+		sum = Mix(sum, (int)(gauge.Scaled(4) * 10.0));
+		gauge.Calibration = 2.5;
+		sum = Mix(sum, (int)(gauge.Scaled(4) * 10.0));
+		int[] values = [5, 8, 13];
+		var found = Gauge.IndexOf(values, 13);
+		var missing = Gauge.IndexOf(values, 4);
+		sum = Mix(sum, found.HasValue ? found.Value : -1);
+		sum = Mix(sum, missing.HasValue ? 1 : 0);
+		sum = Mix(sum, missing ?? -7);
+		var ratio = Gauge.Ratio(7, 2);
+		sum = Mix(sum, ratio is null ? -1 : (int)(ratio.Value * 100.0));
+		sum = Mix(sum, Gauge.Ratio(1, 0).HasValue ? 1 : 0);
+		var order = Gauge.Order(3, 3);
+		var before = Gauge.Order(2, 3);
+		sum = Mix(sum, order.HasValue ? 1 : 0);
+		sum = Mix(sum, before.GetValueOrDefault() ? 1 : 0);
+		sum = Mix(sum, Gauge.Total(4, null) + Gauge.Total(null, 6) * 3);
+		int? counted = null;
+		for (var i = 0; i < 3; i++)
+			counted = (counted ?? 0) + i;
+		return Mix(sum, counted.GetValueOrDefault(-1));
 	}
 
 	/// <summary>CsvText's strings, built, searched, split, joined and parsed, each mixed in by its units.</summary>

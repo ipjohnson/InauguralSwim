@@ -69,8 +69,6 @@ internal abstract class Emitter
 	/// <summary>Strings joined. <see cref="Pieces"/> gives the runs of constant text and the values between them.</summary>
 	protected abstract string ConcatText(Concat concat);
 
-	protected virtual string CoalesceText(Coalesce coalesce) => $"{Operand(coalesce.Left)} ?? {Operand(coalesce.Right)}";
-
 	/// <summary>Whether <see cref="ConcatText"/> is one term, as a template literal or an interpolated string is.</summary>
 	protected virtual bool ConcatIsTerm => true;
 
@@ -241,9 +239,8 @@ internal abstract class Emitter
 		Step step => Expression(step.Target) + (step.Increment ? "++" : "--"),
 		Assign assign => $"{Expression(assign.Target)} = {Expression(assign.Value)}",
 		CompoundAssign assign => $"{Expression(assign.Target)} {Symbol(assign.Op)}= {Expression(assign.Value)}",
-		Conditional conditional => $"{Operand(conditional.Test)} ? {Operand(conditional.WhenTrue)} : {Operand(conditional.WhenFalse)}",
+		Conditional conditional => ConditionalText(conditional),
 		Concat concat => ConcatText(concat),
-		Coalesce coalesce => CoalesceText(coalesce),
 		Call call => CallText(call),
 		BoundCall call => BoundText(call),
 		Invoke invoke => InvokeText(invoke),
@@ -257,8 +254,28 @@ internal abstract class Emitter
 		CharAt at => CharAtText(at),
 		Convert conversion => ConvertText(conversion),
 		Intrinsic intrinsic => IntrinsicText(intrinsic),
+		TupleNew tuple => TupleNewText(tuple),
+		TupleItem item => TupleItemText(item),
+		Coalesce coalesce => CoalesceText(coalesce),
+		ValueEquals equals => ValueEqualsText(equals),
 		_ => throw new InvalidOperationException(expression.GetType().Name),
 	};
+
+	protected virtual string ConditionalText(Conditional conditional) =>
+		$"{Operand(conditional.Test)} ? {Operand(conditional.WhenTrue)} : {Operand(conditional.WhenFalse)}";
+
+	/// <summary>A tuple a method returns. A target without tuples never sees one, because <see cref="TuplesAsClasses"/> makes it an object.</summary>
+	protected virtual string TupleNewText(TupleNew tuple) => throw new InvalidOperationException($"{GetType().Name} writes no tuple.");
+
+	protected virtual string TupleItemText(TupleItem item) => throw new InvalidOperationException($"{GetType().Name} writes no tuple.");
+
+	/// <summary>
+	/// <c>??</c>. A target without it sees only the one <see cref="CoalesceAsConditional"/> leaves, whose left is written once.
+	/// </summary>
+	protected virtual string CoalesceText(Coalesce coalesce) => $"{Operand(coalesce.Left)} ?? {Operand(coalesce.Right)}";
+
+	/// <summary>The equality of two values of a value type, which calls the method <c>equals</c> that the target writes for it.</summary>
+	protected virtual string ValueEqualsText(ValueEquals equals) => $"{Operand(equals.Left)}.equals({Expression(equals.Right)})";
 
 	/// <summary>An expression inside another, in brackets unless it is one term.</summary>
 	protected string Operand(Expr expression)
@@ -268,8 +285,9 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray }
 			|| (expression is Concat && ConcatIsTerm)
-			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray };
+			|| expression is TupleNew or TupleItem;
 		return isTerm ? text : $"({text})";
 	}
 
@@ -278,6 +296,8 @@ internal abstract class Emitter
 	protected virtual string LiteralText(Literal literal) => literal.Value switch
 	{
 		int value => value.ToString(CultureInfo.InvariantCulture),
+		long value => LongText(value),
+		uint value => UIntText(value),
 		double value => double.IsFinite(value) ? DoubleText(value) : NonFiniteText(value),
 		bool value => value ? "true" : "false",
 		char value => CharText(value),
@@ -320,6 +340,17 @@ internal abstract class Emitter
 			pieces.Add((text.ToString(), null));
 		return pieces;
 	}
+
+	protected virtual string LongText(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+	protected virtual string UIntText(uint value) => value.ToString(CultureInfo.InvariantCulture);
+
+	/// <summary>A shift's count as C# takes it, the low bits under the width of the shifted value, for a target that does not mask it itself.</summary>
+	protected string Masked(Expr count, int mask) =>
+		count is Literal { Value: int value } ? (value & mask).ToString(CultureInfo.InvariantCulture) : $"{Operand(count)} & {mask}";
+
+	/// <summary>The instance fields of a value type, which its equality compares and its copy copies.</summary>
+	protected static List<FieldDecl> ValueFields(ClassDecl declaration) => [.. declaration.Fields.Where(field => !field.IsStatic)];
 
 	protected static string DoubleText(double value)
 	{

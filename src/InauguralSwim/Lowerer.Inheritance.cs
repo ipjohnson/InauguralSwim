@@ -31,9 +31,12 @@ internal sealed partial class Lowerer
 		TypeReference? extended = null;
 		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType })
 			extended = Inherited(baseType, at, "class");
-		var interfaces = symbol.Interfaces.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
-		if (symbol.TypeKind == TypeKind.Struct && symbol.Interfaces.Length > 0)
-			Report(at, "type", "A ref struct implements no interface, because the targets share one object where C# copies a struct.");
+		// A record implements IEquatable of itself, which C# writes for it and its equality replaces.
+		var declared = symbol.Interfaces.Where(implemented => !(symbol.IsRecord && implemented is { Name: "IEquatable", TypeArguments: [var self] }
+			&& SymbolEqualityComparer.Default.Equals(self, symbol))).ToList();
+		var interfaces = declared.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
+		if (symbol.TypeKind == TypeKind.Struct && declared.Count > 0)
+			Report(at, "type", "A struct implements no interface, because the targets share one object where C# copies a struct.");
 		if (symbol.TypeKind != TypeKind.Class)
 			return (extended, interfaces);
 

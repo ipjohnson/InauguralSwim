@@ -26,12 +26,6 @@ internal sealed record Profile
 	public required bool ConstructorCalls { get; init; }
 
 	/// <summary>
-	/// The language has <c>??</c>, which evaluates its left once, as TypeScript and Dart do. Without it <c>a ?? b</c> is
-	/// <c>a != null ? a : b</c>, which writes the left twice.
-	/// </summary>
-	public required bool Coalescing { get; init; }
-
-	/// <summary>
 	/// An interface is a type when the program runs, so an object can be tested for one, as Dart's and Java's are. Without
 	/// it, as in TypeScript, which erases an interface, a type test and <c>as</c> of an interface are refused.
 	/// </summary>
@@ -43,4 +37,16 @@ internal sealed record Profile
 	/// extends it, directly or through the types it names.
 	/// </summary>
 	public required bool BaseImportCycles { get; init; }
+
+	/// <summary>
+	/// The language has a tuple type and its literal, as TypeScript's <c>[number, string]</c> and Dart's records are.
+	/// Without it each shape of tuple that a method returns is a class of its unit.
+	/// </summary>
+	public required bool Tuples { get; init; }
+
+	/// <summary>
+	/// The language has <c>??</c>, which reads its left once. Without it <c>a ?? b</c> is a conditional that reads its
+	/// left twice.
+	/// </summary>
+	public required bool Coalesce { get; init; }
 }

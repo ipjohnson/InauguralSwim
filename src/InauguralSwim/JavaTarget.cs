@@ -19,8 +19,17 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	/// <summary>The package of the runtime under the root package.</summary>
 	public const string RuntimeFolderName = "runtime";
 
-	/// <summary>The package a feature's file declares, which the target writes as the runtime's package under the root package.</summary>
-	private const string FeaturePackage = $"package {DefaultPackage}.{RuntimeFolderName};";
+	/// <summary>
+	/// The package of the runtime package's classes, which a feature's file declares. The target writes it as the runtime's
+	/// package under the root package when its runtime is vendored.
+	/// </summary>
+	public const string RuntimePackageName = $"{DefaultPackage}.{RuntimeFolderName}";
+
+	private const string FeaturePackage = $"package {RuntimePackageName};";
+
+	private const string Written = "<!-- Written by InauguralSwim from swim.json. Do not edit. -->";
+
+	private const string RuntimeWritten = "<!-- Written by InauguralSwim's swim runtime. Do not edit. -->";
 
 	// The words Java reserves, which no part of a package name may be.
 	private static readonly HashSet<string> Keywords =
@@ -61,6 +70,18 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.java";
 
+	public override string DefaultRuntimeName => "inauguralswim:inauguralswim-runtime";
+
+	private protected override string RuntimePackageFolder => $"src/main/java/{RuntimePackageName.Replace('.', '/')}/";
+
+	private protected override IReadOnlyList<string> RuntimePackageKeys => ["groupId", "artifactId", "version"];
+
+	private protected override IReadOnlyList<Dependency> Dependencies => pom?.Dependencies ?? [];
+
+	/// <summary>The runtime package as a dependency, whose name is <c>groupId:artifactId</c>.</summary>
+	private protected override Dependency? RuntimeDependency(IReadOnlyDictionary<string, string> package) =>
+		new($"{package["groupId"]}:{package["artifactId"]}", package["version"]);
+
 	/// <summary>A native type is in its unit's package, which its file declares.</summary>
 	private protected override string? NativeProblem(string unit, string path, string text) =>
 		text.Contains($"package {package}.{unit};", StringComparison.Ordinal) ? null : $"The native file {path} of the target java does not declare package {package}.{unit};, the package of its unit.";
@@ -76,13 +97,7 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 				$"The package {configured} of the target java is not a root package: lower case words of letters, digits and _ joined by dots, none of them a word Java reserves, and not under java.");
 
 		var coordinates = options.Package("version", "groupId", "artifactId");
-		var dependencies = options.Dependencies(dependency =>
-			options.Check(
-				dependency.Name.Split(':') is [var group, var artifact] && MavenId().IsMatch(group) && MavenId().IsMatch(artifact),
-				$"The dependency {dependency.Name} of the target java is not groupId:artifactId, each of letters, digits, ., - and _.")
-			& options.Check(
-				MavenRange().IsMatch(dependency.Version),
-				$"The version {dependency.Version} of the dependency {dependency.Name} of the target java is not a Maven version or range: letters, digits, ., -, _, +, brackets and commas."));
+		var dependencies = options.Dependencies(dependency => CheckDependency(dependency, "dependency", options));
 		if (coordinates is not [var name, var version, var groupId, var artifactId])
 			return new JavaTarget(root);
 		var valid = options.Check(name.Length > 0 && !name.Any(char.IsControl), "The name of the target java is empty or holds a control character.");
@@ -92,8 +107,20 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 		return new JavaTarget(root, valid ? new Pom(name, version, groupId, artifactId, dependencies) : null);
 	}
 
+	private protected override bool CheckDependency(Dependency dependency, string what, TargetOptions options) =>
+		options.Check(IsMavenName(dependency.Name), $"The {what} {dependency.Name} of the target java is not groupId:artifactId, each of letters, digits, ., - and _.")
+		& options.Check(
+			MavenRange().IsMatch(dependency.Version),
+			$"The version {dependency.Version} of the {what} {dependency.Name} of the target java is not a Maven version or range: letters, digits, ., -, _, +, brackets and commas.");
+
+	public override string? RuntimePackageProblem(string name, string version) =>
+		!IsMavenName(name) ? $"The name {name} of the runtime package for java is not groupId:artifactId, each of letters, digits, ., - and _."
+		: !MavenVersion().IsMatch(version) ? $"The version {version} of the runtime package for java is not a Maven version: letters, digits, ., -, _ and +, starting with a letter or a digit."
+		: null;
+
+	/// <summary>A file imports the class of a feature from the runtime's package under the root package, or from the runtime package's.</summary>
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features) =>
-		unit.Files().Select(file => ($"{Folder}/{unit.Unit}/{file.Identifier}.java", new JavaEmitter(package).Emit(file)));
+		unit.Files().Select(file => ($"{Folder}/{unit.Unit}/{file.Identifier}.java", new JavaEmitter(package, Published is null ? $"{package}.{RuntimeFolderName}" : RuntimePackageName).Emit(file)));
 
 	internal override string? ImportProblem(string import) => JavaImport().IsMatch(import)
 		? null
@@ -103,19 +130,31 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	{
 		if (pom is null)
 			yield break;
+		yield return ("pom.xml", PomXml(Written, pom with { Dependencies = ManifestDependencies(pom.Dependencies) }));
+	}
+
+	/// <summary>The runtime package is a jar of the classes of the package swim.runtime.</summary>
+	private protected override IEnumerable<(string Path, string Text)> RuntimeManifest(Dependency package, IReadOnlyList<string> features)
+	{
+		var (groupId, artifactId) = Coordinates(package.Name);
+		yield return ("pom.xml", PomXml(RuntimeWritten, new Pom("InauguralSwim runtime", package.Version, groupId, artifactId, [])));
+	}
+
+	private static string PomXml(string written, Pom pom)
+	{
 		var dependencies = pom.Dependencies.Count == 0
 			? ""
 			: "  <dependencies>\n" + string.Concat(pom.Dependencies.Select(dependency => $"""
 				    <dependency>
-				      <groupId>{dependency.Name.Split(':')[0]}</groupId>
-				      <artifactId>{dependency.Name.Split(':')[1]}</artifactId>
+				      <groupId>{Coordinates(dependency.Name).GroupId}</groupId>
+				      <artifactId>{Coordinates(dependency.Name).ArtifactId}</artifactId>
 				      <version>{dependency.Version}</version>
 				    </dependency>
 
 				""")) + "  </dependencies>\n";
-		yield return ("pom.xml", $"""
+		return $"""
 			<?xml version="1.0" encoding="UTF-8"?>
-			<!-- Written by InauguralSwim from swim.json. Do not edit. -->
+			{written}
 			<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
 			  <modelVersion>4.0.0</modelVersion>
 			  <groupId>{pom.GroupId}</groupId>
@@ -144,8 +183,13 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 			  </build>
 			</project>
 
-			""");
+			""";
 	}
+
+	/// <summary>The groupId and the artifactId of a Maven package's name, <c>groupId:artifactId</c>.</summary>
+	private static (string GroupId, string ArtifactId) Coordinates(string name) => (name.Split(':')[0], name.Split(':')[1]);
+
+	private static bool IsMavenName(string name) => name.Split(':') is [var group, var artifact] && MavenId().IsMatch(group) && MavenId().IsMatch(artifact);
 
 	private static bool IsPackage(string name)
 	{

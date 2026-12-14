@@ -16,6 +16,8 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 	/// <summary>The version of TypeScript a package builds with, its one dependency.</summary>
 	public const string TypeScriptVersion = "7.0.2";
 
+	private const string NpmNameText = "an npm package name: lower case letters, digits, -, ., _ and ~, not starting with . or _, and an @scope/ before it when it has one";
+
 	private const string TsConfig = """
 		{
 		  "compilerOptions": {
@@ -59,30 +61,39 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{type}.ts";
 
+	public override string DefaultRuntimeName => "inauguralswim-runtime";
+
+	private protected override string RuntimePackageFolder => "src/";
+
+	private protected override IReadOnlyList<Dependency> Dependencies => package?.Dependencies ?? [];
+
 	internal override Target Configure(TargetOptions options)
 	{
 		var package = options.Package("version");
-		var dependencies = options.Dependencies(dependency =>
-			options.Check(
-				dependency.Name.Length <= 214 && NpmName().IsMatch(dependency.Name),
-				$"The dependency {dependency.Name} of the target ts is not an npm package name: lower case letters, digits, -, ., _ and ~, not starting with . or _, and an @scope/ before it when it has one.")
-			& options.Check(
-				dependency.Version.Length > 0 && !dependency.Version.Any(c => char.IsControl(c) || c is '"' or '\\'),
-				$"The version of the dependency {dependency.Name} of the target ts is empty or holds a quote, a backslash or a control character."));
+		var dependencies = options.Dependencies(dependency => CheckDependency(dependency, "dependency", options));
 		if (package is not [var name, var version])
 			return this;
-		var valid = options.Check(
-			name.Length <= 214 && NpmName().IsMatch(name),
-			$"The name {name} of the target ts is not an npm package name: lower case letters, digits, -, ., _ and ~, not starting with . or _, and an @scope/ before it when it has one.");
+		var valid = options.Check(IsNpmName(name), $"The name {name} of the target ts is not {NpmNameText}.");
 		valid &= options.Check(IsSemanticVersion(version), $"The version {version} of the target ts is not a semantic version, such as 1.2.0.");
 		return valid ? new TypeScriptTarget(new PackageInfo(name, version, dependencies)) : this;
 	}
+
+	private protected override bool CheckDependency(Dependency dependency, string what, TargetOptions options) =>
+		options.Check(IsNpmName(dependency.Name), $"The {what} {dependency.Name} of the target ts is not {NpmNameText}.")
+		& options.Check(
+			dependency.Version.Length > 0 && !dependency.Version.Any(c => char.IsControl(c) || c is '"' or '\\'),
+			$"The version of the {what} {dependency.Name} of the target ts is empty or holds a quote, a backslash or a control character.");
+
+	public override string? RuntimePackageProblem(string name, string version) =>
+		!IsNpmName(name) ? $"The name {name} of the runtime package for ts is not {NpmNameText}."
+		: !IsSemanticVersion(version) ? $"The version {version} of the runtime package for ts is not a semantic version, such as 1.2.0."
+		: null;
 
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features)
 	{
 		yield return ($"{Source}{unit.Unit}.ts", TypeScriptEmitter.Index(unit));
 		foreach (var file in unit.Files())
-			yield return ($"{Source}{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter(features).Emit(file));
+			yield return ($"{Source}{unit.Unit}/{file.Identifier}.ts", new TypeScriptEmitter(features, Published?.Name).Emit(file));
 	}
 
 	internal override string? ImportProblem(string import) => TypeScriptEmitter.ImportClause().IsMatch(import)
@@ -93,19 +104,36 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 	{
 		if (package is null)
 			yield break;
-		var dependencies = package.Dependencies.Count == 0
+		yield return ("package.json", PackageJson(package.Name, package.Version, [.. units.Select(unit => unit.Unit)], ManifestDependencies(package.Dependencies)));
+		yield return ("tsconfig.json", TsConfig);
+	}
+
+	/// <summary>The runtime package: an export of each feature as a subpath, as <c>name/array_empty</c>, and no dependency.</summary>
+	private protected override IEnumerable<(string Path, string Text)> RuntimeManifest(Dependency package, IReadOnlyList<string> features)
+	{
+		yield return ("package.json", PackageJson(package.Name, package.Version, features, []));
+		yield return ("tsconfig.json", TsConfig);
+	}
+
+	/// <summary>
+	/// A package.json of an ES module without side effects, which exports each of <paramref name="modules"/> as its subpath,
+	/// with the JavaScript and the types that tsc writes from its file under <c>src</c>.
+	/// </summary>
+	private static string PackageJson(string name, string version, IEnumerable<string> modules, IReadOnlyList<Dependency> dependencies)
+	{
+		var listed = dependencies.Count == 0
 			? ""
-			: $"  \"dependencies\": {{\n{string.Join(",\n", package.Dependencies.Select(dependency => $"    \"{dependency.Name}\": \"{dependency.Version}\""))}\n  }},\n";
-		var exports = units.Select(unit => unit.Unit).Order(StringComparer.Ordinal).Select(unit => $$"""
-			    "./{{unit}}": {
-			      "types": "./dist/{{unit}}.d.ts",
-			      "default": "./dist/{{unit}}.js"
+			: $"  \"dependencies\": {{\n{string.Join(",\n", dependencies.Select(dependency => $"    \"{dependency.Name}\": \"{dependency.Version}\""))}\n  }},\n";
+		var exports = modules.Order(StringComparer.Ordinal).Select(module => $$"""
+			    "./{{module}}": {
+			      "types": "./dist/{{module}}.d.ts",
+			      "default": "./dist/{{module}}.js"
 			    }
 			""");
-		yield return ("package.json", $$"""
+		return $$"""
 			{
-			  "name": "{{package.Name}}",
-			  "version": "{{package.Version}}",
+			  "name": "{{name}}",
+			  "version": "{{version}}",
 			  "type": "module",
 			  "sideEffects": false,
 			  "exports": {
@@ -115,14 +143,15 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 			  "scripts": {
 			    "build": "tsc"
 			  },
-			{{dependencies}}  "devDependencies": {
+			{{listed}}  "devDependencies": {
 			    "typescript": "{{TypeScriptVersion}}"
 			  }
 			}
 
-			""");
-		yield return ("tsconfig.json", TsConfig);
+			""";
 	}
+
+	private static bool IsNpmName(string name) => name.Length <= 214 && NpmName().IsMatch(name);
 
 	[GeneratedRegex("^(@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*$")]
 	private static partial Regex NpmName();

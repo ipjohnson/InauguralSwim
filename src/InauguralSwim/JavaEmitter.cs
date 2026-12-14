@@ -3,9 +3,10 @@ namespace InauguralSwim;
 /// <summary>
 /// Writes Java. Its int wraps and its char is a UTF-16 unit, as C#'s are, so arithmetic is written as it stands. A
 /// packed span is a long, and <c>stackalloc</c> is a new array, which the JVM's allocator makes cheap. A unit is a
-/// package under the root package, so what C# leaves internal is public here.
+/// package under the root package, so what C# leaves internal is public here. <paramref name="runtime"/> is the package
+/// of the classes of the features: <c>runtime</c> under the root package, or <c>swim.runtime</c> of the runtime package.
 /// </summary>
-internal sealed class JavaEmitter(string package) : Emitter
+internal sealed class JavaEmitter(string package, string runtime) : Emitter
 {
 	private const string TargetKey = "java";
 
@@ -33,8 +34,8 @@ internal sealed class JavaEmitter(string package) : Emitter
 			Line($"import {import};");
 	}
 
-	/// <summary>The class of a feature, which a file imports from the package runtime under the root package. Every import of the runtime is formed here.</summary>
-	private string FeatureImport(string feature) => $"{package}.{JavaTarget.RuntimeFolderName}.{JavaTarget.FeatureClass(feature)}";
+	/// <summary>The class of a feature, which a file imports from the runtime's package. Every import of the runtime is formed here.</summary>
+	private string FeatureImport(string feature) => $"{runtime}.{JavaTarget.FeatureClass(feature)}";
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them. A stack allocation is a new array.</summary>
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, null);

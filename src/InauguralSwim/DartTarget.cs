@@ -16,6 +16,10 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 	/// <summary>The lowest Dart SDK a package takes.</summary>
 	public const string Sdk = "^3.0.0";
 
+	private const string Written = "# Written by InauguralSwim from swim.json. Do not edit.";
+
+	private const string RuntimeWritten = "# Written by InauguralSwim's swim runtime. Do not edit.";
+
 	private const string AnalysisOptions = """
 		# Written by InauguralSwim from swim.json. Do not edit.
 		analyzer:
@@ -25,6 +29,8 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 		    strict-raw-types: true
 
 		""";
+
+	private const string DartNameText = "a Dart package name: lower case letters, digits and _, not starting with a digit, and not a word Dart reserves";
 
 	// The words Dart reserves, which pub refuses as a package name.
 	private static readonly HashSet<string> Reserved =
@@ -52,28 +58,38 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 
 	internal override string NativeFile(string unit, string type) => $"{unit}/{DartEmitter.FileName(type)}";
 
+	public override string DefaultRuntimeName => "inauguralswim_runtime";
+
+	/// <summary>The runtime package's libraries, each feature one, which a unit's library imports as <c>package:name/feature.dart</c>.</summary>
+	private protected override string RuntimePackageFolder => "lib/";
+
+	private protected override IReadOnlyList<Dependency> Dependencies => package?.Dependencies ?? [];
+
 	internal override Target Configure(TargetOptions options)
 	{
 		var package = options.Package("version");
-		var dependencies = options.Dependencies(dependency =>
-			options.Check(
-				DartName().IsMatch(dependency.Name) && !Reserved.Contains(dependency.Name),
-				$"The dependency {dependency.Name} of the target dart is not a Dart package name: lower case letters, digits and _, not starting with a digit, and not a word Dart reserves.")
-			& options.Check(
-				dependency.Version.Length > 0 && !dependency.Version.Any(c => char.IsControl(c) || c == '\''),
-				$"The version of the dependency {dependency.Name} of the target dart is empty or holds a quote or a control character."));
+		var dependencies = options.Dependencies(dependency => CheckDependency(dependency, "dependency", options));
 		if (package is not [var name, var version])
 			return this;
-		var valid = options.Check(
-			DartName().IsMatch(name) && !Reserved.Contains(name),
-			$"The name {name} of the target dart is not a Dart package name: lower case letters, digits and _, not starting with a digit, and not a word Dart reserves.");
+		var valid = options.Check(IsDartName(name), $"The name {name} of the target dart is not {DartNameText}.");
 		valid &= options.Check(IsSemanticVersion(version), $"The version {version} of the target dart is not a semantic version, such as 1.2.0.");
 		return valid ? new DartTarget(new PackageInfo(name, version, dependencies)) : this;
 	}
 
+	private protected override bool CheckDependency(Dependency dependency, string what, TargetOptions options) =>
+		options.Check(IsDartName(dependency.Name), $"The {what} {dependency.Name} of the target dart is not {DartNameText}.")
+		& options.Check(
+			dependency.Version.Length > 0 && !dependency.Version.Any(c => char.IsControl(c) || c == '\''),
+			$"The version of the {what} {dependency.Name} of the target dart is empty or holds a quote or a control character.");
+
+	public override string? RuntimePackageProblem(string name, string version) =>
+		!IsDartName(name) ? $"The name {name} of the runtime package for dart is not {DartNameText}."
+		: !IsSemanticVersion(version) ? $"The version {version} of the runtime package for dart is not a semantic version, such as 1.2.0."
+		: null;
+
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit, IReadOnlyDictionary<string, Feature> features)
 	{
-		yield return ($"{Library}{unit.Unit}.dart", DartEmitter.Library(unit, Parts));
+		yield return ($"{Library}{unit.Unit}.dart", DartEmitter.Library(unit, Parts, Published?.Name));
 		foreach (var file in unit.Files())
 			yield return ($"{Library}{Parts}{unit.Unit}/{DartEmitter.FileName(file.Identifier)}", new DartEmitter(Parts).Emit(file));
 	}
@@ -86,19 +102,26 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 	{
 		if (package is null)
 			yield break;
-		var dependencies = package.Dependencies.Count == 0
-			? ""
-			: "dependencies:\n" + string.Concat(package.Dependencies.Select(dependency => $"  {dependency.Name}: '{dependency.Version}'\n"));
-		yield return ("pubspec.yaml", $"""
-			# Written by InauguralSwim from swim.json. Do not edit.
-			name: {package.Name}
-			version: {package.Version}
-			environment:
-			  sdk: {Sdk}
-
-			""" + dependencies);
+		yield return ("pubspec.yaml", Pubspec(Written, package.Name, package.Version, ManifestDependencies(package.Dependencies)));
 		yield return ("analysis_options.yaml", AnalysisOptions);
 	}
+
+	private protected override IEnumerable<(string Path, string Text)> RuntimeManifest(Dependency package, IReadOnlyList<string> features)
+	{
+		yield return ("pubspec.yaml", Pubspec(RuntimeWritten, package.Name, package.Version, []));
+		yield return ("analysis_options.yaml", AnalysisOptions);
+	}
+
+	private static string Pubspec(string written, string name, string version, IReadOnlyList<Dependency> dependencies) => $"""
+		{written}
+		name: {name}
+		version: {version}
+		environment:
+		  sdk: {Sdk}
+
+		""" + (dependencies.Count == 0 ? "" : "dependencies:\n" + string.Concat(dependencies.Select(dependency => $"  {dependency.Name}: '{dependency.Version}'\n")));
+
+	private static bool IsDartName(string name) => DartName().IsMatch(name) && !Reserved.Contains(name);
 
 	[GeneratedRegex("^[a-z_][a-z0-9_]*$")]
 	private static partial Regex DartName();

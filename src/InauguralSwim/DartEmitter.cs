@@ -20,9 +20,10 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	/// imports what its parts use: dart:typed_data, what the bindings they call and the bound types they write import, each
 	/// feature of the runtime, each unit whose types they name, and each native type of its own. An import is written once, so the
 	/// bindings that import dart:math as math share one. A native type's file is a library of its own beside the parts,
-	/// which the unit exports.
+	/// which the unit exports. <paramref name="runtime"/> is the name of the runtime package it imports the features from,
+	/// or null when it imports them from the runtime's folder.
 	/// </summary>
-	public static string Library(LoweredUnit unit, string parts)
+	public static string Library(LoweredUnit unit, string parts, string? runtime = null)
 	{
 		var references = References.Of(unit.Files());
 		var typedData = references.Allocations.Count > 0
@@ -33,10 +34,15 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 			.. (typedData ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>())
 				.Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal),
 		];
-		string[] packages = [.. bound.Where(line => !IsPlatform(line)).Distinct().Order(StringComparer.Ordinal)];
+		string[] packages =
+		[
+			.. bound.Where(line => !IsPlatform(line))
+				.Concat(runtime is null ? [] : Features(references).Select(feature => $"import '{FeatureImport(parts, runtime, feature)}';"))
+				.Distinct().Order(StringComparer.Ordinal),
+		];
 		string[] own =
 		[
-			.. Features(references).Order(StringComparer.Ordinal).Select(feature => FeatureImport(parts, feature)),
+			.. runtime is null ? Features(references).Order(StringComparer.Ordinal).Select(feature => FeatureImport(parts, runtime, feature)) : [],
 			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
 			.. references.Types.Where(type => type.IsNative && type.Unit == unit.Unit).Select(type => $"{parts}{unit.Unit}/{FileName(type.Name)}"),
 		];
@@ -67,10 +73,11 @@ internal sealed class DartEmitter(string parts = "") : Emitter
 	protected override string TargetName => TargetKey;
 
 	/// <summary>
-	/// The library of a feature's file, which a unit's library imports, relative to it. Every import of the runtime is
-	/// formed here.
+	/// The library of a feature's file, which a unit's library imports: relative to it in the runtime's folder, or the
+	/// feature's library of the runtime package. Every import of the runtime is formed here.
 	/// </summary>
-	private static string FeatureImport(string parts, string feature) => $"{parts}{DartTarget.RuntimeFolderName}/{feature}.dart";
+	private static string FeatureImport(string parts, string? runtime, string feature) =>
+		runtime is null ? $"{parts}{DartTarget.RuntimeFolderName}/{feature}.dart" : $"package:{runtime}/{feature}.dart";
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them.</summary>
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, Feature.StackArena);

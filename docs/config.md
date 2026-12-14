@@ -47,7 +47,8 @@ as a package of its language:
 - `out/java/pom.xml`, `out/java/src/main/java/com/example/layout/layout/<Type>.java`, in the package
   `com.example.layout.layout`, and `out/java/src/main/java/com/example/layout/runtime/<Feature>.java`.
 
-A `<feature>` is a feature of the [runtime](runtime.md) that the units use, and a build writes no other.
+A `<feature>` is a feature of the [runtime](runtime.md) that the units use, and a build writes no other. A target whose
+[runtime](#the-runtime) is published writes no `<feature>` file and imports the features from the runtime package.
 
 Without `name`, a target writes the same files without the manifests, straight under its out folder:
 `out/ts/layout.ts`, `out/dart/layout.dart` and `out/java/com/example/layout/layout/<Type>.java`.
@@ -102,6 +103,10 @@ writes only the one named. A target is an object with these keys:
 | `ts` | `dependencies` | Each name an npm package name, as `name` is. Each version anything npm takes but empty, with no quote, backslash or control character, such as `^2.8.1`. |
 | `dart` | `dependencies` | Each name a Dart package name, as `name` is. Each version a constraint of pub, not empty and with no quote or control character, such as `^1.15.0` or `>=1.15.0 <2.0.0`. |
 | `java` | `dependencies` | Each name `groupId:artifactId`, each of the characters of `groupId`. Each version a Maven version or a range, such as `1.0.0` or `[1.0,2.0)`. |
+| every target | `runtime` | `vendored` or `published`, as [the runtime](#the-runtime) says. `vendored` when left out. |
+| every target | `runtimePackage` | The runtime package of the runtime `published`, an object of strings. Required with `published`, and refused without it. |
+| `ts`, `dart` | `runtimePackage` | `name` and `version`, which are a dependency's, as `{ "name": "inauguralswim-runtime", "version": "^0.1.0" }`. |
+| `java` | `runtimePackage` | `groupId`, `artifactId` and `version`, which are a dependency's, as `{ "groupId": "inauguralswim", "artifactId": "inauguralswim-runtime", "version": "0.1.0-alpha" }`. |
 
 A dependency is listed as each manifest lists one, sorted by name:
 
@@ -113,6 +118,47 @@ A dependency is listed as each manifest lists one, sorted by name:
 
 A binding that imports a package of the target's registry, such as `mathjs`, needs the package in `dependencies`, as
 [escape-hatches.md](escape-hatches.md#what-it-costs) says.
+
+### The runtime
+
+The key `runtime` of a target chooses where its files take the features of the [runtime](runtime.md#vendored-or-published)
+from:
+
+- `vendored`, the default, writes the file of each feature the units use in the runtime's folder of the target's output.
+  A library built separately holds its own copy. `swim check` and `swim build` warn, with the rule `runtime`, of each
+  public member whose signature names a type of the runtime, because another library's copy of that type is a
+  different type.
+- `published` writes no runtime file. The files import the same features from the runtime package that
+  `runtimePackage` names, and the manifest lists it as a dependency. It needs `name`, because the manifest is where the
+  dependency is listed. The runtime package is not one of `dependencies`. [`swim runtime`](#the-command) writes it.
+
+```json
+{
+  "units": [{ "name": "layout", "folders": ["src/Layout"] }],
+  "targets": {
+    "ts": {
+      "out": "out/ts",
+      "name": "@example/layout",
+      "version": "1.0.0",
+      "runtime": "published",
+      "runtimePackage": { "name": "@example/runtime", "version": "^1.0.0" }
+    },
+    "java": {
+      "out": "out/java",
+      "package": "com.example.layout",
+      "name": "Example layout",
+      "version": "1.0.0",
+      "groupId": "com.example",
+      "artifactId": "layout",
+      "runtime": "published",
+      "runtimePackage": { "groupId": "com.example", "artifactId": "runtime", "version": "1.0.0" }
+    }
+  }
+}
+```
+
+Switching a target between the two changes only the import specifiers of the runtime, the manifest and the runtime's
+files.
 
 ### `bindings` and `references`
 
@@ -139,7 +185,7 @@ bindings need, as [escape-hatches.md](escape-hatches.md#features-of-a-binding-fi
 ### The packages
 
 A target with a `name` writes a package that its language's own tools build, and that another project depends on by
-the package's name. The runtime is inside the package. The manifests are written on every `swim build`, so edit
+the package's name. The runtime is inside the package when it is vendored, and a dependency when it is published. The manifests are written on every `swim build`, so edit
 `swim.json` instead of them.
 
 | Target | Files | Build |
@@ -156,6 +202,7 @@ SDK or a later one.
 ```text
 swim build [--config <path>] [--target <name>] [--format text|msbuild]
 swim check [--config <path>] [--format text|msbuild]
+swim runtime --target <name> --out <folder> [--name <name>] [--version <version>] [--config <path>]
 ```
 
 - `swim build` writes the files of each target to its `out` folder and prints the path of each file it wrote. It does
@@ -169,7 +216,14 @@ swim check [--config <path>] [--format text|msbuild]
 - `--format msbuild` prints each problem as MSBuild's canonical error, `file(line): error SWIM<rule>: text`, with the
   full path of the file. A problem of a unit or of a type's name has no file of its own, so it is at `swim.json`, and a
   line of 0 is left out. `text`, the default, is the format above.
+- A run without a problem prints each warning as `file:line: warning: rule: text`, or with `--format msbuild` as
+  MSBuild's canonical warning, `file(line): warning SWIM<rule>: text`, and exits with 0. The one warning is of the rule
+  `runtime`, as [the runtime](#the-runtime) says.
 - Wrong arguments, a `--target` that is not a target, and a `--target` that `swim.json` does not list exit with 2.
+- `swim runtime` writes the runtime package of the target `--target` names in the folder `--out` names, and prints the
+  path of each file it wrote. `--name` and `--version` are the package's name and version, `groupId:artifactId` as the
+  name for `java`, and `--config` adds the features of the binding files of a swim.json. A name or a version the target
+  does not take exits with 2. [runtime.md](runtime.md#the-runtime-package) gives the files and the defaults.
 
 From the repository, `dotnet run --project src/InauguralSwim.Cli -- build --config <path>` runs the command.
 
@@ -185,6 +239,7 @@ an editor shows the error at that line.
 </ItemGroup>
 ```
 
+- MSBuild logs each warning of the command as a warning at its file and line.
 - The package carries the command, so the project needs no tool installed. It runs the command with the `dotnet` that
   runs MSBuild, or the one on the path.
 - The check runs again when a `Compile` item, `swim.json` or the package changes, and not on a build that changes

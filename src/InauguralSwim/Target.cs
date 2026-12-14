@@ -46,6 +46,25 @@ public abstract partial class Target
 	internal NativeFolder? Native { get; private set; }
 
 	/// <summary>
+	/// The runtime package the target's files import the features from, by its name in the target's registry and its
+	/// version, when its runtime is published. Null when its runtime is vendored, and its files import the features from
+	/// the runtime's folder of its output.
+	/// </summary>
+	internal Dependency? Published { get; private set; }
+
+	/// <summary>The name <c>swim runtime</c> gives the runtime package of the target when it is given none, such as <c>inauguralswim-runtime</c>.</summary>
+	public abstract string DefaultRuntimeName { get; }
+
+	/// <summary>The keys of the object <c>runtimePackage</c> of the target in swim.json, its version last.</summary>
+	private protected virtual IReadOnlyList<string> RuntimePackageKeys => ["name", "version"];
+
+	/// <summary>The folder under the runtime package's folder that holds the file of each feature, such as <c>src/</c>.</summary>
+	private protected abstract string RuntimePackageFolder { get; }
+
+	/// <summary>The dependencies swim.json lists for the target's package.</summary>
+	private protected abstract IReadOnlyList<Dependency> Dependencies { get; }
+
+	/// <summary>
 	/// The folder under the out folder that holds the folder of each unit, such as <c>src/</c>. The native folder is copied
 	/// into it, so a native type's file is beside the files of its unit's types.
 	/// </summary>
@@ -61,6 +80,72 @@ public abstract partial class Target
 		target.Native = native;
 		return target;
 	}
+
+	/// <summary>The target with its runtime published as the runtime package, or vendored when it is null.</summary>
+	internal Target WithRuntime(Dependency? published)
+	{
+		var target = (Target)MemberwiseClone();
+		target.Published = published;
+		return target;
+	}
+
+	/// <summary>
+	/// The target with the options <c>runtime</c> and <c>runtimePackage</c> of its object in swim.json. The runtime is
+	/// vendored when the object does not have it. A published runtime needs the package's name and a runtimePackage, which
+	/// is not one of the dependencies, and a runtimePackage needs the runtime published.
+	/// </summary>
+	internal Target ConfigureRuntime(TargetOptions options)
+	{
+		var runtime = options.Text("runtime");
+		var package = options.Strings("runtimePackage", RuntimePackageKeys);
+		if (runtime is not (null or RuntimeMode.Vendored or RuntimeMode.Published))
+		{
+			options.Report($"The runtime {runtime} of the target {Name} is not {RuntimeMode.Vendored} or {RuntimeMode.Published}.");
+			return this;
+		}
+
+		if (runtime != RuntimeMode.Published)
+		{
+			if (options.Has("runtimePackage"))
+				options.Report($"The target {Name} has a runtimePackage and its runtime is {RuntimeMode.Vendored}. A runtimePackage goes with the runtime {RuntimeMode.Published}.");
+			return this;
+		}
+
+		if (!options.Has("name"))
+		{
+			options.Report($"The target {Name} has the runtime {RuntimeMode.Published} and no name. The runtime package is a dependency of the target's package, which name makes the target write.");
+			return this;
+		}
+
+		if (!options.Has("runtimePackage"))
+		{
+			options.Report($"The target {Name} has the runtime {RuntimeMode.Published} and no runtimePackage, which gives the runtime package that its files import.");
+			return this;
+		}
+
+		if (package is null || RuntimeDependency(package) is not { } dependency || !CheckDependency(dependency, "runtime package", options))
+			return this;
+		if (Dependencies.Any(listed => listed.Name == dependency.Name))
+		{
+			options.Report($"The runtime package {dependency.Name} of the target {Name} is one of its dependencies too.");
+			return this;
+		}
+
+		return WithRuntime(dependency);
+	}
+
+	/// <summary>The runtime package of the values of the keys of <see cref="RuntimePackageKeys"/>, as a dependency.</summary>
+	private protected virtual Dependency? RuntimeDependency(IReadOnlyDictionary<string, string> package) => new(package["name"], package["version"]);
+
+	/// <summary>
+	/// Reports each problem of a package the target's package depends on, a dependency or the runtime package as
+	/// <paramref name="what"/> says, and gives whether there is none.
+	/// </summary>
+	private protected abstract bool CheckDependency(Dependency dependency, string what, TargetOptions options);
+
+	/// <summary>The dependencies of the target's manifest: those of swim.json and the runtime package when it is published, sorted by name.</summary>
+	private protected IReadOnlyList<Dependency> ManifestDependencies(IReadOnlyList<Dependency> dependencies) =>
+		Published is null ? dependencies : [.. dependencies.Append(Published).OrderBy(dependency => dependency.Name, StringComparer.Ordinal)];
 
 	/// <summary>The path of a native type's file under the native folder, such as <c>layout/Clock.ts</c>.</summary>
 	internal abstract string NativeFile(string unit, string type);
@@ -118,14 +203,14 @@ public abstract partial class Target
 	internal virtual IEnumerable<(string Path, string Text)> Manifest(IReadOnlyList<LoweredUnit> units) => [];
 
 	/// <summary>
-	/// Every file of the target for the units, with the features of its runtime they use, its package and its native
-	/// folder, by the path under its out folder. A native type whose file the native folder does not hold is refused at
+	/// Every file of the target for the units, with the features of its runtime they use when it is vendored, its package
+	/// and its native folder, by the path under its out folder. A native type whose file the native folder does not hold is refused at
 	/// the type, and a native file in the place of a file the transpiler writes is refused at the file.
 	/// </summary>
 	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features, List<Problem> problems)
 	{
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-		foreach (var (path, text) in units.SelectMany(unit => Files(unit, features)).Concat(Runtime(units, features)).Concat(Manifest(units)))
+		foreach (var (path, text) in units.SelectMany(unit => Files(unit, features)).Concat(Published is null ? Runtime(units, features) : []).Concat(Manifest(units)))
 			files.Add(path, text);
 		foreach (var unit in units)
 		{
@@ -147,6 +232,76 @@ public abstract partial class Target
 		}
 
 		return files;
+	}
+
+	/// <summary>
+	/// The runtime package of the target, which <c>swim runtime</c> writes: the file of every feature that has one in the
+	/// target, in <see cref="RuntimePackageFolder"/>, and its manifest, by the path under its folder.
+	/// </summary>
+	internal IReadOnlyDictionary<string, string> RuntimePackage(IReadOnlyDictionary<string, Feature> features, Dependency package)
+	{
+		var written = features.Values.Where(feature => feature.Files.ContainsKey(Name)).OrderBy(feature => feature.Name, StringComparer.Ordinal).ToList();
+		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+		foreach (var feature in written)
+			files.Add(RuntimePackageFolder + FeatureFile(feature.Name), feature.Files[Name]);
+		foreach (var (path, text) in RuntimeManifest(package, [.. written.Select(feature => feature.Name)]))
+			files.Add(path, text);
+		return files;
+	}
+
+	/// <summary>The manifest of the runtime package, which lists the features, by the path under its folder.</summary>
+	private protected abstract IEnumerable<(string Path, string Text)> RuntimeManifest(Dependency package, IReadOnlyList<string> features);
+
+	/// <summary>
+	/// Why the target refuses the name or the version of the runtime package that <c>swim runtime</c> writes, or null when
+	/// it takes them. A Java package's name is <c>groupId:artifactId</c>.
+	/// </summary>
+	public abstract string? RuntimePackageProblem(string name, string version);
+
+	/// <summary>
+	/// The warnings of the units in the target. Under the runtime vendored, a public member whose signature names a type of
+	/// a feature of the runtime is warned at its line, because a library built separately holds a different copy of that type.
+	/// </summary>
+	internal IReadOnlyList<Problem> Warnings(IReadOnlyList<LoweredUnit> units)
+	{
+		var warnings = new List<Problem>();
+		if (Published is not null)
+			return warnings;
+		foreach (var unit in units)
+		{
+			foreach (var declaration in unit.Delegates)
+				Warn(declaration.Identifier, declaration.Place, [.. declaration.Parameters.Select(parameter => parameter.Type), declaration.ReturnType]);
+			foreach (var declaration in unit.Classes)
+			{
+				foreach (var field in declaration.Fields.Where(field => !field.IsPrivate))
+					Warn($"{declaration.Identifier}.{field.Identifier}", field.Place, [field.Type]);
+				foreach (var constructor in declaration.Constructors)
+					Warn($"The constructor of {declaration.Identifier}", constructor.Place, [.. constructor.Parameters.Select(parameter => parameter.Type)]);
+
+				// A setter takes the type its getter gives, which is warned at the property.
+				foreach (var method in declaration.Methods.Where(method => !method.IsPrivate && !method.IsSetter))
+					Warn($"{declaration.Identifier}.{method.Identifier}", method.Place, [.. method.Parameters.Select(parameter => parameter.Type), method.ReturnType]);
+			}
+
+			void Warn(string member, Place? place, IReadOnlyList<IrType> signature)
+			{
+				var named = signature
+					.Select(type => type.Reference?.Bound?.GetValueOrDefault(Name))
+					.OfType<TypeBinding>()
+					.Where(binding => binding.Feature is not null)
+					.DistinctBy(binding => binding.Type);
+				foreach (var binding in named)
+				{
+					warnings.Add(new Problem(
+						place?.File ?? unit.Unit,
+						place?.Line ?? 0,
+						RuntimeMode.Rule,
+						$"{member} is public and its signature names {binding.Type}, a type of the feature {binding.Feature} of the runtime of {Name}. A library built separately holds a different copy of that type, which it does not take. With the runtime {RuntimeMode.Published}, the libraries share the runtime package and its types."));
+				}
+			}
+		}
+
+		return warnings;
 	}
 
 	/// <summary>A version of Semantic Versioning 2.0.0, such as <c>1.2.0</c> or <c>1.2.0-beta.1</c>, as npm and pub take it.</summary>
@@ -232,6 +387,41 @@ internal sealed class TargetOptions(string target, IReadOnlyDictionary<string, J
 
 		return [.. dependencies.OrderBy(dependency => dependency.Name, StringComparer.Ordinal)];
 	}
+
+	/// <summary>
+	/// An option whose value is an object of the <paramref name="keys"/>, each a string, such as <c>runtimePackage</c>.
+	/// Null when the object does not have it, or when it is refused: when it is not an object, has another key, or misses
+	/// one of the keys.
+	/// </summary>
+	public IReadOnlyDictionary<string, string>? Strings(string key, IReadOnlyList<string> keys)
+	{
+		_keys.Add(key);
+		if (!values.TryGetValue(key, out var value) || value.ValueKind == JsonValueKind.Null)
+			return null;
+		if (value.ValueKind != JsonValueKind.Object)
+		{
+			report($"The key {key} of the target {target} is an object with the keys {Config.Join(keys)}.");
+			return null;
+		}
+
+		var read = new Dictionary<string, string>(StringComparer.Ordinal);
+		foreach (var property in value.EnumerateObject())
+		{
+			if (!keys.Contains(property.Name))
+				report($"The {key} of the target {target} has the key {property.Name}, which it does not take. Its keys are {Config.Join(keys)}.");
+			else if (property.Value.ValueKind != JsonValueKind.String)
+				report($"The key {property.Name} of the {key} of the target {target} is a string.");
+			else
+				read[property.Name] = property.Value.GetString()!;
+		}
+
+		foreach (var missing in keys.Where(name => !value.TryGetProperty(name, out _)))
+			report($"The {key} of the target {target} has no {missing}.");
+		return read.Count == keys.Count ? read : null;
+	}
+
+	/// <summary>Whether the object has the key with a value that is not null.</summary>
+	public bool Has(string key) => IsGiven(key);
 
 	/// <summary>Reports the text when the value is not valid, and gives whether it is.</summary>
 	public bool Check(bool valid, string text)

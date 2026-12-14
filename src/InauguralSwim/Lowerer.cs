@@ -108,7 +108,7 @@ internal sealed partial class Lowerer(
 						_declaring = Joined(function);
 						RefuseDotNetOnly(declaration);
 						var invoke = function.DelegateInvokeMethod!;
-						delegates.Add(new DelegateDecl(_declaring, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration)));
+						delegates.Add(new DelegateDecl(_declaring, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration), PlaceOf(declaration)));
 						Names(function, _declaring, null);
 						break;
 					case EnumDeclarationSyntax declaration:
@@ -436,7 +436,7 @@ internal sealed partial class Lowerer(
 
 		// A constant is folded where it is read, so no target reads a private one.
 		if (!(isConst && isPrivate))
-			fields.Add(new FieldDecl(name, type, isStatic || isConst, isReadOnly || isConst, isPrivate, value));
+			fields.Add(new FieldDecl(name, type, isStatic || isConst, isReadOnly || isConst, isPrivate, value, PlaceOf(at)));
 		_arrayData = false;
 	}
 
@@ -499,7 +499,7 @@ internal sealed partial class Lowerer(
 		if (_returnsSpan && setter is not null)
 			Report(setter, "span", "A property of a span has no setter.");
 		var type = _returnsSpan ? IrType.Packed : Map(property.Type, declaration.Type);
-		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false)));
+		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false), Place: PlaceOf(declaration)));
 		if (setter is null || _returnsSpan)
 			return;
 		_returnsSpan = false;

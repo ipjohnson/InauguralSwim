@@ -213,7 +213,8 @@ internal sealed record ThisCall(TypeReference Owner, IReadOnlyList<string> Signa
 
 internal sealed record Parameter(string Identifier, IrType Type);
 
-internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer);
+/// <summary>A field. <see cref="Place"/> is where it is declared in the C#, which is null for a field a pass adds.</summary>
+internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer, Place? Place = null);
 
 /// <summary>
 /// A method, a getter or a setter. A setter takes one parameter, <c>value</c>, and returns nothing.
@@ -234,7 +235,7 @@ internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IRea
 internal sealed record ClassDecl(
 	string Identifier, bool IsStatic, IReadOnlyList<FieldDecl> Fields, IReadOnlyList<ConstructorDecl> Constructors, IReadOnlyList<MethodDecl> Methods);
 
-internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType);
+internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, Place? Place = null);
 
 /// <summary>
 /// A class each target takes from its native folder, written by hand, at <see cref="Place"/> in the C#. The transpiler

@@ -1,7 +1,8 @@
 <Project>
   <!-- Runs swim check after compile when the project's folder holds swim.json. swim prints each problem as MSBuild's
-       canonical error, file(line): error SWIM<rule>: text, which Exec logs as an error at that file and line. Set
-       SwimCheck to false to turn it off. -->
+       canonical error, file(line): error SWIM<rule>: text, which Exec logs as an error at that file and line, and each
+       warning as file(line): warning SWIM<rule>: text, which Exec logs as a warning. Set SwimCheck to false to turn it
+       off. -->
   <PropertyGroup>
     <SwimCheck Condition="'$(SwimCheck)' == ''">true</SwimCheck>
     <_SwimConfig>$(MSBuildProjectDirectory)/swim.json</_SwimConfig>

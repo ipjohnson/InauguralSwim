@@ -102,7 +102,7 @@ internal sealed partial class TypeScriptEmitter : Emitter
 			Kind.Bool => "boolean",
 			Kind.String => "string",
 			Kind.Array => ArrayName(type),
-			Kind.Object or Kind.Delegate => type.Reference!.Name,
+			Kind.Object or Kind.Delegate => ReferenceName(type.Reference!),
 			_ => "number",
 		};
 		return type.Nullable ? name + " | null" : name;
@@ -286,19 +286,11 @@ internal sealed partial class TypeScriptEmitter : Emitter
 		var arguments = List(intrinsic.Arguments);
 		return intrinsic.Function switch
 		{
-			IntrinsicKind.Floor => $"Math.floor({arguments})",
-			IntrinsicKind.Ceiling => $"Math.ceil({arguments})",
-			IntrinsicKind.Sign => $"Math.sign({arguments})",
-			IntrinsicKind.IsNaN => $"Number.isNaN({arguments})",
 			IntrinsicKind.Fill when IsWhole(intrinsic.Arguments[0], intrinsic.Arguments[1], intrinsic.Arguments[2]) =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.Copy or IntrinsicKind.Chars => $"{RuntimeName(intrinsic)}({arguments})",
-			IntrinsicKind.Sqrt => $"Math.sqrt({arguments})",
-			IntrinsicKind.Abs => $"Math.abs({arguments})",
-			IntrinsicKind.Min => $"Math.min({arguments})",
-			IntrinsicKind.Max => $"Math.max({arguments})",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",

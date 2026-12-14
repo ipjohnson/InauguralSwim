@@ -56,7 +56,7 @@ internal static class Command
 			return Refuse(error, [new Problem(path, 0, "config", "swim.json lists no targets.")], msbuild, path);
 		}
 
-		var result = Transpiler.Run(config.ReadUnits(), [.. targets.Select(target => target.Target)]);
+		var result = Transpiler.Run(config.ReadUnits(), [.. targets.Select(target => target.Target)], config.ReadBindings(), config.References);
 		if (result.Problems.Count > 0)
 			return Refuse(error, result.Problems, msbuild, path);
 

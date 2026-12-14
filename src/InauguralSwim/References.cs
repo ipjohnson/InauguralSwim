@@ -3,7 +3,7 @@ namespace InauguralSwim;
 /// <summary>
 /// What files of a target name in their tree once the target's passes ran, from which its emitter writes their imports:
 /// the types of the sources they write, the intrinsics and stack allocations a target may write with its runtime, and the
-/// calls of members with a binding, whose imports they write.
+/// calls of members with a binding and the bound types of .NET they write, whose imports they write.
 /// It walks the tree with <see cref="Rewriter"/> and gives back each node as it read it.
 /// </summary>
 internal sealed class References : Rewriter
@@ -13,6 +13,7 @@ internal sealed class References : Rewriter
 	private readonly List<Intrinsic> _intrinsics = [];
 	private readonly List<StackAllocate> _allocations = [];
 	private readonly List<BoundCall> _bound = [];
+	private readonly List<TypeReference> _boundTypes = [];
 
 	private References()
 	{
@@ -33,9 +34,12 @@ internal sealed class References : Rewriter
 
 	public IReadOnlyList<BoundCall> Bound => _bound;
 
-	/// <summary>The imports of the bindings for the target that the files call, each once, in the order of their first call.</summary>
+	/// <summary>
+	/// The imports of the bindings for the target that the files call and of the bound types they write, each once, in the
+	/// order of their first use.
+	/// </summary>
 	public IEnumerable<string> BindingImports(string target) =>
-		_bound.Select(call => call.Bindings[target].Import).OfType<string>().Distinct(StringComparer.Ordinal);
+		_bound.Select(call => call.Bindings[target].Import).Concat(_boundTypes.Select(type => type.Bound![target].Import)).OfType<string>().Distinct(StringComparer.Ordinal);
 
 	public static References Of(IEnumerable<Module> files)
 	{
@@ -160,7 +164,9 @@ internal sealed class References : Rewriter
 	private void Write(IrType type)
 	{
 		_written.Add(type);
-		if (type.Reference is { } reference)
+		if (type.Reference is { Bound: null } reference)
 			_types.Add(reference);
+		else if (type.Reference is { } bound)
+			_boundTypes.Add(bound);
 	}
 }

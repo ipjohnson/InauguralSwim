@@ -44,13 +44,21 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 
 	internal override Target Configure(TargetOptions options)
 	{
-		if (options.Package("version") is not [var name, var version])
+		var package = options.Package("version");
+		var dependencies = options.Dependencies(dependency =>
+			options.Check(
+				DartName().IsMatch(dependency.Name) && !Reserved.Contains(dependency.Name),
+				$"The dependency {dependency.Name} of the target dart is not a Dart package name: lower case letters, digits and _, not starting with a digit, and not a word Dart reserves.")
+			& options.Check(
+				dependency.Version.Length > 0 && !dependency.Version.Any(c => char.IsControl(c) || c == '\''),
+				$"The version of the dependency {dependency.Name} of the target dart is empty or holds a quote or a control character."));
+		if (package is not [var name, var version])
 			return this;
 		var valid = options.Check(
 			DartName().IsMatch(name) && !Reserved.Contains(name),
 			$"The name {name} of the target dart is not a Dart package name: lower case letters, digits and _, not starting with a digit, and not a word Dart reserves.");
 		valid &= options.Check(IsSemanticVersion(version), $"The version {version} of the target dart is not a semantic version, such as 1.2.0.");
-		return valid ? new DartTarget(new PackageInfo(name, version)) : this;
+		return valid ? new DartTarget(new PackageInfo(name, version, dependencies)) : this;
 	}
 
 	internal override IEnumerable<(string Path, string Text)> Files(LoweredUnit unit)
@@ -73,6 +81,9 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 	{
 		if (package is null)
 			yield break;
+		var dependencies = package.Dependencies.Count == 0
+			? ""
+			: "dependencies:\n" + string.Concat(package.Dependencies.Select(dependency => $"  {dependency.Name}: '{dependency.Version}'\n"));
 		yield return ("pubspec.yaml", $"""
 			# Written by InauguralSwim from swim.json. Do not edit.
 			name: {package.Name}
@@ -80,7 +91,7 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 			environment:
 			  sdk: {Sdk}
 
-			""");
+			""" + dependencies);
 		yield return ("analysis_options.yaml", AnalysisOptions);
 	}
 

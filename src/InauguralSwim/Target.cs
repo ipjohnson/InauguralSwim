@@ -3,8 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace InauguralSwim;
 
-/// <summary>The name and version of the package a target writes, which its object in swim.json gives.</summary>
-internal sealed record PackageInfo(string Name, string Version);
+/// <summary>The name, version and dependencies of the package a target writes, which its object in swim.json gives.</summary>
+internal sealed record PackageInfo(string Name, string Version, IReadOnlyList<Dependency> Dependencies);
+
+/// <summary>A package that a target's package depends on, by its name in the target's registry and its version.</summary>
+internal sealed record Dependency(string Name, string Version);
 
 /// <summary>
 /// A language the transpiler writes. A target is one type that gives its profile, its emitter, the path of each file it
@@ -114,7 +117,7 @@ internal sealed class TargetOptions(string target, IReadOnlyDictionary<string, J
 		var given = keys.Select(key => (Key: key, Value: Text(key))).ToList();
 		if (!IsGiven("name"))
 		{
-			foreach (var key in keys.Where(IsGiven))
+			foreach (var key in keys.Append("dependencies").Where(IsGiven))
 				report($"The target {target} has the key {key} and no name. The keys of a package go with name, which makes the target write a package.");
 			return null;
 		}
@@ -122,6 +125,36 @@ internal sealed class TargetOptions(string target, IReadOnlyDictionary<string, J
 		foreach (var key in keys.Where(key => !IsGiven(key)))
 			report($"The target {target} has a name and no {key}, which its package needs.");
 		return name is null || given.Any(pair => pair.Value is null) ? null : [name, .. given.Select(pair => pair.Value!)];
+	}
+
+	/// <summary>
+	/// The option <c>dependencies</c>: an object of each package's name and its version, sorted by name, each that
+	/// <paramref name="isValid"/> takes. Empty when the object does not have it. <see cref="Package"/> refuses it without a
+	/// name. <paramref name="isValid"/> reports the problem of a dependency it does not take.
+	/// </summary>
+	public IReadOnlyList<Dependency> Dependencies(Func<Dependency, bool> isValid)
+	{
+		_keys.Add("dependencies");
+		if (!values.TryGetValue("dependencies", out var value) || value.ValueKind == JsonValueKind.Null)
+			return [];
+		if (value.ValueKind != JsonValueKind.Object)
+		{
+			report($"The key dependencies of the target {target} is an object of each package's name and its version.");
+			return [];
+		}
+
+		var dependencies = new List<Dependency>();
+		foreach (var property in value.EnumerateObject())
+		{
+			if (property.Value.ValueKind != JsonValueKind.String)
+				report($"The version of the dependency {property.Name} of the target {target} is a string.");
+			else if (dependencies.Any(dependency => dependency.Name == property.Name))
+				report($"The dependency {property.Name} of the target {target} is given twice.");
+			else if (new Dependency(property.Name, property.Value.GetString()!) is var dependency && isValid(dependency))
+				dependencies.Add(dependency);
+		}
+
+		return [.. dependencies.OrderBy(dependency => dependency.Name, StringComparer.Ordinal)];
 	}
 
 	/// <summary>Reports the text when the value is not valid, and gives whether it is.</summary>

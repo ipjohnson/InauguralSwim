@@ -1,0 +1,62 @@
+{
+  "M:System.Math.Floor(System.Double)": {
+    "ts": { "template": "Math.floor({0})" },
+    "dart": { "template": "{0}.floorToDouble()" },
+    "java": { "template": "Math.floor({0})" }
+  },
+  "M:System.Math.Ceiling(System.Double)": {
+    "ts": { "template": "Math.ceil({0})" },
+    "dart": { "template": "{0}.ceilToDouble()" },
+    "java": { "template": "Math.ceil({0})" }
+  },
+  "M:System.Math.Sqrt(System.Double)": {
+    "ts": { "template": "Math.sqrt({0})" },
+    "dart": { "template": "math.sqrt({0})", "import": "dart:math as math" },
+    "java": { "template": "Math.sqrt({0})" }
+  },
+  "M:System.Math.Abs(System.Int32)": {
+    "ts": { "template": "Math.abs({0})" },
+    "dart": { "template": "{0}.abs()" },
+    "java": { "template": "Math.abs({0})" }
+  },
+  "M:System.Math.Abs(System.Double)": {
+    "ts": { "template": "Math.abs({0})" },
+    "dart": { "template": "{0}.abs()" },
+    "java": { "template": "Math.abs({0})" }
+  },
+  "M:System.Math.Min(System.Int32,System.Int32)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Double,System.Double)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Int32,System.Int32)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Double,System.Double)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Sign(System.Int32)": {
+    "ts": { "template": "Math.sign({0})" },
+    "dart": { "template": "{0}.sign" },
+    "java": { "template": "Integer.signum({0})" }
+  },
+  "M:System.Math.Sign(System.Double)": {
+    "ts": { "template": "Math.sign({0})" },
+    "dart": { "template": "{0}.sign.toInt()" },
+    "java": { "template": "(int) Math.signum({0})" }
+  },
+  "M:System.Double.IsNaN(System.Double)": {
+    "ts": { "template": "Number.isNaN({0})" },
+    "dart": { "template": "{0}.isNaN" },
+    "java": { "template": "Double.isNaN({0})" }
+  }
+}

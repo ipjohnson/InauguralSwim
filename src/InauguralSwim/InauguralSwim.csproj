@@ -16,5 +16,7 @@
     <!-- The attributes of InauguralSwim.Annotations, which the transpiler compiles with the sources when they do not declare
          them. It finds the attributes by their full name, so it does not reference the package. -->
     <EmbeddedResource Include="../InauguralSwim.Annotations/*.cs" LogicalName="annotations/%(Filename)%(Extension)" />
+    <!-- The built-in binding file, which binds the functions of System.Math in the subset as an author's binding file does. -->
+    <EmbeddedResource Include="bindings.json" LogicalName="bindings.json" />
   </ItemGroup>
 </Project>

@@ -244,6 +244,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - `MemoryMarshal`, `Unsafe`, pointers, and `ref` locals and returns.
 - Reflection, `dynamic` and regex.
 - A `Math` function outside the seven.
+- LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
+  it's out". The sources write loops.
 
 ## What was measured, and what was not
 

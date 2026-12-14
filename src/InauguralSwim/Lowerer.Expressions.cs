@@ -287,7 +287,7 @@ internal sealed partial class Lowerer
 				return LowerInvocation(invocation);
 			case BaseObjectCreationExpressionSyntax { Initializer: null, ArgumentList: { } arguments } creation
 				when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType):
-				return new New(Owner(constructor.ContainingType, creation), ConstructorName(constructor), Arguments(arguments, constructor), TypeOf(creation));
+				return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(arguments, constructor), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }] } creation:
 				return new NewArray(LowerValue(size), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: { } initializer }:

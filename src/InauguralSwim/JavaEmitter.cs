@@ -69,7 +69,6 @@ internal sealed class JavaEmitter(string package) : Emitter
 		}
 		else
 		{
-			// Java has overloads, so the constructors keep C#'s, and their names are not written.
 			foreach (var constructor in declaration.Constructors)
 			{
 				Line();

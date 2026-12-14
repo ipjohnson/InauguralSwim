@@ -1,0 +1,25 @@
+namespace InauguralSwim;
+
+/// <summary>
+/// One rewrite of the tree of Ir.cs for the targets whose <see cref="Profile"/> selects it. A pass has one job. It runs
+/// after <see cref="Lowerer"/> and before the target's emitter, and may refuse what its targets cannot write.
+/// </summary>
+internal abstract class Pass
+{
+	/// <summary>Every pass, in the order a target takes the units through those its profile selects.</summary>
+	public static IReadOnlyList<Pass> All { get; } = [new NameConstructors(), new CheckConstructorOverloads()];
+
+	/// <summary>What the pass does, in a word or two, such as <c>name-constructors</c>.</summary>
+	public abstract string Name { get; }
+
+	/// <summary>Whether a target with the profile takes the pass.</summary>
+	public abstract bool Selects(Profile profile);
+
+	/// <summary>
+	/// Rewrites every unit of a run. A pass sees all the units, because a type of one is made in another. A construct the
+	/// pass refuses is added to <paramref name="problems"/>.
+	/// </summary>
+	public abstract IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems);
+
+	private protected static Problem Refuse(Place place, string rule, string text) => new(place.File, place.Line, rule, text);
+}

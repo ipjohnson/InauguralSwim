@@ -115,7 +115,9 @@ swim check [--config <path>]
 
 - `swim build` writes the files of each target to its `out` folder and prints the path of each file it wrote. It does
   not delete what is already there.
-- `swim check` writes nothing. It prints nothing when the units are in the subset.
+- `swim check` writes nothing. It checks the units for each target `swim.json` lists, because a target may refuse
+  what another writes, and with no targets it checks only what every target refuses. It prints nothing when the units
+  are in the subset.
 - On a problem both print each one as `file:line: rule: text` and exit with 1, and `swim build` writes nothing. A
   problem of `swim.json` has the rule `config`, and the line 0 unless the file is not JSON.
 - Wrong arguments, a `--target` that is not a target, and a `--target` that `swim.json` does not list exit with 2.

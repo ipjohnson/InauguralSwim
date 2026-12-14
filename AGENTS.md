@@ -29,9 +29,12 @@ Build output goes to `.artifacts/`.
 | `src/InauguralSwim` | The library, namespace `InauguralSwim`, a package of its own. |
 | `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles them with Roslyn and writes the files of the targets it is given. |
 | `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
-| `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its emitter, its file paths, its runtime and its options. |
+| `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its profile, its emitter, its file paths, its runtime and its options. |
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
-| `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into and the emitters print. |
+| `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into, the passes rewrite and the emitters print. |
+| `src/InauguralSwim/Profile.cs` | `Profile`, the capabilities of a target's language, which select its passes. |
+| `src/InauguralSwim/Rewriter.cs` | `Rewriter`, which rebuilds a unit of the tree node by node. A pass overrides the nodes it changes. |
+| `src/InauguralSwim/Pass.cs`, `Passes/` | `Pass` and `Pass.All`, and each pass in a file of its own. A target takes the units through the passes its profile selects. |
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
 | `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
@@ -45,6 +48,9 @@ Build output goes to `.artifacts/`.
 - The transpiler is the ban list. A construct is in the subset when [docs/subset.md](docs/subset.md) gives its lowering
   to every target and the transpiler emits it. The transpiler refuses every other construct. A pull request that widens
   the subset adds the lowering to the document, the three emitters and a sample every target runs.
+- Lowerer keeps C#'s meaning and does not choose for a target. A difference of shape between targets is a capability
+  of `Profile` and a `Pass` that it selects. An emitter's override is for different text only. A new language is a
+  profile, an emitter and the passes it reuses, as [docs/adding-a-target.md](docs/adding-a-target.md) says.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
 
 ## Conventions

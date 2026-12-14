@@ -196,7 +196,7 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		_type = symbol;
 		var fields = new List<FieldDecl>();
 		var methods = new List<MethodDecl>();
-		var constructors = new List<(IMethodSymbol Symbol, ConstructorDecl Declaration)>();
+		var constructors = new List<ConstructorDecl>();
 		var parts = symbol.DeclaringSyntaxReferences.Select(reference => (TypeDeclarationSyntax)reference.GetSyntax()).ToList();
 		foreach (var type in parts)
 		{
@@ -230,8 +230,10 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 							Report(declaration, "overload", "A constructor calls no other, and a type has no static constructor.");
 						var constructor = _model.GetDeclaredSymbol(declaration)!;
 						_returnsSpan = false;
-						constructors.Add((constructor, new ConstructorDecl(
-							ConstructorName(constructor), Parameters(constructor, declaration), Body(declaration.Body, declaration.ExpressionBody, isVoid: true))));
+						var span = declaration.GetLocation().GetLineSpan();
+						constructors.Add(new ConstructorDecl(
+							Parameters(constructor, declaration), Signature(constructor), Body(declaration.Body, declaration.ExpressionBody, isVoid: true),
+							new Place(span.Path, span.StartLinePosition.Line + 1)));
 						break;
 					case MethodDeclarationSyntax declaration:
 						methods.Add(LowerMethod(declaration));
@@ -250,20 +252,11 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 		}
 
 		_model = outer;
-		CheckConstructors(constructors, methods);
-		return new ClassDecl(symbol.Name, symbol.IsStatic, fields, [.. constructors.Select(constructor => constructor.Declaration)], methods);
+		return new ClassDecl(symbol.Name, symbol.IsStatic, fields, constructors, methods);
 	}
 
-	/// <summary>
-	/// The name of a constructor of a type with several: <c>of</c> and the name of each parameter's type, such as
-	/// <c>ofIntArrayInt</c>. TypeScript and Dart have one constructor, and C# has a signature per constructor.
-	/// </summary>
-	private static string? ConstructorName(IMethodSymbol constructor)
-	{
-		if (constructor.ContainingType.InstanceConstructors.Count(other => !other.IsImplicitlyDeclared) < 2)
-			return null;
-		return "of" + string.Concat(constructor.Parameters.Select(parameter => TypeWord(parameter.Type)));
-	}
+	/// <summary>The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it.</summary>
+	private static List<string> Signature(IMethodSymbol constructor) => [.. constructor.Parameters.Select(parameter => TypeWord(parameter.Type))];
 
 	private static string TypeWord(ITypeSymbol type) => type switch
 	{
@@ -279,21 +272,6 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			_ => type.Name,
 		},
 	};
-
-	/// <summary>Java keeps C#'s constructors as overloads, so two of them may not have one signature in the output.</summary>
-	private void CheckConstructors(List<(IMethodSymbol Symbol, ConstructorDecl Declaration)> constructors, List<MethodDecl> methods)
-	{
-		var signatures = new HashSet<string>();
-		foreach (var (symbol, declaration) in constructors)
-		{
-			var at = symbol.DeclaringSyntaxReferences[0].GetSyntax();
-			var signature = string.Join(",", declaration.Parameters.Select(parameter => parameter.Type with { Nullable = false }));
-			if (!signatures.Add(signature))
-				Report(at, "overload", $"Two constructors of {symbol.ContainingType.Name} take the same types in the output, where an enum is an int.");
-			if (declaration.Name is { } name && methods.Any(method => method.Identifier.Length > 0 && char.ToLowerInvariant(method.Identifier[0]) + method.Identifier[1..] == name))
-				Report(at, "overload", $"The constructor {name} has the name of a method of {symbol.ContainingType.Name}.");
-		}
-	}
 
 	/// <summary>An enum is a class of int constants. The values it names are folded where they are used.</summary>
 	private ClassDecl? LowerEnum(EnumDeclarationSyntax declaration)

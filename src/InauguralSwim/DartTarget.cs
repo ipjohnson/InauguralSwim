@@ -35,6 +35,8 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 
 	public override string Name => "dart";
 
+	internal override Profile Profile { get; } = new() { ConstructorOverloads = false };
+
 	private string Library => package is null ? "" : "lib/";
 
 	/// <summary>The folder of the parts and the runtime, relative to the libraries.</summary>

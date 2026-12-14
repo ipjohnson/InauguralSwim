@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using InauguralSwim.Tests.Helpers;
 using InauguralSwim.Tests.Probe;
 
@@ -639,6 +640,124 @@ public sealed class TranspileTests
 		merged.Files["java"]["swim/code/Both.java"].Should().Contain("public static int one()");
 		split.Problems.Where(problem => problem.Rule == "unit").Should().NotBeEmpty($"{string.Join('\n', split.Problems)}");
 		split.Files.Should().BeEmpty();
+	}
+
+	/// <summary>The bound sample as docs/escape-hatches.md gives it: each call is the target's template, and each file imports what the templates need once.</summary>
+	[VerifyTest]
+	public void ACallOfABoundMemberIsTheTargetsTemplateAndEachFileImportsWhatItNeedsOnce()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/probe/TranspileProbe.ts"];
+		var dart = result.Files["dart"]["lib/src/probe/transpile_probe.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
+		ts.Should().Contain("\t\tsum = TranspileProbe.mix(sum, Math.clz32(-1) + (Math.clz32(0) * 2));\n");
+		dart.Should().Contain("\t\tsum = TranspileProbe.mix(sum, (32 - ((-1) & 0xFFFFFFFF).bitLength) + ((32 - (0 & 0xFFFFFFFF).bitLength) * 2));\n");
+		java.Should().Contain("\t\tsum = TranspileProbe.mix(sum, Integer.numberOfLeadingZeros(-1) + (Integer.numberOfLeadingZeros(0) * 2));\n");
+		ts.Should().Contain("(new Label(\"Swim\")).text.toUpperCase().length");
+		java.Should().Contain("(new Label(\"Swim\")).text.toUpperCase(Locale.ROOT).length()");
+		dart.Should().Contain("math.pi.floorToDouble().toInt()");
+
+		// Square writes its argument twice, so a call is read once into a local, and a name is written in place.
+		Regex.IsMatch(ts, @"\t\tlet (t\d+_b): number = label\.next\(\);\n\t\tlet squared: number = \1 \* \1;\n").Should().BeTrue(ts);
+		Regex.IsMatch(java, @"\t\tint (t\d+_b) = label\.next\(\) \+ 2;\n\t\tsum = TranspileProbe\.mix\(sum, \1 \* \1\);\n").Should().BeTrue(java);
+
+		Imports(java).Count(line => line == "import java.util.Locale;").Should().Be(1);
+		Imports(result.Files["dart"]["lib/probe.dart"]).Count(line => line == "import 'dart:math' as math;").Should().Be(1);
+		Imports(ts).Where(line => line.Contains("Bits", StringComparison.Ordinal)).Should().BeEmpty();
+
+		// The bodies of bound members are not written.
+		result.Files["ts"]["src/samples/Bits.ts"].Should().NotContain("clz32");
+		result.Files["ts"]["src/samples/Label.ts"].Should().NotContain("upper");
+		result.Files["java"]["src/main/java/example/swim/samples/Label.java"].Should().NotContain("Locale");
+	}
+
+	[VerifyTest]
+	public void AMemberBoundForSomeTargetsIsRefusedOnlyWhenATargetWithoutABindingIsListed()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"using InauguralSwim.Annotations;\n\ninternal static class Sample\n{\n\t[Bind(\"ts\", \"Math.sin({0})\")]\n\t[Bind(\"dart\", \"math.sin({0})\", Import = \"dart:math as math\")]\n\tpublic static double Sine(double x) => Math.Sin(x);\n\n\tpublic static double Twice(double x) => Sine(x) * 2.0;\n}\n");
+		var units = new[] { new Unit("code", [], [source]) };
+
+		var withJava = Transpiler.Run(units, Target.All);
+		var withoutJava = Transpiler.Run(units, [Target.ByName["ts"], Target.ByName["dart"]]);
+
+		withJava.Files.Should().BeEmpty();
+		withJava.Problems.Should().Equal([new Problem("Sample.cs", 7, "binding", "Sample.Sine has a binding for dart and ts and none for java, which swim.json lists.")]);
+		withoutJava.Problems.Should().BeEmpty($"{string.Join('\n', withoutJava.Problems)}");
+		withoutJava.Files["ts"]["code/Sample.ts"].Should().Contain("\t\treturn Math.sin(x) * 2.0;\n");
+		withoutJava.Files["ts"]["code/Sample.ts"].Should().NotContain("sine(");
+		withoutJava.Files["dart"]["code/sample.dart"].Should().Contain("\t\treturn math.sin(x) * 2.0;\n");
+		Imports(withoutJava.Files["dart"]["code.dart"]).Should().Equal(["import 'dart:math' as math;"]);
+	}
+
+	/// <summary>A template and an import are checked when they are read, at the attribute's line, and the member at its name's line.</summary>
+	[VerifyTest]
+	[Row("[Bind(\"ts\", \"f({x})\")]\n\tpublic static int F(int a) => a;", 9)]
+	[Row("[Bind(\"ts\", \"f({1})\")]\n\tpublic static int F(int a) => a;", 9)]
+	[Row("[Bind(\"ts\", \"{this}.f()\")]\n\tpublic static int F() => 1;", 9)]
+	[Row("[Bind(\"go\", \"f()\")]\n\tpublic static int F() => 1;", 9)]
+	[Row("[Bind(\"ts\", \"f({0)\")]\n\tpublic static int F(int a) => a;", 9)]
+	[Row("[Bind(\"ts\", \"f(})\")]\n\tpublic static int F(int a) => a;", 9)]
+	[Row("[Bind(\"ts\", \" \")]\n\tpublic static int F(int a) => a;", 9)]
+	[Row("[Bind(\"ts\", \"sin({0})\", Import = \"mathjs\")]\n\tpublic static double F(double a) => a;", 9)]
+	[Row("[Bind(\"dart\", \"sin({0})\", Import = \"'dart:math'\")]\n\tpublic static double F(double a) => a;", 9)]
+	[Row("[Bind(\"java\", \"Trig.sin({0})\", Import = \"Trig\")]\n\tpublic static double F(double a) => a;", 9)]
+	[Row("[Bind(\"ts\", \"f({0})\")]\n\t[Bind(\"ts\", \"g({0})\")]\n\tpublic static int F(int a) => a;", 10)]
+	[Row("[Bind(\"ts\", \"f({0})\")]\n\tpublic static int F(ReadOnlySpan<char> a) => a.Length;", 10)]
+	[Row("[Bind(\"ts\", \"f({0})\")]\n\tpublic static long F(int a) => a;", 10)]
+	[Row("[Bind(\"ts\", \"f\")]\n\tpublic int F\n\t{\n\t\tget => 1;\n\t\tset { }\n\t}", 10)]
+	[Row("public int F\n\t{\n\t\t[Bind(\"ts\", \"f\")]\n\t\tget => 1;\n\t}", 11)]
+	[Row("[Bind(\"ts\", \"g({0}, {0})\")]\n\tpublic static int G(int a) => a;\n\n\tpublic int Loop()\n\t{\n\t\twhile (G(Next()) > 0)\n\t\t{\n\t\t}\n\n\t\treturn 0;\n\t}", 14)]
+	[Row("[Bind(\"ts\", \"g({0}, {0})\")]\n\tpublic static int G(int a) => a;\n\n\tpublic bool Both(bool a) => a && G(Next()) > 0;", 12)]
+	[Row("[Bind(\"ts\", \"{1} - {0}\")]\n\tpublic static int G(int a, int b) => a;\n\n\tpublic int Field = G(new Sample().Next(), 2);", 12)]
+	[Row("[Bind(\"ts\", \"g({0})\")]\n\tpublic int G(int a) => a;\n\n\tpublic Func<int, int> Make() => G;", 12)]
+	public void ABindingThatCannotBeWrittenIsRefusedAtItsLineWithTheRuleBinding(string member, int line)
+	{
+		var source = "using InauguralSwim.Annotations;\n\ninternal sealed class Sample\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t" + member + "\n}\n";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == "binding" && problem.Line == line && problem.File == "Sample.cs")
+			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	[VerifyTest]
+	public void ATemplateThatIsAValueTwiceAtAllOrOutOfOrderReadsEachValueOnceInCSharpsOrder()
+	{
+		var source = new SourceFile(
+			"Counter.cs",
+			"using InauguralSwim.Annotations;\n\ninternal sealed class Counter\n{\n\tprivate int _n;\n\n\tpublic int Next() => ++_n;\n\n\t[Bind(\"ts\", \"{1} - {0}\")]\n\t[Bind(\"dart\", \"{1} - {0}\")]\n\t[Bind(\"java\", \"{1} - {0}\")]\n\tpublic static int Back(int a, int b) => b - a;\n\n\tpublic int Use(int k) => Back(Next(), Next() * k) + Back(k, 1);\n}\n");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Counter.ts"].Should().Contain(
+			"\t\tlet t1_b: number = this.next();\n\t\tlet t2_b: number = this.next() * k;\n\t\treturn (t2_b - t1_b) + (1 - k);\n");
+		result.Files["java"]["swim/code/Counter.java"].Should().Contain("\t\tint t1_b = this.next();\n\t\tint t2_b = this.next() * k;\n\t\treturn (t2_b - t1_b) + (1 - k);\n");
+	}
+
+	/// <summary>Two bindings that import names of one module import them in one line, and an import used twice is written once.</summary>
+	[VerifyTest]
+	public void TheImportsOfTheBindingsAFileCallsAreWrittenOnce()
+	{
+		var angles = new SourceFile(
+			"Angles.cs",
+			"using InauguralSwim.Annotations;\n\ninternal static class Angles\n{\n\t[Bind(\"ts\", \"sin({0})\", Import = \"{ sin } from 'mathjs'\")]\n\t[Bind(\"dart\", \"trig.sin({0})\", Import = \"package:trig/trig.dart as trig\")]\n\t[Bind(\"java\", \"Trig.sin({0})\", Import = \"org.trig.Trig\")]\n\tpublic static double Sin(double x) => Math.Sin(x);\n\n\t[Bind(\"ts\", \"cos({0})\", Import = \"{ cos, sin } from 'mathjs'\")]\n\t[Bind(\"dart\", \"trig.cos({0})\", Import = \"package:trig/trig.dart as trig\")]\n\t[Bind(\"java\", \"Trig.cos({0})\", Import = \"org.trig.Trig\")]\n\tpublic static double Cos(double x) => Math.Cos(x);\n}\n");
+		var user = new SourceFile("User.cs", "internal static class User\n{\n\tpublic static double Both(double x) => Angles.Sin(x) + Angles.Cos(x) + Angles.Sin(x + 1.0);\n}\n");
+
+		var result = Transpile([angles, user]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		Imports(result.Files["ts"]["code/User.ts"]).Should().Equal(["import { cos, sin } from 'mathjs';"]);
+		result.Files["ts"]["code/User.ts"].Should().Contain("return (sin(x) + cos(x)) + sin(x + 1.0);");
+		Imports(result.Files["ts"]["code/Angles.ts"]).Should().BeEmpty();
+		Imports(result.Files["dart"]["code.dart"]).Should().Equal(["import 'package:trig/trig.dart' as trig;"]);
+		Imports(result.Files["java"]["swim/code/User.java"]).Should().Equal(["import org.trig.Trig;"]);
+		Imports(result.Files["java"]["swim/code/Angles.java"]).Should().BeEmpty();
 	}
 
 	[VerifyTest]

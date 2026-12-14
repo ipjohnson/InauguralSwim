@@ -30,6 +30,7 @@ The packages need the .NET 10 SDK.
 |---|---|
 | `InauguralSwim.Tool` | The command `swim`, a .NET tool: `dotnet tool install --global InauguralSwim.Tool --prerelease`. |
 | `InauguralSwim.Build` | MSBuild targets that run `swim check` after compile when the project's folder holds `swim.json`, so a construct outside the subset fails `dotnet build` with an error at its file and line. |
+| `InauguralSwim.Annotations` | The attributes of the escape hatches, such as `[Bind]`, which writes a call of a member as a target's own expression. netstandard2.0, with no dependency. |
 | `InauguralSwim` | The library the command runs, for a program that transpiles without the command. |
 
 A library references InauguralSwim.Build in its project file:
@@ -62,6 +63,8 @@ output in each language.
   lowering of each construct to TypeScript, Dart and Java.
 - [docs/config.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/config.md): `swim.json`, the command and
   InauguralSwim.Build.
+- [docs/escape-hatches.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/escape-hatches.md): the
+  attributes that bind a member to a target's own library.
 - [docs/adding-a-target.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/adding-a-target.md): what a new
   target language supplies.
 

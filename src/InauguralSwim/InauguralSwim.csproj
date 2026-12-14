@@ -13,5 +13,8 @@
     <!-- The hand-written part of each target, which the transpiler writes beside what it writes. Each file is a resource
          named by its file name. -->
     <EmbeddedResource Include="Runtime/**" LogicalName="%(Filename)%(Extension)" />
+    <!-- The attributes of InauguralSwim.Annotations, which the transpiler compiles with the sources when they do not declare
+         them. It finds the attributes by their full name, so it does not reference the package. -->
+    <EmbeddedResource Include="../InauguralSwim.Annotations/*.cs" LogicalName="annotations/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

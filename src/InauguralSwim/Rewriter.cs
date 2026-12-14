@@ -95,6 +95,7 @@ internal abstract class Rewriter
 		CompoundAssign node => Rewrite(node),
 		Conditional node => Rewrite(node),
 		Call node => Rewrite(node),
+		BoundCall node => Rewrite(node),
 		Invoke node => Rewrite(node),
 		MethodReference node => Rewrite(node),
 		Lambda node => Rewrite(node),
@@ -135,6 +136,8 @@ internal abstract class Rewriter
 		node with { Test = Expression(node.Test), WhenTrue = Expression(node.WhenTrue), WhenFalse = Expression(node.WhenFalse) };
 
 	public virtual Expr Rewrite(Call node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
+
+	public virtual Expr Rewrite(BoundCall node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
 
 	public virtual Expr Rewrite(Invoke node) => node with { Delegate = Expression(node.Delegate), Arguments = Expressions(node.Arguments) };
 

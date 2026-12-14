@@ -30,6 +30,9 @@ internal abstract class Emitter
 		return _text.ToString();
 	}
 
+	/// <summary>The target's name, which picks a call's <see cref="Binding"/> of a member with bindings.</summary>
+	protected abstract string TargetName { get; }
+
 	/// <summary>The lines above the declaration: what the file is, and its imports from <see cref="References"/> of the file.</summary>
 	protected abstract void Header(Module module);
 
@@ -210,6 +213,7 @@ internal abstract class Emitter
 		CompoundAssign assign => $"{Expression(assign.Target)} {Symbol(assign.Op)}= {Expression(assign.Value)}",
 		Conditional conditional => $"{Operand(conditional.Test)} ? {Operand(conditional.WhenTrue)} : {Operand(conditional.WhenFalse)}",
 		Call call => CallText(call),
+		BoundCall call => BoundText(call),
 		Invoke invoke => InvokeText(invoke),
 		MethodReference reference => MethodReferenceText(reference),
 		Lambda lambda => LambdaText(lambda),
@@ -231,6 +235,7 @@ internal abstract class Emitter
 		var isTerm = expression is Name or ThisRef or FieldRef or Call or Invoke or Element or Length or CharAt or NullLiteral or NonNull
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
+			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
 			|| expression is Intrinsic
 			{
 				Function: IntrinsicKind.Floor or IntrinsicKind.Ceiling or IntrinsicKind.Sqrt or IntrinsicKind.Abs or IntrinsicKind.Min or IntrinsicKind.Max
@@ -310,6 +315,25 @@ internal abstract class Emitter
 	{
 		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
 		return call.IsGetter ? $"{target}.{Camel(call.Method)}" : $"{target}.{Camel(call.Method)}({List(call.Arguments)})";
+	}
+
+	/// <summary>A call of a member with a binding: the target's template, with each value in brackets unless it is a term or fills an argument.</summary>
+	private string BoundText(BoundCall call)
+	{
+		var text = new StringBuilder();
+		foreach (var segment in call.Bindings[TargetName].Segments)
+		{
+			if (segment.Slot is not { } slot)
+			{
+				text.Append(segment.Text);
+				continue;
+			}
+
+			var value = slot == Binding.This ? call.Target! : call.Arguments[slot];
+			text.Append(segment.IsWhole ? Expression(value) : Operand(value));
+		}
+
+		return text.ToString();
 	}
 
 	protected virtual string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}({List(invoke.Arguments)})";

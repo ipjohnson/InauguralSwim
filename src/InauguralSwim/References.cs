@@ -2,7 +2,8 @@ namespace InauguralSwim;
 
 /// <summary>
 /// What files of a target name in their tree once the target's passes ran, from which its emitter writes their imports:
-/// the types of the sources they write, and the intrinsics and stack allocations a target may write with its runtime.
+/// the types of the sources they write, the intrinsics and stack allocations a target may write with its runtime, and the
+/// calls of members with a binding, whose imports they write.
 /// It walks the tree with <see cref="Rewriter"/> and gives back each node as it read it.
 /// </summary>
 internal sealed class References : Rewriter
@@ -11,6 +12,7 @@ internal sealed class References : Rewriter
 	private readonly HashSet<IrType> _written = [];
 	private readonly List<Intrinsic> _intrinsics = [];
 	private readonly List<StackAllocate> _allocations = [];
+	private readonly List<BoundCall> _bound = [];
 
 	private References()
 	{
@@ -28,6 +30,12 @@ internal sealed class References : Rewriter
 	public IReadOnlyList<Intrinsic> Intrinsics => _intrinsics;
 
 	public IReadOnlyList<StackAllocate> Allocations => _allocations;
+
+	public IReadOnlyList<BoundCall> Bound => _bound;
+
+	/// <summary>The imports of the bindings for the target that the files call, each once, in the order of their first call.</summary>
+	public IEnumerable<string> BindingImports(string target) =>
+		_bound.Select(call => call.Bindings[target].Import).OfType<string>().Distinct(StringComparer.Ordinal);
 
 	public static References Of(IEnumerable<Module> files)
 	{
@@ -90,6 +98,12 @@ internal sealed class References : Rewriter
 	public override Expr Rewrite(Call node)
 	{
 		Member(node.Target, node.Owner);
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(BoundCall node)
+	{
+		_bound.Add(node);
 		return base.Rewrite(node);
 	}
 

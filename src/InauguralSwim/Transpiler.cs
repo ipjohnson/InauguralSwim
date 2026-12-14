@@ -71,6 +71,8 @@ public static class Transpiler
 		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
 		var compilation = CSharpCompilation.Create(
 			"Transpiled", trees, References(), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+		compilation = compilation.AddSyntaxTrees(
+			Annotations().Where(annotation => compilation.GetTypeByMetadataName(annotation.Name) is null).Select(annotation => CSharpSyntaxTree.ParseText(annotation.Text, options, annotation.Path)));
 		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 		{
 			var span = diagnostic.Location.GetLineSpan();
@@ -80,7 +82,8 @@ public static class Transpiler
 		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
-		var lowered = new Lowerer(compilation, units, problems).Lower();
+		var bindings = new Bindings();
+		var lowered = new Lowerer(compilation, units, bindings, problems).Lower();
 
 		// The output has no namespaces, so a type's name is its own in all the units.
 		foreach (var repeated in lowered.SelectMany(module => module.Classes.Select(declaration => declaration.Identifier).Concat(module.Delegates.Select(declaration => declaration.Identifier)))
@@ -91,6 +94,7 @@ public static class Transpiler
 
 		// Two targets may take one pass, and its refusal is reported once.
 		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite(lowered, problems));
+		bindings.Check([.. targets.Select(target => target.Name)], problems);
 		if (problems.Count > 0)
 			return new TranspileResult([.. problems.Distinct()], files);
 
@@ -131,6 +135,19 @@ public static class Transpiler
 				.Order(StringComparer.Ordinal)
 				.Select(path => new SourceFile(path, File.ReadAllText(path))),
 		];
+	}
+
+	/// <summary>The sources of the attributes of InauguralSwim.Annotations, each with its full name and its resource name as a path.</summary>
+	private static IEnumerable<(string Name, string Path, string Text)> Annotations()
+	{
+		const string Folder = "annotations/";
+		var assembly = typeof(Transpiler).Assembly;
+		foreach (var resource in assembly.GetManifestResourceNames().Where(name => name.StartsWith(Folder, StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+		{
+			using var stream = assembly.GetManifestResourceStream(resource)!;
+			using var reader = new StreamReader(stream);
+			yield return ("InauguralSwim.Annotations." + Path.GetFileNameWithoutExtension(resource), resource, reader.ReadToEnd());
+		}
 	}
 
 	private static List<MetadataReference> References() =>

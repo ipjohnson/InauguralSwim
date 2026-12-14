@@ -486,9 +486,13 @@ internal sealed partial class Lowerer(CSharpCompilation compilation, IReadOnlyLi
 			IsSetter: true, Place: PlaceOf(setter)));
 	}
 
-	/// <summary>Whether a property of the sources is an auto-property, whose accessors have no bodies.</summary>
+	/// <summary>
+	/// Whether a property of the sources is an auto-property, whose accessors have no bodies, which the output writes as a
+	/// field. A native type's property is a getter in the files written by hand, whatever its accessors are in C#.
+	/// </summary>
 	private static bool IsAuto(IPropertySymbol property) =>
-		property.DeclaringSyntaxReferences is [var reference, ..]
+		!IsNative(property.ContainingType)
+		&& property.DeclaringSyntaxReferences is [var reference, ..]
 		&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
 		&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null);
 

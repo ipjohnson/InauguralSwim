@@ -736,9 +736,9 @@ public sealed class TranspileTests
 	}
 
 	private const string Clock =
-		"using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\tprivate readonly int[] _ticks = [1, 2];\n\tprivate long _calls;\n\n\tpublic Clock(int start)\n\t{\n\t\t_calls = start;\n\t}\n\n\tpublic int Now() => System.Linq.Enumerable.Sum(_ticks) + $\"{_calls}\".Length;\n}\n";
+		"using InauguralSwim.Annotations;\n\n[Native]\ninternal sealed class Clock\n{\n\tprivate readonly int[] _ticks = [1, 2];\n\tprivate long _calls;\n\n\tpublic Clock(int start)\n\t{\n\t\t_calls = start;\n\t}\n\n\tpublic int Now() => System.Linq.Enumerable.Sum(_ticks) + $\"{_calls}\".Length;\n\n\tpublic int Start { get; } = 1;\n}\n";
 
-	private const string ClockUser = "internal static class User\n{\n\tpublic static int Read() => new Clock(3).Now();\n}\n";
+	private const string ClockUser = "internal static class User\n{\n\tpublic static int Read() => new Clock(3).Now() + new Clock(4).Start;\n}\n";
 
 	private static readonly Dictionary<string, Dictionary<string, string>> ClockFiles = new()
 	{
@@ -767,6 +767,10 @@ public sealed class TranspileTests
 		result.Files["dart"]["code.dart"].Should().NotContain("part 'code/clock.dart';");
 		result.Files["java"]["swim/code/Clock.java"].Should().Be("package swim.code;\n\npublic final class Clock {}\n");
 		result.Files["java"]["swim/code/User.java"].Should().Contain("(new Clock(3)).now()");
+
+		// An auto-property of a native type is a getter in the files written by hand.
+		result.Files["ts"]["code/User.ts"].Should().Contain("(new Clock(4)).start");
+		result.Files["java"]["swim/code/User.java"].Should().Contain("(new Clock(4)).start()");
 	}
 
 	/// <summary>A unit that names a native type of a unit it uses imports it from that unit, which exports it.</summary>

@@ -176,8 +176,6 @@ abstract final class Luhn {
 // Written by InauguralSwim from C#. Do not edit.
 package com.example.quickstart.logic;
 
-import com.example.quickstart.runtime.SwimRuntime;
-
 public final class Luhn {
 
 	private Luhn() {

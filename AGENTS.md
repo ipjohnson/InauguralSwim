@@ -27,10 +27,14 @@ Build output goes to `.artifacts/`.
 | Path | Purpose |
 |---|---|
 | `src/InauguralSwim` | The library, namespace `InauguralSwim`, a package of its own. |
+| `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles them with Roslyn and writes each target's files. |
+| `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. |
 | `src/InauguralSwim/Ir.cs` | The tree the front end lowers C# into and the emitters print. |
 | `src/InauguralSwim/Emitter.cs` | What the three emitters share: statements, and the expressions every target writes the same way. |
 | `src/InauguralSwim/TypeScriptEmitter.cs`, `DartEmitter.cs`, `JavaEmitter.cs` | The emitter of each target. |
 | `src/InauguralSwim/Runtime` | The hand-written part of each target, which the transpiler copies beside what it writes. |
+| `src/InauguralSwim.Cli` | The command: `<output folder> <unit>[:<used unit>,...]=<folder>[,<folder>...] ...`. |
+| `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 
 The runtime names `stm_runtime`, `StmRuntime` and the Java package `stm` are SplashTheMusical's. They stay until they
 become options, so the output stays the same as SplashTheMusical's.

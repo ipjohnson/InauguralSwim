@@ -8,5 +8,6 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/InauguralSwim/InauguralSwim.csproj" />
+    <Project Path="src/InauguralSwim.Cli/InauguralSwim.Cli.csproj" />
   </Folder>
 </Solution>

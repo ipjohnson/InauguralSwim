@@ -1,0 +1,24 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Common"] },
+    { "name": "rrk", "uses": ["layout"], "folders": ["../../.artifacts/stm/src/SplashTheMusical.ReindeerRenderingKernel/Rrk"] },
+    { "name": "samples", "uses": ["layout"], "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/Samples"] },
+    {
+      "name": "probe",
+      "uses": ["layout", "rrk", "samples"],
+      "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/Probe"]
+    }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-run/ts", "name": "stm-probe", "version": "1.0.0" },
+    "dart": { "out": "../../.artifacts/stm-run/dart", "name": "stm_probe", "version": "1.0.0" },
+    "java": {
+      "out": "../../.artifacts/stm-run/java",
+      "package": "stm",
+      "name": "SplashTheMusical probe",
+      "version": "1.0.0",
+      "groupId": "stm",
+      "artifactId": "stm-probe"
+    }
+  }
+}

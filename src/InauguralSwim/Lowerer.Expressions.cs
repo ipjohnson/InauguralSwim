@@ -254,6 +254,9 @@ internal sealed partial class Lowerer
 		// C# knows this reference is not null here, and its type in the output may be null.
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
+		if (result is Name or FieldRef or Call or Invoke && result.Type.IsPrimitive && HoldsTypeParameter(syntax))
+			result = new Unbox(result, result.Type);
+		RefuseVariance(info, syntax);
 		if (info.ConvertedType?.SpecialType != SpecialType.System_Double || result.Type.Kind is not (Kind.Int or Kind.Char))
 			return result;
 		return result switch
@@ -277,11 +280,17 @@ internal sealed partial class Lowerer
 				var wrapped = LowerValue(inner.Expression);
 				_unchecked--;
 				return wrapped;
+			case BaseObjectCreationExpressionSyntax creation when _model.GetTypeInfo(creation).Type is ITypeParameterSymbol parameter:
+				Report(creation, "expression", $"new {parameter.Name}() has no lowering, because TypeScript and Java erase the type argument it makes.");
+				return Zero;
+			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
+				when _model.GetTypeInfo(syntax).ConvertedType is ITypeParameterSymbol parameter:
+				return LowerDefault(syntax, parameter);
 			case ThisExpressionSyntax:
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
 				return new BaseRef(TypeOf(syntax));
-			case IdentifierNameSyntax or MemberAccessExpressionSyntax:
+			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax:
 				return LowerName(syntax);
 			case ElementAccessExpressionSyntax element:
 				return LowerElement(element);
@@ -393,6 +402,8 @@ internal sealed partial class Lowerer
 				return new Length(LowerValue(access.Expression));
 		}
 
+		if (IsThroughTypeParameter(syntax))
+			return Zero;
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		if (DotNetOnly(symbol) is not null)
 			return Zero;
@@ -420,6 +431,8 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when IsSource(method):
 				if (syntax is MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax })
 					Report(syntax, "expression", "A method of base as a delegate has no lowering.");
+				else if (method.IsGenericMethod)
+					Report(syntax, "expression", $"The generic method {method.Name} as a delegate has no lowering. A lambda that calls it is one.");
 				else if (!method.IsStatic && syntax is MemberAccessExpressionSyntax { Expression: var receiver } && !IsPure(receiver))
 					Report(syntax, "expression", "TypeScript writes the object of a method that becomes a delegate twice, so it has no side effect.");
 				return new MethodReference(
@@ -466,6 +479,8 @@ internal sealed partial class Lowerer
 
 	private Expr LowerInvocation(InvocationExpressionSyntax invocation)
 	{
+		if (IsThroughTypeParameter(invocation.Expression))
+			return Zero;
 		if (_model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method)
 		{
 			Report(invocation, "call", "This call does not bind to a method.");
@@ -500,7 +515,10 @@ internal sealed partial class Lowerer
 
 	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type) =>
 		new(method.IsStatic ? null : Receiver(invocation.Expression), Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation),
-			false, type, Signature(method));
+			false, type, Signature(method))
+		{
+			TypeArguments = method.IsGenericMethod ? [.. method.TypeArguments.Select(argument => Map(argument, invocation))] : [],
+		};
 
 	/// <summary>
 	/// The arguments of a call in the order of the parameters. The arguments are written in that order too, named or not,
@@ -742,7 +760,7 @@ internal sealed partial class Lowerer
 		if (lambda.Block is { } block)
 			body = LowerBlock(block.Statements, 0);
 		else if (symbol.ReturnsVoid)
-			body = [new Evaluate(LowerValue(lambda.ExpressionBody!))];
+			body = [new Evaluate(Effect(LowerValue(lambda.ExpressionBody!)))];
 		else
 			body = [new ReturnValue(LowerValue(lambda.ExpressionBody!))];
 		_returnsSpan = returnsSpan;
@@ -779,6 +797,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		RefuseTypeParameterEquality(binary);
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		var type = TypeOf(binary);

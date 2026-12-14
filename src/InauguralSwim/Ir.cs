@@ -18,6 +18,15 @@ internal enum Kind
 	Array,
 	Object,
 	Delegate,
+
+	/// <summary>A type parameter, whose <see cref="IrType.Reference"/> holds its name and no unit.</summary>
+	Parameter,
+
+	/// <summary>
+	/// <c>Func</c>, <c>Action</c>, <c>Predicate</c> or <c>Comparison</c> of .NET, whose <see cref="IrType.Reference"/>
+	/// holds that name, no unit, and the type arguments as C# gives them.
+	/// </summary>
+	Function,
 }
 
 /// <summary>
@@ -26,10 +35,29 @@ internal enum Kind
 /// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit. The class of a
 /// feature of C# that a binding calls has <see cref="Feature"/>, and a file imports it from the feature's file.
 /// <see cref="IsInterface"/> is an interface of the sources, which TypeScript imports as a type only.
+/// <see cref="Arguments"/> are the type arguments of a generic type. Two references are equal when their arguments are.
 /// </summary>
 internal sealed record TypeReference(
 	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null,
-	bool IsInterface = false);
+	bool IsInterface = false)
+{
+	public IReadOnlyList<IrType> Arguments { get; init; } = [];
+
+	public bool Equals(TypeReference? other) =>
+		other is not null && Name == other.Name && Unit == other.Unit && IsDelegate == other.IsDelegate && IsNative == other.IsNative && Bound == other.Bound
+		&& Feature == other.Feature && IsInterface == other.IsInterface && Arguments.SequenceEqual(other.Arguments);
+
+	public override int GetHashCode() => HashCode.Combine(Name, Unit, Arguments.Count);
+
+	/// <summary>The type without its arguments, as a file imports it.</summary>
+	public TypeReference Erased() => Arguments.Count == 0 ? this : this with { Arguments = [] };
+}
+
+/// <summary>
+/// A type parameter of a class, an interface, a method or a delegate, with its <see cref="Constraint"/>, an interface of
+/// the sources, or null.
+/// </summary>
+internal sealed record TypeParameter(string Name, IrType? Constraint);
 
 /// <summary>
 /// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
@@ -46,6 +74,9 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static readonly IrType Packed = new(Kind.Packed);
 
 	public static IrType ArrayOf(Kind element) => new(Kind.Array, element);
+
+	/// <summary>Whether the type is a value each target holds unboxed, which Java boxes as a type argument.</summary>
+	public bool IsPrimitive => Kind is Kind.Int or Kind.Double or Kind.Char or Kind.Bool;
 
 	/// <summary>What an element of an array holds. An array of objects holds null until it is written, in every target.</summary>
 	public IrType ElementType() => Element == Kind.Object ? new IrType(Kind.Object, Reference: Reference, Nullable: true) : new IrType(Element);
@@ -159,7 +190,18 @@ internal sealed record Conditional(Expr Test, Expr WhenTrue, Expr WhenFalse, IrT
 /// <see cref="MethodDecl.Signature"/> of the method C# calls, which tells its overloads apart.
 /// </summary>
 internal sealed record Call(
-	Expr? Target, TypeReference Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type);
+	Expr? Target, TypeReference Owner, string Method, IReadOnlyList<Expr> Arguments, bool IsGetter, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type)
+{
+	/// <summary>The type arguments of a call of a generic method, as C# gives or infers them.</summary>
+	public IReadOnlyList<IrType> TypeArguments { get; init; } = [];
+}
+
+/// <summary>
+/// An int, a double, a char or a bool that C# holds where a type parameter is: what a generic member or a generic delegate
+/// gives, a field of a generic type, or a parameter of a lambda of a generic delegate. Java holds it boxed and reads it
+/// unboxed, so two of them compare as numbers. It is a value that is read, and never a statement.
+/// </summary>
+internal sealed record Unbox(Expr Operand, IrType Type) : Expr(Type);
 
 /// <summary>
 /// A call of a member with a binding, which each target writes as its <see cref="Binding"/> of <see cref="Bindings"/>.
@@ -263,6 +305,9 @@ internal sealed record MethodDecl(
 
 	/// <summary>A member that overrides one of its base class, as C#'s <c>override</c>.</summary>
 	public bool IsOverride { get; init; }
+
+	/// <summary>The type parameters of a generic method.</summary>
+	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
 }
 
 /// <summary>
@@ -300,9 +345,16 @@ internal sealed record ClassDecl(
 
 	/// <summary>Where it is declared in the C#, which a pass that refuses it reports.</summary>
 	public Place? Place { get; init; }
+
+	/// <summary>The type parameters of a generic class or interface.</summary>
+	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
 }
 
-internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, Place? Place = null);
+internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, Place? Place = null)
+{
+	/// <summary>The type parameters of a generic delegate.</summary>
+	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
+}
 
 /// <summary>
 /// A class each target takes from its native folder, written by hand, at <see cref="Place"/> in the C#. The transpiler

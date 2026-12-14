@@ -109,6 +109,10 @@ internal sealed partial class Lowerer(
 				{
 					case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax when _model.GetDeclaredSymbol(node) is { } escaped && Has(escaped, DotNetOnlyAttribute):
 						break;
+					case BaseTypeDeclarationSyntax or DelegateDeclarationSyntax when _model.GetDeclaredSymbol(node) is { ContainingType.IsGenericType: true } nested:
+						if (merged.Add((INamedTypeSymbol)nested))
+							Report(node, "type", $"{nested.Name} is nested in a generic type. The output writes a nested type as a type of its own, outside the type parameters it reads.");
+						break;
 					case BaseTypeDeclarationSyntax type when _model.GetDeclaredSymbol(type) is { } native && IsNative(native):
 						if (merged.Add(native))
 						{
@@ -133,7 +137,10 @@ internal sealed partial class Lowerer(
 						_declaring = Joined(function);
 						RefuseDotNetOnly(declaration);
 						var invoke = function.DelegateInvokeMethod!;
-						delegates.Add(new DelegateDecl(_declaring, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration), PlaceOf(declaration)));
+						delegates.Add(new DelegateDecl(_declaring, Parameters(invoke, declaration), Map(invoke.ReturnType, declaration), PlaceOf(declaration))
+						{
+							TypeParameters = TypeParametersOf(function.TypeParameters, declaration),
+						});
 						Names(function, _declaring, null);
 						break;
 					case EnumDeclarationSyntax declaration:
@@ -158,7 +165,10 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
-		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface);
+		var reference = new TypeReference(Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface)
+		{
+			Arguments = TypeArgumentsOf(type, at),
+		};
 		if (reference.Name == _declaring)
 			return reference;
 		RefuseUnit(type, at);
@@ -247,10 +257,20 @@ internal sealed partial class Lowerer(
 			return new IrType(Kind.String, Nullable: nullable);
 		if (primitive != Kind.Object)
 			return new IrType(primitive);
+		if (type is ITypeParameterSymbol parameter)
+			return MapParameter(parameter, nullable);
 		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool)
 			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
-		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } element } && IsSource(element))
+		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element } && IsSource(element))
 			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
+		if (type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol or INamedTypeSymbol { IsGenericType: true } } generic && (generic.ElementType is ITypeParameterSymbol || IsSource(generic.ElementType)))
+		{
+			Report(at, "type", $"An array of {Display(generic.ElementType)} has no lowering, because Java makes no array of a type parameter or of a generic type.");
+			return IrType.Int;
+		}
+
+		if (FunctionName(type) is not null)
+			return MapFunction((INamedTypeSymbol)type!, nullable, at);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } function && IsSource(function))
 			return new IrType(Kind.Delegate, Reference: Owner(function, at), Nullable: nullable);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
@@ -267,10 +287,12 @@ internal sealed partial class Lowerer(
 	/// <summary>Whether <see cref="Map"/> lowers the type without a problem.</summary>
 	private bool Lowers(ITypeSymbol? type) =>
 		Primitive(type) != Kind.Object
+		|| type is ITypeParameterSymbol
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool
-				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } element && IsSource(element))))
+				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element && IsSource(element))))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
+		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
 
 	/// <summary>
@@ -325,8 +347,8 @@ internal sealed partial class Lowerer(
 				return null;
 			}
 
-			if (type.TypeParameterList is not null)
-				Report(type.TypeParameterList, "type", "A generic type has no lowering.");
+			if (isRefStruct && type.TypeParameterList is not null)
+				Report(type.TypeParameterList, "type", "A generic ref struct has no lowering. A generic type is a class or an interface.");
 			_model = compilation.GetSemanticModel(type.SyntaxTree);
 			foreach (var member in type.Members)
 			{
@@ -344,6 +366,12 @@ internal sealed partial class Lowerer(
 				}
 
 				RefuseDotNetOnly(member);
+				if (symbol.IsGenericType && IsStaticOfGeneric(member))
+				{
+					Report(member, "member", $"A static member of the generic type {symbol.Name} has no lowering. C# has one for each type argument, and the targets one.");
+					continue;
+				}
+
 				if (isInterface && !IsAbstractMember(member))
 				{
 					Report(member, "member", "An interface's member is a method or a property without a body. A default body, a static member and any other member have no lowering.");
@@ -396,12 +424,16 @@ internal sealed partial class Lowerer(
 			Base = extended,
 			Interfaces = interfaces,
 			Place = PlaceOf(parts[0]),
+			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
 		};
 	}
 
-	/// <summary>The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it.</summary>
+	/// <summary>
+	/// The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it, of the method that
+	/// declares the parameters, so a call of a generic method and an override of a generic base's have the declaration's.
+	/// </summary>
 	private static List<string> Signature(IMethodSymbol method) =>
-		[.. method.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : "") + TypeWord(parameter.Type))];
+		[.. Declared(method).Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : "") + TypeWord(parameter.Type))];
 
 	/// <summary>A constructor, whose body starts with a <see cref="ThisCall"/> when it calls another with <c>: this(...)</c>.</summary>
 	private ConstructorDecl? LowerConstructor(ConstructorDeclarationSyntax declaration)
@@ -511,8 +543,6 @@ internal sealed partial class Lowerer(
 	private MethodDecl LowerMethod(MethodDeclarationSyntax declaration)
 	{
 		var method = _model.GetDeclaredSymbol(declaration)!;
-		if (declaration.TypeParameterList is not null)
-			Report(declaration.TypeParameterList, "member", "A generic method has no lowering.");
 		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
 			Report(declaration, "member", "A partial method has no lowering.");
 		if (method.IsExtensionMethod || method.IsAsync)
@@ -530,6 +560,7 @@ internal sealed partial class Lowerer(
 		{
 			IsAbstract = method.IsAbstract,
 			IsOverride = OverridesSource(method),
+			TypeParameters = TypeParametersOf(method.TypeParameters, declaration),
 		};
 	}
 
@@ -918,7 +949,7 @@ internal sealed partial class Lowerer(
 		}
 		else
 		{
-			into.Add(new Evaluate(LowerValue(expression)));
+			into.Add(new Evaluate(Effect(LowerValue(expression))));
 		}
 	}
 
@@ -1089,8 +1120,8 @@ internal sealed partial class Lowerer(
 		}
 
 		into.Add(new ForLoop(
-			declarations, [.. loop.Initializers.Select(LowerValue)], loop.Condition is null ? null : LowerValue(loop.Condition),
-			[.. loop.Incrementors.Select(LowerValue)], Single(loop.Statement)));
+			declarations, [.. loop.Initializers.Select(initializer => Effect(LowerValue(initializer)))], loop.Condition is null ? null : LowerValue(loop.Condition),
+			[.. loop.Incrementors.Select(incrementor => Effect(LowerValue(incrementor)))], Single(loop.Statement)));
 	}
 
 	private void LowerForEach(ForEachStatementSyntax loop, List<Stmt> into)

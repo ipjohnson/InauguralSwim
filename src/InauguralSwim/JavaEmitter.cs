@@ -56,7 +56,35 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.String => "String",
 		Kind.Packed => "long",
 		Kind.Array => ElementName(type) + "[]",
-		_ => ReferenceName(type.Reference!),
+		Kind.Parameter => type.Reference!.Name,
+		Kind.Function => Function(type.Reference!).Interface + TypeArguments(type.Reference!.Arguments),
+		_ => ReferenceText(type.Reference!),
+	};
+
+	/// <summary>Java has no type argument of a primitive type, so an int is an Integer there.</summary>
+	protected override string TypeArgumentName(IrType type) => type.Kind switch
+	{
+		Kind.Int => "Integer",
+		Kind.Double => "Double",
+		Kind.Char => "Character",
+		Kind.Bool => "Boolean",
+		_ => TypeName(type),
+	};
+
+	/// <summary>
+	/// The interface of Java's own that a delegate of .NET is, and its method. Its type arguments are those of the
+	/// delegate, in their order.
+	/// </summary>
+	private static (string Interface, string Method) Function(TypeReference function) => (function.Name, function.Arguments.Count) switch
+	{
+		("Func", 1) => ("java.util.function.Supplier", "get"),
+		("Func", 2) => ("java.util.function.Function", "apply"),
+		("Func", _) => ("java.util.function.BiFunction", "apply"),
+		("Action", 0) => ("Runnable", "run"),
+		("Action", 1) => ("java.util.function.Consumer", "accept"),
+		("Action", _) => ("java.util.function.BiConsumer", "accept"),
+		("Predicate", _) => ("java.util.function.Predicate", "test"),
+		_ => ("java.util.Comparator", "compare"),
 	};
 
 	private static string ElementName(IrType array) => array.Element == Kind.Object ? array.Reference!.Name : ElementName(array.Element);
@@ -72,14 +100,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override void Delegate(DelegateDecl declaration)
 	{
 		Line("@FunctionalInterface");
-		Open($"public interface {declaration.Identifier}");
+		Open($"public interface {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}");
 		Line($"{TypeName(declaration.ReturnType)} invoke({Parameters(declaration.Parameters)});");
 		Close();
 	}
 
 	protected override void Class(ClassDecl declaration)
 	{
-		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceName));
+		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText));
 		if (declaration.Kind == ClassKind.Interface)
 		{
 			Interface(declaration, implemented);
@@ -92,8 +120,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			ClassKind.Abstract => "abstract ",
 			_ => "final ",
 		};
-		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : "";
-		Open($"public {modifier}class {declaration.Identifier}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : "";
+		Open($"public {modifier}class {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
 		foreach (var field in declaration.Fields)
 		{
 			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "");
@@ -120,7 +148,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 		foreach (var method in declaration.Methods)
 		{
-			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "") + (method.IsAbstract ? "abstract " : "");
+			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "") + (method.IsAbstract ? "abstract " : "")
+				+ (method.TypeParameters.Count > 0 ? TypeParameters(method.TypeParameters) + " " : "");
 			Line();
 			if (method.IsOverride)
 				Line("@Override");
@@ -141,9 +170,13 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	/// <summary>An interface, whose getters and setters are methods, as a class's are in Java.</summary>
 	private void Interface(ClassDecl declaration, string extended)
 	{
-		Open($"public interface {declaration.Identifier}{(extended.Length > 0 ? " extends " + extended : "")}");
+		Open($"public interface {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{(extended.Length > 0 ? " extends " + extended : "")}");
 		foreach (var method in declaration.Methods)
-			Line($"{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)});");
+		{
+			var typeParameters = method.TypeParameters.Count > 0 ? TypeParameters(method.TypeParameters) + " " : "";
+			Line($"{typeParameters}{TypeName(method.ReturnType)} {method.Identifier}({Parameters(method.Parameters)});");
+		}
+
 		Close();
 	}
 
@@ -171,10 +204,19 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string CallText(Call call)
 	{
 		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
-		return $"{target}.{call.Method}({List(call.Arguments)})";
+		return $"{target}.{TypeArguments(call.TypeArguments)}{call.Method}({List(call.Arguments)})";
 	}
 
-	protected override string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}.invoke({List(invoke.Arguments)})";
+	protected override string InvokeText(Invoke invoke)
+	{
+		var method = invoke.Delegate.Type.Kind == Kind.Function ? Function(invoke.Delegate.Type.Reference!).Method : "invoke";
+		return $"{Operand(invoke.Delegate)}.{method}({List(invoke.Arguments)})";
+	}
+
+	// The box is cast to its value, so two of them compare as numbers and not as references.
+	protected override string UnboxText(Unbox unbox) => $"({TypeName(unbox.Type)}) {Operand(unbox.Operand)}";
+
+	protected override string UnboxOperand(Unbox unbox) => $"({UnboxText(unbox)})";
 
 	protected override string MethodReferenceText(MethodReference reference) =>
 		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}::{reference.Method}";
@@ -190,7 +232,13 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string CastText(Cast cast) => $"({TypeName(cast.Type)}) {Operand(cast.Operand)}";
 
-	protected override string LambdaText(Lambda lambda) => $"({Parameters(lambda.Parameters)}) -> {LambdaBody(lambda, out _)}";
+	// The parameters of a lambda of a generic delegate are boxes, so Java infers their types.
+	protected override string LambdaText(Lambda lambda)
+	{
+		var isGeneric = lambda.Type.Kind == Kind.Function || lambda.Type.Reference is { Arguments.Count: > 0 };
+		var parameters = isGeneric ? string.Join(", ", lambda.Parameters.Select(parameter => parameter.Identifier)) : Parameters(lambda.Parameters);
+		return $"({parameters}) -> {LambdaBody(lambda, out _)}";
+	}
 
 	protected override string NonFiniteText(double value) =>
 		double.IsNaN(value) ? "Double.NaN" : value > 0 ? "Double.POSITIVE_INFINITY" : "Double.NEGATIVE_INFINITY";

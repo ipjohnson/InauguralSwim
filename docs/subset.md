@@ -396,10 +396,79 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **What stays refused**, with the rule `member`: a default body or a static member of an interface, `static abstract`
   included; an explicit interface implementation, because a type has one member of a name in the output; and an
   `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `Exception` or
-  `IComparable<T>`, a native one, a generic one, and an interface of a ref struct. A member that a call through its
+  `IComparable<T>`, a native one, a generic one of a type argument that Java boxes, as [Generics](#generics) gives,
+  and an interface of a ref struct. A member that a call through its
   base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
   rule `dotnet-only`, and has no binding, with the rule `binding`. A pattern other than null, a type and a type with a
   local, such as a property pattern, is refused with the rule `expression`.
+
+## Generics
+
+A class, an interface, a method and a delegate of the sources may be generic. Every target has generics of its own, so a
+type parameter is a type parameter in each, and the output writes each type argument that C# gives or infers.
+`Func`, `Action`, `Predicate` and `Comparison` of .NET are each target's own function types.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `class Box<T> : IHolder<T>` | `export class Box<T> implements IHolder<T>` | `base class Box<T> implements IHolder<T>` | `public class Box<T> implements IHolder<T>` |
+| `interface IHolder<T>` | `export interface IHolder<T>` | `abstract interface class IHolder<T>` | `public interface IHolder<T>` |
+| `delegate R Mapper<T, R>(T value)` | `export type Mapper<T, R> = (value: T) => R;` | `typedef Mapper<T, R> = R Function(T value);` | `public interface Mapper<T, R> { R invoke(T value); }` |
+| `T Pick<T>(T a, T b)` | `pick<T>(a: T, b: T): T` | `T pick<T>(T a, T b)` | `public <T> T pick(T a, T b)` |
+| `where T : IShape` | `<T extends IShape>` | the same | the same |
+| `where T : class`, `where T : notnull` | nothing | nothing | nothing |
+| `new Box<int>(1)`, `Box<Shape>` | `new Box<number>(1)`, `Box<Shape>` | `Box<int>(1)`, `Box<Shape>` | `new Box<Integer>(1)`, `Box<Shape>` |
+| `Generics.Pick(true, 1, 2)` | `Generics.pick<number>(true, 1, 2)` | `Generics.pick<int>(true, 1, 2)` | `Generics.<Integer>pick(true, 1, 2)` |
+| `default` of a `T : class` | `null` | the same | the same |
+| `Func<R>`, `Func<A, R>`, `Func<A, B, R>` | `() => R`, `(arg0: A) => R`, `(arg0: A, arg1: B) => R` | `R Function()`, `R Function(A)`, `R Function(A, B)` | `java.util.function.Supplier<R>`, `Function<A, R>`, `BiFunction<A, B, R>` |
+| `Action`, `Action<A>`, `Action<A, B>` | `() => void` and so on | `void Function()` and so on | `Runnable`, `java.util.function.Consumer<A>`, `BiConsumer<A, B>` |
+| `Predicate<T>`, `Comparison<T>` | `(arg0: T) => boolean`, `(arg0: T, arg1: T) => number` | `bool Function(T)`, `int Function(T, T)` | `java.util.function.Predicate<T>`, `java.util.Comparator<T>` |
+| `f(x)` of a delegate of .NET | `f(x)` | `f(x)` | `f.get()`, `f.apply(x)`, `f.run()`, `f.accept(x)`, `f.test(x)` or `f.compare(a, b)` |
+| a lambda of a generic delegate, `(a, b) => a - b` | `(a: number, b: number): number => a - b` | `(int a, int b) => a - b` | `(a, b) -> ((int) a) - ((int) b)` |
+
+- **Java boxes int, double, char and bool as type arguments.** Java has no type argument of a primitive type, so
+  `Box<int>` is `Box<Integer>`, `Func<int, int>` is `Function<Integer, Integer>`, a `char` is a `Character` and a
+  `bool` a `Boolean`. A lambda of a generic delegate takes the boxes, so Java writes its parameters without types.
+  **The cost** is Java's: each int outside -128 to 127, each double and each char above 127 that is stored, passed or
+  returned where C# declares a type parameter is an allocation, and each read of one reads the box. Allocation in Java
+  was not measured. TypeScript holds a number as it does elsewhere. Dart's VM may box an int where a type parameter is,
+  which was not measured either.
+- **An array of primitives stays unboxed.** `int[]`, `double[]`, `char[]` and `bool[]` are the arrays of
+  [Types, members and statements](#types-members-and-statements) in generic code too, and an array is a type argument
+  as it is, as `Box<int[]>` is `Box<int[]>` in Java.
+- **Java reads a boxed value as its value.** Where C# reads an int, a double, a char or a bool from a type parameter's
+  place, Java writes a cast, as `(int) box.value()`: what a generic method, a member of a generic type or a generic
+  delegate gives, a field of a generic type, and a parameter of a lambda of a generic delegate. Java's `==` compares
+  two boxes by their references, so without the cast `Pick(true, 1000, 5) == Pick(false, 5, 1000)` would be false there.
+  The cast unboxes once, as Java's arithmetic on the box would. A value that no statement reads takes no cast.
+- **Each type argument is written**, on each created object and each call of a generic method, as C# gives or infers
+  it, so no target infers another. It costs nothing.
+- **A constraint is `class`, `notnull` or one interface of the sources**, alone or with each other. The interface is the
+  bound in every target. `class` and `notnull` write nothing. `class` lets `default` be null and `T?` hold null. Dart
+  gives a type parameter one bound, so two interfaces are refused. `struct`, `unmanaged`, `new()`,
+  `allows ref struct`, a class, a type parameter and an interface of .NET as a constraint are refused with the rule
+  `type`.
+- **A base class or an interface of the sources may be generic**, with type arguments that are not int, double, char,
+  bool or an enum. Java would box those, and a member that implements or overrides one would take an `Integer` where C#
+  takes an `int`. So `class ShapeBox : Box<Shape>` and `class Reader<T> : IReader<T>` are in the subset, and
+  `class Ints : IHolder<int>` is refused with the rule `type`. An override of a member that a generic base declares with
+  a type parameter keeps that member's name where TypeScript and Dart name overloads.
+- **A generic type has no static member** but a constant, because C# has one for each type argument and the targets
+  have one. The rule `member` refuses it. A type nested in a generic type is refused with the rule `type`, because the
+  output writes it as a type of its own, outside the type parameters it reads.
+- **`Func` and `Action` take at most two parameters**, as the interfaces of `java.util.function` do. A delegate of the
+  sources takes more. A delegate of .NET other than the four is refused with the rule `type`.
+- **Java erases type arguments**, so when `java` is a target two overloads whose parameters differ only by their type
+  arguments, as `(Box<int>)` and `(Box<string>)`, or by a type parameter and its constraint, are refused with the rule
+  `overload`.
+- **What does not port is refused.** With the rule `expression`: `new T()`, because TypeScript and Java erase the type
+  argument it would make; `default` of a type parameter that is not constrained to `class`, which is the zero of that
+  erased type argument; `==` and `!=` of two values of a type parameter, which compare references in C# and a string's
+  characters in TypeScript and Dart, so a value of a type parameter is compared with null only; a generic method as a
+  delegate, where a lambda that calls it is in the subset; and a type test, `as` or a cast of a type parameter or of a
+  generic type. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
+  of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter or of a generic
+  type, which Java cannot make; and a generic ref struct. With the rule `member`: a static member reached through a type
+  parameter, as `T.Size()`.
 
 ## Allowed by the rule and not emitted yet
 
@@ -410,7 +479,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
   [Interfaces and inheritance](#interfaces-and-inheritance), and a switch over a string.
 - String operators other than `==` and `!=`, interpolation and the formatting of numbers.
 - `?.` and `??`.
-- `List<T>` and `Dictionary<TKey, TValue>`, and generics.
+- `List<T>` and `Dictionary<TKey, TValue>`.
 - A lambda that captures a local or a parameter, which Java takes only when it does not change.
 - An out value of a string, a struct or an array.
 - A span of structs, static data as a span, and `long`, which Java has and TypeScript and Dart on the web do not.

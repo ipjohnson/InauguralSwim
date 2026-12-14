@@ -202,12 +202,12 @@ public sealed partial class TranspileTests
 		var path = Path.Combine(HelpersFolder(), "Wide.cs");
 		var wide = new SourceFile(
 			path,
-			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static long Twice(long value) => value * 2;\n}\n");
+			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static ulong Twice(ulong value) => value * 2;\n}\n");
 
 		var result = Transpiler.Run(Units(wide), Target.All, SwimJson().ReadBindings());
 
 		result.Files.Should().BeEmpty();
-		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type long has no lowering."));
+		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type ulong has no lowering."));
 		result.Problems.Where(problem => problem.File != path).Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
@@ -305,7 +305,16 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
-	[Row("public static long Twice(long value) => value * 2;", "type", 3)]
+	[Row("public static ulong Twice(ulong value) => value * 2;", "type", 3)]
+	[Row("public static long? Maybe() => null;", "type", 3)]
+	[Row("public static int Sum((int, int) pair) => pair.Item1;", "tuple", 3)]
+	[Row("private static readonly (int, int) Pair = (1, 2);", "tuple", 3)]
+	[Row("public static (int, int) Pair() => (1, 2);\n\tpublic static (long, long) Wide() => Pair();", "tuple", 4)]
+	[Row("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5)]
+	[Row("public static int Unset()\n\t{\n\t\t(int, int) pair;\n\t\tpair = (1, 2);\n\t\treturn pair.Item1;\n\t}", "tuple", 5)]
+	[Row("public static int? Add(int? a) => a + 1;", "nullable", 3)]
+	[Row("public static int Negate(int? a) => -a ?? 0;", "nullable", 3)]
+	[Row("public static double? Widen(int? a) => a;", "nullable", 3)]
 	[Row("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3)]
 	[Row("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3)]
 	[Row("public static double Sine(double value) => Math.Sin(value);", "call", 3)]
@@ -368,6 +377,19 @@ public sealed partial class TranspileTests
 	[Row("internal static partial class Sample\n{\n\tstatic partial void Hook();\n}\n", "member", 3)]
 	[Row("internal ref struct Cursor\n{\n\tpublic int At;\n}\n\ninternal static class Sample\n{\n\tpublic static int Read(Cursor cursor) => cursor.At;\n}\n", "struct-copy", 8)]
 	[Row("internal static class Sample\n{\n\t[InauguralSwim.TargetName(\"scale\")]\n\tpublic static int Scale(int value) => value;\n\n\tpublic static double Scale(double value) => value;\n}\n", "target-name", 3)]
+	[Row("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal static class Sample\n{\n\tpublic static int Copy()\n\t{\n\t\tvar first = new Counter();\n\t\tvar second = first;\n\t\treturn second.Count;\n\t}\n}\n", "struct-copy", 11)]
+	[Row("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Counter _counter = new Counter();\n\n\tpublic Counter Read() => _counter;\n}\n", "struct-copy", 10)]
+	[Row("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair(1);\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15)]
+	[Row("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13)]
+	[Row("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3)]
+	[Row("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5)]
+	[Row("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Moved(Point p) => (p with { X = 1 }).X;\n}\n", "initializer", 5)]
+	[Row("internal sealed record Point(int X)\n{\n\tpublic int Twice { get; } = X * 2;\n}\n", "record", 3)]
+	[Row("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1)]
+	[Row("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7)]
+	[Row("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5)]
+	[Row("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n}\n", "type", 1)]
+	[Row("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5)]
 	public void AConstructOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
@@ -576,6 +598,76 @@ public sealed partial class TranspileTests
 		javaProbe.Should().Contain("Account[] accounts = new Account[] {savings, checking, new Account(\"spare\", 0)};");
 	}
 
+	/// <summary>long, uint, records, readonly structs, tuples and nullable values as docs/subset.md gives their lowering to each target.</summary>
+	[VerifyTest]
+	public void ValuesAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		var dart = result.Files["dart"];
+		var java = result.Files["java"];
+		const string Samples = "src/main/java/example/swim/samples/";
+
+		// A long is a bigint in TypeScript, the VM's int in Dart and a long in Java, and a wrapping product is cut back to 64 bits.
+		ts["src/samples/LongMath.ts"].Should().Contain("static next(state: bigint): bigint {\n\t\treturn BigInt.asIntN(64, (BigInt.asIntN(64, state * 6364136223846793005n)) + 1442695040888963407n);");
+		dart["lib/src/samples/long_math.dart"].Should().Contain("return (state * 6364136223846793005) + 1442695040888963407;");
+		java[Samples + "LongMath.java"].Should().Contain("return (state * 6364136223846793005L) + 1442695040888963407L;");
+		ts["src/samples/LongMath.ts"].Should().Contain("return Number(BigInt.asIntN(32, value >> 32n));");
+
+		// A uint is a number read as unsigned in TypeScript and Dart, and an int of the same bits that Java's unsigned methods read.
+		ts["src/samples/LongMath.ts"].Should().Contain("hash = Math.imul(hash, 16777619) >>> 0;");
+		dart["lib/src/samples/long_math.dart"].Should().Contain("hash = (hash * 16777619).toUnsigned(32);");
+		java[Samples + "LongMath.java"].Should().Contain("int hash = -2128831035;");
+		java[Samples + "LongMath.java"].Should().Contain("return Integer.compareUnsigned(a, b) < 0;");
+		java[Samples + "LongMath.java"].Should().Contain("return Integer.toUnsignedLong((int) value);");
+
+		// A record is a class with equals and copy, and Dart's and Java's hash its fields too.
+		ts["src/samples/Point.ts"].Should().Contain("equals(other: Point): boolean {\n\t\treturn this.x === other.x && this.y === other.y;");
+		Regex.IsMatch(ts["src/samples/Point.ts"], @"let t\d+_new: Point = this\.copy\(\);").Should().BeTrue();
+		ts["src/samples/Marker.ts"].Should().Contain("this.at.equals(other.at) && (this.weight === other.weight || (Number.isNaN(this.weight) && Number.isNaN(other.weight)))");
+		dart["lib/src/samples/point.dart"].Should().Contain("bool operator ==(Object other) {\n\t\treturn other is Point && this.x == other.x && this.y == other.y;");
+		dart["lib/src/samples/point.dart"].Should().Contain("int get hashCode => Object.hash(this.x, this.y);");
+		dart["lib/src/samples/settings.dart"].Should().Contain("\tSettings();\n\n\tSettings._copy(Settings other) {");
+		java[Samples + "Point.java"].Should().Contain("public final class Point implements Cloneable {");
+		java[Samples + "Point.java"].Should().Contain("return other instanceof Point that && this.x == that.x && this.y == that.y;");
+		ts["src/probe/TranspileProbe.ts"].Should().Contain("TranspileProbe.mix(0, (a.equals(b)) ? 1 : 0)");
+		dart["lib/src/probe/transpile_probe.dart"].Should().Contain("TranspileProbe.mix(0, (a == b) ? 1 : 0)");
+
+		// A tuple is an array in TypeScript, a record in Dart, and a class of its unit in Java. A tuple local is a local per element.
+		ts["src/samples/Pairs.ts"].Should().Contain("static divMod(value: number, by: number): [number, number] {\n\t\treturn [Math.trunc(value / by), value % by];");
+		dart["lib/src/samples/pairs.dart"].Should().Contain("static (int, int) divMod(int value, int by) {\n\t\treturn (value ~/ by, value.remainder(by));");
+		java[Samples + "Pairs.java"].Should().Contain("return new SamplesTupleIntInt(value / by, value % by);");
+		java[Samples + "SamplesTupleIntInt.java"].Should().Contain("public SamplesTupleIntInt(int item1, int item2) {");
+		java.Keys.Should().NotContain("src/main/java/example/swim/probe/ProbeTupleIntInt.java");
+		Regex.IsMatch(ts["src/probe/TranspileProbe.ts"], @"let (t\d+_t): \[number, number\] = Pairs\.divMod\(47, 5\);\n\t\tlet quotient: number = \1\[0\];").Should().BeTrue();
+		Regex.IsMatch(dart["lib/src/probe/transpile_probe.dart"], @"\(int, int\) (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.\$1;").Should().BeTrue();
+		Regex.IsMatch(java["src/main/java/example/swim/probe/TranspileProbe.java"], @"SamplesTupleIntInt (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.item1;").Should().BeTrue();
+		ts["src/samples/Pairs.ts"].Should().Contain("let pair_1: string = name;");
+		ts.Keys.Should().NotContain("src/samples/SamplesTupleIntInt.ts");
+
+		// A nullable value is a number or null in TypeScript, int? in Dart and a boxed Integer in Java, where ?? is a conditional.
+		ts["src/samples/Gauge.ts"].Should().Contain("return this._last ?? fallback;");
+		dart["lib/src/samples/gauge.dart"].Should().Contain("return this._last ?? fallback;");
+		java[Samples + "Gauge.java"].Should().Contain("return (this._last != null) ? this._last.intValue() : fallback;");
+		java[Samples + "Gauge.java"].Should().Contain("return (b == 0) ? null : Double.valueOf(((double) a) / ((double) b));");
+		ts["src/samples/Gauge.ts"].Should().Contain("sum += a!;");
+	}
+
+	[VerifyTest]
+	public void TuplesAndCoalescingAreRewrittenOnlyForATargetWithoutThem()
+	{
+		var tuples = Pass.All.OfType<TuplesAsClasses>().Single();
+		var coalescing = Pass.All.OfType<CoalesceAsConditional>().Single();
+
+		foreach (var target in Target.All)
+		{
+			tuples.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
+			coalescing.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
+		}
+	}
+
 	/// <summary>A construct that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
 	[Row(
@@ -608,6 +700,9 @@ public sealed partial class TranspileTests
 	[Row(
 		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int InitOfInt { get; set; }\n}\n",
 		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
+	[Row(
+		"internal sealed class Box\n{\n\tprivate int? _value;\n\n\tpublic int? Next() => _value;\n\n\tpublic int Read() => Next() ?? 0;\n}\n",
+		"java", 7, "coalesce", "The left of ?? is written twice in Java, which has no ??, so it is a local, a parameter or a field.")]
 	public void AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
 	{
 		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };
@@ -787,10 +882,24 @@ public sealed partial class TranspileTests
 		Imports(result.Files["java"]["swim/code/Angles.java"]).Should().BeEmpty();
 	}
 
+	/// <summary>A struct that is not readonly is one object in the output, as a ref struct is, so it is passed by ref and never copied.</summary>
 	[VerifyTest]
-	public void AStructThatIsNotARefStructIsRefused()
+	public void AMutableStructIsWrittenWhenNoCodeCopiesIt()
 	{
-		var result = Transpile([new SourceFile("Point.cs", "internal struct Point\n{\n\tpublic int X;\n}\n")]);
+		var result = Transpile([new SourceFile(
+			"Counter.cs",
+			"internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic void Add(int by) => Count += by;\n}\n\ninternal static class Sample\n{\n\tpublic static int Twice(ref Counter counter)\n\t{\n\t\tcounter.Add(2);\n\t\treturn counter.Count;\n\t}\n}\n")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Counter.ts"].Should().Contain("export class Counter {");
+		result.Files["java"]["swim/code/Counter.java"].Should().NotContain("Cloneable");
+	}
+
+	/// <summary>An interface is not a struct, a class or a record, which are the types the transpiler writes.</summary>
+	[VerifyTest]
+	public void AnInterfaceIsRefused()
+	{
+		var result = Transpile([new SourceFile("Shape.cs", "internal interface IShape\n{\n\tint Area();\n}\n")]);
 
 		Single(result.Problems).Rule.Should().Be("type");
 	}
@@ -956,7 +1065,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The members of a native type that other types call are written by hand in each target, so they take and give types of the subset.</summary>
 	[VerifyTest]
-	[Row("public long Now() => 1;", 6)]
+	[Row("public ulong Now() => 1;", 6)]
 	[Row("public int Now() => 1;\n\tpublic int Now(int at) => at;", 7)]
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]

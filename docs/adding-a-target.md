@@ -45,6 +45,11 @@ which TypeScript and Java have and Dart does not. `NameSetters` is selected with
 a method, `setValue`. `SplitConstructorCalls` is selected without `ConstructorCalls` and moves the body of a
 constructor that another calls into a method that both call.
 
+`Tuples`, which TypeScript and Dart have and Java does not, selects `TuplesAsClasses` without it, which makes each shape
+of tuple a unit's methods return a class of the unit. `Coalesce`, which TypeScript and Dart have and Java does not,
+selects `CoalesceAsConditional` without it, which writes `a ?? b` as a conditional and refuses a left with a side
+effect.
+
 ## What a target supplies
 
 | What | Where | Example |

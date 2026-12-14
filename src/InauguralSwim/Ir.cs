@@ -9,6 +9,12 @@ internal enum Kind
 	Void,
 	Bool,
 	Int,
+
+	/// <summary>A 64-bit integer, C#'s <c>long</c>.</summary>
+	Long,
+
+	/// <summary>An unsigned 32-bit integer, C#'s <c>uint</c>.</summary>
+	UInt,
 	Double,
 	Char,
 	String,
@@ -18,6 +24,12 @@ internal enum Kind
 	Array,
 	Object,
 	Delegate,
+
+	/// <summary>
+	/// The tuple a method returns, whose element types are <see cref="IrType.Elements"/>. Its <see cref="IrType.Reference"/>
+	/// names its shape, such as <c>TupleIntString</c>, in the unit of the method that returns it.
+	/// </summary>
+	Tuple,
 }
 
 /// <summary>
@@ -25,19 +37,25 @@ internal enum Kind
 /// imports it from <see cref="Unit"/>. <see cref="IsNative"/> is a type each target takes from its native folder. A type
 /// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit. The class of a
 /// feature of C# that a binding calls has <see cref="Feature"/>, and a file imports it from the feature's file.
+/// <see cref="IsValue"/> is a record or a readonly struct, whose objects are compared by their fields.
 /// </summary>
 internal sealed record TypeReference(
-	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null);
+	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null,
+	bool IsValue = false);
 
 /// <summary>
 /// <see cref="Reference"/> is the class or delegate of an object, a delegate, or an array of objects.
-/// <see cref="Nullable"/> is a reference that may be null, which TypeScript and Dart write in the type.
+/// <see cref="Nullable"/> is a reference that may be null, which TypeScript and Dart write in the type, or an int, a double
+/// or a bool that may be null. <see cref="Elements"/> are the element types of a tuple, and two tuple types of the same
+/// elements are equal.
 /// </summary>
-internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, TypeReference? Reference = null, bool Nullable = false)
+internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, TypeReference? Reference = null, bool Nullable = false, IReadOnlyList<IrType>? Elements = null)
 {
 	public static readonly IrType Void = new(Kind.Void);
 	public static readonly IrType Bool = new(Kind.Bool);
 	public static readonly IrType Int = new(Kind.Int);
+	public static readonly IrType Long = new(Kind.Long);
+	public static readonly IrType UInt = new(Kind.UInt);
 	public static readonly IrType Double = new(Kind.Double);
 	public static readonly IrType Char = new(Kind.Char);
 	public static readonly IrType String = new(Kind.String);
@@ -47,6 +65,15 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	/// <summary>What an element of an array holds. An array of objects holds null until it is written, in every target.</summary>
 	public IrType ElementType() => Element == Kind.Object ? new IrType(Kind.Object, Reference: Reference, Nullable: true) : new IrType(Element);
+
+	/// <summary>Whether the type is an int, a double or a bool that may be null, which Java boxes.</summary>
+	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.Double or Kind.Bool;
+
+	public bool Equals(IrType other) =>
+		Kind == other.Kind && Element == other.Element && Reference == other.Reference && Nullable == other.Nullable
+		&& (Elements ?? []).SequenceEqual(other.Elements ?? []);
+
+	public override int GetHashCode() => HashCode.Combine(Kind, Element, Reference, Nullable, Elements?.Count ?? 0);
 }
 
 internal enum BinaryOp
@@ -83,6 +110,16 @@ internal enum Conversion
 	IntToDouble,
 	DoubleToInt,
 	IntToChar,
+	IntToLong,
+	LongToInt,
+	LongToDouble,
+	DoubleToLong,
+	IntToUInt,
+	UIntToInt,
+	UIntToLong,
+	LongToUInt,
+	UIntToDouble,
+	DoubleToUInt,
 }
 
 internal enum IntrinsicKind
@@ -117,7 +154,10 @@ internal sealed record ThisRef(IrType Type) : Expr(Type);
 /// <summary>A field. A static one has no <see cref="Target"/>.</summary>
 internal sealed record FieldRef(Expr? Target, TypeReference Owner, string Field, IrType Type) : Expr(Type);
 
-/// <summary><see cref="Wrap"/> is int arithmetic inside <c>unchecked</c>, which a target must wrap to 32 bits.</summary>
+/// <summary>
+/// <see cref="Wrap"/> is arithmetic that a target must wrap to the width of its type: int and uint arithmetic inside
+/// <c>unchecked</c>, long arithmetic inside it, and a left shift of a long or a uint, which C# never checks.
+/// </summary>
 internal sealed record Binary(BinaryOp Op, Expr Left, Expr Right, bool Wrap, IrType Type) : Expr(Type);
 
 internal sealed record Unary(UnaryOp Op, Expr Operand, bool Wrap, IrType Type) : Expr(Type);
@@ -183,6 +223,21 @@ internal sealed record Convert(Conversion Conversion, Expr Operand, IrType Type)
 
 internal sealed record Intrinsic(IntrinsicKind Function, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 
+/// <summary>A tuple that a method returns, made of its elements.</summary>
+internal sealed record TupleNew(IReadOnlyList<Expr> Elements, IrType Type) : Expr(Type);
+
+/// <summary>The element at <see cref="Index"/>, from 0, of a tuple that a call returned.</summary>
+internal sealed record TupleItem(Expr Tuple, int Index, IrType Type) : Expr(Type);
+
+/// <summary>
+/// <c>left ?? right</c>, which reads <see cref="Right"/> only when <see cref="Left"/> is null. <see cref="Place"/> is where
+/// it is in the C#, which a pass that writes the left twice reports when it has a side effect.
+/// </summary>
+internal sealed record Coalesce(Expr Left, Expr Right, IrType Type, Place Place) : Expr(Type);
+
+/// <summary>Whether two values of a value type of the sources, a record or a readonly struct, hold equal fields.</summary>
+internal sealed record ValueEquals(Expr Left, Expr Right) : Expr(IrType.Bool);
+
 internal abstract record Stmt;
 
 internal sealed record Declare(string Identifier, IrType Type, Expr? Value) : Stmt;
@@ -240,8 +295,13 @@ internal sealed record MethodDecl(
 /// </summary>
 internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null);
 
+/// <summary>
+/// A class. <see cref="IsValue"/> is a record or a readonly struct, whose objects are equal when their instance fields
+/// are, and which each target gives the members <c>equals</c> and <c>copy</c>.
+/// </summary>
 internal sealed record ClassDecl(
-	string Identifier, bool IsStatic, IReadOnlyList<FieldDecl> Fields, IReadOnlyList<ConstructorDecl> Constructors, IReadOnlyList<MethodDecl> Methods);
+	string Identifier, bool IsStatic, IReadOnlyList<FieldDecl> Fields, IReadOnlyList<ConstructorDecl> Constructors, IReadOnlyList<MethodDecl> Methods,
+	bool IsValue = false);
 
 internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, Place? Place = null);
 

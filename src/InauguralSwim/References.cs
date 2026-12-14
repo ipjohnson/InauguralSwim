@@ -193,6 +193,15 @@ internal sealed class References : Rewriter
 	private void Write(IrType type)
 	{
 		_written.Add(type);
+
+		// A tuple's shape is a type of its own only in a target without tuples, after the pass that makes it a class.
+		if (type.Kind == Kind.Tuple)
+		{
+			foreach (var element in type.Elements ?? [])
+				Write(element);
+			return;
+		}
+
 		if (type.Reference is { Bound: null } reference)
 			_types.Add(reference);
 		else if (type.Reference is { } bound)

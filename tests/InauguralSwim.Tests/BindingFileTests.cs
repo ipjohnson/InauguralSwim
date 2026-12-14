@@ -165,7 +165,7 @@ public sealed class BindingFileTests
 	[Row("{\n  \"P:System.Text.StringBuilder.Length\": {}\n}\n", 2, "The property P:System.Text.StringBuilder.Length has a binding, so it has a getter and no setter.")]
 	[Row("{\n  \"M:System.Exception.ToString\": {}\n}\n", 2, "M:System.Exception.ToString has a binding, so it is not virtual, abstract or override.")]
 	[Row("{\n  \"M:System.Text.StringBuilder.get_Capacity\": {}\n}\n", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property or a type, which a binding file binds.")]
-	[Row("{\n  \"M:System.Math.BigMul(System.Int32,System.Int32)\": {}\n}\n", 2, "M:System.Math.BigMul(System.Int32,System.Int32) has a binding and returns long, which has no lowering.")]
+	[Row("{\n  \"M:System.Math.BigMul(System.UInt32,System.UInt32)\": {}\n}\n", 2, "M:System.Math.BigMul(System.UInt32,System.UInt32) has a binding and returns ulong, which has no lowering.")]
 	[Row("{\n  \"T:System.Collections.Generic.List`1\": {}\n}\n", 2, "T:System.Collections.Generic.List`1 has a binding, so it is a class that is not generic or static.")]
 	[Row("{\n  \"T:System.Text.StringBuilder\": {\n    \"ts\": { \"template\": \"string[]\" }\n  }\n}\n", 3, "The binding of T:System.Text.StringBuilder for ts has the key template, which it does not take. Its keys are type, import and feature.")]
 	[Row("{\n  \"F:System.Math.PI\": {}\n}\n", 2, "F:System.Math.PI is not the id of a method, a property or a type, which starts with M:, P: or T:, nor features or featureFolder.")]

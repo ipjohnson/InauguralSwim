@@ -18,7 +18,7 @@ line and a rule, and then writes nothing. It does not carry the .NET base class 
 
 It refuses reflection, `dynamic`, regex, async code, LINQ, pointers, `Unsafe`, `MemoryMarshal`, a static field that
 changes, and a `Math` function whose result IEEE 754 does not fix. Generics, interfaces, inheritance, `List<T>`,
-`Dictionary<TKey, TValue>`, `long`, string formatting, `?.` and `??` are refused until the subset gives them a lowering.
+`Dictionary<TKey, TValue>`, `ulong`, string formatting and `?.` are refused until the subset gives them a lowering.
 [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset and the lowering
 of each construct to every target.
 

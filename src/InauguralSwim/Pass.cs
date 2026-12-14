@@ -9,7 +9,8 @@ internal abstract class Pass
 	/// <summary>Every pass, in the order a target takes the units through those its profile selects.</summary>
 	public static IReadOnlyList<Pass> All { get; } =
 	[
-		new NameConstructors(), new NameMethods(), new CheckOverloads(), new NameSetters(), new SplitConstructorCalls(),
+		new TuplesAsClasses(), new CoalesceAsConditional(), new NameConstructors(), new NameMethods(), new CheckOverloads(), new NameSetters(),
+		new SplitConstructorCalls(),
 	];
 
 	/// <summary>What the pass does, in a word or two, such as <c>name-constructors</c>.</summary>

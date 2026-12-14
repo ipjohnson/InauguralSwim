@@ -4,6 +4,9 @@
     <Description>Writes TypeScript, Dart and Java from a documented subset of C#.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The hand-written part of each target, which the transpiler copies beside what it writes. -->
     <None Include="Runtime/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

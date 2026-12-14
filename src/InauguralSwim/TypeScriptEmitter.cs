@@ -185,10 +185,21 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Long => "bigint",
 			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
 			Kind.Array => ArrayName(type),
-			Kind.Object or Kind.Delegate => ReferenceName(type.Reference!),
+			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
+			Kind.Parameter => type.Reference!.Name,
+			Kind.Function => FunctionName(type.Reference!),
 			_ => "number",
 		};
-		return type.Nullable ? name + " | null" : name;
+		if (!type.Nullable)
+			return name;
+		return type.Kind == Kind.Function ? $"({name}) | null" : name + " | null";
+	}
+
+	/// <summary>A delegate of .NET as a function type, whose parameters are named by their places.</summary>
+	private string FunctionName(TypeReference function)
+	{
+		var (parameters, returned) = FunctionSignature(function);
+		return $"({string.Join(", ", parameters.Select((parameter, index) => $"arg{index}: {TypeName(parameter)}"))}) => {TypeName(returned)}";
 	}
 
 	private static string ArrayName(IrType array) => array.Element == Kind.Object ? $"({array.Reference!.Name} | null)[]" : ArrayName(array.Element);
@@ -203,7 +214,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	};
 
 	protected override void Delegate(DelegateDecl declaration) =>
-		Line($"export type {declaration.Identifier} = ({ParameterList(declaration.Parameters, ParameterText)}) => {TypeName(declaration.ReturnType)};");
+		Line($"export type {declaration.Identifier}{TypeParameters(declaration.TypeParameters)} = ({ParameterList(declaration.Parameters, ParameterText)}) => {TypeName(declaration.ReturnType)};");
 
 	protected override void Class(ClassDecl declaration)
 	{
@@ -214,9 +225,10 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		}
 
 		// An exception of the sources extends JavaScript's Error, which gives it its message.
-		var extends = declaration.Base is { } extended ? " extends " + ReferenceName(extended) : declaration.IsException ? " extends Error" : "";
-		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
-		Open($"export {(declaration.Kind == ClassKind.Abstract ? "abstract " : "")}class {declaration.Identifier}{extends}{implements}");
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : declaration.IsException ? " extends Error" : "";
+		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceText)) : "";
+		var typeParameters = TypeParameters(declaration.TypeParameters);
+		Open($"export {(declaration.Kind == ClassKind.Abstract ? "abstract " : "")}class {declaration.Identifier}{typeParameters}{extends}{implements}");
 
 		// A type with several constructors is made by one of its methods, which writes the fields that are readonly in C#.
 		var isNamed = declaration.Constructors is [{ Name: not null }, ..];
@@ -241,7 +253,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				continue;
 			}
 
-			Open($"{constructor.Name}({Parameters(constructor.Parameters)}): {declaration.Identifier}");
+			var self = declaration.Identifier + (declaration.TypeParameters.Count == 0 ? "" : $"<{string.Join(", ", declaration.TypeParameters.Select(parameter => parameter.Name))}>");
+			Open($"{constructor.Name}({Parameters(constructor.Parameters)}): {self}");
 			_emptyReturn = "return this;";
 			Statements(constructor.Body);
 			_emptyReturn = "return;";
@@ -257,13 +270,14 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Line();
 			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
+			var name = method.Identifier + TypeParameters(method.TypeParameters);
 			if (method.IsAbstract)
 			{
-				Line($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}){returns};");
+				Line($"{modifiers}{name}({Parameters(method.Parameters)}){returns};");
 				continue;
 			}
 
-			Open($"{modifiers}{method.Identifier}({Parameters(method.Parameters)}){returns}");
+			Open($"{modifiers}{name}({Parameters(method.Parameters)}){returns}");
 			Statements(method.Body);
 			Close();
 		}
@@ -307,8 +321,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// <summary>An interface: a getter is a property, which is readonly without a setter, and a method is its signature.</summary>
 	private void Interface(ClassDecl declaration)
 	{
-		var extends = declaration.Interfaces.Count > 0 ? " extends " + string.Join(", ", declaration.Interfaces.Select(ReferenceName)) : "";
-		Open($"export interface {declaration.Identifier}{extends}");
+		var extends = declaration.Interfaces.Count > 0 ? " extends " + string.Join(", ", declaration.Interfaces.Select(ReferenceText)) : "";
+		Open($"export interface {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}");
 		foreach (var method in declaration.Methods.Where(method => !method.IsSetter))
 		{
 			if (method.IsGetter)
@@ -319,7 +333,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			}
 
 			_named = [.. method.Parameters.Select(parameter => parameter.Identifier)];
-			Line($"{method.Identifier}({Parameters(method.Parameters)}): {TypeName(method.ReturnType)};");
+			Line($"{method.Identifier}{TypeParameters(method.TypeParameters)}({Parameters(method.Parameters)}): {TypeName(method.ReturnType)};");
 		}
 
 		Close();
@@ -489,7 +503,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	}
 
 	protected override string NewText(New creation) => creation.Constructor is { } name
-		? $"new {creation.Owner.Name}().{name}({List(creation.Arguments)})"
+		? $"new {ReferenceText(creation.Owner)}().{name}({List(creation.Arguments)})"
 		: base.NewText(creation);
 
 	// bind and not an arrow, so the object is read once, where C# makes the delegate.
@@ -561,6 +575,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			Literal or NullLiteral or Name or ThisRef => true,
 			NonNull nonNull => IsPure(nonNull.Operand),
+			Unbox unbox => IsPure(unbox.Operand),
 			TupleItem item => IsPure(item.Tuple),
 			Binary binary => IsPure(binary.Left) && IsPure(binary.Right),
 			Unary unary => IsPure(unary.Operand),
@@ -653,6 +668,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case NonNull nonNull:
 					Add(nonNull.Operand, names);
+					break;
+				case Unbox unbox:
+					Add(unbox.Operand, names);
 					break;
 				case FieldRef field:
 					Add(field.Target, names);

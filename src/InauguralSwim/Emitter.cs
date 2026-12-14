@@ -45,6 +45,33 @@ internal abstract class Emitter
 	/// <summary>The name of a type the tree names: a type of the sources by its own, and a bound type of .NET by its binding for the target.</summary>
 	protected string ReferenceName(TypeReference reference) => reference.Bound is { } bound ? bound[TargetName].Type : reference.Name;
 
+	/// <summary>A type the tree names with its type arguments, as <c>Box&lt;T&gt;</c>.</summary>
+	protected string ReferenceText(TypeReference reference) => ReferenceName(reference) + TypeArguments(reference.Arguments);
+
+	/// <summary>Type arguments in angle brackets, or nothing when there are none.</summary>
+	protected string TypeArguments(IReadOnlyList<IrType> arguments) =>
+		arguments.Count == 0 ? "" : "<" + string.Join(", ", arguments.Select(TypeArgumentName)) + ">";
+
+	/// <summary>A type as a type argument, which Java writes boxed.</summary>
+	protected virtual string TypeArgumentName(IrType type) => TypeName(type);
+
+	/// <summary>The type parameters of a declaration in angle brackets, each with the interface it extends, or nothing.</summary>
+	protected string TypeParameters(IReadOnlyList<TypeParameter> parameters) => parameters.Count == 0
+		? ""
+		: "<" + string.Join(", ", parameters.Select(parameter => parameter.Constraint is { } constraint ? $"{parameter.Name} extends {TypeName(constraint)}" : parameter.Name)) + ">";
+
+	/// <summary>
+	/// The parameters and the return type of <c>Func</c>, <c>Action</c>, <c>Predicate</c> or <c>Comparison</c>, from its
+	/// type arguments.
+	/// </summary>
+	protected static (IReadOnlyList<IrType> Parameters, IrType Return) FunctionSignature(TypeReference function) => function.Name switch
+	{
+		"Func" => ([.. function.Arguments.Take(function.Arguments.Count - 1)], function.Arguments[^1]),
+		"Action" => (function.Arguments, IrType.Void),
+		"Predicate" => (function.Arguments, IrType.Bool),
+		_ => ([function.Arguments[0], function.Arguments[0]], IrType.Int),
+	};
+
 	protected abstract string Declaration(Declare declaration);
 
 	protected abstract void Stack(StackAllocate allocation);
@@ -353,6 +380,7 @@ internal abstract class Emitter
 		Conditional conditional => ConditionalText(conditional),
 		Concat concat => ConcatText(concat),
 		Call call => CallText(call),
+		Unbox unbox => UnboxText(unbox),
 		BoundCall call => BoundText(call),
 		Invoke invoke => InvokeText(invoke),
 		MethodReference reference => MethodReferenceText(reference),
@@ -396,6 +424,8 @@ internal abstract class Emitter
 	/// <summary>An expression inside another, in brackets unless it is one term.</summary>
 	protected string Operand(Expr expression)
 	{
+		if (expression is Unbox unbox)
+			return UnboxOperand(unbox);
 		var text = Expression(expression);
 		var isTerm = expression is Name or ThisRef or BaseRef or FieldRef or Call or Invoke or Element or Length or CharAt or NullLiteral or NonNull
 			|| (expression is Literal && !text.StartsWith('-'))
@@ -526,8 +556,14 @@ internal abstract class Emitter
 	protected virtual string CallText(Call call)
 	{
 		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
-		return call.IsGetter ? $"{target}.{call.Method}" : $"{target}.{call.Method}({List(call.Arguments)})";
+		return call.IsGetter ? $"{target}.{call.Method}" : $"{target}.{call.Method}{TypeArguments(call.TypeArguments)}({List(call.Arguments)})";
 	}
+
+	/// <summary>A value that C# holds where a type parameter is, which only Java holds boxed.</summary>
+	protected virtual string UnboxText(Unbox unbox) => Expression(unbox.Operand);
+
+	/// <summary>Such a value inside another expression.</summary>
+	protected virtual string UnboxOperand(Unbox unbox) => Operand(unbox.Operand);
 
 	/// <summary>A call of a member with a binding: the target's template, with each value in brackets unless it is a term or fills an argument.</summary>
 	private string BoundText(BoundCall call)
@@ -555,7 +591,7 @@ internal abstract class Emitter
 
 	protected virtual string NonNullText(NonNull nonNull) => Operand(nonNull.Operand) + "!";
 
-	protected virtual string NewText(New creation) => $"new {creation.Owner.Name}({List(creation.Arguments)})";
+	protected virtual string NewText(New creation) => $"new {ReferenceText(creation.Owner)}({List(creation.Arguments)})";
 
 	protected virtual string LengthText(Length length) => Operand(length.Operand) + ".length";
 

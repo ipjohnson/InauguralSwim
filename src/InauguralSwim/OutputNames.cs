@@ -43,7 +43,7 @@ internal sealed class OutputNames : Rewriter
 
 	public override NativeType Rewrite(NativeType native) => native with { Identifier = Type(native.Identifier) };
 
-	public override TypeReference Rewrite(TypeReference reference) => reference with { Name = Type(reference.Name) };
+	public override TypeReference Rewrite(TypeReference reference) => base.Rewrite(reference) with { Name = Type(reference.Name) };
 
 	public override FieldDecl Rewrite(FieldDecl declaration) => base.Rewrite(declaration) with { Identifier = Field(_declaring, declaration.Identifier) };
 

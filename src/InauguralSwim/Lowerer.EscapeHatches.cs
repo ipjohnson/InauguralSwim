@@ -77,7 +77,7 @@ internal sealed partial class Lowerer
 		if (parts[0] is not ClassDeclarationSyntax)
 			Report(at, "native", "A native type is a class or a static class.");
 		if (symbol.IsGenericType)
-			Report(at, "native", "A native type is not generic, because a generic type has no lowering.");
+			Report(at, "native", "A native type is not generic, because the files of a native type are not checked against its type parameters.");
 
 		var callable = symbol.GetMembers()
 			.Where(member => !member.IsImplicitlyDeclared && member.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal)
@@ -99,7 +99,7 @@ internal sealed partial class Lowerer
 					if (!methods.Add(method.Name))
 						Report(place, "native", $"{symbol.Name}.{method.Name} is overloaded, and TypeScript and Dart have no overloads.");
 					if (method.IsGenericMethod)
-						Report(place, "native", $"{symbol.Name}.{method.Name} is generic, and a generic method has no lowering.");
+						Report(place, "native", $"{symbol.Name}.{method.Name} is generic, and a member of a native type that other types call is not generic.");
 					NativeParameters(symbol, method);
 					if (IsSpan(method.ReturnType))
 						Report(place, "native", $"{symbol.Name}.{method.Name} returns a span, which a native type does not.");

@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 31;
+	public const int Count = 32;
 
 	public static int Run(int index) => index switch
 	{
@@ -44,7 +44,8 @@ internal static class TranspileProbe
 		27 => Nullables(),
 		28 => Texts(),
 		29 => Ints(),
-		_ => Flows(),
+		30 => Flows(),
+		_ => Generic(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -915,6 +916,63 @@ internal static class TranspileProbe
 		Counter doubler = new Doubler(3);
 		sum = Mix(sum, counter.Next() + doubler.Next() * 10 + doubler.Next() * 100);
 		return Mix(sum, doubler.Count);
+	}
+
+	/// <summary>
+	/// A generic class and generic methods used with int, double, char and bool and with classes of the sources: a generic
+	/// interface and delegate, Func, Action, Predicate and Comparison, constraints, and two values that Java holds boxed
+	/// compared as numbers.
+	/// </summary>
+	private static int Generic()
+	{
+		var ints = new Box<int>(1000);
+		ints.Put(2000);
+		ints.Put(3000);
+		ints.Last += 5;
+		var sum = Mix(0, ints.Value + ints.Last + ints.Changes());
+		sum = Mix(sum, Generics.Pick(true, 1000, 5) == Generics.Pick(false, 5, 1000) ? 1 : 0);
+		sum = Mix(sum, ints.Value == ints.Last ? 1 : 0);
+		sum = Mix(sum, ints.Map(value => value / 7));
+		sum = Mix(sum, (int)(ints.Map(value => value * 0.5) * 10.0));
+		sum = Mix(sum, ints.Matches(value => value > 2500) ? 1 : 0);
+		sum = Mix(sum, ints.Pick((a, b) => a > b ? a : b));
+		sum = Mix(sum, ints.Score(5));
+		var tally = new Tally();
+		ints.Each(tally.Add);
+		Action tick = tally.Tick;
+		tick();
+		sum = Mix(sum, tally.Sum);
+		sum = Mix(sum, Generics.Larger(1000, 999, Generics.CompareInts));
+		sum = Mix(sum, Generics.Apply(21, Generics.Twice));
+		sum = Mix(sum, Generics.Apply(4, value => value * 0.25) > 0.9 ? 1 : 0);
+		sum = Mix(sum, Generics.Same('x'));
+		sum = Mix(sum, Generics.Pick(false, true, false) ? 1 : 0);
+
+		var rect = new Rect(2, 3);
+		var shapes = new Box<Shape>(rect);
+		shapes.Put(new Circle(2));
+		sum = Mix(sum, shapes.Value.Area() + shapes.Last.Area());
+		sum = Mix(sum, shapes.Map(shape => shape.Area() * 2));
+		sum = Mix(sum, shapes.Matches(shape => shape is Circle) ? 1 : 0);
+		var picked = Generics.Pick<Shape>(false, rect, new Square(3));
+		sum = Mix(sum, picked.Area());
+		sum = Mix(sum, Generics.Larger<Shape>(rect, picked, (a, b) => a.Area() - b.Area()).Area());
+		var boxed = new ShapeBox(new Square(4));
+		boxed.Put(rect);
+		sum = Mix(sum, boxed.Score(rect));
+		IHolder<Shape> holder = boxed;
+		sum = Mix(sum, holder.Score(new Circle(1)) + holder.Changes());
+		var shelf = new Shelf(rect);
+		sum = Mix(sum, Generics.Count(shelf, item => item.Width > 1));
+		sum = Mix(sum, shelf.Score(new Rect(4, 5)));
+		var heaviest = new Heaviest<Shape>();
+		heaviest.Offer(rect);
+		heaviest.Offer(new Circle(3));
+		heaviest.Offer(new Square(2));
+		sum = Mix(sum, heaviest.Best is null ? -1 : heaviest.Best.Area());
+		var best = heaviest.Reset();
+		sum = Mix(sum, (best is null ? 0 : best.Area()) + (heaviest.Best is null ? 7 : 0));
+		return Mix(sum, Generics.Total(new Circle(2), () => 5));
 	}
 }
 

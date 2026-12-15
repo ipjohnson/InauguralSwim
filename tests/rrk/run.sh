@@ -110,6 +110,7 @@ if [[ -n "${RRK_ROOT:-}" ]]; then
 	fi
 	root="$(cd "$RRK_ROOT" && pwd)"
 	commit="$(git -C "$root" rev-parse HEAD 2> /dev/null || true)"
+	label="the checkout in $root"
 	# The config's paths are relative to its folder, so the copy that reads RRK_ROOT gives absolute ones.
 	config="$run/$(basename "$config_file")"
 	sed -e "s|\.\./\.\./\.artifacts/rrk/|$root/|g" -e "s|\.\./\.\./\.artifacts/rrk-run/|$run/|g" "$config_file" > "$config"

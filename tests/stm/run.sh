@@ -108,6 +108,7 @@ if [[ -n "${STM_ROOT:-}" ]]; then
 	fi
 	root="$(cd "$STM_ROOT" && pwd)"
 	commit="$(git -C "$root" rev-parse HEAD 2> /dev/null || true)"
+	label="the checkout in $root"
 	# The config's paths are relative to its folder, so the copy that reads STM_ROOT gives absolute ones.
 	config="$run/$(basename "$config_file")"
 	sed -e "s|\.\./\.\./\.artifacts/stm/|$root/|g" -e "s|\.\./\.\./\.artifacts/stm-layout/|$run/|g" "$config_file" > "$config"

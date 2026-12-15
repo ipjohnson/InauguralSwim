@@ -987,6 +987,7 @@ internal static class TranspileProbe
 		sum = Mix(sum, a.Weight * 1000 + moved.Weight);
 		Structs.Shift(ref a);
 		sum = Mix(sum, a.X);
+		sum = Mix(sum, Structs.Unpacked(a));
 
 		var walk = new Walk();
 		walk.Advance(2);

@@ -86,7 +86,7 @@ internal sealed partial class Lowerer
 				return values;
 			case IdentifierNameSyntax when _model.GetSymbolInfo(syntax).Symbol is ILocalSymbol { Type: INamedTypeSymbol { IsTupleType: true } tuple } local:
 				SameShape(tuple, target, syntax);
-				return [.. tuple.TupleElements.Select((element, i) => (Expr)new Name(ElementName(local, i), Map(element.Type, syntax)))];
+				return [.. tuple.TupleElements.Select((element, i) => Copied(element.Type, new Name(ElementName(local, i), Map(element.Type, syntax)), syntax))];
 			case InvocationExpressionSyntax when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol { IsTupleType: true } returned:
 				SameShape(returned, target, syntax);
 				var call = LowerValue(syntax);
@@ -322,11 +322,13 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerCopy(ExpressionSyntax value) => Copied(value, LowerValue(value));
 
-	private Expr Copied(ExpressionSyntax syntax, Expr lowered)
+	private Expr Copied(ExpressionSyntax syntax, Expr lowered) => Copied(_model.GetTypeInfo(syntax).Type, lowered, syntax);
+
+	/// <summary>A value of the C# type <paramref name="type"/> where C# copies it, as <see cref="LowerCopy"/> gives it.</summary>
+	private Expr Copied(ITypeSymbol? type, Expr lowered, SyntaxNode syntax)
 	{
 		if (IsFresh(lowered))
 			return lowered;
-		var type = _model.GetTypeInfo(syntax).Type;
 		if (type is ITypeParameterSymbol { HasValueTypeConstraint: true } parameter)
 		{
 			Report(syntax, "struct-copy", $"This copies a value of {parameter.Name}, a type parameter constrained to struct, and the output has no copy of a type parameter's value. Pass it by ref.");

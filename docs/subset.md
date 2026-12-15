@@ -652,7 +652,8 @@ type parameter is a type parameter in each, and the output writes each type argu
   change. The output holds the struct as one object, and its member `copy` makes another with the same fields, a field
   that holds such a struct copied too. The places are the value of a local, an assignment, an argument passed by value,
   an element of an array with elements, a member of an object initializer, a field's initializer, a value converted to
-  an interface, the local of `foreach` and a return. The value is copied unless no other place holds it: a new object
+  an interface, the local of `foreach`, an element of a tuple local that a deconstruction, another tuple local or a return
+  reads, and a return. The value is copied unless no other place holds it: a new object
   and what a call gives, which the callee copied where it returned it. A return of a local or of a parameter passed by
   value copies nothing, because the struct ends with it, unless a lambda or a local function captures it. A `ref`
   argument copies nothing, and `ref` is how code that changes a caller's struct writes it.
@@ -677,7 +678,7 @@ type parameter is a type parameter in each, and the output writes each type argu
   is not readonly in the output, so a constructor may assign it in Dart.
 
 `tests/InauguralSwim.Tests/Samples/Structs.cs` copies a struct that is not readonly by assignment, by an argument, by a
-return of a field and of an element, into an interface and in `foreach`, changes each copy and reads the original. It
+return of a field and of an element, into an interface, in `foreach` and out of a tuple local, changes each copy and reads the original. It
 holds a struct in a struct, structs in a class's fields and in an array, a readonly field whose struct a call does not
 change, and a generic method constrained to `struct`, and the probe's line 32 gives .NET's results in every target.
 - **A positional record's parameter is its property**, which the record does not declare again. A field initializer

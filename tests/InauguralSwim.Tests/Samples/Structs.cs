@@ -65,7 +65,7 @@ internal sealed class Trail
 	}
 }
 
-/// <summary>Struct copies at a call: a parameter passed by value, a ref parameter, a foreach's local and a generic method.</summary>
+/// <summary>Struct copies at a call: a parameter passed by value, a ref parameter, a foreach's local, a tuple local and a generic method.</summary>
 internal static class Structs
 {
 	public static int Run<T>(T stepper, int times)
@@ -83,6 +83,17 @@ internal static class Structs
 	}
 
 	public static void Shift(ref Spot spot) => spot.Move(100, 0);
+
+	/// <summary>A deconstruction of a tuple local and a tuple local made from another copy the struct each element holds.</summary>
+	public static int Unpacked(Spot spot)
+	{
+		var pair = (spot, 1);
+		var (taken, _) = pair;
+		taken.Move(3, 0);
+		var again = pair;
+		again.Item1.Move(0, 4);
+		return pair.Item1.Weight * 10000 + taken.Weight * 100 + again.Item1.Weight + again.Item2;
+	}
 
 	public static int Sum(Spot[] spots)
 	{

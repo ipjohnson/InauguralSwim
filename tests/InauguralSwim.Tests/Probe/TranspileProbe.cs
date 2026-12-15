@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 34;
+	public const int Count = 35;
 
 	public static int Run(int index) => index switch
 	{
@@ -47,6 +47,7 @@ internal static class TranspileProbe
 		30 => Flows(),
 		31 => Generic(),
 		32 => FrameworkLists(),
+		33 => Spans(),
 		_ => Calls(),
 	};
 
@@ -918,6 +919,45 @@ internal static class TranspileProbe
 		Counter doubler = new Doubler(3);
 		sum = Mix(sum, counter.Next() + doubler.Next() * 10 + doubler.Next() * 100);
 		return Mix(sum, doubler.Count);
+	}
+
+	/// <summary>
+	/// Spans of a readonly record struct, of long and of strings: sliced, searched, returned, filled, cleared and copied,
+	/// and made from an array that is not a name and from a call that returns a span inside an expression.
+	/// </summary>
+	private static int Spans()
+	{
+		var readings = SpanValues.Make(12);
+		var sum = Mix(0, LongMath.Low(SpanValues.Total(readings)));
+		sum = Mix(sum, LongMath.High(SpanValues.Total(readings.AsSpan(2, 5))));
+		sum = Mix(sum, LongMath.Low(SpanValues.Total(readings.AsSpan()[7..])));
+		sum = Mix(sum, LongMath.Low(SpanValues.Total(SpanValues.Make(6))));
+		sum = Mix(sum, SpanValues.From(readings, 10).Length);
+		sum = Mix(sum, LongMath.Low(SpanValues.Total(SpanValues.From(readings, 20))));
+		sum = Mix(sum, SpanValues.Total(default) == 0 ? 1 : 0);
+		var tail = SpanValues.From(readings, 7);
+		sum = Mix(sum, tail.Length * 100 + SpanValues.Find(tail, readings[9]));
+		sum = Mix(sum, SpanValues.Find(readings.AsSpan(0, 3), readings[9]));
+		foreach (var reading in SpanValues.From(readings, 28))
+			sum = Mix(sum, reading.At);
+
+		Span<long> values = SpanValues.Squares(10);
+		SpanValues.Sums(values[1..]);
+		sum = Mix(sum, LongMath.High(SpanValues.Largest(values)));
+		values.Slice(5, 3).Fill(-1L);
+		values[..2].Clear();
+		var copies = new long[4];
+		values.Slice(6).CopyTo(copies);
+		foreach (var value in values)
+			sum = Mix(sum, LongMath.High(value) * 7 + LongMath.Low(value));
+		foreach (var copy in copies)
+			sum = Mix(sum, LongMath.Low(copy));
+		ReadOnlySpan<long> none = default;
+		sum = Mix(sum, none.Length + (none.IsEmpty ? 1 : 0));
+
+		string[] words = ["one", "three", "five", "eleven"];
+		sum = Mix(sum, SpanValues.Letters(words));
+		return Mix(sum, SpanValues.Letters(words.AsSpan(1, 2)));
 	}
 
 	/// <summary>

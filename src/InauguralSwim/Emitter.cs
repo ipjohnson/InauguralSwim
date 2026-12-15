@@ -181,6 +181,7 @@ internal abstract class Emitter
 	{
 		Kind.Char => "U16",
 		Kind.Double => "F64",
+		Kind.Long => "I64",
 		_ => "I32",
 	};
 
@@ -431,7 +432,8 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
-			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray or IntrinsicKind.Clone }
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone }
+			|| (expression is Intrinsic { Function: IntrinsicKind.EmptyArray } && !text.Contains(' '))
 			|| (expression is Concat && ConcatIsTerm)
 			|| expression is TupleNew or TupleItem or LocalCall or MessageOf;
 		return isTerm ? text : $"({text})";

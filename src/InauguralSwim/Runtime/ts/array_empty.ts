@@ -3,3 +3,7 @@
 export const emptyU16 = /* @__PURE__ */ new Uint16Array(0);
 export const emptyI32 = /* @__PURE__ */ new Int32Array(0);
 export const emptyF64 = /* @__PURE__ */ new Float64Array(0);
+export const emptyI64 = /* @__PURE__ */ new BigInt64Array(0);
+
+/** The empty array of bools, strings or objects. It is frozen, so a write to it throws, as .NET's does past an array's end. */
+export const emptyList: never[] = /* @__PURE__ */ Object.freeze([]) as never[];

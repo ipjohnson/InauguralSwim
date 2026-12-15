@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Prints what .NET gives for each probe of ReindeerRenderingKernel's transpile tests. It compiles the four folders
+       of tests/rrk/swim.json from a checkout of ReindeerRenderingKernel, so it is not in InauguralSwim.slnx.
+       tests/rrk/run.sh runs it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <!-- The code style of ReindeerRenderingKernel's sources is ReindeerRenderingKernel's to enforce. -->
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <!-- As ReindeerRenderingKernel builds these folders for its tests, an overflow outside unchecked throws. -->
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+    <RrkRoot Condition="'$(RrkRoot)' == '' and '$(RRK_ROOT)' != ''">$(RRK_ROOT)</RrkRoot>
+    <RrkRoot Condition="'$(RrkRoot)' == ''">$(MSBuildThisFileDirectory)../../../.artifacts/rrk</RrkRoot>
+    <RrkRoot>$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath($(RrkRoot)))))</RrkRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(RrkRoot)src/ReindeerRenderingKernel/Common/**/*.cs" />
+    <Compile Include="$(RrkRoot)src/ReindeerRenderingKernel/Rrk/**/*.cs" />
+    <Compile Include="$(RrkRoot)tests/ReindeerRenderingKernel.Tests/Transpile/Samples/**/*.cs" />
+    <Compile Include="$(RrkRoot)tests/ReindeerRenderingKernel.Tests/Transpile/Probe/**/*.cs" />
+    <Compile Remove="$(RrkRoot)**/bin/**;$(RrkRoot)**/obj/**" />
+  </ItemGroup>
+  <Target Name="CheckRrkRoot" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(RrkRoot)src/ReindeerRenderingKernel/Common')" Text="No checkout of ReindeerRenderingKernel at $(RrkRoot). tests/rrk/run.sh fetches one." />
+  </Target>
+</Project>

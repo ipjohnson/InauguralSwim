@@ -58,16 +58,15 @@ jobs:
       - name: Check formatting
         run: dotnet format InauguralSwim.slnx --verify-no-changes
 
-  # Transpiles SplashTheMusical's four units at the commit of tests/stm/commit.txt, type-checks the TypeScript with tsc,
-  # and runs the probe on every target against .NET. Then it counts the refusals of SplashTheMusical's layout project by
-  # rule against tests/stm/layout-refusals.txt. tests/stm/run.sh is the whole run, and writes both results to the job
-  # summary.
-  stm:
+  # Transpiles ReindeerRenderingKernel's four units at the commit of tests/rrk/commit.txt, type-checks the TypeScript
+  # with tsc, and runs the probe on every target against .NET. tests/rrk/run.sh is the whole run, and writes its result
+  # to the job summary.
+  rrk:
     runs-on: ubuntu-latest
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
-      # tests/stm/run.sh fails, instead of skipping, a target whose tool does not run, and tsc without npm.
+      # tests/rrk/run.sh fails, instead of skipping, a target whose tool does not run, and tsc without npm.
       INAUGURALSWIM_REQUIRE_TARGETS: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,15 +91,34 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Transpile SplashTheMusical and run its probe
+      - name: Transpile ReindeerRenderingKernel and run its probe
+        run: tests/rrk/run.sh
+
+      # ReindeerRenderingKernel is under EPL-2.0 OR GPL-3.0-or-later, so no file of it may land outside .artifacts.
+      - name: Check that the run left the repository clean
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  # Counts the refusals of SplashTheMusical's layout project by rule at the commit of tests/stm/commit.txt against
+  # tests/stm/layout-refusals.txt. tests/stm/run.sh is the whole run, and writes its result to the job summary.
+  stm:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Count the refusals of SplashTheMusical's layout project
         run: tests/stm/run.sh
 
-      # Runs after a failed probe too, so the summary shows the counts of every run.
-      - name: Count the refusals of SplashTheMusical's layout project
-        if: ${{ !cancelled() }}
-        run: tests/stm/run.sh --layout
-
-      # SplashTheMusical's folder Rrk is under EPL-2.0 OR GPL-3.0-or-later, so no file of it may land outside .artifacts.
       - name: Check that the run left the repository clean
         run: |
           git status --porcelain

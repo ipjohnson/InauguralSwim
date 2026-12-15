@@ -1,6 +1,6 @@
-package stm;
+package rrk;
 
-import stm.probe.TranspileProbe;
+import rrk.probe.TranspileProbe;
 
 public final class Main {
 	public static void main(String[] args) {

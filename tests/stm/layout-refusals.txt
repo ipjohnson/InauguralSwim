@@ -1,31 +1,30 @@
-# The problems of swim check on SplashTheMusical's layout project, src/SplashTheMusical.Layout with
-# src/SplashTheMusical.Common, as the one unit of tests/stm/layout.swim.json, at the commit of tests/stm/commit.txt.
-# Each line is a rule and its count, and the last line is the total.
+# The problems of swim check on SplashTheMusical's layout project, src/SplashTheMusical.Layout, as the one unit of
+# tests/stm/layout.swim.json, at the commit of tests/stm/commit.txt. Each line is a rule and its count, and the last
+# line is the total.
 #
-# tests/stm/run.sh --layout fails when a count or the total is not its line, and prints the line to set. A pull request
-# that widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --layout --write writes
-# them from a run at the pin and keeps these comments.
+# tests/stm/run.sh fails when a count or the total is not its line, and prints the line to set. A pull request that
+# widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --write writes them from a run
+# at the pin and keeps these comments.
 #
-# When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
+# When the total reaches 0, tests/stm/run.sh can build the layout with swim build, and this file is deleted.
 binding 2
-call 319
+call 255
 dictionary 4
-expression 469
-format 3
+exception 2
+expression 457
 initializer 59
 key 1
-linq 128
 load 3
-local-function 10
+local-function 13
 member 32
 nullable 9
 out 5
 record 75
-span 25
-span-return 20
+span 32
+span-return 25
 statement 47
 static-state 2
 struct 4
-tuple 240
-type 378
-total 1835
+tuple 253
+type 392
+total 1672

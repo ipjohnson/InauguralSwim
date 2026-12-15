@@ -1,4 +1,4 @@
-// The feature math_round of InauguralSwim's tests: Math.Round of .NET to a number of digits.
+// The feature round_digits of InauguralSwim's tests: Math.Round of .NET to a number of digits.
 
 const powers = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
 

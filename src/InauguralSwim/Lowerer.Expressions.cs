@@ -614,6 +614,8 @@ internal sealed partial class Lowerer
 		}
 		if (Bulk(invocation, method) is { } bulk)
 			return bulk;
+		if (LowerFramework(invocation, method) is { } framework)
+			return framework;
 		if (IsSource(method) && method.MethodKind == MethodKind.Ordinary)
 		{
 			if (!IsSpan(method.ReturnType))
@@ -911,7 +913,7 @@ internal sealed partial class Lowerer
 		{
 			_before = body;
 			if (symbol.ReturnsVoid)
-				body.Add(new Evaluate(Effect(LowerValue(lambda.ExpressionBody!))));
+				LowerEffect(lambda.ExpressionBody!, body);
 			else
 				body.Add(new ReturnValue(IsOwned(lambda.ExpressionBody!) ? LowerValue(lambda.ExpressionBody!) : LowerCopy(lambda.ExpressionBody!)));
 		}

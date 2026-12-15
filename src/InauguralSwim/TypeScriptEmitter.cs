@@ -578,6 +578,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.Copy or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
+			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.slice()",
+			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} === {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",

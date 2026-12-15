@@ -1142,6 +1142,8 @@ internal sealed partial class Lowerer(
 	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>
 	private void LowerEffect(ExpressionSyntax expression, List<Stmt> into)
 	{
+		if (expression is InvocationExpressionSyntax invocation && LowerFrameworkStatement(invocation, into))
+			return;
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
 			if (!IsFixed(assignment.Left))

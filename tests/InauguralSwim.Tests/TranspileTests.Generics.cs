@@ -129,7 +129,7 @@ public sealed partial class TranspileTests
 				public static Func<Box> Widen(Func<Tin> make) => make;
 			}
 			""", "type", 11),
-		(Make("public static int Zero<T>(T value)\n\twhere T : struct => 0;"), "type", 3),
+		(Make("public static int Zero<T>(T value)\n\twhere T : unmanaged => 0;"), "type", 3),
 		(Make("public static int Zero<T>(T value)\n\twhere T : IComparable<T> => 0;"), "type", 3),
 		("""
 			internal interface IOne

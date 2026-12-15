@@ -54,18 +54,19 @@ internal enum Kind
 /// of .NET with a binding has <see cref="Bound"/>, the type each target writes and its import, and no unit. The class of a
 /// feature of C# that a binding calls has <see cref="Feature"/>, and a file imports it from the feature's file.
 /// <see cref="IsInterface"/> is an interface of the sources, which TypeScript imports as a type only. <see cref="IsValue"/>
-/// is a record or a readonly struct, whose objects are compared by their fields. <see cref="Arguments"/> are the type
-/// arguments of a generic type. Two references are equal when their arguments are.
+/// is a record or a readonly struct, whose objects are compared by their fields. <see cref="IsStruct"/> is a struct that is
+/// not readonly, which the output copies where C# copies it. <see cref="Arguments"/> are the type arguments of a generic
+/// type. Two references are equal when their arguments are.
 /// </summary>
 internal sealed record TypeReference(
 	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null,
-	bool IsInterface = false, bool IsValue = false)
+	bool IsInterface = false, bool IsValue = false, bool IsStruct = false)
 {
 	public IReadOnlyList<IrType> Arguments { get; init; } = [];
 
 	public bool Equals(TypeReference? other) =>
 		other is not null && Name == other.Name && Unit == other.Unit && IsDelegate == other.IsDelegate && IsNative == other.IsNative && Bound == other.Bound
-		&& Feature == other.Feature && IsInterface == other.IsInterface && IsValue == other.IsValue && Arguments.SequenceEqual(other.Arguments);
+		&& Feature == other.Feature && IsInterface == other.IsInterface && IsValue == other.IsValue && IsStruct == other.IsStruct && Arguments.SequenceEqual(other.Arguments);
 
 	public override int GetHashCode() => HashCode.Combine(Name, Unit, Arguments.Count);
 
@@ -112,10 +113,12 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	/// <summary>
 	/// What an element of an array or a list holds. An array of objects, of strings or of arrays holds null until it is
-	/// written, in every target. A list holds what C# gives as its type argument.
+	/// written, in every target. An array of structs holds a struct in each element from when it is made. A list holds what
+	/// C# gives as its type argument.
 	/// </summary>
 	public IrType ElementType() => Kind == Kind.List ? Elements![0] : Element switch
 	{
+		Kind.Object when Reference is { IsStruct: true } => new IrType(Kind.Object, Reference: Reference),
 		Kind.Object => new IrType(Kind.Object, Reference: Reference, Nullable: true),
 		Kind.String => new IrType(Kind.String, Nullable: true),
 		Kind.Array => Elements![0] with { Nullable = true },
@@ -518,6 +521,12 @@ internal sealed record ClassDecl(
 	/// the members <c>equals</c> and <c>copy</c>.
 	/// </summary>
 	public bool IsValue { get; init; }
+
+	/// <summary>
+	/// A struct that is not readonly, which each target gives the member <c>copy</c>, and which the output copies where C#
+	/// copies it.
+	/// </summary>
+	public bool IsStruct { get; init; }
 
 	/// <summary>
 	/// A class that derives from .NET's <c>Exception</c>: directly when it has no <see cref="Base"/>, or through a class of

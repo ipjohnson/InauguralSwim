@@ -250,7 +250,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Close();
 		}
 
-		if (declaration.IsValue)
+		if (declaration.IsValue || declaration.IsStruct)
 			ValueMembers(declaration);
 
 		foreach (var method in declaration.Methods)
@@ -282,6 +282,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	/// The members of a value type: <c>==</c> and <c>hashCode</c>, which compare and hash the instance fields as C#
 	/// compares a record's, and <c>copy</c>, which a with expression calls. The copy is a constructor of its own, which
 	/// copies each field that a constructor may write, so a class that had no constructor declares the one Dart gave it.
+	/// A struct that is not readonly has <c>copy</c> only, which the output calls where C# copies it. A field that holds
+	/// such a struct is copied too.
 	/// </summary>
 	private void ValueMembers(ClassDecl declaration)
 	{
@@ -296,12 +298,14 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Line();
 		Open($"{name}._copy({name} other)");
 		foreach (var field in fields.Where(field => !(field.IsReadOnly && field.Initializer is not null)))
-			Line($"this.{field.Identifier} = other.{field.Identifier};");
+			Line($"this.{field.Identifier} = other.{field.Identifier}{(HoldsStruct(field) ? ".copy()" : "")};");
 		Close();
 		Line();
 		Open($"{name} copy()");
 		Line($"return {name}._copy(this);");
 		Close();
+		if (!declaration.IsValue)
+			return;
 		Line();
 		Line("@override");
 		Open("bool operator ==(Object other)");
@@ -440,6 +444,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
 		Kind.Long => $"List<int>.filled({Expression(creation.Count)}, 0)",
 		Kind.String => $"List<String?>.filled({Expression(creation.Count)}, null)",
+		Kind.Object when creation.Type.Reference!.IsStruct => $"List<{creation.Type.Reference.Name}>.generate({Expression(creation.Count)}, (_) => {creation.Type.Reference.Name}(), growable: false)",
 		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
@@ -449,7 +454,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		_ when literal.Type.Kind == Kind.List => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Array => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Bool or Kind.Long => $"{ArrayName(literal.Type.Element)}.of([{List(literal.Elements)}], growable: false)",
-		Kind.Object => $"<{literal.Type.Reference!.Name}?>[{List(literal.Elements)}]",
+		Kind.Object => $"<{literal.Type.Reference!.Name}{(literal.Type.Reference.IsStruct ? "" : "?")}>[{List(literal.Elements)}]",
 		Kind.String => $"<String?>[{List(literal.Elements)}]",
 		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
 	};

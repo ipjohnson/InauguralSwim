@@ -128,8 +128,8 @@ sources that is not generic, and its array is the array the target writes for th
 - **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
   read is asserted with `!`. `default` of such a span is an empty array that no write may change: frozen in
   TypeScript and const in Dart. Java makes a new empty array, because it has no array of a class to share.
-- **A span of a struct holds the objects of the array**, as an array of a struct does. A struct that is not readonly
-  is passed as a ref struct is, and a read of its element into a local is a copy, refused with the rule `struct-copy`.
+- **A span of a struct holds the objects of the array**, as an array of a struct does. An element of a struct that is
+  not readonly is copied where C# copies it, as [Records and structs](#records-and-structs) gives.
 - **The output does not check an index against the span's length.** An index past the span's end and inside its array
   reads the neighbour, where .NET throws. .NET's tests hold the bounds.
 
@@ -422,7 +422,7 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 |---|---|---|---|
 | `sealed class`, `static class` | `export class` | `final class`, `abstract final class` | `final class` |
 | `class`, `abstract class`, `interface` | as [Interfaces and inheritance](#interfaces-and-inheritance) gives them | the same | the same |
-| `ref struct`, `struct` | a class | a class | a class |
+| `ref struct`, `struct` | a class with `copy`, as [Records and structs](#records-and-structs) gives it | the same | the same |
 | `record`, `record struct`, `readonly struct` | a class with `equals` and `copy` | a class with `==`, `hashCode` and `copy` | a class with `equals`, `hashCode` and `copy` |
 | `partial class` | one class | one class | one class |
 | `enum E { A, B = 7 }` | a class of `static readonly` numbers | an `abstract final class` of `static const int` | a `final class` of `static final int` |
@@ -464,8 +464,9 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 - **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
   `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
   the rule `call`, because no target keeps the identity of a string or a value as .NET does.
-- **A `ref struct` is one object in the output**, where .NET has none. A copy of it would share that object, so the
-  transpiler refuses a copy. Pass it by `ref`.
+- **A `ref struct` is one object in the output**, where .NET has none. It is a struct that is not readonly, which the
+  output copies where C# copies it, as [Records and structs](#records-and-structs) gives. Pass it by `ref` to copy
+  nothing.
 - **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
   one unit. A partial method is refused.
 - **An enum is of `int`**, and every target holds its values as ints. Its class names the values for code written by
@@ -561,9 +562,10 @@ and the probe's lines 23 and 24 give .NET's results in every target.
   `unchecked` blocks.
 - **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
   interfaces and structs that are not generic, and arrays of those arrays**, made with `new T[n]` or with their elements.
-  An array of a struct holds null until it is written, where .NET holds the zero struct, as a field of a struct does in
-  [Records and structs](#records-and-structs). A multidimensional array, `int[,]`, is refused with the rule `type`. An
-  array of arrays is the target's own:
+  An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
+  does in [Records and structs](#records-and-structs). An array of a struct that is not readonly holds a new zero struct
+  in each element, as that section gives. A multidimensional array, `int[,]`, is refused with the rule `type`. An array
+  of arrays is the target's own:
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -710,8 +712,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **What stays refused**, with the rule `member`: a default body or a static member of an interface, `static abstract`
   included; an explicit interface implementation, because a type has one member of a name in the output; and an
   `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
-  `IComparable<T>`, a native one, a generic one of a type argument that Java boxes, as [Generics](#generics) gives,
-  and an interface of a struct. `Exception` as a base and `IDisposable` of a class are as [Exceptions](#exceptions)
+  `IComparable<T>`, a native one, and a generic one of a type argument that Java boxes, as [Generics](#generics)
+  gives. A struct implements interfaces of the sources as a class does. `Exception` as a base and `IDisposable` of a class are as [Exceptions](#exceptions)
   gives them. A member that a call through its
   base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
   rule `dotnet-only`, and has no binding, with the rule `binding`. [Patterns](#patterns) gives the patterns of
@@ -730,7 +732,7 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `delegate R Mapper<T, R>(T value)` | `export type Mapper<T, R> = (value: T) => R;` | `typedef Mapper<T, R> = R Function(T value);` | `public interface Mapper<T, R> { R invoke(T value); }` |
 | `T Pick<T>(T a, T b)` | `pick<T>(a: T, b: T): T` | `T pick<T>(T a, T b)` | `public <T> T pick(T a, T b)` |
 | `where T : IShape` | `<T extends IShape>` | the same | the same |
-| `where T : class`, `where T : notnull` | nothing | nothing | nothing |
+| `where T : class`, `where T : notnull`, `where T : struct` | nothing | nothing | nothing |
 | `new Box<int>(1)`, `Box<Shape>` | `new Box<number>(1)`, `Box<Shape>` | `Box<int>(1)`, `Box<Shape>` | `new Box<Integer>(1)`, `Box<Shape>` |
 | `Generics.Pick(true, 1, 2)` | `Generics.pick<number>(true, 1, 2)` | `Generics.pick<int>(true, 1, 2)` | `Generics.<Integer>pick(true, 1, 2)` |
 | `default` of a `T : class` | `null` | the same | the same |
@@ -758,11 +760,18 @@ type parameter is a type parameter in each, and the output writes each type argu
   once, as Java's arithmetic on the box would. A value that no statement reads takes no cast.
 - **Each type argument is written**, on each created object and each call of a generic method, as C# gives or infers
   it, so no target infers another. It costs nothing.
-- **A constraint is `class`, `notnull` or one interface of the sources**, alone or with each other. The interface is the
-  bound in every target. `class` and `notnull` write nothing. `class` lets `default` be null and `T?` hold null. Dart
-  gives a type parameter one bound, so two interfaces are refused. `struct`, `unmanaged`, `new()`,
+- **A constraint is `class`, `notnull`, `struct` or one interface of the sources**, alone or with each other. The
+  interface is the bound in every target. `class`, `notnull` and `struct` write nothing. `class` lets `default` be null
+  and `T?` hold null. Dart gives a type parameter one bound, so two interfaces are refused. `unmanaged`, `new()`,
   `allows ref struct`, a class, a type parameter and an interface of .NET as a constraint are refused with the rule
   `type`.
+- **A struct that is not readonly is the type argument of a type parameter constrained to `struct` only**, as
+  `Run<TCurve>(TCurve curve) where TCurve : struct, ICurve` takes one. Generic code does not know the struct's type, so
+  it has no `copy` to call, and a copy of a value of such a type parameter is refused with the rule `struct-copy`:
+  the value of a local, an assignment, an argument passed by value, an element and a member's return. A call of the
+  value's members, a return of a parameter and a pass by `ref` copy nothing. A struct that is not readonly as the type
+  argument of another type parameter of the sources is refused with the rule `struct-copy`, because its generic code
+  would share the object where C# copies it.
 - **A base class or an interface of the sources may be generic**, with type arguments that are not int, long, uint,
   double, char, bool or an enum. Java would box those, and a member that implements or overrides one would take an `Integer` where C#
   takes an `int`. So `class ShapeBox : Box<Shape>` and `class Reader<T> : IReader<T>` are in the subset, and
@@ -794,6 +803,11 @@ type parameter is a type parameter in each, and the output writes each type argu
 | a positional parameter `X` | a field `x`, which the constructor assigns | the same | the same |
 | `a == b`, `a != b`, `a.Equals(b)` | `a.equals(b)`, `!(a.equals(b))` | `a == b`, `!(a == b)` | `a.equals(b)`, `!(a.equals(b))` |
 | `var c = a with { X = 1 };` | `let c = a.copy(); c.x = 1;` | the same | the same |
+| `struct S`, `ref struct S`, `record struct S` that is not readonly | a class with `copy()` | a class with `copy()` and the constructor `S._copy` | a `final class` that `implements Cloneable`, with `copy()` |
+| `var b = a;`, `M(a)`, `return _field;`, `x = items[i];` of such a struct | `let b = a.copy();`, `m(a.copy())`, `return this._field.copy();`, `x = items[i].copy();` | the same | the same |
+| `M(ref a)`, `var b = new S();`, `var b = Make();` | `m(a)`, `let b = new S();`, `let b = make();` | the same | the same |
+| `default(S)`, a local `S s;`, a field `S _s;` | `new S()` | `S()` | `new S()` |
+| `new S[n]` | `Array.from({ length: n }, (): S => new S())` | `List<S>.generate(n, (_) => S(), growable: false)` | `java.util.stream.Stream.generate(S::new).limit(n).toArray(S[]::new)` |
 
 - **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
@@ -814,13 +828,43 @@ type parameter is a type parameter in each, and the output writes each type argu
 - **A readonly struct is one object in the output**, as a class is, and is shared where .NET copies it, which no code
   can tell apart, because it does not change. **The cost** is an allocation for each struct made, where .NET allocates
   none.
-- **A struct that is not readonly is written as a ref struct is**: one object, which is passed by ref. Its copy is
-  refused with the rule `struct-copy`: the value of a local's declaration, an assignment, an argument, an element, a
-  field's initializer and a return. It has no equality and no with expression.
-- **A struct is made by a constructor.** The output has no form of .NET's zero struct, so a local of a struct without a
-  value and `new P()` of a struct with constructors are refused with the rule `struct`, and `default` with the rule
-  `expression`. A field of a struct holds no value until it is assigned, where .NET holds the zero struct. As with an
-  index, .NET's tests hold it.
+- **A struct that is not readonly is copied where C# copies it.** The owner decided on 2026-12-14 that the output
+  writes an explicit copy at each place C# copies such a struct, a positional one, a ref struct and one that implements
+  an interface included. A readonly struct and a readonly record struct stay one shared object, because they do not
+  change. The output holds the struct as one object, and its member `copy` makes another with the same fields, a field
+  that holds such a struct copied too. The places are the value of a local, an assignment, an argument passed by value,
+  an element of an array with elements, a member of an object initializer, a field's initializer, a value converted to
+  an interface, the local of `foreach`, an element of a tuple local that a deconstruction, another tuple local or a return
+  reads, and a return. The value is copied unless no other place holds it: a new object
+  and what a call gives, which the callee copied where it returned it. A return of a local or of a parameter passed by
+  value copies nothing, because the struct ends with it, unless a lambda or a local function captures it. A `ref`
+  argument copies nothing, and `ref` is how code that changes a caller's struct writes it.
+- **A member that is not readonly is called on a copy of a struct that C# does not change in place**, as C# calls it:
+  a readonly field outside its type's constructors, the local of `foreach`, `this` in a readonly member, an
+  auto-property's value, which the output holds as a field, and an element of a [list](#lists). So no element of a list
+  changes in place, and lists that share elements give .NET's results. Mark a member that changes nothing `readonly`, and it is
+  called on the struct itself.
+- **The cost** is one allocation for each copy, where .NET copies the fields in place, and a copy of each field that
+  holds such a struct. Dart's copy also makes a field's own value first, so a struct that holds a struct allocates twice
+  for it. A JIT may remove a copy that does not escape. None of it was measured.
+- **What stays refused**, with the rule `struct-copy`: an assignment of a whole struct to a `ref` parameter, which the
+  output's parameter cannot pass back to the caller, so assign its fields; `Fill`, `Clear`, `Copy` and `CopyTo` of an
+  array of such structs, which would put one object in several elements, so write a loop; `ToArray` of a list of them,
+  which would share each struct with the array, so copy the list into an array in a loop; and a copy of a type
+  parameter's value, as [Generics](#generics) gives. A member whose name in the output is `copy` is refused with the
+  rule `member`. Such a struct has no equality and no with expression.
+- **A struct without constructors has a zero, `new S()`**, whose fields hold their zeros, as .NET's zero struct does. So
+  `default`, a local of it without a value, an element of `new S[n]` and an instance field of it without a value hold a
+  new zero of their own. A struct with constructors has no zero in the output, so a local of it without a value,
+  `default` and `new S()` of it, and `new S[n]` of a struct that is not readonly are refused with the rule `struct`. An
+  instance field of such a struct holds no value until it is assigned, where .NET holds the zero struct, and a copy of
+  the object that holds it before then fails. As with an index, .NET's tests hold it. A readonly field that holds a zero
+  is not readonly in the output, so a constructor may assign it in Dart.
+
+`tests/InauguralSwim.Tests/Samples/Structs.cs` copies a struct that is not readonly by assignment, by an argument, by a
+return of a field and of an element, into an interface, in `foreach`, out of a tuple local and into a list, changes each
+copy and reads the original. It holds a struct in a struct, structs in a class's fields, in an array and in a list, a readonly field whose struct a call does not
+change, and a generic method constrained to `struct`, and the probe's line 35 gives .NET's results in every target.
 - **A positional record's parameter is its property**, which the record does not declare again. A field initializer
   that reads the parameter is refused with the rule `record`, because the output runs the initializers before the
   constructor. A primary constructor of a class or a struct is refused with the rule `type`.
@@ -1054,7 +1098,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
   `arrayCopy` on typed arrays and arrays of objects, within one array and between two, ran without a scavenge.
 - **Not measured:** times, which need a quiet machine and a budget per target. Allocation in Java. Dart compiled for
   the web, where an int is a double and `toSigned(32)` does not hold for a product. The cost of a bigint's arithmetic,
-  of a tuple a method returns, of a copy that a with expression makes, and of Java's boxed nullable values.
+  of a tuple a method returns, of a copy that a with expression makes, of the copy of a struct that is not readonly,
+  and of Java's boxed nullable values.
 
 ## Running it
 

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -7,7 +8,7 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for values: tuples, nullable values, the equality and the copy of records and readonly structs,
-/// and the widening of an int to a long, a uint or a double.
+/// the copies of a struct that is not readonly, and the widening of an int to a long, a uint or a double.
 /// </summary>
 internal sealed partial class Lowerer
 {
@@ -80,15 +81,12 @@ internal sealed partial class Lowerer
 			case TupleExpressionSyntax literal when literal.Arguments.Count == count:
 				var values = new List<Expr>();
 				foreach (var argument in literal.Arguments)
-				{
-					RefuseCopy(argument.Expression);
-					values.Add(LowerValue(argument.Expression));
-				}
+					values.Add(LowerCopy(argument.Expression));
 
 				return values;
 			case IdentifierNameSyntax when _model.GetSymbolInfo(syntax).Symbol is ILocalSymbol { Type: INamedTypeSymbol { IsTupleType: true } tuple } local:
 				SameShape(tuple, target, syntax);
-				return [.. tuple.TupleElements.Select((element, i) => (Expr)new Name(ElementName(local, i), Map(element.Type, syntax)))];
+				return [.. tuple.TupleElements.Select((element, i) => Copied(element.Type, new Name(ElementName(local, i), Map(element.Type, syntax)), syntax))];
 			case InvocationExpressionSyntax when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol { IsTupleType: true } returned:
 				SameShape(returned, target, syntax);
 				var call = LowerValue(syntax);
@@ -314,6 +312,168 @@ internal sealed partial class Lowerer
 	}
 
 	private bool IsNullConstant(ExpressionSyntax syntax) => _model.GetConstantValue(syntax) is { HasValue: true, Value: null };
+
+	// Structs that are not readonly
+
+	/// <summary>
+	/// The value at a place where C# copies a struct: an assignment, a local's value, a field's initializer, an argument
+	/// passed by value, an element of an array with elements, a member of an object initializer and a return. The output
+	/// holds a struct that is not readonly as one object, so it copies a value that another place holds.
+	/// </summary>
+	private Expr LowerCopy(ExpressionSyntax value) => Copied(value, LowerValue(value));
+
+	private Expr Copied(ExpressionSyntax syntax, Expr lowered) => Copied(_model.GetTypeInfo(syntax).Type, lowered, syntax);
+
+	/// <summary>A value of the C# type <paramref name="type"/> where C# copies it, as <see cref="LowerCopy"/> gives it.</summary>
+	private Expr Copied(ITypeSymbol? type, Expr lowered, SyntaxNode syntax)
+	{
+		if (IsFresh(lowered))
+			return lowered;
+		if (type is ITypeParameterSymbol { HasValueTypeConstraint: true } parameter)
+		{
+			Report(syntax, "struct-copy", $"This copies a value of {parameter.Name}, a type parameter constrained to struct, and the output has no copy of a type parameter's value. Pass it by ref.");
+			return lowered;
+		}
+
+		return IsCopiedStruct(type) ? CopyCall(lowered) : lowered;
+	}
+
+	/// <summary>The copy of a struct that is not readonly, or the value as it is when it was refused and has no type of a struct.</summary>
+	private static Expr CopyCall(Expr value) => value.Type is { Kind: Kind.Object, Reference.IsStruct: true } ? CopyOfStruct(value) : value;
+
+	/// <summary>The member <c>copy</c> that each target gives a struct that is not readonly.</summary>
+	private static Call CopyOfStruct(Expr value)
+	{
+		var type = value.Type with { Nullable = false };
+		return new Call(value, type.Reference!, "Copy", [], false, type);
+	}
+
+	/// <summary>A value that no other place holds: a new object, or what a call gives, which the callee copied where it returned it.</summary>
+	private static bool IsFresh(Expr value) => value switch
+	{
+		New or Call or LocalCall or Invoke or BoundCall or NullLiteral => true,
+		NonNull inner => IsFresh(inner.Operand),
+		Conditional conditional => IsFresh(conditional.WhenTrue) && IsFresh(conditional.WhenFalse),
+		_ => false,
+	};
+
+	/// <summary>
+	/// Whether a return hands over a struct that ends with it: a local or a parameter passed by value that no lambda and no
+	/// local function captures, so it needs no copy.
+	/// </summary>
+	private bool IsOwned(ExpressionSyntax value)
+	{
+		if (Unwrap(value) is not IdentifierNameSyntax name
+			|| _model.GetSymbolInfo(name).Symbol is not ({ } symbol and (ILocalSymbol or IParameterSymbol { RefKind: RefKind.None }))
+			|| _model.GetTypeInfo(name).Type is not { } type
+			|| !(IsCopiedStruct(type) || type is ITypeParameterSymbol { HasValueTypeConstraint: true }))
+			return false;
+		var member = name.Ancestors().LastOrDefault(node => node is MemberDeclarationSyntax and not BaseTypeDeclarationSyntax);
+		if (member is null)
+			return false;
+		var region = member.DescendantNodes().FirstOrDefault(node => node is BlockSyntax or ArrowExpressionClauseSyntax);
+		var flow = region switch
+		{
+			BlockSyntax block => _model.AnalyzeDataFlow(block),
+			ArrowExpressionClauseSyntax arrow => _model.AnalyzeDataFlow(arrow.Expression),
+			_ => null,
+		};
+		return flow is { Succeeded: true } && !flow.Captured.Contains(symbol, SymbolEqualityComparer.Default);
+	}
+
+	/// <summary>
+	/// The receiver of a call of a member of a struct that is not readonly. C# calls a member that is not readonly on a copy
+	/// of a struct that it cannot change: a readonly field, the loop's local of foreach, <c>this</c> in a readonly member, or
+	/// the value of an auto-property, which the output holds as a field. So does the output.
+	/// </summary>
+	private Expr Receiving(ExpressionSyntax syntax, Expr? receiver, ISymbol member)
+	{
+		if (receiver is null || member.IsStatic || IsFresh(receiver) || !IsCopiedStruct(member.ContainingType))
+			return receiver!;
+		var called = member switch
+		{
+			IMethodSymbol method => method,
+			IPropertySymbol property => property.GetMethod,
+			_ => null,
+		};
+		if (called is null || called.IsReadOnly || (member is IPropertySymbol auto && IsAuto(auto)))
+			return receiver;
+		var target = Unwrap(syntax) switch
+		{
+			MemberAccessExpressionSyntax access => access.Expression,
+			_ => null,
+		};
+		return IsUnchangeable(target, syntax) ? CopyCall(receiver) : receiver;
+	}
+
+	/// <summary>
+	/// Whether a struct is one that C# does not change in place: <paramref name="target"/>, or <c>this</c> when it is null.
+	/// </summary>
+	private bool IsUnchangeable(ExpressionSyntax? target, SyntaxNode at)
+	{
+		if (target is null or ThisExpressionSyntax)
+			return _model.GetEnclosingSymbol(at.SpanStart) is IMethodSymbol { IsReadOnly: true };
+		target = Unwrap(target);
+		switch (_model.GetSymbolInfo(target).Symbol)
+		{
+			case ILocalSymbol local:
+				return local.IsForEach || local.IsUsing;
+			case IPropertySymbol property:
+				return IsAuto(property) || (property.IsIndexer && IsListMember(property));
+			case IFieldSymbol { IsStatic: true } field:
+				return field.IsReadOnly && _model.GetEnclosingSymbol(at.SpanStart) is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor };
+			case IFieldSymbol field:
+				var outer = target is MemberAccessExpressionSyntax access ? access.Expression : null;
+				if (field.IsReadOnly && !(outer is null or ThisExpressionSyntax
+					&& _model.GetEnclosingSymbol(at.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+					&& SymbolEqualityComparer.Default.Equals(constructor.ContainingType, field.ContainingType)))
+					return true;
+				return field.ContainingType.TypeKind == TypeKind.Struct && IsCopiedStruct(field.ContainingType) && IsUnchangeable(outer, at);
+			default:
+				return false;
+		}
+	}
+
+	/// <summary>
+	/// The zero of a struct of the sources without constructors, which is <c>new S()</c>, whose fields hold their zeros.
+	/// Null for a struct with constructors, whose zero the output has no form of.
+	/// </summary>
+	private New? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
+		type is INamedTypeSymbol named && IsSourceStruct(named) && named.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared)
+			? new New(Owner(named, at), [], [], Map(named, at) with { Nullable = false })
+			: null;
+
+	/// <summary>The zero of a struct, as <c>default</c> and an array's elements hold it, which the rule <c>struct</c> refuses for a struct with constructors.</summary>
+	private Expr ZeroOrRefuse(ITypeSymbol type, SyntaxNode at)
+	{
+		if (ZeroOf(type, at) is { } zero)
+			return zero;
+		Report(at, "struct", $"{type.Name} has constructors, and its zero, which default and a new array hold, has no form in the output. A struct without constructors has one.");
+		return Zero;
+	}
+
+	/// <summary>
+	/// Refuses an assignment of a whole struct to a ref parameter. C# writes the caller's struct, and the parameter in the
+	/// output holds the caller's object, which the assignment would replace in the callee only.
+	/// </summary>
+	private void RefuseRefAssignment(AssignmentExpressionSyntax assignment)
+	{
+		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is IParameterSymbol { RefKind: RefKind.Ref } parameter && IsSourceStruct(parameter.Type))
+			Report(assignment, "struct-copy", $"This assigns the whole struct of the ref parameter {parameter.Name}, which the output has no lowering of. Assign its fields.");
+	}
+
+	/// <summary>
+	/// Refuses a struct that is not readonly as the type argument of a type parameter of the sources that is not constrained
+	/// to struct. Generic code holds such a value where a class's object is, and does not copy it where C# does.
+	/// </summary>
+	private void RefuseStructArguments(ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments, SyntaxNode at)
+	{
+		foreach (var (parameter, argument) in parameters.Zip(arguments))
+		{
+			if (IsCopiedStruct(argument) && !parameter.HasValueTypeConstraint && IsSource(parameter))
+				Report(at, "struct-copy", $"The struct {argument.Name} is the type argument of {parameter.Name}, which is not constrained to struct, so the generic code does not copy it where C# does. Constrain {parameter.Name} to struct.");
+		}
+	}
 
 	// Numbers
 

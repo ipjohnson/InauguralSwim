@@ -12,8 +12,8 @@ namespace InauguralSwim;
 internal sealed partial class Lowerer
 {
 	/// <summary>
-	/// The type parameters of a declaration. A constraint is <c>class</c>, <c>notnull</c> or one interface of the sources.
-	/// Variance, <c>struct</c>, <c>unmanaged</c>, <c>new()</c>, a class, a type parameter or an interface of .NET as a
+	/// The type parameters of a declaration. A constraint is <c>class</c>, <c>notnull</c>, <c>struct</c> or one interface of
+	/// the sources. Variance, <c>unmanaged</c>, <c>new()</c>, a class, a type parameter or an interface of .NET as a
 	/// constraint, and two interfaces are refused with the rule <c>type</c>.
 	/// </summary>
 	private List<TypeParameter> TypeParametersOf(IEnumerable<ITypeParameterSymbol> parameters, SyntaxNode at)
@@ -24,13 +24,13 @@ internal sealed partial class Lowerer
 			var place = parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() ?? at;
 			if (parameter.Variance != VarianceKind.None)
 				Report(place, "type", $"The type parameter {parameter.Name} is {(parameter.Variance == VarianceKind.Out ? "out" : "in")}. Java's generics have no variance, so a type parameter is invariant.");
-			if (parameter.HasValueTypeConstraint || parameter.HasUnmanagedTypeConstraint || parameter.HasConstructorConstraint || parameter.AllowsRefLikeType)
-				Report(place, "type", $"The type parameter {parameter.Name} is constrained to struct, unmanaged, new() or allows ref struct. Its constraint is class, notnull or one interface of the sources.");
+			if (parameter.HasUnmanagedTypeConstraint || parameter.HasConstructorConstraint || parameter.AllowsRefLikeType)
+				Report(place, "type", $"The type parameter {parameter.Name} is constrained to unmanaged, new() or allows ref struct. Its constraint is class, notnull, struct or one interface of the sources.");
 			IrType? constraint = null;
 			foreach (var type in parameter.ConstraintTypes)
 			{
 				if (type is not INamedTypeSymbol { TypeKind: TypeKind.Interface } named || !IsSource(named) || IsNative(named) || DotNetOnly(named) is not null)
-					Report(place, "type", $"The type parameter {parameter.Name} is constrained to {Display(type)}. Its constraint is class, notnull or one interface of the sources.");
+					Report(place, "type", $"The type parameter {parameter.Name} is constrained to {Display(type)}. Its constraint is class, notnull, struct or one interface of the sources.");
 				else if (constraint is not null)
 					Report(place, "type", $"The type parameter {parameter.Name} has two interfaces as constraints, and Dart gives a type parameter one bound.");
 				else
@@ -82,8 +82,13 @@ internal sealed partial class Lowerer
 		new(Kind.Parameter, Reference: new TypeReference(Rename(parameter.Name), "", false), Nullable: nullable);
 
 	/// <summary>The type arguments of a generic type of the sources, or none.</summary>
-	private List<IrType> TypeArgumentsOf(INamedTypeSymbol type, SyntaxNode at) =>
-		type.IsGenericType ? [.. type.TypeArguments.Select(argument => Map(argument, at))] : [];
+	private List<IrType> TypeArgumentsOf(INamedTypeSymbol type, SyntaxNode at)
+	{
+		if (!type.IsGenericType)
+			return [];
+		RefuseStructArguments(type.TypeParameters, type.TypeArguments, at);
+		return [.. type.TypeArguments.Select(argument => Map(argument, at))];
+	}
 
 	/// <summary>
 	/// The method that declares the parameters of a call or of a declaration: the method's own definition, or the member it
@@ -109,12 +114,13 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Whether a value of int, double, char or bool is held where C# declares a type parameter: what a generic method, a
 	/// generic type's member or a generic delegate gives, or a parameter of a lambda of a generic delegate. Java holds such a
-	/// value boxed.
+	/// value boxed. An element of a tuple is held in a local or a field of its own type.
 	/// </summary>
 	private bool HoldsTypeParameter(ExpressionSyntax syntax) => _model.GetSymbolInfo(syntax).Symbol switch
 	{
 		IMethodSymbol method when syntax is InvocationExpressionSyntax => method.OriginalDefinition.ReturnType is ITypeParameterSymbol,
 		IPropertySymbol property => property.OriginalDefinition.Type is ITypeParameterSymbol,
+		IFieldSymbol { ContainingType.IsTupleType: true } => false,
 		IFieldSymbol field => field.OriginalDefinition.Type is ITypeParameterSymbol,
 		IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } lambda } parameter =>
 			lambda.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } function

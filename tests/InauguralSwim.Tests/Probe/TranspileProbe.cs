@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 35;
+	public const int Count = 36;
 
 	public static int Run(int index) => index switch
 	{
@@ -48,7 +48,8 @@ internal static class TranspileProbe
 		31 => Generic(),
 		32 => FrameworkLists(),
 		33 => Spans(),
-		_ => Calls(),
+		34 => Calls(),
+		_ => StructCopies(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1015,6 +1016,63 @@ internal static class TranspileProbe
 		var best = heaviest.Reset();
 		sum = Mix(sum, (best is null ? 0 : best.Area()) + (heaviest.Best is null ? 7 : 0));
 		return Mix(sum, Generics.Total(new Circle(2), () => 5));
+	}
+
+	/// <summary>Structs that are not readonly, each copy changed and the original read after it.</summary>
+	private static int StructCopies()
+	{
+		var a = new Spot { X = 1, Y = 2 };
+		var b = a;
+		b.Move(3, 3);
+		var sum = Mix(a.Weight, b.Weight);
+		var moved = Structs.Moved(a);
+		sum = Mix(sum, a.Weight * 1000 + moved.Weight);
+		Structs.Shift(ref a);
+		sum = Mix(sum, a.X);
+		sum = Mix(sum, Structs.Unpacked(a));
+		sum = Mix(sum, Structs.Listed(a));
+
+		var walk = new Walk();
+		walk.Advance(2);
+		var saved = walk;
+		walk.Advance(3);
+		sum = Mix(sum, saved.Total * 1000 + walk.Total);
+		sum = Mix(sum, saved.At.X * 100 + walk.At.X);
+		sum = Mix(sum, Structs.Run(walk, 4));
+		sum = Mix(sum, walk.Total);
+		IStepper boxed = walk;
+		boxed.Advance(10);
+		sum = Mix(sum, walk.Total * 1000 + boxed.Total);
+
+		var trail = new Trail();
+		trail.Record(b);
+		b.Move(1, 1);
+		sum = Mix(sum, trail.Last.Weight * 1000 + b.Weight);
+		var last = trail.Last;
+		last.Move(9, 9);
+		sum = Mix(sum, trail.Last.Weight);
+		trail.Nudge(0);
+		var kept = trail.At(0);
+		kept.Move(20, 20);
+		sum = Mix(sum, trail.At(0).Weight * 1000 + kept.Weight);
+		sum = Mix(sum, trail.Start());
+
+		var spots = new Spot[2];
+		spots[1].Move(4, 5);
+		var second = spots[1];
+		second.Move(1, 1);
+		sum = Mix(sum, Structs.Sum(spots) * 1000 + second.Weight);
+		Spot[] listed = [a, b];
+		a.Move(1, 1);
+		listed[1].Move(2, 2);
+		sum = Mix(sum, listed[0].Weight * 1000 + a.Weight);
+		sum = Mix(sum, listed[1].Weight * 1000 + b.Weight);
+
+		Spot zero = default;
+		Spot assigned;
+		assigned.X = 7;
+		assigned.Y = 8;
+		return Mix(sum, zero.Weight * 1000 + assigned.Weight);
 	}
 
 	/// <summary>

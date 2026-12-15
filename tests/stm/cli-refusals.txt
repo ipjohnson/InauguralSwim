@@ -13,11 +13,11 @@
 # When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
 call 14
 exception 2
-expression 9
+expression 6
 initializer 1
 linq 2
 member 9
 span 2
 statement 6
 type 210
-total 255
+total 252

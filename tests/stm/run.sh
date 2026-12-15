@@ -417,8 +417,9 @@ measure() {
 			echo
 			echo '| Problems | Rule and text |'
 			echo '|---:|---|'
-			sort "$run/problems-of-project.txt" | uniq -c | sort -k1,1nr -k2 | head -n 10 |
-				sed -E -e 's/\|/\\|/g' -e 's/^ *([0-9]+) (.*)$/| \1 | \2 |/'
+			# head reads the whole file, so sort does not write to a closed pipe.
+			sort "$run/problems-of-project.txt" | uniq -c | sort -k1,1nr -k2 > "$run/groups.txt"
+			head -n 10 "$run/groups.txt" | sed -E -e 's/\|/\\|/g' -e 's/^ *([0-9]+) (.*)$/| \1 | \2 |/'
 			echo
 			echo "</details>"
 			echo

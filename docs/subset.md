@@ -83,8 +83,10 @@ a getter writes each call as the target's own expression, with its import, and t
 
 `src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
 of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to and
-TypeScript's `StringBuilder`, which are written by hand, and `Math.Clamp`, `Trim`, `Split`, `string.Join`, `int.Parse`
-and `int.TryParse`, which are C# of the subset that each target transpiles. Each target writes the
+TypeScript's `StringBuilder`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`, `Math.ScaleB`,
+`Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
+`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort` and `Array.IndexOf`, which are C# of the subset that each
+target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
 features and where each target writes them.
@@ -179,6 +181,35 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 - **A start or a length given to `Array.Fill`, `Array.Clear` or `Array.Copy` has no side effect**, because the output
   writes it twice, as a slice's argument.
 
+### Sort, IndexOf, Resize, Clone and Empty
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
+| `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
+| `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
+
+- **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
+  Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's
+  own sort gives. It sorts ints and doubles by their order. A comparer, a `Comparison`, a second array of items and an
+  array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+- **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+  A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
+  refused with the rule `call`, because .NET calls an object's `Equals`.
+- **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
+  parameter**, which the output reads more than once. It throws `ArgumentOutOfRangeException` for a negative size, makes a new array of null when C#'s
+  flow says the array may be null, and makes a new array and copies the first elements only when the length differs, so
+  an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first.
+- **`Clone` of an array is the operand of a cast to the array's own type**, as `(int[])a.Clone()`, and copies the
+  elements once. Another use is refused with the rule `call`.
+- **`Array.Empty` of an int, a double or a char is the runtime's one empty array**, so two of them are one object, as
+  in .NET. Of another type it is a new array of no elements.
+
+`Samples/FrameworkCalls.cs` calls each row of these tables, and the members of `Math`, `double`, `char` and
+`string.CompareOrdinal` above. The probe's line 34 holds every target to .NET's bits of each.
+
 ## Numbers
 
 | C# | TypeScript | Dart | Java |
@@ -196,6 +227,15 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | `Math.Clamp(i, lo, hi)`, `Math.Clamp(d, lo, hi)` | `MathClamp.clampIntIntInt`, `MathClamp.clampDoubleDoubleDouble` of the feature `math_clamp` | `i.clamp(lo, hi)`, `MathClamp.clampDoubleDoubleDouble` | `MathClamp.clamp` of the feature `math_clamp` |
 | `double.PositiveInfinity`, `NegativeInfinity`, `NaN` | `Infinity`, `-Infinity`, `NaN` | `double.infinity`, `double.negativeInfinity`, `double.nan` | `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Double.NaN` |
 | `double.IsNaN(d)` | `Number.isNaN(d)` | `d.isNaN` | `Double.isNaN(d)` |
+| `double.IsFinite(d)`, `IsInfinity(d)` | `Number.isFinite(d)`, `Math.abs(d) === Infinity` | `d.isFinite`, `d.isInfinite` | `Double.isFinite(d)`, `Double.isInfinite(d)` |
+| `double.IsPositiveInfinity(d)`, `IsNegativeInfinity(d)` | `d === Infinity`, `d === -Infinity` | `d == double.infinity`, `d == double.negativeInfinity` | `d == Double.POSITIVE_INFINITY`, `d == Double.NEGATIVE_INFINITY` |
+| `Math.Round(d)` | `MathRound.round` of the feature `math_round`, C# | the same | `Math.rint(d)` |
+| `Math.Truncate(d)` | `Math.trunc(d)` | `d.truncateToDouble()` | `MathTruncate.truncate` of the feature `math_truncate`, C# |
+| `Math.ScaleB(d, n)` | `MathScaleB.scaleB` of the feature `math_scale_b`, C# | the same | `Math.scalb(d, n)` |
+| `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
+| `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
+| `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
+| `char.IsAsciiDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
 | `long`, `5L` | `bigint`, `5n` | `int`, `5` | `long`, `5L` |
 | `uint`, `5u` | `number`, `5` | `int`, `5` | `int` of the same bits, `5` |
 | `unchecked(a * b)` of longs | `BigInt.asIntN(64, a * b)` | `a * b` | `a * b` |
@@ -213,9 +253,28 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   outside Release, so an overflow outside `unchecked` throws in its tests. `++` and `--` are not wrapped and stay
   outside `unchecked`.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
-- **`Math` is the seven functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
-  `Sign`, of `int` and `double`, and `Clamp`, which only compares. Sine, cosine and powers differ between engines, so
-  they come from transpiled code.
+- **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
+  `Sign`, of `int` and `double`, `Clamp`, which only compares, and `Round`, `Truncate`, `ScaleB` and
+  `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, their
+  hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that differ between engines. They are
+  refused with the rule `call` and a text that points to a port of the function written in the subset, as
+  SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
+- **`Math.Round` of a double rounds a tie to even** and keeps the sign of a zero, as .NET does. TypeScript's
+  `Math.round` and Dart's `roundToDouble` round a tie away from even, so they write the feature `math_round` of C#. Java's
+  `Math.rint` is .NET's. `Math.Round` with a number of digits or a `MidpointRounding` has no binding.
+- **`Math.Truncate` is each target's own**, and Java, which has none, writes the feature `math_truncate`.
+- **`Math.ScaleB` multiplies by 2^n and rounds once**, also below the least normal double. The feature `math_scale_b` is a
+  port of musl's `scalbn`, which .NET's is, and Java's `Math.scalb` is specified to give the same.
+- **`Math.FusedMultiplyAdd` rounds x times y plus z once.** Java has `Math.fma`. TypeScript and Dart have none, so the
+  feature `math_fused_multiply_add` computes the sum exactly in longs, after musl's `fma`, and rounds it once.
+  **The cost:** a call does about fifty operations on longs, which are bigints in TypeScript, as a long costs there. It
+  was not timed. `CSharpFeatureTests` holds it to .NET's bits over 500,000 triples.
+- **`CompareTo` of an int or a double gives -1, 0 or 1**, as .NET does. Of a double it orders NaN first, equal to NaN,
+  and -0.0 equal to 0.0, where Java's and Dart's compares of doubles put NaN last and -0.0 before 0.0, so every target
+  writes the feature `number_compare`. Of an int, Dart's and Java's own give -1, 0 or 1.
+- **`double.IsFinite`, `IsInfinity`, `IsPositiveInfinity` and `IsNegativeInfinity` are each target's own.** The
+  ASCII tests of a char are the feature `char_is_ascii` in every target, whose own tests take a string or more than
+  ASCII.
 - **`Math.Clamp` of `int` and `double` is the feature `math_clamp` of C#**, `src/InauguralSwim/Runtime/csharp/MathClamp.cs`,
   which keeps .NET's results: a NaN value gives NaN, a NaN bound clamps nothing on its side, -0.0 stays -0.0 against a
   bound of 0.0, and a least past the most throws. Dart writes its own `clamp` of `int`, which throws `ArgumentError`
@@ -223,8 +282,8 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   writes the feature for `double`. The throw is `ArgumentException` as [Exceptions](#exceptions) gives it, Dart's
   `ArgumentError` included, so a catch of `ArgumentException` catches it in every target, as the probe holds.
   `CSharpFeatureTests` holds the feature's throw to .NET's.
-- **The seven, `Math.Clamp` and `double.IsNaN` are bindings of the built-in binding file**, `src/InauguralSwim/bindings.json`, which
-  ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
+- **These members of `Math`, `double` and `char`, and `CompareTo`, are bindings of the built-in binding file**,
+  `src/InauguralSwim/bindings.json`, which ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
   brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
   is. An author's binding file replaces the entry of an id, and binds other members of `Math`, as
   [escape-hatches.md](escape-hatches.md#binding-files) gives it.
@@ -281,6 +340,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `s.Trim()` | `StringTrim` of the feature `string_trim`, C# | the same | the same |
 | `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
 | `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
 | `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
@@ -320,6 +380,9 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 - **`Trim` takes .NET's white space**, the chars of Unicode's White_Space, which no target's own trim takes: TypeScript's
   and Dart's take U+FEFF, TypeScript's leaves U+0085, and Java's takes each char up to U+0020. So every target writes the
   feature `string_trim`.
+- **`string.CompareOrdinal` gives .NET's number**, not only its sign: null before every string, the difference of the
+  first UTF-16 units that differ, and otherwise the difference of the lengths. .NET compares the units in pairs, reading
+  0 past the shorter string's end, so `""` against `"\0a"` gives -97, and the feature does the same.
 - **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
   joins do not all do, so every target writes the feature `string_join`. Its array is passed whole. Elements given one by
   one are refused with the rule `call`.
@@ -396,7 +459,11 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | a method `Name` | `name` | `name` | `name` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](#exceptions) gives them | the same | the same |
+| `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
 
+- **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
+  `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
+  the rule `call`, because no target keeps the identity of a string or a value as .NET does.
 - **A `ref struct` is one object in the output**, where .NET has none. A copy of it would share that object, so the
   transpiler refuses a copy. Pass it by `ref`.
 - **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
@@ -899,6 +966,7 @@ type patterns with and without locals, and `when` in switch statements and switc
 | another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
+| `ArgumentNullException.ThrowIfNull(x)` | `if (x === null) { throw new ArgumentException("ArgumentNullException: x"); }` | the same, with `ArgumentError` | the same, with `IllegalArgumentException` |
 | `using (var r = new R()) { }`, `using var r = new R();` | `let r: R = new R(); try { } finally { r.dispose(); }` | the same | the same |
 
 - **An exception of the sources is a class that derives from `Exception`**, directly or through another of the
@@ -914,6 +982,9 @@ type patterns with and without locals, and `when` in switch statements and switc
   one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does. Another
   new exception of .NET is the target's error of throw, with the text of its type and its constant message, which only
   a catch of every exception catches.
+- **`ArgumentNullException.ThrowIfNull(x)` is a statement of its own**, which throws `ArgumentNullException` as a new
+  exception of .NET is thrown, so a catch of `ArgumentException` catches it. It tests a reference: a value is refused
+  with the rule `call`.
 - **`Message` is read of an exception of the sources.** .NET writes its own text for its exceptions, which the targets
   do not, so `Message` of one of .NET is refused with the rule `exception`.
 - **A catch clause catches an exception of the sources, a bound exception of .NET, or every exception**, as `catch` and
@@ -963,8 +1034,9 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - Reflection, `dynamic` and regex.
 - The text of a double, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](#strings) gives.
-- A `Math` function outside the seven and `Clamp`. A binding file may bind one to each target's own, and a member with a binding
-  may call one on .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
+- A `Math` function whose results differ between engines, as [Numbers](#numbers) lists them, with a text that points to
+  a port in the subset. A binding file may bind one to each target's own, and a member with a binding may call one on
+  .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
   it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query
   expression with the rule `linq`.

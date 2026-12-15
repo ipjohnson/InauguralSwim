@@ -192,6 +192,12 @@ internal enum IntrinsicKind
 	/// <summary>A new string of a run of an array of chars: the array, the offset and the length.</summary>
 	StringOf,
 	EmptyArray,
+
+	/// <summary>A new array of the elements of an array, which <c>Array.Clone</c> makes.</summary>
+	Clone,
+
+	/// <summary>Whether two references are of one object, which <c>object.ReferenceEquals</c> tests.</summary>
+	Same,
 	Pack,
 	PackedOffset,
 	PackedLength,

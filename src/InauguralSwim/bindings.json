@@ -69,6 +69,76 @@
     "dart": { "template": "{0}.isNaN" },
     "java": { "template": "Double.isNaN({0})" }
   },
+  "M:System.Math.Truncate(System.Double)": {
+    "ts": { "template": "Math.trunc({0})" },
+    "dart": { "template": "{0}.truncateToDouble()" },
+    "java": { "feature": "math_truncate" }
+  },
+  "M:System.Math.Round(System.Double)": {
+    "ts": { "feature": "math_round" },
+    "dart": { "feature": "math_round" },
+    "java": { "template": "Math.rint({0})" }
+  },
+  "M:System.Math.ScaleB(System.Double,System.Int32)": {
+    "ts": { "feature": "math_scale_b" },
+    "dart": { "feature": "math_scale_b" },
+    "java": { "template": "Math.scalb({0}, {1})" }
+  },
+  "M:System.Math.FusedMultiplyAdd(System.Double,System.Double,System.Double)": {
+    "ts": { "feature": "math_fused_multiply_add" },
+    "dart": { "feature": "math_fused_multiply_add" },
+    "java": { "template": "Math.fma({0}, {1}, {2})" }
+  },
+  "M:System.Double.IsFinite(System.Double)": {
+    "ts": { "template": "Number.isFinite({0})" },
+    "dart": { "template": "{0}.isFinite" },
+    "java": { "template": "Double.isFinite({0})" }
+  },
+  "M:System.Double.IsInfinity(System.Double)": {
+    "ts": { "template": "Math.abs({0}) === Infinity" },
+    "dart": { "template": "{0}.isInfinite" },
+    "java": { "template": "Double.isInfinite({0})" }
+  },
+  "M:System.Double.IsPositiveInfinity(System.Double)": {
+    "ts": { "template": "{0} === Infinity" },
+    "dart": { "template": "{0} == double.infinity" },
+    "java": { "template": "{0} == Double.POSITIVE_INFINITY" }
+  },
+  "M:System.Double.IsNegativeInfinity(System.Double)": {
+    "ts": { "template": "{0} === -Infinity" },
+    "dart": { "template": "{0} == double.negativeInfinity" },
+    "java": { "template": "{0} == Double.NEGATIVE_INFINITY" }
+  },
+  "M:System.Int32.CompareTo(System.Int32)": {
+    "ts": { "feature": "number_compare" },
+    "dart": { "template": "{this}.compareTo({0})" },
+    "java": { "template": "Integer.compare({this}, {0})" }
+  },
+  "M:System.Double.CompareTo(System.Double)": {
+    "ts": { "feature": "number_compare" },
+    "dart": { "feature": "number_compare" },
+    "java": { "feature": "number_compare" }
+  },
+  "M:System.Char.IsAsciiDigit(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsAsciiLetter(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsAsciiLetterLower(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.String.CompareOrdinal(System.String,System.String)": {
+    "ts": { "feature": "string_compare_ordinal" },
+    "dart": { "feature": "string_compare_ordinal" },
+    "java": { "feature": "string_compare_ordinal" }
+  },
   "M:System.Int32.ToString": {
     "ts": { "template": "String({this})" },
     "dart": { "template": "{this}.toString()" },

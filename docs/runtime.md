@@ -51,6 +51,15 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
 | `string_join`, C# | `string.Join` of an array | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse` | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
+| `math_round`, C# | `Math.Round` of `double` | `math_round.ts`: `MathRound` | `math_round.dart`: `MathRound` | none, `Math.rint` |
+| `math_truncate`, C# | `Math.Truncate` of `double` | none, `Math.trunc` | none, `truncateToDouble` | `MathTruncate.java` |
+| `math_scale_b`, C# | `Math.ScaleB` | `math_scale_b.ts`: `MathScaleB` | `math_scale_b.dart`: `MathScaleB` | none, `Math.scalb` |
+| `math_fused_multiply_add`, C# | `Math.FusedMultiplyAdd` | `math_fused_multiply_add.ts`: `MathFusedMultiplyAdd` | `math_fused_multiply_add.dart`: `MathFusedMultiplyAdd` | none, `Math.fma` |
+| `number_compare`, C# | `CompareTo` of `int` and `double` | `number_compare.ts`: `NumberCompare` | `number_compare.dart`: `NumberCompare`, of `double` only | `NumberCompare.java`, of `double` only |
+| `string_compare_ordinal`, C# | `string.CompareOrdinal` | `string_compare_ordinal.ts`: `StringCompareOrdinal` | `string_compare_ordinal.dart`: `StringCompareOrdinal` | `StringCompareOrdinal.java` |
+| `char_is_ascii`, C# | `char.IsAsciiDigit`, `IsAsciiLetter`, `IsAsciiLetterLower` | `char_is_ascii.ts`: `CharIsAscii` | `char_is_ascii.dart`: `CharIsAscii` | `CharIsAscii.java` |
+| `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
+| `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
 
@@ -101,9 +110,14 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
   bindings may call it.
 
 `CSharpFeatureTests` calls each feature of C# and the member of .NET it replaces with the same arguments and compares
-the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`, and
-`Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`. Every target runs them and
-gives .NET's results.
+the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
+`Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
+`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces. Every target runs them and gives .NET's
+results.
+
+`Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
+`array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)
+gives.
 
 ### Where the features are written
 
@@ -193,19 +207,19 @@ features under `features`, in the form of `features.json`, and names the folder 
 ```json
 {
   "features": {
-    "math_round": { "needs": [] }
+    "round_digits": { "needs": [] }
   },
   "featureFolder": "Features",
   "M:System.Math.Round(System.Double,System.Int32)": {
-    "ts": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
-    "dart": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
-    "java": { "template": "MathRound.round({0}, {1})", "feature": "math_round" }
+    "ts": { "template": "roundDigits({0}, {1})", "feature": "round_digits" },
+    "dart": { "template": "roundDigits({0}, {1})", "feature": "round_digits" },
+    "java": { "template": "RoundDigits.round({0}, {1})", "feature": "round_digits" }
   }
 }
 ```
 
-The folder holds a folder per target: `Features/ts/math_round.ts`, `Features/dart/math_round.dart` and
-`Features/java/MathRound.java`. A dependency of a pack's feature, such as an npm package it imports, goes in the
+The folder holds a folder per target: `Features/ts/round_digits.ts`, `Features/dart/round_digits.dart` and
+`Features/java/RoundDigits.java`. A dependency of a pack's feature, such as an npm package it imports, goes in the
 `dependencies` of the target in [swim.json](config.md#targets). The tests' `tests/InauguralSwim.Tests/bindings.json` is
 this pack, and every target runs `Samples/Framework.cs`, which calls `Math.Round`.
 

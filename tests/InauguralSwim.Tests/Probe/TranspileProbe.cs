@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 34;
+	public const int Count = 35;
 
 	public static int Run(int index) => index switch
 	{
@@ -47,7 +47,8 @@ internal static class TranspileProbe
 		30 => Flows(),
 		31 => Generic(),
 		32 => FrameworkLists(),
-		_ => Spans(),
+		33 => Spans(),
+		_ => Calls(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1093,6 +1094,177 @@ internal static class TranspileProbe
 		int[][] grid = [[1, 2, 3], [4]];
 		string[][] words = [["a", "b"], ["c"]];
 		return Mix(sum, grid[0][2] * 100 + grid[1].Length * 10 + words[1][0]!.Length);
+	}
+
+	/// <summary>
+	/// The members of .NET of FrameworkCalls, each held to the bits of .NET's results: Math.Round on ties, a fused
+	/// multiply-add whose separate product and sum round differently, scaling into the subnormals, CompareTo with NaN, and
+	/// Array.Sort of doubles with -0.0, 0.0 and NaN, whose order .NET's introsort fixes.
+	/// </summary>
+	private static int Calls()
+	{
+		var sum = 0;
+		double[] ties = [0.5, 1.5, 2.5, -0.5, -1.5, -2.5, 0.49999999999999994, 4503599627370495.5, -4503599627370495.5, 1e300, -0.0, 3.7, -3.7, double.NaN, double.PositiveInfinity];
+		foreach (var value in ties)
+		{
+			sum = Mix(sum, Exact(FrameworkCalls.Rounded(value)));
+			sum = Mix(sum, Exact(FrameworkCalls.Truncated(value)));
+			sum = Mix(sum, FrameworkCalls.DoubleKinds(value));
+			foreach (var other in ties)
+				sum = Mix(sum, FrameworkCalls.Compared(value, other));
+		}
+
+		int[] exponents = [-1080, -1074, -1060, -1023, -5, 0, 7, 1023, 1030, 2100];
+		foreach (var exponent in exponents)
+		{
+			sum = Mix(sum, Exact(FrameworkCalls.Scaled(1.0000000000000002, exponent)));
+			sum = Mix(sum, Exact(FrameworkCalls.Scaled(-3.5, exponent)));
+			sum = Mix(sum, Exact(FrameworkCalls.Scaled(1.5e-300, exponent)));
+		}
+
+		double[] factors = [0.1, -0.3, 1.0000000000000002, 0.9999999999999999, 3.0, 1e308, 1e-308, 2.2250738585072014E-308, 4.9e-324, 7.0, -1.25, double.MaxValue];
+		var random = new JavaRandom(77);
+		foreach (var x in factors)
+		{
+			foreach (var y in factors)
+			{
+				sum = Mix(sum, Exact(FrameworkCalls.Fused(x, y, -(x * y))));
+				sum = Mix(sum, Exact(FrameworkCalls.Fused(x, y, 1.0)));
+				sum = Mix(sum, Exact(FrameworkCalls.Fused(x, y, random.NextDouble() - 0.5)));
+				sum = Mix(sum, Exact(FrameworkCalls.Fused(x, y, -0.0)));
+			}
+		}
+
+		for (var i = 0; i < 200; i++)
+		{
+			var a = (random.NextDouble() - 0.5) * 1e6;
+			var b = random.NextDouble() * 3.0;
+			sum = Mix(sum, Exact(FrameworkCalls.Fused(a, b, -(a * b))));
+		}
+
+		int[] ints = [int.MinValue, -2, 0, 3, int.MaxValue];
+		foreach (var value in ints)
+		{
+			foreach (var other in ints)
+				sum = Mix(sum, FrameworkCalls.Compared(value, other));
+		}
+
+		string?[] texts = [null, "", "a", "ab", "b", "\0", "B", "abc", "\0a", "a\0", "abcd", "abc\0x"];
+		foreach (var first in texts)
+		{
+			foreach (var second in texts)
+				sum = Mix(sum, FrameworkCalls.Ordinal(first, second));
+		}
+
+		for (var c = 0; c < 128; c += 3)
+			sum = Mix(sum, FrameworkCalls.CharKinds((char)c));
+
+		for (var length = 0; length < 90; length += 7)
+		{
+			var keys = new int[length];
+			var values = new double[length];
+			for (var i = 0; i < length; i++)
+			{
+				keys[i] = random.NextIntBounded(1 + length / 3) - length / 6;
+				var pick = random.NextIntBounded(6);
+				values[i] = pick == 0 ? 0.0 : pick == 1 ? -0.0 : pick == 2 ? double.NaN : keys[i] * 0.5;
+			}
+
+			var copy = FrameworkCalls.Copy(keys);
+			FrameworkCalls.Sort(keys);
+			FrameworkCalls.SortRun(copy, length / 4, length / 2);
+			var doubles = FrameworkCalls.Copy(values);
+			FrameworkCalls.Sort(values);
+			var first = length < 2 ? 0 : 1;
+			var inner = length < 2 ? 0 : length - 2;
+			FrameworkCalls.SortSpan(doubles.AsSpan(first, inner));
+			for (var i = 0; i < length; i++)
+			{
+				sum = Mix(sum, keys[i]);
+				sum = Mix(sum, copy[i]);
+				sum = Mix(sum, Exact(values[i]));
+				sum = Mix(sum, Exact(doubles[i]));
+			}
+
+			sum = Mix(sum, FrameworkCalls.Find(keys, 0));
+			sum = Mix(sum, FrameworkCalls.Find(values, double.NaN, 0, length));
+			sum = Mix(sum, FrameworkCalls.Find(values, 0.0, length / 2, length - length / 2));
+			sum = Mix(sum, FrameworkCalls.Resized(keys, length / 2 + 1).Length);
+		}
+
+		var grown = FrameworkCalls.Resized([4, 5, 6], 5);
+		sum = Mix(sum, grown[2] * 10 + grown[4] + grown.Length);
+		var same = new[] { 1, 2 };
+		sum = Mix(sum, FrameworkCalls.Resized(same, 2) == same ? 1 : 0);
+		sum = Mix(sum, FrameworkCalls.Resized(same, 1)[0] + FrameworkCalls.Resized(same, 0).Length);
+		var names = new NameTable();
+		sum = Mix(sum, names.Capacity);
+		string[] added = ["a", "b", "c", "d", "e"];
+		foreach (var name in added)
+		{
+			names.Add(name);
+			sum = Mix(sum, names.Capacity);
+		}
+
+		names.Trim();
+		sum = Mix(sum, names.Capacity);
+		sum = Mix(sum, FrameworkCalls.Grown(names, 5) * 10 + names.Lengths[2] + names.Lengths[4]);
+		sum = Mix(sum, FrameworkCalls.Find(["x", null, "y", "x"], "x", 1) + FrameworkCalls.Find(["x", null], null, 0));
+		sum = Mix(sum, FrameworkCalls.NoInts().Length + FrameworkCalls.NoTexts().Length + (FrameworkCalls.NoInts() == FrameworkCalls.NoInts() ? 10 : 20));
+		var point = new Point(1, 2);
+		var equal = new Point(1, 2);
+		sum = Mix(sum, (FrameworkCalls.Same(point, point) ? 1 : 0) + (FrameworkCalls.Same(point, equal) ? 2 : 0) + (point == equal ? 4 : 0) + (FrameworkCalls.Same(null, null) ? 8 : 0));
+		sum = Mix(sum, FrameworkCalls.Width(point));
+		sum = Mix(sum, Thrown(() => FrameworkCalls.Width(null)));
+		sum = Mix(sum, Thrown(() => FrameworkCalls.Resized(same, -1).Length));
+		sum = Mix(sum, Thrown(() => FrameworkCalls.Find(same, 1, 3)));
+		return Mix(sum, Thrown(() => FrameworkCalls.Find([1.0, 2.0], 1.0, 1, 2)));
+	}
+
+	/// <summary>What a call gives, or 4242 when it throws ArgumentException.</summary>
+	private static int Thrown(Func<int> call)
+	{
+		try
+		{
+			return call();
+		}
+		catch (ArgumentException)
+		{
+			return 4242;
+		}
+	}
+
+	/// <summary>
+	/// The bits of a double as an int: its sign, its exponent and its significand, read with arithmetic that every target
+	/// does exactly. NaN, the infinities and the zeros have codes of their own.
+	/// </summary>
+	private static int Exact(double value)
+	{
+		if (double.IsNaN(value))
+			return 1;
+		if (value == double.PositiveInfinity)
+			return 2;
+		if (value == double.NegativeInfinity)
+			return 3;
+		if (value == 0.0)
+			return 1.0 / value > 0.0 ? 4 : 5;
+		var a = Math.Abs(value);
+		var exponent = 0;
+		while (a >= 9007199254740992.0)
+		{
+			a *= 0.5;
+			exponent++;
+		}
+
+		while (a < 4503599627370496.0)
+		{
+			a *= 2.0;
+			exponent--;
+		}
+
+		var high = Math.Floor(a / 67108864.0);
+		var low = a - high * 67108864.0;
+		return Mix(Mix(Mix(value < 0.0 ? 7 : 6, (int)high), (int)low), exponent);
 	}
 }
 

@@ -11,6 +11,15 @@
   "string_split": { "needs": [], "sources": ["StringSplit.cs"] },
   "string_join": { "needs": [], "sources": ["StringJoin.cs"] },
   "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
+  "math_round": { "needs": [], "sources": ["MathRound.cs"] },
+  "math_truncate": { "needs": [], "sources": ["MathTruncate.cs"] },
+  "math_scale_b": { "needs": [], "sources": ["MathScaleB.cs"] },
+  "math_fused_multiply_add": { "needs": [], "sources": ["MathFusedMultiplyAdd.cs"] },
+  "number_compare": { "needs": [], "sources": ["NumberCompare.cs"] },
+  "string_compare_ordinal": { "needs": [], "sources": ["StringCompareOrdinal.cs"] },
+  "char_is_ascii": { "needs": [], "sources": ["CharIsAscii.cs"] },
+  "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
+  "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] },
   "list_add_range": { "needs": [] },
   "list_reverse": { "needs": [] }
 }

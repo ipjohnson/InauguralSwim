@@ -497,6 +497,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.StringOf => $"new String({arguments})",
 			IntrinsicKind.EmptyArray when FeatureOf(intrinsic) is not null => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
 			IntrinsicKind.EmptyArray => $"new {ElementName(intrinsic.Type)}[0]",
+			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.clone()",
+			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} == {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
 			IntrinsicKind.ListToArray => intrinsic.Type.Element switch

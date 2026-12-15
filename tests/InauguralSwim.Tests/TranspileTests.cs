@@ -142,6 +142,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/ArrayIndexOf.java",
 				$"{java}/runtime/ArraySort.java",
 				$"{java}/runtime/CharIsAscii.java",
+				$"{java}/runtime/CharIsWhiteSpace.java",
 				$"{java}/runtime/DictionaryAdd.java",
 				$"{java}/runtime/DictionaryGet.java",
 				$"{java}/runtime/DictionaryTryGetValue.java",
@@ -153,6 +154,8 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/OutBox.java",
 				$"{java}/runtime/Queue.java",
 				$"{java}/runtime/RoundDigits.java",
+				$"{java}/runtime/SpanIndexOf.java",
+				$"{java}/runtime/SpanTryCopyTo.java",
 				$"{java}/runtime/StringCompareOrdinal.java",
 				$"{java}/runtime/StringJoin.java",
 				$"{java}/runtime/StringSplit.java",
@@ -167,7 +170,9 @@ public sealed partial class TranspileTests
 				"src/runtime/array_empty.ts",
 				"src/runtime/array_index_of.ts",
 				"src/runtime/array_sort.ts",
+				"src/runtime/bit_converter.ts",
 				"src/runtime/char_is_ascii.ts",
+				"src/runtime/char_is_white_space.ts",
 				"src/runtime/dictionary_add.ts",
 				"src/runtime/dictionary_get.ts",
 				"src/runtime/dictionary_try_get_value.ts",
@@ -183,6 +188,8 @@ public sealed partial class TranspileTests
 				"src/runtime/number_compare.ts",
 				"src/runtime/queue.ts",
 				"src/runtime/round_digits.ts",
+				"src/runtime/span_index_of.ts",
+				"src/runtime/span_try_copy_to.ts",
 				"src/runtime/stack_arena.ts",
 				"src/runtime/string_builder.ts",
 				"src/runtime/string_chars.ts",
@@ -196,7 +203,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\nimport 'src/runtime/span_try_copy_to.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_chars.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
@@ -204,7 +211,9 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/array_empty.dart",
 				"lib/src/runtime/array_index_of.dart",
 				"lib/src/runtime/array_sort.dart",
+				"lib/src/runtime/bit_converter.dart",
 				"lib/src/runtime/char_is_ascii.dart",
+				"lib/src/runtime/char_is_white_space.dart",
 				"lib/src/runtime/dictionary_add.dart",
 				"lib/src/runtime/dictionary_get.dart",
 				"lib/src/runtime/dictionary_remove.dart",
@@ -221,6 +230,8 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/number_compare.dart",
 				"lib/src/runtime/queue.dart",
 				"lib/src/runtime/round_digits.dart",
+				"lib/src/runtime/span_index_of.dart",
+				"lib/src/runtime/span_try_copy_to.dart",
 				"lib/src/runtime/stack_arena.dart",
 				"lib/src/runtime/string_chars.dart",
 				"lib/src/runtime/string_compare_ordinal.dart",
@@ -368,6 +379,21 @@ public sealed partial class TranspileTests
 		circular.Files.Should().BeEmpty();
 	}
 
+	/// <summary>
+	/// A nullable tuple is the class of its unit in Java, so a call of another unit's method that returns one is refused,
+	/// and a call in the method's unit is not.
+	/// </summary>
+	[VerifyTest]
+	public void ANullableTupleIsReadInTheUnitOfTheMethodThatReturnsIt()
+	{
+		var below = new SourceFile("Below.cs", "internal static class Below\n{\n\tpublic static (int, int)? Pair(bool given) => given ? (1, 2) : null;\n\n\tpublic static int First()\n\t{\n\t\tvar pair = Pair(true);\n\t\treturn pair?.Item1 ?? 0;\n\t}\n}\n");
+		var above = new SourceFile("Above.cs", "internal static class Above\n{\n\tpublic static bool Has() => Below.Pair(true).HasValue;\n}\n");
+
+		var result = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
+
+		Single(result.Problems).Should().Be(new Problem("Above.cs", 3, "tuple", "Pair returns a nullable tuple, which is read in its own unit, below."));
+	}
+
 	[VerifyTest]
 	public void ATypeNameIsItsOwnInAllTheUnits()
 	{
@@ -402,6 +428,7 @@ public sealed partial class TranspileTests
 		("public static (int, int) Pair() => (1, 2);\n\tpublic static (long, long) Wide() => Pair();", "tuple", 4),
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
 		("public static int Unset()\n\t{\n\t\t(int, int) pair;\n\t\tpair = (1, 2);\n\t\treturn pair.Item1;\n\t}", "tuple", 5),
+		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
 		("public static int? Add(int? a) => a + 1;", "nullable", 3),
 		("public static int Negate(int? a) => -a ?? 0;", "nullable", 3),
 		("public static double? Widen(int? a) => a;", "nullable", 3),
@@ -672,9 +699,15 @@ public sealed partial class TranspileTests
 			{
 				public static int Read(Box box) => box.Value;
 
-				public static int Use() => Read(new Box { Value = 1 });
+				public static int Use()
+				{
+					var count = 0;
+					while (Read(new Box { Value = count }) < 3)
+						count++;
+					return count;
+				}
 			}
-			""", "initializer", 10),
+			""", "initializer", 13),
 		("""
 			internal sealed class Box
 			{
@@ -812,7 +845,7 @@ public sealed partial class TranspileTests
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),
 		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is string;\n}\n", "type", 3),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Moved(Point p) => (p with { X = 1 }).X;\n}\n", "initializer", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given) => given && (p with { X = 1 }).X > 0;\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int Twice { get; } = X * 2;\n}\n", "record", 3),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7),

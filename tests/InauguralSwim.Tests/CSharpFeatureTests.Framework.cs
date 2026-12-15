@@ -187,6 +187,83 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The feature span_index_of gives MemoryExtensions.IndexOf of an int, a double and a char in each run of an array,
+	/// NaN and the zeros included.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureSpanIndexOfGivesTheIndexOfMemoryExtensions()
+	{
+		int[] ints = [3, -1, 7, 3, 0, int.MinValue];
+		double[] doubles = [1.5, double.NaN, -0.0, 0.0, double.NegativeInfinity, 1.5];
+		char[] chars = ['a', 'b', '\0', 'b', '\uFFFF'];
+		var differ = new List<string>();
+		for (var start = 0; start <= ints.Length; start++)
+		{
+			for (var count = 0; start + count <= ints.Length; count++)
+			{
+				foreach (var value in ints.Append(42))
+				{
+					if (SpanIndexOf.IndexOf(ints.AsSpan(start, count), value) != ints.AsSpan(start, count).IndexOf(value))
+						differ.Add($"int {value} in {start}, {count}");
+				}
+
+				foreach (var value in doubles.Append(2.0))
+				{
+					if (SpanIndexOf.IndexOf(doubles.AsSpan(start, count), value) != doubles.AsSpan(start, count).IndexOf(value))
+						differ.Add($"double {value} in {start}, {count}");
+				}
+
+				if (start + count > chars.Length)
+					continue;
+				foreach (var value in chars.Append('z'))
+				{
+					if (SpanIndexOf.IndexOf(chars.AsSpan(start, count), value) != chars.AsSpan(start, count).IndexOf(value))
+						differ.Add($"char {(int)value} in {start}, {count}");
+				}
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature span_try_copy_to copies as TryCopyTo does, into a destination longer, as long and shorter.</summary>
+	[VerifyTest]
+	public void TheFeatureSpanTryCopyToCopiesAsTryCopyTo()
+	{
+		for (var room = 0; room <= 4; room++)
+		{
+			var expected = new char[room];
+			var actual = new char[room];
+			Array.Fill(expected, '-');
+			Array.Fill(actual, '-');
+			var copied = SpanTryCopyTo.TryCopyTo("abc".AsSpan(), actual);
+
+			copied.Should().Be("abc".AsSpan().TryCopyTo(expected), $"room {room}");
+			actual.Should().Equal(expected);
+			var ints = new int[room];
+			var doubles = new double[room];
+			SpanTryCopyTo.TryCopyTo(new[] { 1, 2, 3 }, ints).Should().Be(room >= 3);
+			SpanTryCopyTo.TryCopyTo(new[] { 1.5, 2.5, 3.5 }, doubles).Should().Be(room >= 3);
+			ints.Should().Equal(room >= 3 ? [1, 2, 3, .. new int[room - 3]] : new int[room]);
+			doubles.Should().Equal(room >= 3 ? [1.5, 2.5, 3.5, .. new double[room - 3]] : new double[room]);
+		}
+	}
+
+	/// <summary>The feature char_is_white_space gives IsWhiteSpace for each UTF-16 unit.</summary>
+	[VerifyTest]
+	public void TheFeatureCharIsWhiteSpaceGivesIsWhiteSpace()
+	{
+		var differ = new List<string>();
+		for (var unit = 0; unit <= char.MaxValue; unit++)
+		{
+			if (CharIsWhiteSpace.IsWhiteSpace((char)unit) != char.IsWhiteSpace((char)unit))
+				differ.Add($"U+{unit:X4} differs from char.IsWhiteSpace.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
 	/// The feature array_sort gives Array.Sort's order of ints, and of doubles bit for bit: where -0.0 and 0.0 fall, and the
 	/// order of NaNs of other payloads. The arrays are random, sorted, reversed, of few values and of one value, of every
 	/// length to 70 and of some to 3000.

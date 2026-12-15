@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 41;
+	public const int Count = 42;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -57,7 +57,8 @@ internal static class TranspileProbe
 		37 => Bools(),
 		38 => OutsAndQueues(),
 		39 => ValueKeyed(),
-		_ => ValueKeys.Hashes(),
+		40 => ValueKeys.Hashes(),
+		_ => Optional(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1366,6 +1367,54 @@ internal static class TranspileProbe
 		sum = Mix(sum, Thrown(() => FrameworkCalls.Resized(same, -1).Length));
 		sum = Mix(sum, Thrown(() => FrameworkCalls.Find(same, 1, 3)));
 		return Mix(sum, Thrown(() => FrameworkCalls.Find([1.0, 2.0], 1.0, 1, 2)));
+	}
+
+	/// <summary>Optionals' nullable structs, enums and tuples, its switch over a string and the bits of doubles.</summary>
+	private static int Optional()
+	{
+		var box = new Frame(1, 4, 2, 3);
+		var sum = Mix(0, Optionals.Valid(1, 4, 2, 3).HasValue ? 1 : 0);
+		sum = Mix(sum, Optionals.Valid(4, 1, 2, 3) is null ? 1 : 0);
+		sum = Mix(sum, (int)Optionals.WidthOr(Optionals.Valid(1, 4, 2, 3), -1) + (int)Optionals.WidthOr(null, -1) * 10);
+		sum = Mix(sum, (int)Optionals.Or(null).Width + (int)Optionals.Or(box).Width * 10);
+		sum = Mix(sum, Optionals.Wide(box) + Optionals.Wide(new Frame(0, 1, 0, 1)) * 10 + Optionals.Wide(null) * 100);
+		sum = Mix(sum, Optionals.Same(box, box) + Optionals.Same(new Frame(0, 1, 0, 1), box) * 10 + Optionals.Same(null, box) * 100);
+		sum = Mix(sum, Optionals.Code(Optionals.SideOf(0, 2, box)) + Optionals.Code(Optionals.SideOf(5, 2, box)) * 10);
+		sum = Mix(sum, Optionals.Code(Optionals.SideOf(2, 1, box)) + Optionals.Code(Optionals.SideOf(2, 2.5, box)) * 10);
+		var side = Optionals.SideOf(2, 2.5, box);
+		sum = Mix(sum, (side ?? FrameSide.Bottom) == FrameSide.Bottom ? 1 : 0);
+		sum = Mix(sum, Optionals.Divided(47, 5));
+		sum = Mix(sum, Optionals.Divided(-47, 5));
+		sum = Mix(sum, Optionals.Divided(3, 0));
+		sum = Mix(sum, Optionals.QuotientOr(47, 5) + Optionals.QuotientOr(1, 0) * 100);
+		sum = Mix(sum, (int)Optionals.WidthOf(box) + (int)Optionals.WidthOf(null) * 10);
+		sum = Mix(sum, Optionals.Highest([3, 9, 2, 9, 4]));
+		sum = Mix(sum, Optionals.Highest([]));
+		sum = Mix(sum, Optionals.Ran([4, 5, -2, 7, -8]));
+		sum = Mix(sum, Optionals.Ran([1, 2]));
+		sum = Mix(sum, Optionals.Word("one") + Optionals.Word("two") * 10 + Optionals.Word(null) * 100 + Optionals.Word("One") * 1000);
+		sum = Mix(sum, Optionals.Named(FrameSide.Left) + Optionals.Named(FrameSide.Top) * 10 + Optionals.Named(null) * 100 + Optionals.Named(FrameSide.Bottom) * 1000);
+		sum = Mix(sum, Optionals.Deeper(7) + (int)Optionals.Wider(box) * 1000);
+		sum = Mix(sum, Optionals.Find("abcabc", 'c') + Optionals.Find("abc", 'a') * 1000);
+		sum = Mix(sum, Optionals.Copied("hey", 4) + Optionals.Copied("hey", 3) * 7 + Optionals.Copied("", 1) * 11);
+		sum = MixText(sum, Optionals.Joined("a--b", "!"));
+		sum = MixText(sum, Optionals.Joined("ab", null));
+		sum = Mix(sum, Optionals.Spaces(" a\tb\u00A0c\u2003d\uFEFFe\u200Bf\u3000\u0085\u001F\r\n"));
+		sum = Mix(sum, Optionals.Equal("ab", "ab") + Optionals.Equal("ab", "aB") * 10 + Optionals.Equal(null, null) * 100 + Optionals.Equal(null, "") * 1000);
+		double[] values = [1.0, -2.5, 0.1, double.MaxValue, double.Epsilon, -0.0, double.PositiveInfinity, double.NegativeInfinity, 123456789.987654];
+		foreach (var value in values)
+		{
+			var bits = Optionals.Bits(value);
+			sum = Mix(sum, (int)(bits >> 32));
+			sum = Mix(sum, unchecked((int)bits));
+			sum = Mix(sum, Optionals.High(value));
+			sum = Mix(sum, Exact(Optionals.FromBits(bits)));
+			sum = Mix(sum, Exact(Optionals.WithLow(value, 12345)));
+		}
+
+		sum = Mix(sum, Exact(Optionals.FromBits(1)));
+		sum = Mix(sum, Exact(Optionals.FromBits(long.MinValue)));
+		return Mix(sum, Exact(Optionals.FromBits(0x7FEFFFFFFFFFFFFF)));
 	}
 
 	/// <summary>What a call gives, or 4242 when it throws ArgumentException.</summary>

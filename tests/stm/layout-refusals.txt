@@ -9,7 +9,7 @@
 # When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
 binding 2
 call 180
-expression 656
+expression 652
 format 3
 initializer 50
 linq 127
@@ -26,4 +26,4 @@ static-state 1
 struct 1
 tuple 212
 type 1543
-total 3172
+total 3168

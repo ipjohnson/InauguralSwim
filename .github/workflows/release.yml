@@ -19,6 +19,11 @@ env:
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # NuGet/login trades the run's OIDC token for a short-lived key, under nuget.org's trusted publishing policy for
+      # this repository and release.yml.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,11 +72,17 @@ jobs:
           name: packages
           path: .artifacts/package
 
+      - name: Log in to nuget.org
+        id: nuget
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+
       # dotnet nuget push sends each .snupkg with its .nupkg. InauguralSwim.Build has no symbols.
       - name: Push to nuget.org
         shell: bash
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
           version=${GITHUB_REF_NAME#v}
           for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Tool InauguralSwim.Build; do

@@ -137,13 +137,13 @@ public sealed partial class TranspileTests
 		result.Files["java"][$"{java}/runtime/MathRound.java"].Should().Contain("package example.swim.runtime;");
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathRound;");
 		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal(
-			[$"{java}/runtime/IntParse.java", $"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java"]);
+			[$"{java}/runtime/ArrayEmpty.java", $"{java}/runtime/IntParse.java", $"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java"]);
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"src/runtime/array_copy.ts", "src/runtime/exceptions.ts", "src/runtime/int_parse.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
+				"src/runtime/array_copy.ts", "src/runtime/array_empty.ts", "src/runtime/exceptions.ts", "src/runtime/int_parse.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
 				"src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts",
 				"src/runtime/string_trim.ts",
 			]);
@@ -454,7 +454,22 @@ public sealed partial class TranspileTests
 				return rest.Length;
 			}
 			""", "span", 5),
-		("public static int Sum(ReadOnlySpan<long> values) => values.Length;", "span", 3),
+		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
+		("""
+			public static int Count(ReadOnlySpan<int> values) => values.Length;
+			public static int[] Make() => new int[2];
+			public static bool Use(bool given) => given && Count(Make()) > 0;
+			""", "span", 5),
+		("""
+			public static int Count(ReadOnlySpan<int> values) => values.Length;
+			public static int Use(int[] values)
+			{
+				var count = 0;
+				while (Count(values.Length > 0 ? values : new int[1]) > count)
+					count++;
+				return count;
+			}
+			""", "span", 7),
 		("""
 			public static ReadOnlySpan<char> Pick(ReadOnlySpan<char> left, ReadOnlySpan<char> right, bool first)
 			{
@@ -465,8 +480,25 @@ public sealed partial class TranspileTests
 			""", "span-return", 3),
 		("""
 			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
-			public static int Use(ReadOnlySpan<char> text) => Rest(text).Length;
+			public static bool Use(ReadOnlySpan<char> text, bool given) => given && Rest(text).Length > 0;
 			""", "span-return", 4),
+		("""
+			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
+			public static int Use(ReadOnlySpan<char> text)
+			{
+				var count = 0;
+				while (Rest(text).Length > count)
+					count++;
+				return count;
+			}
+			""", "span-return", 7),
+		("""
+			public static int Use(Span<long> values)
+			{
+				Span<long> scratch = stackalloc long[4];
+				return scratch.Length + values.Length;
+			}
+			""", "span", 5),
 	];
 
 	[VerifyTest]
@@ -482,6 +514,31 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
+		("""
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal static class Sample
+			{
+				public static int First(Span<Cell> cells)
+				{
+					var first = cells[0];
+					return first.X;
+				}
+			}
+			""", "struct-copy", 10),
+		("""
+			internal sealed class Box<T>
+			{
+			}
+
+			internal static class Sample
+			{
+				public static int Count(ReadOnlySpan<Box<int>> values) => values.Length;
+			}
+			""", "span", 7),
 		("""
 			internal delegate int Step(int value);
 
@@ -879,6 +936,46 @@ public sealed partial class TranspileTests
 		tsProbe.Should().Contain("let accounts: (Account | null)[] = [savings, checking, new Account().ofStringInt(\"spare\", 0)];");
 		dartProbe.Should().Contain("List<Account?> accounts = <Account?>[savings, checking, Account.ofStringInt(\"spare\", 0)];");
 		javaProbe.Should().Contain("Account[] accounts = new Account[] {savings, checking, new Account(\"spare\", 0)};");
+	}
+
+	/// <summary>
+	/// Spans of a record struct and of long, and the locals of an array that is not a name and of a call that returns a span,
+	/// as docs/subset.md gives them to each target.
+	/// </summary>
+	[VerifyTest]
+	public void SpansOfAnyElementAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var tsProbe = result.Files["ts"]["src/probe/TranspileProbe.ts"];
+		var dartProbe = result.Files["dart"]["lib/src/probe/transpile_probe.dart"];
+		var javaProbe = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
+
+		// A span of a record struct is the array of its objects, and an element read is asserted.
+		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("\tstatic total(readings_a: (Reading | null)[], readings_o: number, readings_n: number): bigint {");
+		result.Files["dart"]["lib/src/samples/span_values.dart"].Should().Contain("\tstatic int total(List<Reading?> readings_a, int readings_o, int readings_n) {");
+		result.Files["java"]["src/main/java/example/swim/samples/SpanValues.java"].Should().Contain("\tpublic static long total(Reading[] readings_a, int readings_o, int readings_n) {");
+		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("if (readings_a[readings_o + i]!.equals(wanted)) {");
+
+		// A span of long is a BigInt64Array, a List<int> and a long[], and Clear writes the long's zero.
+		tsProbe.Should().Contain("values_a.fill(0n, values_o, values_o + 2);");
+		dartProbe.Should().Contain("values_a.fillRange(values_o, values_o + 2, 0);");
+		javaProbe.Should().Contain("java.util.Arrays.fill(values_a, values_o, values_o + 2, 0L);");
+		tsProbe.Should().Contain("let copies: BigInt64Array = new BigInt64Array(4);");
+		dartProbe.Should().Contain("List<int> copies = List<int>.filled(4, 0);");
+
+		// default of a span of objects or of longs.
+		tsProbe.Should().Contain("SpanValues.total(emptyList, 0, 0)");
+		dartProbe.Should().Contain("SpanValues.total(const <Reading?>[], 0, 0)");
+		javaProbe.Should().Contain("SpanValues.total(new Reading[0], 0, 0)");
+		javaProbe.Should().Contain("long[] none_a = ArrayEmpty.EMPTY_I64;");
+
+		// An array that is not a name, and a call that returns a span inside an expression, are read into locals first.
+		Regex.IsMatch(tsProbe, @"let (t\d+_a): \(Reading \| null\)\[\] = SpanValues\.make\(6\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\1, 0, \1\.length\)\)\);")
+			.Should().BeTrue();
+		Regex.IsMatch(javaProbe, @"long (t\d+_p) = SpanValues\.from\(readings, 0, readings\.length, 20\);\n\t\tReading\[\] (t\d+_a) = readings;\n\t\tint (t\d+_o) = \(int\) \(\1 / 67108864L\);\n\t\tint (t\d+_n) = \(int\) \(\1 % 67108864L\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\2, \3, \4\)\)\);")
+			.Should().BeTrue();
 	}
 
 	/// <summary>long, uint, records, readonly structs, tuples and nullable values as docs/subset.md gives their lowering to each target.</summary>

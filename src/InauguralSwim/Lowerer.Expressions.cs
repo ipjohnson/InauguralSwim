@@ -10,35 +10,50 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The array, offset and length of a span expression. Each part may be written more than once in the output, so the
-	/// expression is made of names, fields and slices whose arguments have no side effect.
+	/// expression is made of names, fields and slices whose arguments have no side effect. An array that is not a name and
+	/// a call that returns a span are read into locals before the statement.
 	/// </summary>
 	private Triple SpanOf(ExpressionSyntax syntax)
 	{
 		syntax = Unwrap(syntax);
+		if (_before is not null && _heldSpans.TryGetValue(syntax, out var held) && ReferenceEquals(held.Before, _before))
+			return held.Span;
 		var type = _model.GetTypeInfo(syntax).Type;
-		if (type is IArrayTypeSymbol array)
+		if (type is IArrayTypeSymbol)
 		{
-			if (!IsPure(syntax))
-				Report(syntax, "span", "An array that becomes a span is a name, because the output writes it twice.");
-			var lowered = LowerValue(syntax);
-			return new Triple(lowered, Zero, new Length(lowered));
+			if (IsPure(syntax))
+			{
+				var lowered = LowerValue(syntax);
+				return new Triple(lowered, Zero, new Length(lowered));
+			}
+
+			if (_before is null || !Hoists(syntax))
+			{
+				Report(syntax, "span", "An array that becomes a span here is a name. The output writes it twice, and a local before the statement would change what runs first.");
+				return Empty(Map(type, syntax));
+			}
+
+			var value = LowerValue(syntax);
+			var array = new Name(Fresh("a"), value.Type with { Nullable = false });
+			_before.Add(new Declare(array.Identifier, array.Type, value));
+			return Hold(syntax, new Triple(array, Zero, new Length(array)));
 		}
 
 		if (type?.SpecialType == SpecialType.System_String)
 		{
 			Report(syntax, "span", "A string becomes a span in a local's declaration, where the one copy is made.");
-			return Empty(Kind.Char);
+			return Empty(IrType.ArrayOf(Kind.Char));
 		}
 
 		if (!IsSpan(type))
 		{
 			Report(syntax, "span", $"{syntax.Kind()} is not a span.");
-			return Empty(Kind.Int);
+			return Empty(IrType.ArrayOf(Kind.Int));
 		}
 
-		var element = SpanElement(type!, syntax);
+		var arrayType = SpanArray(type!, syntax);
 		if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax is DefaultExpressionSyntax)
-			return Empty(element);
+			return Empty(arrayType);
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true);
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
@@ -46,12 +61,12 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
-				return new Triple(new Name(name + "_a", IrType.ArrayOf(element)), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
+				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
 			case IFieldSymbol { IsStatic: false } field:
 				var target = FieldTarget(Receiver(syntax));
 				var owner = Owner(field.ContainingType, syntax);
 				return new Triple(
-					new FieldRef(target, owner, ArrayField(field.Name), IrType.ArrayOf(element)), new FieldRef(target, owner, field.Name + "_o", IrType.Int),
+					new FieldRef(target, owner, ArrayField(field.Name), arrayType), new FieldRef(target, owner, field.Name + "_o", IrType.Int),
 					new FieldRef(target, owner, field.Name + "_n", IrType.Int));
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
@@ -64,16 +79,35 @@ internal sealed partial class Lowerer
 			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
 				return Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false);
 			case IMethodSymbol or IPropertySymbol when IsSource(symbol):
-				Report(syntax, "span-return", "A call that returns a span is the whole right side of a declaration, an assignment or a return.");
-				return Empty(element);
+				if (_before is null || !Hoists(syntax) || SpanCall(syntax) is not { } call)
+				{
+					Report(syntax, "span-return", "A call that returns a span is read into locals before its statement, and here that would change what runs first.");
+					return Empty(arrayType);
+				}
+
+				var packed = new Name(Fresh("p"), IrType.Packed);
+				var spanArray = new Name(Fresh("a"), arrayType);
+				var offset = new Name(Fresh("o"), IrType.Int);
+				var count = new Name(Fresh("n"), IrType.Int);
+				_before.Add(new Declare(packed.Identifier, IrType.Packed, call.Packed));
+				_before.Add(new Declare(spanArray.Identifier, arrayType, call.Array));
+				_before.Add(new Declare(offset.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
+				_before.Add(new Declare(count.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
+				return Hold(syntax, new Triple(spanArray, offset, count));
 		}
 
 		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
-		return Empty(element);
+		return Empty(arrayType);
 	}
 
-	private static Triple Empty(Kind element) =>
-		new(new Intrinsic(IntrinsicKind.EmptyArray, [], IrType.ArrayOf(element)), Zero, Zero);
+	private Triple Hold(ExpressionSyntax syntax, Triple span)
+	{
+		_heldSpans[syntax] = (_before!, span);
+		return span;
+	}
+
+	private static Triple Empty(IrType arrayType) =>
+		new(new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType), Zero, Zero);
 
 	/// <summary><paramref name="second"/> is a length for <c>Slice</c> and an end for a range.</summary>
 	private Triple Slice(Triple span, ExpressionSyntax? first, ExpressionSyntax? second, bool isEnd)
@@ -134,7 +168,7 @@ internal sealed partial class Lowerer
 			return null;
 		if (syntax is InvocationExpressionSyntax invocation && symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method && IsSpan(method.ReturnType))
 		{
-			var arrayType = IrType.ArrayOf(SpanElement(method.ReturnType, syntax));
+			var arrayType = SpanArray(method.ReturnType, syntax);
 			var root = RootOf(method);
 			Expr array = root.Kind switch
 			{
@@ -147,7 +181,7 @@ internal sealed partial class Lowerer
 
 		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type))
 		{
-			var arrayType = IrType.ArrayOf(SpanElement(property.Type, syntax));
+			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
 			var target = property.IsStatic ? null : Receiver(syntax);
 			Expr array = root.Kind == RootKind.Field
@@ -480,7 +514,7 @@ internal sealed partial class Lowerer
 		}
 
 		if (symbol is IPropertySymbol && IsSource(symbol))
-			Report(syntax, "span-return", "A call that returns a span is the whole right side of a declaration, an assignment or a return.");
+			Report(syntax, "span-return", "A property of a span is a span that the output reads into locals before its statement.");
 		else if (syntax is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, syntax))
 			Report(syntax, "member", $"{symbol?.ToDisplayString() ?? syntax.ToString()} has no lowering.");
 		return Zero;
@@ -501,7 +535,7 @@ internal sealed partial class Lowerer
 		if (IsSpan(receiver))
 		{
 			var span = SpanOf(element.Expression);
-			return new Element(span.Array, Add(span.Offset, LowerValue(index)), new IrType(span.Array.Type.Element));
+			return new Element(span.Array, Add(span.Offset, LowerValue(index)), span.Array.Type.ElementType());
 		}
 
 		if (receiver is IArrayTypeSymbol)
@@ -563,7 +597,9 @@ internal sealed partial class Lowerer
 		{
 			if (!IsSpan(method.ReturnType))
 				return CallOf(invocation, method, ReturnType(method, invocation));
-			Report(invocation, "span-return", "A call that returns a span is the whole right side of a declaration, an assignment or a return.");
+			if (invocation.Parent is ExpressionStatementSyntax)
+				return CallOf(invocation, method, IrType.Packed);
+			Report(invocation, "span-return", "A call that returns a span is a statement, or a span that the output reads into locals before its statement.");
 			return Zero;
 		}
 
@@ -776,6 +812,7 @@ internal sealed partial class Lowerer
 			Kind.Double => new Literal(0.0, IrType.Double),
 			Kind.Char => new Literal('\0', IrType.Char),
 			Kind.Bool => new Literal(false, IrType.Bool),
+			Kind.Long => new Literal(0L, IrType.Long),
 			Kind.Object or Kind.String => new NullLiteral(new IrType(element, Nullable: true)),
 			_ => Zero,
 		};
@@ -803,7 +840,7 @@ internal sealed partial class Lowerer
 		if (_arrayData)
 		{
 			if (type.Element is Kind.Object or Kind.String)
-				Report(syntax, "expression", "A static readonly field's array with elements holds ints, doubles, chars or bools.");
+				Report(syntax, "expression", "A static readonly field's array with elements holds ints, longs, doubles, chars or bools.");
 			foreach (var element in elements.Where(element => !_model.GetConstantValue(element).HasValue))
 				Report(element, "expression", "An element of a static readonly field's array is a constant.");
 		}

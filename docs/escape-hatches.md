@@ -110,7 +110,7 @@ public static int Square(int value) => value * value;
 in TypeScript, and `Bits.Square(count)` is `count * count`.
 
 The local is declared before the statement, so the statement evaluates the call once, and what it evaluates before the
-call has no side effect. A call whose values need locals is refused with the rule `binding` in a loop's condition, in a
+call has no side effect. The collection of a `foreach` is evaluated once before the loop, so a call there is read so too. A call whose values need locals is refused with the rule `binding` in a loop's condition, in a
 `for` statement's header, on the right of `&&`, `||` or `??`, in a branch of `?:`, in a lambda's expression, in an arm
 of a switch expression, in an object initializer, in a field's initializer, in `: this(...)`, and after a value with a
 side effect in its statement. Assign the values to locals first.

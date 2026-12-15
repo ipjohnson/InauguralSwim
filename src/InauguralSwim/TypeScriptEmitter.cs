@@ -120,7 +120,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.Copy => "arrayCopy",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
-		IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
+		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : "emptyList",
 		_ => null,
 	};
 
@@ -209,6 +209,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Kind.Char => "Uint16Array",
 		Kind.Int => "Int32Array",
 		Kind.Double => "Float64Array",
+		Kind.Long => "BigInt64Array",
 		Kind.String => "(string | null)[]",
 		_ => "boolean[]",
 	};

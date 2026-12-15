@@ -92,7 +92,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Chars => Feature.StringChars,
-		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
+		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		_ => null,
 	};
 
@@ -172,8 +172,21 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Kind.Char => "Uint16List",
 		Kind.Int => "Int32List",
 		Kind.Double => "Float64List",
+		Kind.Long => "List<int>",
 		Kind.String => "List<String?>",
 		_ => "List<bool>",
+	};
+
+	/// <summary>Whether Dart holds an array of the element in a list of <c>dart:typed_data</c>.</summary>
+	private static bool IsTyped(Kind element) => element is Kind.Char or Kind.Int or Kind.Double;
+
+	/// <summary>The type of an element of an array, as a list's type argument.</summary>
+	private static string ElementText(IrType array) => array.Element switch
+	{
+		Kind.Object => array.Reference!.Name + "?",
+		Kind.String => "String?",
+		Kind.Bool => "bool",
+		_ => "int",
 	};
 
 	protected override void Delegate(DelegateDecl declaration) =>
@@ -421,6 +434,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
+		Kind.Long => $"List<int>.filled({Expression(creation.Count)}, 0)",
 		Kind.String => $"List<String?>.filled({Expression(creation.Count)}, null)",
 		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
@@ -428,7 +442,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element switch
 	{
-		Kind.Bool => $"List<bool>.of([{List(literal.Elements)}], growable: false)",
+		Kind.Bool or Kind.Long => $"{ArrayName(literal.Type.Element)}.of([{List(literal.Elements)}], growable: false)",
 		Kind.Object => $"<{literal.Type.Reference!.Name}?>[{List(literal.Elements)}]",
 		Kind.String => $"<String?>[{List(literal.Elements)}]",
 		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
@@ -494,7 +508,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.Chars => $"chars({arguments})",
 			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
-			IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => "empty" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.EmptyArray => $"const <{ElementText(intrinsic.Type)}>[]",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",

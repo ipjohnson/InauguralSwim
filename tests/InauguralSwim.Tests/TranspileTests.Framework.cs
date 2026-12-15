@@ -118,6 +118,84 @@ public sealed partial class TranspileTests
 		result.Problems.Where(problem => problem is { File: "Sample.cs", Rule: "call" } && problem.Line == line).Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
+	/// <summary>
+	/// double.Parse and double.TryParse call the feature double_parse with whether the style takes thousands: of a string,
+	/// of a span of chars as its array, offset and length, and of AsSpan of a string as its Substring. TryParse's out value
+	/// is its array.
+	/// </summary>
+	[VerifyTest]
+	public void DoubleParseAndTryParseCallTheFeatureDoubleParse()
+	{
+		const string source = """
+			using System.Globalization;
+
+			internal static class Sample
+			{
+				public static double Of(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+
+				public static double Grouped(string text) => double.Parse(text, CultureInfo.InvariantCulture);
+
+				public static bool Try(ReadOnlySpan<char> span, int at, out double value) => double.TryParse(span[at..], NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+
+				public static double Token(string text, int at, int length) => double.Parse(text.AsSpan(at, length), NumberStyles.Float, CultureInfo.InvariantCulture);
+			}
+
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("import { doubleParse, doubleTryParseSpan } from '../runtime/double_parse.ts';");
+		ts.Should().Contain("return doubleParse(text, false);");
+		ts.Should().Contain("return doubleParse(text, true);");
+		ts.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, false, value);");
+		ts.Should().Contain("return doubleParse(text.substring(at, at + length), false);");
+		result.Files["ts"].Keys.Should().Contain("runtime/double_parse.ts");
+		result.Files["ts"].Keys.Should().Contain("runtime/exceptions.ts");
+		result.Files["ts"].Keys.Should().Contain("runtime/string_from_chars.ts");
+		result.Files["dart"]["code.dart"].Should().Contain("import 'runtime/double_parse.dart';");
+		dart.Should().Contain("return doubleParse(text, false);");
+		dart.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, false, value);");
+		java.Should().Contain("import swim.runtime.DoubleParse;");
+		java.Should().Contain("return DoubleParse.parse(text, true);");
+		java.Should().Contain("return DoubleParse.tryParse(span_a, span_o + at, span_n - at, false, value);");
+		result.Files["java"].Keys.Should().Contain("swim/runtime/DoubleParse.java");
+	}
+
+	/// <summary>
+	/// double.Parse and double.TryParse of another style, of another culture, of the current culture, with named
+	/// arguments or of UTF-8 bytes are refused at their line, and so are the text of a double and TryFormat.
+	/// </summary>
+	[VerifyTest]
+	[RowSource(nameof(RefusedDoubleParses))]
+	public void ADoubleParseOutsideTheSubsetIsRefused(string member, string rule)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", $"using System.Globalization;\n\ninternal static class Sample\n{{\n{member}\n}}\n")]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem is { File: "Sample.cs", Line: 5 } && problem.Rule == rule).Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	public static readonly (string Member, string Rule)[] RefusedDoubleParses =
+	[
+		("\tpublic static double Of(string text) => double.Parse(text);", "culture"),
+		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Float);", "culture"),
+		("\tpublic static bool Of(string text, out double value) => double.TryParse(text, out value);", "culture"),
+		("\tpublic static double Of(ReadOnlySpan<char> text) => double.Parse(text);", "culture"),
+		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.CurrentCulture);", "culture"),
+		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Any, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Float | NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static double Of(string text, NumberStyles style) => double.Parse(text, style, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static double Of(string text) => double.Parse(provider: CultureInfo.InvariantCulture, s: text);", "call"),
+		("\tpublic static double Of(ReadOnlySpan<byte> text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static string Of(double value) => value.ToString(CultureInfo.InvariantCulture);", "format"),
+		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static bool Of(int value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
+	];
+
 	public static readonly (string Member, int Line)[] RefusedFrameworkCalls =
 	[
 		("\tpublic static int[] Twice(int[] values)\n\t{\n\t\tfor (var i = 1; i < 3; Array.Resize(ref values, i * 2))\n\t\t\ti++;\n\t\treturn values;\n\t}", 9),

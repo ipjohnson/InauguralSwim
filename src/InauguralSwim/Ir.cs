@@ -282,6 +282,18 @@ internal enum IntrinsicKind
 	/// out argument's array and gives whether the key was found: the dictionary, the key, the array and the default.
 	/// </summary>
 	DictionaryTryGetValue,
+
+	/// <summary>
+	/// <c>double.Parse</c> with the invariant culture, which throws as .NET's does: the string, or the array, the offset and
+	/// the length of a span of chars, then whether the style takes <c>AllowThousands</c>.
+	/// </summary>
+	DoubleParse,
+
+	/// <summary>
+	/// <c>double.TryParse</c> with the invariant culture, which writes the value, or 0, to an out argument's array and gives
+	/// whether the text is a number: the arguments of <see cref="DoubleParse"/>, then the array.
+	/// </summary>
+	DoubleTryParse,
 }
 
 internal abstract record Expr(IrType Type);

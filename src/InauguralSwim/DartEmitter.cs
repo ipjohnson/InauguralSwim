@@ -95,6 +95,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
+		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		_ => null,
 	};
 
@@ -582,6 +583,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.DictionaryGet => $"dictionaryGet<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryTryGetValue => $"dictionaryTryGetValue<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}] = {Expression(intrinsic.Arguments[2])}",
+			IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => $"{DoubleParseFunction(intrinsic)}({arguments})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}

@@ -83,9 +83,9 @@ a getter writes each call as the target's own expression, with its import, and t
 
 `src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
 of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to,
-TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, and the helpers of lists, dictionaries and sets,
-which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`, `Math.ScaleB`,
-`Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
+TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, the helpers of lists, dictionaries and sets, and
+`double.Parse` and `double.TryParse`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`,
+`Math.ScaleB`, `Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
 `string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort` and `Array.IndexOf`, which are C# of the subset that each
 target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
@@ -349,6 +349,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
 | `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
 | `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
+| `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with `AllowThousands` too | `doubleParse(s, false)`, `doubleTryParse(s, false, v)`, and `doubleParseSpan(s_a, s_o, s_n, false)` of a span, of the feature `double_parse` | the same | `DoubleParse.parse(s, false)`, `DoubleParse.tryParse(s, false, v)` |
 | `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
 | `s.IndexOf(c)`, `s.IndexOf(c, i)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
 | `s.IndexOf(t, StringComparison.Ordinal)`, `s.IndexOf(t, i, StringComparison.Ordinal)` | `s.indexOf(t, i)` | the same | the same |
@@ -390,6 +391,30 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   takes other digits, Dart's takes `0x`, white space of its own and 64 bits, and TypeScript's stops at the first char that
   is not a digit. `int.Parse` throws where .NET throws: `ArgumentException` for null, and the target's error of `throw`
   for a text it does not parse, which only a catch of every exception catches, as [Exceptions](#exceptions) gives.
+- **`double.Parse` and `double.TryParse` are .NET's with `NumberStyles.Float` and the invariant culture**, as .NET 10
+  reads a text: white space of .NET's at either end, one sign, the digits 0 to 9 with one decimal point, an exponent of
+  `e` or `E` with one sign, and trailing `'\0'`. Where that does not read a number, .NET reads `Infinity`, `-Infinity`
+  and `NaN` in either case of each ASCII letter, `+` before any of them and `-` before `NaN`, between any of Unicode's
+  White_Space and without `'\0'`. A value that rounds past the greatest double is an infinity, and one of at most half
+  of the least is a zero of its sign. An overload without a style takes `NumberStyles.Float | NumberStyles.AllowThousands`, which skips
+  `,` after a digit and before the point, and so does that style given. Another style is refused with the rule `call`,
+  and an overload without a culture with the rule `culture`. `double.Parse` throws where .NET throws, as `int.Parse`
+  does, and `double.TryParse` writes 0 for a text it does not parse. Each target's own parser takes another grammar, as
+  measured on Node 22, Dart 3.14 and JDK 21: TypeScript's `Number` takes `0x10`, Unicode's white space and an empty
+  text as 0, Dart's `double.parse` takes Unicode's white space, and Java's `Double.parseDouble` takes `0x1p4`, a
+  trailing `d` or `f` and every char up to space as white space. None takes `infinity` in lower case.
+- **The value is the correctly rounded double.** The feature `double_parse`, which each target writes by hand, reads
+  .NET's grammar itself and gives the significant digits with an exponent, as `12345e-7`, to the target's own parser,
+  which rounds them once. It gives at most 800 significant digits and a nonzero digit after them for any it drops, which
+  rounds as the digits it drops do, because a halfway point between two doubles has at most 768 significant digits.
+  Java specifies `Double.parseDouble` to round correctly. ECMAScript lets `Number` round a text of more than 20
+  significant digits otherwise, and Dart's documentation of `double.parse` does not say how it rounds. V8 and the Dart VM round
+  correctly, and the probe holds them to .NET's bits. `NaN` is the target's own NaN, whose bits differ from .NET's, as
+  [Numbers](#numbers) gives for `BitConverter`. A span of chars is its array, its offset and its length, as
+  [Spans](#spans) gives, and a span that is a string or `AsSpan` of a string is that string or its `Substring`.
+  **The cost:** a parse reads its text twice, once in the feature and once in the target's parser, and makes a string
+  of the significant digits. A span that is not a string's is copied into a string first, and Java's `double.Parse`
+  makes the array of one element it reads the value from. That was not measured.
 - **A culture other than the invariant one and a comparison other than the ordinal one are refused with the rule
   `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, and where
   it takes an `IFormatProvider`, `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
@@ -455,7 +480,11 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 `tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every other row above,
 and the probe's lines 23 and 24 give .NET's results in every target.
 `Samples/Casing.cs` upper-cases and lower-cases strings and chars of ASCII, Latin-1, Greek, the Turkish i, a surrogate
-pair and a lone surrogate, and the probe's line 42 gives .NET's results in every target.
+pair and a lone surrogate, and the probe's line 42 gives .NET's results in every target. `Samples/ParsedDoubles.cs`
+parses doubles from strings and spans with each overload of `double.Parse` and `double.TryParse`, over texts of each
+part of the grammar: past 17 significant digits, at and around the halfway points between two doubles, past 800
+digits, subnormal, overflowing, symbols and every malformed form. The probe's lines 43 to 49 give .NET's results for
+them in every target, and line 50 for each UTF-16 unit before and after a number and around `NaN`.
 
 ## Types, members and statements
 

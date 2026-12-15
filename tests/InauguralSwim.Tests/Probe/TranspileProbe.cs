@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 43;
+	public const int Count = 51;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -59,7 +59,15 @@ internal static class TranspileProbe
 		39 => ValueKeyed(),
 		40 => ValueKeys.Hashes(),
 		41 => Optional(),
-		_ => Casings(),
+		42 => Casings(),
+		43 => ParsedTexts(ParsedDoubles.Numbers(), nulls: true),
+		44 => ParsedTexts(ParsedDoubles.Digits()),
+		45 => ParsedTexts(ParsedDoubles.Extremes()),
+		46 => ParsedTexts(ParsedDoubles.Symbols()),
+		47 => ParsedTexts(ParsedDoubles.Malformed()),
+		48 => ParsedTexts(ParsedDoubles.Grouped()),
+		49 => ParsedHalves(),
+		_ => ParsedWhiteSpace(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1447,6 +1455,87 @@ internal static class TranspileProbe
 		sum = Mix(sum, Exact(Optionals.FromBits(1)));
 		sum = Mix(sum, Exact(Optionals.FromBits(long.MinValue)));
 		return Mix(sum, Exact(Optionals.FromBits(0x7FEFFFFFFFFFFFFF)));
+	}
+
+	/// <summary>
+	/// Each way of ParsedDoubles to parse each text, with NumberStyles.Float and with the style of an overload without
+	/// one: whether TryParse of the string and of a span takes it and its value, and Parse's value or its throw. With
+	/// <paramref name="nulls"/>, null too, which TryParse does not take and Parse throws ArgumentNullException for.
+	/// </summary>
+	private static int ParsedTexts(string[] texts, bool nulls = false)
+	{
+		var sum = 0;
+		for (var i = 0; i < texts.Length; i++)
+		{
+			for (var g = 0; g < 2; g++)
+			{
+				var grouped = g == 1;
+				var parsed = ParsedDoubles.TryRead(texts[i], grouped, out var value);
+				sum = Mix(Mix(sum, parsed ? 1 : 0), Exact(value));
+				parsed = ParsedDoubles.TryReadSpan(texts[i], grouped, out var spanValue);
+				sum = Mix(Mix(sum, parsed ? 1 : 0), Exact(spanValue));
+				for (var way = 0; way < 3; way++)
+					sum = Mix(sum, ParseCode(texts[i], grouped, way));
+			}
+		}
+
+		if (nulls)
+		{
+			sum = Mix(sum, ParsedDoubles.TryRead(null, false, out var none) ? 1 : 0);
+			sum = Mix(Mix(sum, Exact(none)), ParseCode(null, true, 0));
+		}
+
+		return sum;
+	}
+
+	/// <summary>Exact of what a way of double.Parse gives, or -1 for an ArgumentException and -2 for another exception.</summary>
+	private static int ParseCode(string? text, bool grouped, int way)
+	{
+		try
+		{
+			if (way == 0)
+				return Exact(ParsedDoubles.Read(text, grouped));
+			return Exact(way == 1 ? ParsedDoubles.ReadSpan(text!, grouped) : ParsedDoubles.ReadChars(text!, grouped));
+		}
+		catch (ArgumentException)
+		{
+			return -1;
+		}
+		catch
+		{
+			return -2;
+		}
+	}
+
+	/// <summary>The texts around each halfway point, and texts of more than 800 digits.</summary>
+	private static int ParsedHalves()
+	{
+		var halves = ParsedDoubles.Halves();
+		var exponents = ParsedDoubles.HalfExponents();
+		var sum = 0;
+		for (var i = 0; i < halves.Length; i++)
+			sum = Mix(sum, ParsedTexts(ParsedDoubles.Around(halves[i], exponents[i])));
+		return Mix(sum, ParsedTexts(ParsedDoubles.LongTexts()));
+	}
+
+	/// <summary>
+	/// TryParse of each UTF-16 unit before and after a number, and around NaN: a number takes .NET's white space, and a
+	/// symbol takes Unicode's.
+	/// </summary>
+	private static int ParsedWhiteSpace()
+	{
+		var sum = 0;
+		for (var c = 0; c < 65536; c++)
+		{
+			var unit = (char)c;
+			var code = ParsedDoubles.TryRead(unit + "1", false, out _) ? 1 : 0;
+			code += ParsedDoubles.TryRead("2" + unit, false, out _) ? 2 : 0;
+			code += ParsedDoubles.TryRead(unit + "NaN" + unit, false, out _) ? 4 : 0;
+			if (code != 0)
+				sum = Mix(sum, c * 8 + code);
+		}
+
+		return sum;
 	}
 
 	/// <summary>What a call gives, or 4242 when it throws ArgumentException.</summary>

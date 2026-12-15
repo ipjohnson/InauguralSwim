@@ -177,6 +177,13 @@ internal abstract class Emitter
 		return camel is "new" or "default" or "switch" or "is" or "in" or "do" or "for" or "if" ? camel + "_" : camel;
 	}
 
+	/// <summary>
+	/// The function of the feature double_parse that TypeScript and Dart call for a <see cref="IntrinsicKind.DoubleParse"/>
+	/// or a <see cref="IntrinsicKind.DoubleTryParse"/>, of a string or of a span.
+	/// </summary>
+	protected static string DoubleParseFunction(Intrinsic intrinsic) =>
+		(intrinsic.Function == IntrinsicKind.DoubleParse ? "doubleParse" : "doubleTryParse") + (intrinsic.Arguments[0].Type.Kind == Kind.String ? "" : "Span");
+
 	protected static string Suffix(Kind element) => element switch
 	{
 		Kind.Char => "U16",

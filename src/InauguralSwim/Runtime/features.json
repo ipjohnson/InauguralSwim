@@ -11,6 +11,7 @@
   "string_split": { "needs": [], "sources": ["StringSplit.cs"] },
   "string_join": { "needs": [], "sources": ["StringJoin.cs"] },
   "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
+  "double_parse": { "needs": ["exceptions", "string_from_chars"] },
   "math_round": { "needs": [], "sources": ["MathRound.cs"] },
   "math_truncate": { "needs": [], "sources": ["MathTruncate.cs"] },
   "math_scale_b": { "needs": [], "sources": ["MathScaleB.cs"] },

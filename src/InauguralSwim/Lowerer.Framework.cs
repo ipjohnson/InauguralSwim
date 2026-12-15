@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -24,7 +25,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
 	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
-	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
+	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c> and
+	/// <c>double.TryParse</c>, which take a span. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
 	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast. Null for
 	/// any other member.
 	/// </summary>
@@ -49,6 +51,8 @@ internal sealed partial class Lowerer
 				return Sort(invocation, method);
 			case "Combine" when IsSystemType(owner, "HashCode"):
 				return CombineHashes(invocation, method);
+			case "Parse" or "TryParse" when owner.SpecialType == SpecialType.System_Double:
+				return ParseDouble(invocation, method);
 			case "Resize" when isArray:
 				Report(invocation, "call", "Array.Resize is a statement of its own.");
 				return Zero;
@@ -269,6 +273,83 @@ internal sealed partial class Lowerer
 
 		var parameters = hashes.Select(_ => (ITypeSymbol)compilation.GetSpecialType(SpecialType.System_Int32)).ToList();
 		return FeatureMethod(HashCodeCombineFeature, method, parameters, hashes, invocation);
+	}
+
+	/// <summary>
+	/// <c>double.Parse</c> and <c>double.TryParse</c> of a string or a span of chars, with <c>NumberStyles.Float</c>, or
+	/// with <c>AllowThousands</c> too as an overload without a style takes it, and <c>CultureInfo.InvariantCulture</c>. They
+	/// call the feature double_parse with whether the style takes thousands, and TryParse's out value is an array of one
+	/// element. A span that is a string, or <c>AsSpan</c> of a string, is passed as that string or its <c>Substring</c>, as
+	/// <see cref="SpanText"/> gives it. An overload without a culture reads the current one and is refused with the rule
+	/// <c>culture</c>.
+	/// </summary>
+	private Expr ParseDouble(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var name = $"double.{method.Name}";
+		var parameters = method.Parameters;
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", $"{name} takes its values in order, without names.");
+			return Zero;
+		}
+
+		var text = parameters[0].Type;
+		var isSpan = IsSpan(text);
+		if (text.SpecialType != SpecialType.System_String && !(isSpan && text is INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Char }] }))
+		{
+			Report(invocation, "call", $"{name} parses a string or a span of chars. A span of UTF-8 bytes has no lowering.");
+			return Zero;
+		}
+
+		ExpressionSyntax? Given(IParameterSymbol parameter) => parameter.Ordinal < arguments.Count ? arguments[parameter.Ordinal].Expression : null;
+		if (parameters.FirstOrDefault(parameter => FixedOf(parameter) == Fixed.Provider) is not { } provider)
+		{
+			Report(invocation, "culture", $"{name} of these parameters reads the current culture. Pass CultureInfo.InvariantCulture, which the subset takes.");
+			return Zero;
+		}
+
+		CheckFixed(method, provider, Given(provider), invocation);
+		var thousands = true;
+		if (parameters.FirstOrDefault(parameter => parameter.Type is { Name: "NumberStyles", ContainingNamespace: { Name: "Globalization", ContainingNamespace.Name: "System" } }) is { } style)
+		{
+			var value = Given(style);
+			var constant = value is null
+				? style.HasExplicitDefaultValue ? style.ExplicitDefaultValue : null
+				: _model.GetConstantValue(value) is { HasValue: true } given ? given.Value : null;
+			if (constant is (int)NumberStyles.Float)
+			{
+				thousands = false;
+			}
+			else if (constant is not (int)(NumberStyles.Float | NumberStyles.AllowThousands))
+			{
+				Report(
+					(SyntaxNode?)value ?? invocation, "call",
+					$"{name} parses with NumberStyles.Float, or with NumberStyles.Float | NumberStyles.AllowThousands as an overload without a style does. Another style has no lowering.");
+				return Zero;
+			}
+		}
+
+		List<Expr> lowered = [];
+		if (isSpan && SpanText(arguments[0].Expression) is { } spanText)
+		{
+			lowered.Add(spanText);
+		}
+		else if (isSpan)
+		{
+			var span = SpanOf(arguments[0].Expression);
+			lowered.AddRange([span.Array, span.Offset, span.Count]);
+		}
+		else
+		{
+			lowered.Add(LowerValue(arguments[0].Expression));
+		}
+
+		lowered.Add(new Literal(thousands, IrType.Bool));
+		if (method.Name == "Parse")
+			return new Intrinsic(IntrinsicKind.DoubleParse, lowered, IrType.Double);
+		lowered.Add(OutArgument(arguments[^1].Expression, parameters[^1]));
+		return new Intrinsic(IntrinsicKind.DoubleTryParse, lowered, IrType.Bool);
 	}
 
 	/// <summary>The int that <see cref="CombineHashes"/> combines for a value, which every target computes alike.</summary>

@@ -50,6 +50,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
+		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		_ => null,
 	};
 
@@ -581,6 +582,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 			// Java's method has an overload for each array an out value is, so it knows each default.
 			IntrinsicKind.DictionaryTryGetValue => $"{JavaTarget.FeatureClass(Feature.DictionaryTryGetValue)}.tryGetValue({List(intrinsic.Arguments.Take(intrinsic.Arguments[3] is New ? 4 : 3).ToList())})",
+			IntrinsicKind.DoubleParse => $"{JavaTarget.FeatureClass(Feature.DoubleParse)}.parse({arguments})",
+			IntrinsicKind.DoubleTryParse => $"{JavaTarget.FeatureClass(Feature.DoubleParse)}.tryParse({arguments})",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",
 		};
 	}

@@ -258,5 +258,100 @@
     "ts": { "template": "new IndexOutOfRangeException({0})", "feature": "exceptions" },
     "dart": { "template": "RangeError({0})" },
     "java": { "template": "new IndexOutOfBoundsException({0})" }
+  },
+  "M:System.Collections.Generic.List`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "template": "{0}.slice()" },
+    "dart": { "template": "List.of({0})" },
+    "java": { "template": "new java.util.ArrayList<>({0})" }
+  },
+  "P:System.Collections.Generic.List`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "M:System.Collections.Generic.List`1.Add(`0)": {
+    "ts": { "template": "{this}.push({0})" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Generic.List`1.AddRange(System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "template": "listAddRange({this}, {0})", "feature": "list_add_range" },
+    "dart": { "template": "listAddRange({this}, {0})", "feature": "list_add_range" },
+    "java": { "template": "{this}.addAll({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Insert(System.Int32,`0)": {
+    "ts": { "template": "{this}.splice({0}, 0, {1})" },
+    "dart": { "template": "{this}.insert({0}, {1})" },
+    "java": { "template": "{this}.add({0}, {1})" }
+  },
+  "M:System.Collections.Generic.List`1.RemoveAt(System.Int32)": {
+    "ts": { "template": "{this}.splice({0}, 1)" },
+    "dart": { "template": "{this}.removeAt({0})" },
+    "java": { "template": "{this}.remove({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Clear": {
+    "ts": { "template": "{this}.length = 0" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.List`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.List`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Reverse": {
+    "ts": { "template": "{this}.reverse()" },
+    "dart": { "template": "listReverse({this})", "feature": "list_reverse" },
+    "java": { "template": "java.util.Collections.reverse({this})" }
+  },
+  "M:System.Collections.Generic.List`1.Sort(System.Comparison{`0})": {
+    "ts": { "template": "{this}.sort({0})" },
+    "dart": { "template": "{this}.sort({0})" },
+    "java": { "template": "{this}.sort({0})" }
+  },
+  "P:System.Collections.Generic.ICollection`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "M:System.Collections.Generic.ICollection`1.Add(`0)": {
+    "ts": { "template": "{this}.push({0})" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Generic.ICollection`1.Clear": {
+    "ts": { "template": "{this}.length = 0" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.ICollection`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.IList`1.Insert(System.Int32,`0)": {
+    "ts": { "template": "{this}.splice({0}, 0, {1})" },
+    "dart": { "template": "{this}.insert({0}, {1})" },
+    "java": { "template": "{this}.add({0}, {1})" }
+  },
+  "M:System.Collections.Generic.IList`1.RemoveAt(System.Int32)": {
+    "ts": { "template": "{this}.splice({0}, 1)" },
+    "dart": { "template": "{this}.removeAt({0})" },
+    "java": { "template": "{this}.remove({0})" }
+  },
+  "M:System.Collections.Generic.IList`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "P:System.Collections.Generic.IReadOnlyCollection`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
   }
 }

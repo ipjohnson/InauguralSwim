@@ -80,8 +80,11 @@ dotnet build -t:SwimBuild
 
 ## Testing
 
-[SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical) is the test target, and CI transpiles its units at a
-pinned commit, type-checks the TypeScript with tsc, and runs them on every target against .NET. `tests/stm/run.sh` does the same run on a laptop, and
-`tests/stm/run.sh <commit or branch>` runs another commit than the pin.
+[ReindeerRenderingKernel](https://github.com/ipjohnson/ReindeerRenderingKernal) and
+[SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical) are the two test targets. CI fetches each from its own
+repository at its own pinned commit. It transpiles ReindeerRenderingKernel's layout engine, samples and probe,
+type-checks the TypeScript with tsc, and runs the probe on every target against .NET. It runs `swim check` on
+SplashTheMusical's layout project and counts its refusals by rule. `tests/rrk/run.sh` and `tests/stm/run.sh` do the same
+runs on a laptop, and each takes a commit or a branch to run another commit than its pin.
 
 The library is MIT licensed.

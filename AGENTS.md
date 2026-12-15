@@ -7,8 +7,10 @@ algorithms that must give the same results in those languages. It is not a gener
 the subset is refused with its file, line and rule.
 
 The code started as `tools/SplashTheMusical.Transpile` of [SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical),
-which is MIT and has the same owner. Copy nothing from SplashTheMusical's `src/SplashTheMusical.ReindeerRenderingKernel`,
-which is under `EPL-2.0 OR GPL-3.0-or-later`. This repository is MIT.
+which is MIT and has the same owner. Copy nothing from [ReindeerRenderingKernel](https://github.com/ipjohnson/ReindeerRenderingKernal),
+which is under `EPL-2.0 OR GPL-3.0-or-later`, and do not read its `tools/Transpile`, which is not InauguralSwim. Copy
+nothing either from the folder `src/SplashTheMusical.ReindeerRenderingKernel` of SplashTheMusical's older commits. This
+repository is MIT.
 
 ## Build and test
 
@@ -23,24 +25,33 @@ dotnet format InauguralSwim.slnx --verify-no-changes
 Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the four
 packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
-SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit of `tests/stm/commit.txt` into
-`.artifacts/stm`, transpiles its four units, type-checks the TypeScript with tsc, which npm installs at the version of
-the package's package.json, and compares the probe of each target with .NET's.
-`tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
-`tests/stm/run.sh --layout` runs `swim check` on SplashTheMusical's layout project, the unit of
-`tests/stm/layout.swim.json`, and compares its problems by rule with `tests/stm/layout-refusals.txt`.
-`tests/stm/run.sh --layout --write` writes that file from a run at the pin.
+ReindeerRenderingKernel (RRK) and SplashTheMusical (STM) are the two test targets. Each is fetched from its own
+repository at its own pin, and each has a folder of `tests` and a script.
 
-Two runs hold the transpiler to SplashTheMusical, and each writes its result to the job summary:
+`tests/rrk/run.sh` fetches RRK from `ipjohnson/ReindeerRenderingKernal` at the commit of `tests/rrk/commit.txt` into
+`.artifacts/rrk`. It transpiles the four units of `tests/rrk/swim.json`, the engine's folders `Common` and `Rrk`, the
+transpile samples and the probe. It type-checks the TypeScript with tsc, which npm installs at the version of the
+package's package.json, and compares the probe of each target with .NET's. `tests/rrk/run.sh <commit or branch>` runs
+another commit, and `RRK_ROOT=<folder>` runs a checkout in place.
 
-- The CI job `stm` runs on every pull request at the pin. It holds every target to .NET's lines for the four units, and
-  fails on an error of tsc in their TypeScript. It fails when a rule's count of the layout project, or the total, is
-  not its line in `tests/stm/layout-refusals.txt`, and prints the line to set. A pull request that widens the subset sets those lines in the same change. When the total
-  reaches 0, the unit moves into `tests/stm/swim.json` and the file is deleted.
-- The workflow `STM main`, `.github/workflows/stm-main.yml`, runs daily and on demand at SplashTheMusical's main. It holds
-  the four units to .NET's lines there, and its summary names SplashTheMusical's commit, the first problems and the pin.
-  A failing daily run means the transpiler is behind SplashTheMusical. It changes no file. Moving the pin is a pull
-  request that edits `tests/stm/commit.txt` and the counts of `tests/stm/layout-refusals.txt`.
+`tests/stm/run.sh` fetches STM from `ipjohnson/SplashTheMusical` at the commit of `tests/stm/commit.txt` into
+`.artifacts/stm`. It runs `swim check` on STM's layout project, the unit of `tests/stm/layout.swim.json`, and compares
+its problems by rule with `tests/stm/layout-refusals.txt`. `tests/stm/run.sh --write` writes that file from a run at the
+pin. `tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
+
+Three runs hold the transpiler to RRK and STM, and each writes its result to the job summary:
+
+- The CI job `rrk` runs on every pull request at RRK's pin. It holds every target to .NET's lines for the four units,
+  and fails on an error of tsc in their TypeScript.
+- The CI job `stm` runs on every pull request at STM's pin. It fails when a rule's count of the layout project, or the
+  total, is not its line in `tests/stm/layout-refusals.txt`, and prints the line to set. A pull request that widens the
+  subset sets those lines in the same change. When the total reaches 0, `tests/stm/run.sh` can build the layout with
+  `swim build`, and the file is deleted.
+- The workflow `Mains`, `.github/workflows/mains.yml`, runs daily and on demand at the main of each repository. Its job
+  `rrk-main` holds RRK's four units to .NET's lines there, and its job `stm-main` holds STM's layout to the lines of
+  `tests/stm/layout-refusals.txt`. Each job's summary names its repository's commit, the first problems and the pin. A
+  failing daily run means the transpiler or a pin is behind that main. It changes no file. Moving a pin is a pull
+  request that edits `tests/rrk/commit.txt`, or `tests/stm/commit.txt` and the counts of `tests/stm/layout-refusals.txt`.
 
 ## Layout
 
@@ -78,7 +89,8 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 | `src/InauguralSwim.Annotations` | The source-only package `InauguralSwim.Annotations`: `Annotations.cs`, the attributes of the escape hatches as internal classes in the namespace `InauguralSwim`, each `[Conditional]`, which compiles into the author's project and in C# 7.3. The transpiler compiles the same file with the sources and finds the attributes by full name. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build [--config <path>] [--target <name>]`, `swim check [--config <path>]` and `swim runtime --target <name> --out <folder>`, which writes a target's runtime package. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`: `build/InauguralSwim.Build.targets`, which runs `swim check --format msbuild` after compile and `swim build` on the target `SwimBuild`, and the command under `tools/swim`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
-| `tests/stm` | The run against SplashTheMusical: `commit.txt`, the pinned commit; `swim.json`, its units; `layout.swim.json`, the unit of its layout project; `layout-refusals.txt`, that unit's problems by rule; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
+| `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
+| `tests/stm` | The run against SplashTheMusical's layout project: `commit.txt`, the pinned commit; `layout.swim.json`, the unit of its layout project; `layout-refusals.txt`, that unit's problems by rule; and `run.sh`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json. `PackageTests` builds it from the packed packages, and packs it to check that its package and assembly carry nothing of InauguralSwim. |
 | `docs/subset.md` | The subset of C#, with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |
@@ -94,8 +106,9 @@ Two runs hold the transpiler to SplashTheMusical, and each writes its result to 
 - Lowerer keeps C#'s meaning and does not choose for a target. A difference of shape between targets is a capability
   of `Profile` and a `Pass` that it selects. An emitter's override is for different text only. A new language is a
   profile, an emitter and the passes it reuses, as [docs/adding-a-target.md](docs/adding-a-target.md) says.
-- SplashTheMusical's sources are fetched for a test run and never committed. A change that breaks the job `stm` is
-  fixed in the transpiler, not by moving the pin of `tests/stm/commit.txt` back.
+- The sources of ReindeerRenderingKernel and SplashTheMusical are fetched for a test run and never committed. A change
+  that breaks the job `rrk` or `stm` is fixed in the transpiler, not by moving the pin of `tests/rrk/commit.txt` or
+  `tests/stm/commit.txt` back.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
 - A new member of the runtime goes in a feature's file, which the binding or the emitter that needs it names, as
   [docs/runtime.md](docs/runtime.md) says. A member that makes state at load is a feature of its own.

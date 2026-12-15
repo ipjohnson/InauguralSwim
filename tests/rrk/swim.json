@@ -1,0 +1,24 @@
+{
+  "units": [
+    { "name": "common", "folders": ["../../.artifacts/rrk/src/ReindeerRenderingKernel/Common"] },
+    { "name": "rrk", "uses": ["common"], "folders": ["../../.artifacts/rrk/src/ReindeerRenderingKernel/Rrk"] },
+    { "name": "samples", "uses": ["common"], "folders": ["../../.artifacts/rrk/tests/ReindeerRenderingKernel.Tests/Transpile/Samples"] },
+    {
+      "name": "probe",
+      "uses": ["common", "rrk", "samples"],
+      "folders": ["../../.artifacts/rrk/tests/ReindeerRenderingKernel.Tests/Transpile/Probe"]
+    }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/rrk-run/ts", "name": "rrk-probe", "version": "1.0.0" },
+    "dart": { "out": "../../.artifacts/rrk-run/dart", "name": "rrk_probe", "version": "1.0.0" },
+    "java": {
+      "out": "../../.artifacts/rrk-run/java",
+      "package": "rrk",
+      "name": "ReindeerRenderingKernel probe",
+      "version": "1.0.0",
+      "groupId": "rrk",
+      "artifactId": "rrk-probe"
+    }
+  }
+}

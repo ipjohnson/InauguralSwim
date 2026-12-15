@@ -92,6 +92,7 @@ public sealed class RuntimeTests
 				"queue",
 				"hash_code_combine",
 				"value_keys",
+				"invariant_case",
 			]);
 		foreach (var feature in Feature.BuiltIn.Values)
 			(feature.Files.Count > 0 != feature.IsCSharp).Should().BeTrue(feature.Name);

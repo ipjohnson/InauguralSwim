@@ -360,6 +360,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
 | `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
+| `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)` | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `string.Equals(a, b)`, `string.Equals(a, b, StringComparison.Ordinal)` | `a === b` | `a == b` | `java.util.Objects.equals(a, b)` |
 | `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
@@ -432,6 +433,19 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 - **`string.CompareOrdinal` gives .NET's number**, not only its sign: null before every string, the difference of the
   first UTF-16 units that differ, and otherwise the difference of the lengths. .NET compares the units in pairs, reading
   0 past the shorter string's end, so `""` against `"\0a"` gives -97, and the feature does the same.
+- **`ToUpperInvariant` and `ToLowerInvariant` map by a table of Unicode 17.0.0**, the simple case mappings of its
+  UnicodeData.txt, which the feature `invariant_case` holds. U+0131 stays itself in upper case and U+0130 in lower case,
+  as in .NET. A string's mapping maps a surrogate pair as its code point, as U+10428 to U+10400, and keeps a lone
+  surrogate. A char's mapping maps one UTF-16 unit. Each target's own `toUpperCase` is a full mapping, which turns U+00DF
+  into `SS` and may change a string's length, so every target writes the feature. .NET takes its mappings from the
+  machine's ICU, so its results follow that ICU's Unicode version. ICU 74 of Ubuntu 24.04 follows Unicode 15.1, and .NET
+  there leaves unchanged the letters of the case pairs that Unicode 16.0 and 17.0 added, 110 mappings such as U+A7CB to
+  U+0264 and Garay's letters, which the feature maps. The ICU of macOS 27 follows Unicode 17.0, and .NET there gives
+  each mapping of the table. `CSharpFeatureTests` holds the feature to .NET for every UTF-16 unit and every
+  supplementary code point, and takes .NET's unchanged letter only for those pairs. **The cost:** the two tables are 388
+  runs of four ints, about 6 KB, made once when the class is loaded. A char of ASCII maps by one test, and another char
+  by a binary search of about 8 steps. A string's mapping makes an array of its length, and a new string when a unit
+  changes. That was not timed.
 - **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
   joins do not all do, so every target writes the feature `string_join`. Its array is passed whole. Elements given one by
   one are refused with the rule `call`.
@@ -463,12 +477,14 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   dead code in Dart. It ignores `equal_elements_in_set` too, because a set's collection expression may repeat an
   element, which the set holds once, as in C#.
 
-`tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every row above,
-and the probe's lines 23 and 24 give .NET's results in every target. `Samples/ParsedDoubles.cs` parses doubles from
-strings and spans with each overload of `double.Parse` and `double.TryParse`, over texts of each part of the grammar:
-past 17 significant digits, at and around the halfway points between two doubles, past 800 digits, subnormal,
-overflowing, symbols and every malformed form. The probe's lines 42 to 48 give .NET's results for them in every target, and line 49 for each UTF-16
-unit before and after a number and around `NaN`.
+`tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every other row above,
+and the probe's lines 23 and 24 give .NET's results in every target.
+`Samples/Casing.cs` upper-cases and lower-cases strings and chars of ASCII, Latin-1, Greek, the Turkish i, a surrogate
+pair and a lone surrogate, and the probe's line 42 gives .NET's results in every target. `Samples/ParsedDoubles.cs`
+parses doubles from strings and spans with each overload of `double.Parse` and `double.TryParse`, over texts of each
+part of the grammar: past 17 significant digits, at and around the halfway points between two doubles, past 800
+digits, subnormal, overflowing, symbols and every malformed form. The probe's lines 43 to 49 give .NET's results for
+them in every target, and line 50 for each UTF-16 unit before and after a number and around `NaN`.
 
 ## Types, members and statements
 

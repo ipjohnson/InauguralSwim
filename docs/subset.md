@@ -443,7 +443,7 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | several constructors | a method each: `new Foo().ofInt(1)` | a named constructor each: `Foo.ofInt(1)` | overloads: `new Foo(1)` |
 | `: this(1)` | `this.ofInt(1);`, the first statement | the called body is `initOfInt`, which both constructors call | `this(1);` |
 | `new(1)`, target-typed | as `new Foo(1)` | as `Foo(1)` | as `new Foo(1)` |
-| `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;` | the same | the same |
+| `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };`, `Use(new Foo { X = 2 })` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;`, `let t1_new = new Foo(); t1_new.x = 2; use(t1_new);` | the same | the same |
 | `int X { get; set; }`, `{ get; init; }`, `{ get; private set; }` | a field `x: number` | a field `int x` | a field `public int x` |
 | `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
 | a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
@@ -517,13 +517,15 @@ and the probe's lines 23 and 24 give .NET's results in every target.
   assignment or `++` of such a property, an assignment whose value is read, and a method whose name is the setter's
   are refused with the rule `property`. A getter and a setter are one call each, as in .NET.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
-  local, then assigns each member with `=` in order, as statements. So the object is the value of a local's
-  declaration, of an assignment statement or of a return, and an assignment and a return take a local of their own,
-  `t1_new`. C# evaluates an assignment's target before the object, and the output makes the object first, so the
-  target is a place no code can move: a local, a parameter, or a field or a property of `this` or of a type. Another
-  target, as `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. A nested object initializer, a
-  collection initializer, and an object with an initializer anywhere else are refused with that rule too. It costs
-  nothing.
+  local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
+  take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an
+  assignment's target before the object, and the output makes the object first, so the target is a place no code can
+  move: a local, a parameter, or a field or a property of `this` or of a type. Another target, as `items[Next()]` or
+  `box.Inner`, is refused with the rule `initializer`. Inside another expression, the statement evaluates the object
+  once and nothing with a side effect before it, as a binding's values held in locals do in
+  [escape-hatches.md](escape-hatches.md#each-value-once-and-in-cs-order): so an object on the right of `&&`, `||`, `??` or a conditional's branch, after
+  a call in the same expression, or in a loop's condition is refused with that rule. A nested object initializer and a
+  collection initializer are refused with it too. It costs nothing.
 - **`new(...)` takes its type from C#**, and is written as `new Foo(...)` is. An object of a class of the sources is
   made in any expression, an argument, a member's target and an instance field's initializer included. A static
   field's value still names no other type of its unit, as the rule `load` holds.
@@ -918,9 +920,9 @@ type parameter is a type parameter in each, and the output writes each type argu
   `PrintMembers`, a member whose name in the output is `copy`, `equals` or `hashCode`, and a call of a member that C#
   writes for a record other than `Equals`, such as `ToString`, and a record that extends a record, because its
   equality compares the fields of its own type. A record may implement interfaces of the sources.
-- **A with expression copies the object, then assigns each member** in order, as an object initializer does. So it is
-  the value of a local's declaration, of an assignment statement or of a return, and anywhere else it is refused with
-  the rule `initializer`. It copies a record or a readonly struct, and a with expression of another struct is refused
+- **A with expression copies the object, then assigns each member** in order, as an object initializer does, into a
+  local before its statement where it is not the value of a local, an assignment or a return. It is refused with the
+  rule `initializer` where an object initializer is. It copies a record or a readonly struct, and a with expression of another struct is refused
   with the rule `record`. The copy runs no constructor. TypeScript makes it with `Object.assign` over `Object.create`,
   Dart with the constructor `_copy`, which copies each field a constructor may write, and Java with `clone`. **The
   cost** is one object, as in .NET for a record. V8 may give a copy another hidden class than its constructor's

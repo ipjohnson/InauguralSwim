@@ -144,6 +144,16 @@ internal static class Optionals
 
 	public static int Equal(string? a, string? b) => (string.Equals(a, b) ? 1 : 0) + (string.Equals(a, b, StringComparison.Ordinal) ? 2 : 0);
 
+	public static int Deeper(int depth)
+	{
+		var total = Depth(new Settings { Depth = depth, Mode = "slow" });
+		return total + new Settings { Depth = 1 }.Depth;
+	}
+
+	public static double Wider(Frame frame) => (frame with { Right = frame.Right + 2 }).Width;
+
+	private static int Depth(Settings settings) => settings.Depth * 10 + settings.Mode.Length;
+
 	public static long Bits(double value) => BitConverter.DoubleToInt64Bits(value);
 
 	public static double FromBits(long bits) => BitConverter.Int64BitsToDouble(bits);

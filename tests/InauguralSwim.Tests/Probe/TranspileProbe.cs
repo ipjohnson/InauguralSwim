@@ -1343,6 +1343,7 @@ internal static class TranspileProbe
 		sum = Mix(sum, Optionals.Ran([1, 2]));
 		sum = Mix(sum, Optionals.Word("one") + Optionals.Word("two") * 10 + Optionals.Word(null) * 100 + Optionals.Word("One") * 1000);
 		sum = Mix(sum, Optionals.Named(FrameSide.Left) + Optionals.Named(FrameSide.Top) * 10 + Optionals.Named(null) * 100 + Optionals.Named(FrameSide.Bottom) * 1000);
+		sum = Mix(sum, Optionals.Deeper(7) + (int)Optionals.Wider(box) * 1000);
 		sum = Mix(sum, Optionals.Spaces(" a\tb\u00A0c\u2003d\uFEFFe\u200Bf\u3000\u0085\u001F\r\n"));
 		sum = Mix(sum, Optionals.Equal("ab", "ab") + Optionals.Equal("ab", "aB") * 10 + Optionals.Equal(null, null) * 100 + Optionals.Equal(null, "") * 1000);
 		double[] values = [1.0, -2.5, 0.1, double.MaxValue, double.Epsilon, -0.0, double.PositiveInfinity, double.NegativeInfinity, 123456789.987654];

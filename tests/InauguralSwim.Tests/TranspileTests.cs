@@ -677,9 +677,15 @@ public sealed partial class TranspileTests
 			{
 				public static int Read(Box box) => box.Value;
 
-				public static int Use() => Read(new Box { Value = 1 });
+				public static int Use()
+				{
+					var count = 0;
+					while (Read(new Box { Value = count }) < 3)
+						count++;
+					return count;
+				}
 			}
-			""", "initializer", 10),
+			""", "initializer", 13),
 		("""
 			internal sealed class Box
 			{
@@ -814,7 +820,7 @@ public sealed partial class TranspileTests
 		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13),
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Moved(Point p) => (p with { X = 1 }).X;\n}\n", "initializer", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given) => given && (p with { X = 1 }).X > 0;\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int Twice { get; } = X * 2;\n}\n", "record", 3),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7),

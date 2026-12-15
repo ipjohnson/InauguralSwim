@@ -346,9 +346,9 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String } constructor:
 				return LowerNewString(creation, constructor);
 			case BaseObjectCreationExpressionSyntax creation when IsSourceCreation(creation):
-				if (creation.Initializer is not null)
-					Report(creation, "initializer", "An object with an initializer is the value of a local's declaration, of an assignment statement or of a return.");
-				return LowerNew(creation);
+				if (creation.Initializer is null)
+					return LowerNew(creation);
+				return HoistedInitializer(creation);
 			// An array of arrays gives its own length, and its elements are null until they are written.
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }, ..] } creation
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
@@ -366,8 +366,7 @@ internal sealed partial class Lowerer
 			case SwitchExpressionSyntax switching:
 				return LowerSwitchExpression(switching);
 			case WithExpressionSyntax:
-				Report(syntax, "initializer", "A with expression is the value of a local's declaration, of an assignment statement or of a return.");
-				return Zero;
+				return HoistedInitializer(syntax);
 			case LambdaExpressionSyntax lambda:
 				return LowerLambda(lambda);
 			case IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } } test when constant.IsKind(SyntaxKind.NullLiteralExpression):
@@ -419,6 +418,21 @@ internal sealed partial class Lowerer
 
 		Report(syntax, "expression", $"{syntax.Kind()} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// An object with an initializer, or a with expression, inside another expression: the object is made into a local
+	/// before the statement, which then reads the local. That keeps C#'s order only where the statement evaluates the
+	/// creation once and nothing with a side effect before it.
+	/// </summary>
+	private Expr HoistedInitializer(ExpressionSyntax creation)
+	{
+		if (_before is not null && Hoists(creation))
+			return Made(creation, _before);
+		Report(
+			creation, "initializer",
+			"An object with an initializer is made into a local before its statement, which here would change what runs first, or the statement is a loop's condition. Make the object into a local first.");
+		return creation is WithExpressionSyntax ? Zero : LowerNew((BaseObjectCreationExpressionSyntax)creation);
 	}
 
 	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>

@@ -120,7 +120,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override void Class(ClassDecl declaration)
 	{
-		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText).Concat(declaration.IsValue ? ["Cloneable"] : []));
+		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText).Concat(declaration.IsValue || declaration.IsStruct ? ["Cloneable"] : []));
 		if (declaration.Kind == ClassKind.Interface)
 		{
 			Interface(declaration, implemented);
@@ -180,7 +180,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			Close();
 		}
 
-		if (declaration.IsValue)
+		if (declaration.IsValue || declaration.IsStruct)
 			ValueMembers(declaration);
 		Close();
 	}
@@ -188,20 +188,35 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	/// <summary>
 	/// The members of a value type: <c>equals</c> and <c>hashCode</c>, which compare and hash the instance fields as C#
 	/// compares a record's, and <c>copy</c>, which a with expression calls, and which clones the object without running a
-	/// constructor.
+	/// constructor. A struct that is not readonly has <c>copy</c> only, which the output calls where C# copies it. A field
+	/// that holds such a struct is copied too.
 	/// </summary>
 	private void ValueMembers(ClassDecl declaration)
 	{
 		var name = declaration.Identifier;
 		var fields = ValueFields(declaration);
+		var structs = fields.Where(HoldsStruct).ToList();
 		Line();
 		Open($"public {name} copy()");
 		Open("try");
-		Line($"return ({name}) super.clone();");
+		if (structs.Count == 0)
+		{
+			Line($"return ({name}) super.clone();");
+		}
+		else
+		{
+			Line($"{name} copied = ({name}) super.clone();");
+			foreach (var field in structs)
+				Line($"copied.{field.Identifier} = this.{field.Identifier}.copy();");
+			Line("return copied;");
+		}
+
 		Close(" catch (CloneNotSupportedException e) {");
 		Line("\tthrow new IllegalStateException(e);");
 		Line("}");
 		Close();
+		if (!declaration.IsValue)
+			return;
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");
@@ -429,7 +444,9 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.charAt({Expression(at.Index)})";
 
-	protected override string NewArrayText(NewArray creation) => $"new {ElementName(creation.Type)}[{Expression(creation.Count)}]";
+	protected override string NewArrayText(NewArray creation) => creation.Type.Reference is { IsStruct: true } element
+		? $"java.util.stream.Stream.generate({ReferenceText(element)}::new).limit({Expression(creation.Count)}).toArray({ReferenceText(element)}[]::new)"
+		: $"new {ElementName(creation.Type)}[{Expression(creation.Count)}]";
 
 	protected override string ConvertText(Convert conversion) => conversion.Conversion switch
 	{

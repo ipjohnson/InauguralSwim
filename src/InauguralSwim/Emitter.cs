@@ -498,6 +498,9 @@ internal abstract class Emitter
 	/// <summary>The instance fields of a value type, which its equality compares and its copy copies.</summary>
 	protected static List<FieldDecl> ValueFields(ClassDecl declaration) => [.. declaration.Fields.Where(field => !field.IsStatic)];
 
+	/// <summary>Whether a field holds a struct that is not readonly, which a copy of the object around it copies too.</summary>
+	protected static bool HoldsStruct(FieldDecl field) => !field.IsStatic && field.Type is { Kind: Kind.Object, Reference.IsStruct: true };
+
 	protected static string DoubleText(double value)
 	{
 		var text = value.ToString("R", CultureInfo.InvariantCulture);

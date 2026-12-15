@@ -37,9 +37,7 @@ internal sealed partial class Lowerer
 		var declared = symbol.Interfaces.Where(implemented => !(symbol.IsRecord && implemented is { Name: "IEquatable", TypeArguments: [var self] }
 			&& SymbolEqualityComparer.Default.Equals(self, symbol)) && !(symbol.TypeKind == TypeKind.Class && IsDisposable(implemented))).ToList();
 		var interfaces = declared.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
-		if (symbol.TypeKind == TypeKind.Struct && declared.Count > 0)
-			Report(at, "type", "A struct implements no interface, because the targets share one object where C# copies a struct.");
-		if (symbol.TypeKind != TypeKind.Class)
+		if (symbol.TypeKind is not (TypeKind.Class or TypeKind.Struct))
 			return (extended, interfaces);
 
 		foreach (var implemented in symbol.AllInterfaces.Where(IsSource))

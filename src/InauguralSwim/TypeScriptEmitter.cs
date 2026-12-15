@@ -202,7 +202,12 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		return $"({string.Join(", ", parameters.Select((parameter, index) => $"arg{index}: {TypeName(parameter)}"))}) => {TypeName(returned)}";
 	}
 
-	private static string ArrayName(IrType array) => array.Element == Kind.Object ? $"({array.Reference!.Name} | null)[]" : ArrayName(array.Element);
+	private static string ArrayName(IrType array) => array switch
+	{
+		{ Element: Kind.Object, Reference.IsStruct: true } => $"{array.Reference.Name}[]",
+		{ Element: Kind.Object } => $"({array.Reference!.Name} | null)[]",
+		_ => ArrayName(array.Element),
+	};
 
 	private static string ArrayName(Kind element) => element switch
 	{
@@ -282,26 +287,33 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Close();
 		}
 
-		if (declaration.IsValue)
+		if (declaration.IsValue || declaration.IsStruct)
 			ValueMembers(declaration);
 		Close();
 	}
 
 	/// <summary>
 	/// The members of a value type: <c>equals</c>, which compares the instance fields as C# compares a record's, and
-	/// <c>copy</c>, which a with expression calls, and which copies the fields without running a constructor.
+	/// <c>copy</c>, which a with expression calls, and which copies the fields without running a constructor. A struct
+	/// that is not readonly has <c>copy</c> only, which the output calls where C# copies it. A field that holds such a
+	/// struct is copied too.
 	/// </summary>
 	private void ValueMembers(ClassDecl declaration)
 	{
 		var fields = ValueFields(declaration);
 		var name = declaration.Identifier;
-		Line();
-		Open($"equals({(fields.Count == 0 ? "_" : "")}other: {name}): boolean");
-		Line($"return {(fields.Count == 0 ? "true" : string.Join(" && ", fields.Select(FieldEquals)))};");
-		Close();
+		if (declaration.IsValue)
+		{
+			Line();
+			Open($"equals({(fields.Count == 0 ? "_" : "")}other: {name}): boolean");
+			Line($"return {(fields.Count == 0 ? "true" : string.Join(" && ", fields.Select(FieldEquals)))};");
+			Close();
+		}
+
+		var structs = fields.Where(HoldsStruct).Select(field => $"{field.Identifier}: this.{field.Identifier}.copy()").ToList();
 		Line();
 		Open($"copy(): {name}");
-		Line($"return Object.assign(Object.create({name}.prototype) as {name}, this);");
+		Line($"return Object.assign(Object.create({name}.prototype) as {name}, this{(structs.Count == 0 ? "" : $", {{ {string.Join(", ", structs)} }}")});");
 		Close();
 	}
 
@@ -460,6 +472,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		Kind.Bool => $"new Array<boolean>({Expression(creation.Count)}).fill(false)",
 		Kind.String => $"new Array<string | null>({Expression(creation.Count)}).fill(null)",
+		Kind.Object when creation.Type.Reference!.IsStruct => $"Array.from({{ length: {Expression(creation.Count)} }}, (): {creation.Type.Reference.Name} => new {creation.Type.Reference.Name}())",
 		Kind.Object => $"new Array<{creation.Type.Reference!.Name} | null>({Expression(creation.Count)}).fill(null)",
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};

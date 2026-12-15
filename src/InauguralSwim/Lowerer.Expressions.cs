@@ -285,6 +285,9 @@ internal sealed partial class Lowerer
 			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
 				when _model.GetTypeInfo(syntax).ConvertedType is ITypeParameterSymbol parameter:
 				return LowerDefault(syntax, parameter);
+			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
+				when _model.GetTypeInfo(syntax).ConvertedType is { } type && IsSourceStruct(type):
+				return ZeroOrRefuse(type, syntax);
 			case ThisExpressionSyntax:
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
@@ -308,6 +311,8 @@ internal sealed partial class Lowerer
 					Report(creation, "initializer", "An object with an initializer is the value of a local's declaration, of an assignment statement or of a return.");
 				return LowerNew(creation);
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }] } creation:
+				if (_model.GetTypeInfo(creation).Type is IArrayTypeSymbol { ElementType: var made } && IsCopiedStruct(made))
+					ZeroOrRefuse(made, creation);
 				return new NewArray(LowerValue(size), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: { } initializer }:
 				return LowerArrayData(syntax, initializer.Expressions);
@@ -466,7 +471,7 @@ internal sealed partial class Lowerer
 			case IPropertySymbol property when IsSource(property):
 				if (IsSpan(property.Type))
 					break;
-				return Member(property.IsStatic ? null : Receiver(syntax), property, syntax);
+				return Member(property.IsStatic ? null : Receiving(syntax, Receiver(syntax), property), property, syntax);
 			case IMethodSymbol { MethodKind: MethodKind.Ordinary } method when IsSource(method):
 				if (syntax is MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax })
 					Report(syntax, "expression", "A method of base as a delegate has no lowering.");
@@ -578,12 +583,16 @@ internal sealed partial class Lowerer
 		return Zero;
 	}
 
-	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type) =>
-		new(method.IsStatic ? null : Receiver(invocation.Expression), Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation),
-			false, type, Signature(method))
+	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type)
+	{
+		if (method.IsGenericMethod)
+			RefuseStructArguments(method.TypeParameters, method.TypeArguments, invocation);
+		var receiver = method.IsStatic ? null : Receiving(invocation.Expression, Receiver(invocation.Expression), method);
+		return new(receiver, Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation), false, type, Signature(method))
 		{
 			TypeArguments = method.IsGenericMethod ? [.. method.TypeArguments.Select(argument => Map(argument, invocation))] : [],
 		};
+	}
 
 	/// <summary>
 	/// The arguments of a call in the order of the parameters. The arguments are written in that order too, named or not,
@@ -648,9 +657,7 @@ internal sealed partial class Lowerer
 
 			if (parameter.IsParams && _model.GetTypeInfo(value).ConvertedType is not IArrayTypeSymbol)
 				Report(argument, "call", $"The params parameter {parameter.Name} takes one array, which the call passes whole.");
-			if (parameter.RefKind == RefKind.None)
-				RefuseCopy(value);
-			arguments.Add(LowerValue(value));
+			arguments.Add(parameter.RefKind == RefKind.None ? LowerCopy(value) : LowerValue(value));
 		}
 
 		return arguments;
@@ -730,6 +737,13 @@ internal sealed partial class Lowerer
 		var receiver = invocation.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
 		var receiverType = receiver is null ? null : _model.GetTypeInfo(receiver).Type;
 		var isArrayClass = method.ContainingType is { Name: "Array", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+		if ((isArrayClass || receiverType is IArrayTypeSymbol) && method.Name is "Fill" or "Clear" or "Copy" or "CopyTo"
+			&& (arguments.Count > 0 ? arguments[0] : receiver) is { } first && _model.GetTypeInfo(first).Type is IArrayTypeSymbol { ElementType: var element } && IsCopiedStruct(element))
+		{
+			Report(invocation, "struct-copy", $"{method.Name} of an array of the struct {element.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			return Zero;
+		}
+
 		// The methods of a span, Array's CopyTo, and MemoryExtensions' CopyTo of an array to a span.
 		if (receiver is not null && (IsSpan(receiverType) || receiverType is IArrayTypeSymbol))
 		{
@@ -808,9 +822,7 @@ internal sealed partial class Lowerer
 				Report(element, "expression", "An element of a static readonly field's array is a constant.");
 		}
 
-		foreach (var element in elements)
-			RefuseCopy(element);
-		return new ArrayLiteral([.. elements.Select(LowerValue)], type);
+		return new ArrayLiteral([.. elements.Select(LowerCopy)], type);
 	}
 
 	/// <summary>
@@ -846,7 +858,7 @@ internal sealed partial class Lowerer
 			if (symbol.ReturnsVoid)
 				body.Add(new Evaluate(Effect(LowerValue(lambda.ExpressionBody!))));
 			else
-				body.Add(new ReturnValue(LowerValue(lambda.ExpressionBody!)));
+				body.Add(new ReturnValue(IsOwned(lambda.ExpressionBody!) ? LowerValue(lambda.ExpressionBody!) : LowerCopy(lambda.ExpressionBody!)));
 		}
 
 		(_returnsSpan, _tupleReturn, _before) = (returnsSpan, tupleReturn, before);
@@ -961,13 +973,14 @@ internal sealed partial class Lowerer
 			return new Assign(target, new Concat([target, Part(assignment.Right)]), target.Type, target is Call ? PlaceOf(assignment) : null);
 		}
 
-		var value = made ?? LowerValue(assignment.Right);
 		var place = target is Call ? PlaceOf(assignment) : null;
 		if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
 		{
-			RefuseCopy(assignment.Right);
-			return new Assign(target, value, target.Type, place);
+			RefuseRefAssignment(assignment);
+			return new Assign(target, made ?? LowerCopy(assignment.Right), target.Type, place);
 		}
+
+		var value = made ?? LowerValue(assignment.Right);
 
 		BinaryOp? found = assignment.Kind() switch
 		{

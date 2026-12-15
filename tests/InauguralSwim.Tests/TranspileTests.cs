@@ -648,14 +648,14 @@ public sealed partial class TranspileTests
 			}
 			""", "member", 3),
 		("""
-			internal ref struct Cursor
+			internal struct Counter
 			{
-				public int At;
+				public int Count;
 			}
 
 			internal static class Sample
 			{
-				public static int Read(Cursor cursor) => cursor.At;
+				public static void Reset(ref Counter counter) => counter = new Counter();
 			}
 			""", "struct-copy", 8),
 		("""
@@ -667,8 +667,12 @@ public sealed partial class TranspileTests
 				public static double Scale(double value) => value;
 			}
 			""", "target-name", 3),
-		("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal static class Sample\n{\n\tpublic static int Copy()\n\t{\n\t\tvar first = new Counter();\n\t\tvar second = first;\n\t\treturn second.Count;\n\t}\n}\n", "struct-copy", 11),
-		("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Counter _counter = new Counter();\n\n\tpublic Counter Read() => _counter;\n}\n", "struct-copy", 10),
+		(StructSample("public static T Keep<T>(T value)\n\t\twhere T : struct\n\t{\n\t\tvar kept = value;\n\t\treturn kept;\n\t}"), "struct-copy", 11),
+		(StructSample("public static T Same<T>(T value) => value;\n\n\tpublic static int Count() => Same(new Counter()).Count;"), "struct-copy", 10),
+		(StructSample("public static void Fill(Counter[] counters) => Array.Fill(counters, new Counter());"), "struct-copy", 8),
+		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter(int count) => Count = count;"), "struct", 10),
+		(StructSample("public static Counter Zero() => default;", "\n\n\tpublic Counter(int count) => Count = count;"), "struct", 10),
+		(StructSample("public static int Count() => 1;", "\n\n\tpublic Counter Copy() => this;"), "member", 5),
 		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair(1);\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15),
 		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13),
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
@@ -681,6 +685,10 @@ public sealed partial class TranspileTests
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n}\n", "type", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
 	];
+
+	/// <summary>A struct Counter that is not readonly, with <paramref name="counter"/> as its last members, and a class Sample of <paramref name="members"/>.</summary>
+	private static string StructSample(string members, string counter = "") =>
+		"internal struct Counter\n{\n\tpublic int Count;" + counter + "\n}\n\ninternal static class Sample\n{\n\t" + members + "\n}\n";
 
 	[VerifyTest]
 	[Row("public static int Top()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Max();\n\t}", 6)]
@@ -1255,17 +1263,74 @@ public sealed partial class TranspileTests
 		Imports(result.Files["java"]["swim/code/Angles.java"]).Should().BeEmpty();
 	}
 
-	/// <summary>A struct that is not readonly is one object in the output, as a ref struct is, so it is passed by ref and never copied.</summary>
+	/// <summary>
+	/// A struct that is not readonly is a class with the member copy, which the output calls where C# copies the struct, and
+	/// not where it passes it by ref, makes it or takes it from a call.
+	/// </summary>
 	[VerifyTest]
-	public void AMutableStructIsWrittenWhenNoCodeCopiesIt()
+	public void AMutableStructIsCopiedWhereCSharpCopiesIt()
 	{
 		var result = Transpile([new SourceFile(
 			"Counter.cs",
-			"internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic void Add(int by) => Count += by;\n}\n\ninternal static class Sample\n{\n\tpublic static int Twice(ref Counter counter)\n\t{\n\t\tcounter.Add(2);\n\t\treturn counter.Count;\n\t}\n}\n")]);
+			"""
+			internal struct Inner
+			{
+				public int Count;
+			}
+
+			internal struct Counter
+			{
+				public Inner Held;
+
+				public void Add(int by) => Held.Count += by;
+			}
+
+			internal static class Sample
+			{
+				public static int Twice(ref Counter counter)
+				{
+					counter.Add(2);
+					var copy = counter;
+					copy.Add(1);
+					var made = Make();
+					return counter.Held.Count + made.Held.Count;
+				}
+
+				public static Counter Make() => new Counter();
+
+				public static T Keep<T>(T value)
+					where T : struct => value;
+
+				public static bool Marks()
+				{
+					var mark = new Mark(1);
+					var other = mark;
+					other.X = 2;
+					return mark == other;
+				}
+			}
+
+			internal record struct Mark(int X);
+			""")]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts"]["code/Counter.ts"].Should().Contain("export class Counter {");
-		result.Files["java"]["swim/code/Counter.java"].Should().NotContain("Cloneable");
+		var ts = result.Files["ts"];
+		ts["code/Counter.ts"].Should().Contain("\tHeld: Inner = new Inner();\n");
+		ts["code/Counter.ts"].Should().Contain("\tcopy(): Counter {\n\t\treturn Object.assign(Object.create(Counter.prototype) as Counter, this, { Held: this.Held.copy() });\n\t}");
+		ts["code/Inner.ts"].Should().Contain("\tcopy(): Inner {\n\t\treturn Object.assign(Object.create(Inner.prototype) as Inner, this);\n\t}");
+		ts["code/Inner.ts"].Should().NotContain("equals");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet copy: Counter = counter.copy();\n");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet made: Counter = Sample.make();\n");
+		ts["code/Sample.ts"].Should().Contain("\t\treturn value;\n");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet other: Mark = mark.copy();\n");
+		ts["code/Mark.ts"].Should().Contain("\tequals(other: Mark): boolean {");
+		var dart = result.Files["dart"];
+		dart["code/counter.dart"].Should().Contain("\tCounter._copy(Counter other) {\n\t\tthis.Held = other.Held.copy();\n\t}");
+		dart["code/counter.dart"].Should().NotContain("operator ==");
+		var java = result.Files["java"]["swim/code/Counter.java"];
+		java.Should().Contain("public final class Counter implements Cloneable {");
+		java.Should().Contain("\t\t\tCounter copied = (Counter) super.clone();\n\t\t\tcopied.Held = this.Held.copy();\n\t\t\treturn copied;\n");
+		java.Should().NotContain("hashCode");
 	}
 
 	/// <summary>

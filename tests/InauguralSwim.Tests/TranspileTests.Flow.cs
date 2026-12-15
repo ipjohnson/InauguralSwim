@@ -1,0 +1,367 @@
+namespace InauguralSwim.Tests;
+
+/// <summary>
+/// Holds local functions, lambdas that capture, patterns, exceptions and using as docs/subset.md gives them: what each
+/// target writes, and what is refused.
+/// </summary>
+public sealed partial class TranspileTests
+{
+	[VerifyTest]
+	public void LocalFunctionsAndCapturedLocalsAreRewrittenOnlyForATargetWithoutThem()
+	{
+		var lifting = Pass.All.OfType<LocalFunctionsAsMethods>().Single();
+		var holding = Pass.All.OfType<HoldCapturedLocals>().Single();
+
+		foreach (var target in Target.All)
+		{
+			lifting.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
+			holding.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
+		}
+	}
+
+	/// <summary>
+	/// TypeScript and Dart declare a local function in its block and capture a local that changes as it is. Java holds the
+	/// local in an array of one element and makes the function a method that takes what it captures.
+	/// </summary>
+	[VerifyTest]
+	public void EachTargetWritesLocalFunctionsAndCapturedLocalsAsItsLanguageAllows()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal delegate int Draw();
+
+			internal static class Sample
+			{
+				public static Draw Counter(int start)
+				{
+					var next = start;
+					return () => next++;
+				}
+
+				public static int Sum(int[] values, int scale)
+				{
+					var total = 0;
+					foreach (var value in values)
+						Add(value);
+					return total;
+
+					void Add(int value) => total += value * scale;
+				}
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("\t\tlet next: number = start;\n\t\treturn (): number => next++;\n");
+		ts.Should().Contain("\t\tlet total: number = 0;\n\t\tconst add = (value: number): void => {\n\t\t\ttotal += value * scale;\n\t\t};\n");
+		dart.Should().Contain("\t\tint next = start;\n\t\treturn () => next++;\n");
+		dart.Should().Contain("\t\tint total = 0;\n\t\tvoid add(int value) => total += value * scale;\n");
+		java.Should().Contain("\t\tint[] next = new int[] {start};\n\t\treturn () -> next[0]++;\n");
+		java.Should().Contain("\t\t\tSample.sum_add(value, total, scale);\n");
+		java.Should().Contain("\tprivate static void sum_add(int value, int[] total, int scale) {\n\t\ttotal[0] += value * scale;\n\t}\n");
+	}
+
+	/// <summary>
+	/// TypeScript and Dart declare a local function inside a lambda of a field's value in the lambda. Java makes it a method
+	/// named after the field.
+	/// </summary>
+	[VerifyTest]
+	public void EachTargetWritesALocalFunctionInALambdaOfAFieldsValue()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal delegate int Draw();
+
+			internal sealed class Sample
+			{
+				private readonly Draw _f = () =>
+				{
+					var n = 2;
+					return G();
+
+					int G() => n + 1;
+				};
+
+				public int Pick() => _f();
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("\t\tlet n: number = 2;\n\t\tconst g = (): number => n + 1;\n\t\treturn g();\n");
+		dart.Should().Contain("\t\tint n = 2;\n\t\tint g() => n + 1;\n\t\treturn g();\n");
+		java.Should().Contain("\tprivate Draw _f = () -> {\n\t\tint n = 2;\n\t\treturn this._f_g(n);\n\t};\n");
+		java.Should().Contain("\tprivate int _f_g(int n) {\n\t\treturn n + 1;\n\t}\n");
+	}
+
+	/// <summary>
+	/// An exception of the sources is each target's own, and TypeScript and Dart test a caught exception against each
+	/// clause in one catch, where Dart's RangeError, which extends ArgumentError, is not an ArgumentException.
+	/// </summary>
+	[VerifyTest]
+	public void EachTargetCatchesTheExceptionsOfItsOwnThatDotNetsAre()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal sealed class Failure : Exception
+			{
+				public Failure(string message)
+					: base(message)
+				{
+				}
+			}
+
+			internal static class Sample
+			{
+				public static int Pick(int value, int[] log)
+				{
+					try
+					{
+						if (value > 0)
+							throw new Failure("positive");
+						return value;
+					}
+					catch (Failure failure)
+					{
+						return failure.Message.Length;
+					}
+					catch (ArgumentException)
+					{
+						return 2;
+					}
+					catch
+					{
+						throw;
+					}
+					finally
+					{
+						log[0]++;
+					}
+				}
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		result.Files["ts"]["code/Failure.ts"].Should().Contain("export class Failure extends Error {\n\n\tconstructor(message: string) {\n\t\tsuper(message);\n\t}\n}");
+		result.Files["dart"]["code/failure.dart"].Should().Contain("final class Failure implements Exception {\n\tfinal String message;\n\n\tFailure(String message) : message = message {\n\t}\n}");
+		result.Files["java"]["swim/code/Failure.java"].Should().Contain(
+			"public final class Failure extends RuntimeException {\n\tprivate static final long serialVersionUID = 1L;\n\n\tpublic Failure(String message) {\n\t\tsuper(message);\n\t}\n}");
+		ts.Should().Contain("import { ArgumentException } from '../runtime/exceptions.ts';\n");
+		ts.Should().Contain(
+			"\t\t} catch (t1_e) {\n\t\t\tif (t1_e instanceof Failure) {\n\t\t\t\tlet failure: Failure = t1_e;\n\t\t\t\treturn failure.message.length;\n\t\t\t} else if (t1_e instanceof ArgumentException) {\n\t\t\t\treturn 2;\n\t\t\t} else {\n\t\t\t\tthrow t1_e;\n\t\t\t}\n\t\t} finally {\n\t\t\tlog[0]++;\n\t\t}\n");
+		dart.Should().Contain("\t\t\t} else if (t1_e is ArgumentError && t1_e is! RangeError) {\n\t\t\t\treturn 2;\n\t\t\t} else {\n\t\t\t\trethrow;\n\t\t\t}\n");
+		java.Should().Contain(
+			"\t\t} catch (Failure failure) {\n\t\t\treturn failure.getMessage().length();\n\t\t} catch (IllegalArgumentException t1_e) {\n\t\t\treturn 2;\n\t\t} catch (RuntimeException t1_e) {\n\t\t\tthrow t1_e;\n\t\t} finally {\n\t\t\tlog[0]++;\n\t\t}\n");
+	}
+
+	[VerifyTest]
+	[RowSource(nameof(RefusedFlow))]
+	public void AConstructOfFlowOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
+			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	public static readonly (string Source, string Rule, int Line)[] RefusedFlow =
+	[
+		(Caught("catch (ArgumentException) when (value > 0)"), "exception", 9),
+		(Caught("catch (DivideByZeroException)"), "exception", 9),
+		("""
+			internal static class Sample
+			{
+				public static string Pick()
+				{
+					try
+					{
+						throw new InvalidOperationException("no");
+					}
+					catch (InvalidOperationException failure)
+					{
+						return failure.Message;
+					}
+				}
+			}
+			""", "exception", 11),
+		("internal sealed class Failure : Exception\n{\n}\n", "exception", 1),
+		("internal sealed class Failure : Exception\n{\n\tpublic Failure()\n\t{\n\t}\n}\n", "exception", 3),
+		("internal sealed class Failure : Exception\n{\n\tpublic Failure(string message, Exception inner)\n\t\t: base(message, inner)\n\t{\n\t}\n}\n", "exception", 4),
+		("internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic string Name => \"failure\";\n}\n", "exception", 8),
+		("internal static class Sample\n{\n\tpublic static void Fail(Exception failure) => throw failure;\n}\n", "exception", 3),
+		("internal static class Sample\n{\n\tpublic static string Pick(string? text) => text ?? throw new ArgumentException(\"none\");\n}\n", "expression", 3),
+		("""
+			internal static class Sample
+			{
+				public static int Pick(int value)
+				{
+					return Same(value);
+
+					static T Same<T>(T item) => item;
+				}
+			}
+			""", "local-function", 7),
+		("""
+			internal delegate int Step(int value);
+
+			internal static class Sample
+			{
+				public static Step Pick()
+				{
+					return Twice;
+
+					static int Twice(int value) => value * 2;
+				}
+			}
+			""", "local-function", 7),
+		("""
+			internal static class Sample
+			{
+				public static int Pick(int value)
+				{
+					Set(value);
+					int total;
+					total = 0;
+					return total;
+
+					void Set(int by) => total = by;
+				}
+			}
+			""", "local-function", 5),
+		("""
+			internal static class Sample
+			{
+				public static bool Pick(int value)
+				{
+					return IsEven(value);
+
+					bool IsEven(int n) => n == 0 || IsOdd(n - 1);
+					bool IsOdd(int n) => n != 0 && IsEven(n - 1);
+				}
+			}
+			""", "local-function", 7),
+		("""
+			internal static class Sample
+			{
+				public static int Pick(int value)
+				{
+					if (value > 0)
+					{
+						return One();
+
+						static int One() => 1;
+					}
+					else
+					{
+						return One();
+
+						static int One() => 2;
+					}
+				}
+			}
+			""", "local-function", 15),
+		("""
+			internal static class Sample
+			{
+				public static int Pick(int value)
+				{
+					var twice = 2;
+					return Twice(value) + twice;
+
+					static int Twice(int by) => by * 2;
+				}
+			}
+			""", "local-function", 8),
+		("""
+			internal delegate int Draw();
+
+			internal static class Sample
+			{
+				public static Draw Pick()
+				{
+					Draw draw = () => 0;
+					for (var i = 0; i < 3; i++)
+						draw = () => i;
+					return draw;
+				}
+			}
+			""", "lambda", 9),
+		("internal delegate void Bump();\n\ninternal static class Sample\n{\n\tpublic static Bump Pick(int count) => () => count++;\n}\n", "lambda", 5),
+		("""
+			internal ref struct Scope
+			{
+				public void Dispose()
+				{
+				}
+			}
+
+			internal static class Sample
+			{
+				public static int Pick()
+				{
+					using var scope = new Scope();
+					return 1;
+				}
+			}
+			""", "statement", 12),
+		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static bool Pick(Point point) => point is (1, 2);\n}\n", "expression", 5),
+		("internal sealed class Box\n{\n\tpublic string Name { get; set; } = \"\";\n\n\tpublic static bool Pick(Box box) => box is { Name: { Length: > 1 } };\n}\n", "expression", 5),
+		("internal static class Sample\n{\n\tpublic static bool Pick(double value) => value is double.NaN;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static int Pick(string text) => text is var held ? held.Length : 0;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tvalue++;\n\t\treturn value is > 0 and var positive ? positive : 0;\n\t}\n}\n", "expression", 6),
+	];
+
+	/// <summary>A try whose catch clause is <paramref name="clause"/>, on line 9.</summary>
+	private static string Caught(string clause) => $$"""
+		internal static class Sample
+		{
+			public static int Pick(int value)
+			{
+				try
+				{
+					return 10 / value;
+				}
+				{{clause}}
+				{
+					return 0;
+				}
+			}
+		}
+		""";
+
+	/// <summary>A construct of control flow that one target cannot write is refused only when that target is listed.</summary>
+	[VerifyTest]
+	[Row(
+		"internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic Failure(int code)\n\t\t: base(\"code\")\n\t{\n\t}\n}\n",
+		"ts", 3, "overload",
+		"Failure has several constructors and extends Exception. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call.")]
+	[Row(
+		"internal delegate void Bump();\n\ninternal static class Sample\n{\n\tpublic static int? Pick()\n\t{\n\t\tint? total = null;\n\t\tBump bump = () => total = 1;\n\t\tbump();\n\t\treturn total;\n\t}\n}\n",
+		"java", 7, "lambda",
+		"A lambda or a local function captures total, which changes, and Java holds such a local in an array, which a value of its type has none of.")]
+	public void AConstructOfFlowOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
+	{
+		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };
+
+		var listed = Transpiler.Run(units, Target.All);
+		var others = Transpiler.Run(units, [.. Target.All.Where(other => other.Name != target && !(target == "ts" && other.Name == "dart"))]);
+
+		listed.Files.Should().BeEmpty();
+		listed.Problems.Should().Equal([new Problem("Sample.cs", line, rule, text)]);
+		others.Problems.Should().BeEmpty($"{string.Join('\n', others.Problems)}");
+	}
+}

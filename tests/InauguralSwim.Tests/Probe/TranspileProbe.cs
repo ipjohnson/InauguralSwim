@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 32;
+	public const int Count = 33;
 
 	public static int Run(int index) => index switch
 	{
@@ -44,7 +44,8 @@ internal static class TranspileProbe
 		27 => Nullables(),
 		28 => Texts(),
 		29 => Ints(),
-		30 => Generic(),
+		30 => Flows(),
+		31 => Generic(),
 		_ => FrameworkLists(),
 	};
 
@@ -819,6 +820,54 @@ internal static class TranspileProbe
 		}
 
 		return sum;
+	}
+
+	/// <summary>
+	/// Flow's local functions, lambdas that change what they capture, patterns, switches with when, exceptions caught,
+	/// thrown again and passed through, and using.
+	/// </summary>
+	private static int Flows()
+	{
+		var sum = Mix(0, Flow.SumOfSquares([1, 2, 3]));
+		sum = Mix(sum, Flow.Digits(12345, 10) * 10 + Flow.Digits(255, 16));
+		sum = Mix(sum, Flow.Counted([5, -2, 9, 12], 6));
+		var draw = Flow.Counter(7);
+		var other = Flow.Counter(-3);
+		sum = Mix(sum, draw() * 100 + draw() * 10 + other() + draw());
+		int[] values = [-5, 0, 3, 10, 99, 100, 1000, 1001];
+		foreach (var value in values)
+			sum = Mix(sum, Flow.Classify(value) + Flow.Steps(value) * 10);
+		var text = "aZ5 ~";
+		for (var i = 0; i < text.Length; i++)
+			sum = Mix(sum, (Flow.IsLetter(text[i]) ? 1 : 0) + (Flow.IsNotDigit(text[i]) ? 2 : 0));
+		sum = Mix(sum, Flow.Bucket(0.25) + Flow.Bucket(1.0) * 10 + Flow.Bucket(7.5) * 100);
+		sum = Mix(sum, (Flow.IsShort("abc") ? 1 : 0) + (Flow.IsShort("") ? 2 : 0) + (Flow.IsShort(null) ? 4 : 0) + (Flow.IsShort("abcd") ? 8 : 0));
+		sum = Mix(sum, Flow.OrZero(5) + Flow.OrZero(-5) + Flow.OrZero(null));
+		IShape?[] shapes = [new Square(5), new Square(2), new Rect(3, 4), new Rect(3, 6), new Circle(2), new Circle(1), new Dot(), null, new Square(1)];
+		foreach (var shape in shapes)
+		{
+			sum = Mix(sum, Flow.Score(shape));
+			if (shape is not null)
+				sum = Mix(sum, Flow.Corners(shape));
+		}
+
+		int[] log = [0, 0, 0];
+		sum = Mix(sum, Flow.TryParse("1234", log));
+		sum = Mix(sum, Flow.TryParse("", log));
+		sum = Mix(sum, Flow.TryParse("12x4", log));
+		sum = Mix(sum, log[0] * 100 + log[1] * 10 + log[2]);
+		sum = MixText(sum, Flow.Problem("7a"));
+		sum = MixText(sum, Flow.Problem("77"));
+		int[] thrown = [0];
+		sum = Mix(sum, Flow.Rethrown("98-", thrown) + Flow.Rethrown("", thrown) * 1000 + Flow.Rethrown("42", thrown) * 100000);
+		sum = Mix(sum, thrown[0]);
+		for (var which = 0; which < 7; which++)
+			sum = Mix(sum, Flow.Guarded(which));
+		sum = Mix(sum, Flow.Passed(0) * 10 + Flow.Passed(1));
+		int[] ledger = [0, 0, 0];
+		sum = Mix(sum, Flow.Used(ledger, 4));
+		sum = Mix(sum, Flow.Used(ledger, -1));
+		return Mix(sum, ledger[0] * 100 + ledger[1] * 10 + ledger[2]);
 	}
 
 	/// <summary>A double as an int that tells NaN, -0.0, 0.0 and the infinities apart.</summary>

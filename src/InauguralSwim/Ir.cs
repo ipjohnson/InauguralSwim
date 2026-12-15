@@ -215,7 +215,14 @@ internal sealed record NullLiteral(IrType Type) : Expr(Type);
 /// <summary>A reference C# knows is not null here, which TypeScript and Dart assert with <c>!</c>.</summary>
 internal sealed record NonNull(Expr Operand, IrType Type) : Expr(Type);
 
-internal sealed record Name(string Identifier, IrType Type) : Expr(Type);
+/// <summary>
+/// A local or a parameter. <see cref="Held"/> is a local that a lambda or a local function captures and that changes
+/// after it is declared, which a target whose lambdas capture no local that changes holds in an array of one element.
+/// </summary>
+internal sealed record Name(string Identifier, IrType Type) : Expr(Type)
+{
+	public bool Held { get; init; }
+}
 
 internal sealed record ThisRef(IrType Type) : Expr(Type);
 
@@ -301,7 +308,7 @@ internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrTy
 /// <summary>A method as a delegate. A static one has no <see cref="Target"/>. <see cref="Signature"/> is as a <see cref="Call"/>'s.</summary>
 internal sealed record MethodReference(Expr? Target, TypeReference Owner, string Method, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type);
 
-/// <summary>A lambda, which captures nothing but <c>this</c>.</summary>
+/// <summary>A lambda, which captures <c>this</c> and the locals and parameters of the member around it.</summary>
 internal sealed record Lambda(IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IrType Type) : Expr(Type);
 
 /// <summary>
@@ -342,9 +349,22 @@ internal sealed record Coalesce(Expr Left, Expr Right, IrType Type, Place Place)
 /// <summary>Whether two values of a value type of the sources, a record or a readonly struct, hold equal fields.</summary>
 internal sealed record ValueEquals(Expr Left, Expr Right) : Expr(IrType.Bool);
 
+/// <summary>A call of the local function <see cref="Function"/> of the member being lowered.</summary>
+internal sealed record LocalCall(string Function, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
+
+/// <summary>The <c>Message</c> of an exception of a class of the sources.</summary>
+internal sealed record MessageOf(Expr Exception) : Expr(IrType.String);
+
 internal abstract record Stmt;
 
-internal sealed record Declare(string Identifier, IrType Type, Expr? Value) : Stmt;
+/// <summary>
+/// A local. <see cref="Held"/> is where a local is declared that a lambda or a local function captures and that changes
+/// after it is declared, as a <see cref="Name"/> that is held, and is null for any other local.
+/// </summary>
+internal sealed record Declare(string Identifier, IrType Type, Expr? Value) : Stmt
+{
+	public Place? Held { get; init; }
+}
 
 internal sealed record Evaluate(Expr Expression) : Stmt;
 
@@ -364,7 +384,48 @@ internal sealed record ContinueLoop : Stmt;
 
 internal sealed record Block(IReadOnlyList<Stmt> Statements) : Stmt;
 
-internal sealed record Throw(string Message) : Stmt;
+/// <summary>
+/// <c>throw new X(...)</c> of an exception of .NET, with the text of its type and its constant message. <see cref="Error"/>
+/// is the bound exception the target throws, ArgumentException, InvalidOperationException or IndexOutOfRangeException,
+/// which the exception of .NET is or derives from, and is null for the target's error of throw.
+/// </summary>
+internal sealed record Throw(string Message, TypeReference? Error = null) : Stmt;
+
+/// <summary><c>throw value;</c> of an exception of a class of the sources or of a bound exception of .NET.</summary>
+internal sealed record ThrowValue(Expr Value) : Stmt;
+
+/// <summary><c>throw;</c> in a catch clause, which throws the exception the clause caught, <see cref="Identifier"/>.</summary>
+internal sealed record Rethrow(string Identifier) : Stmt;
+
+/// <summary>
+/// <c>try</c> with its catch clauses, in C#'s order, and its <c>finally</c>, which is null when it has none.
+/// <see cref="Caught"/> is the name of the exception in a target that writes the clauses as one catch.
+/// </summary>
+internal sealed record TryStatement(IReadOnlyList<Stmt> Body, IReadOnlyList<CatchClause> Catches, IReadOnlyList<Stmt>? Finally, string Caught) : Stmt;
+
+/// <summary>
+/// A catch clause of the exceptions of <see cref="Type"/>, a class of the sources or a bound exception of .NET, or of
+/// every exception when it is null. <see cref="Identifier"/> is the exception's name in the clause, which C# gives, or
+/// the <see cref="TryStatement.Caught"/> of its try when C# gives none.
+/// </summary>
+internal sealed record CatchClause(IrType? Type, string Identifier, IReadOnlyList<Stmt> Body);
+
+/// <summary>
+/// <c>: base(message)</c>, the first statement of a constructor of a class that extends .NET's <c>Exception</c>, which
+/// gives the exception its message.
+/// </summary>
+internal sealed record ExceptionCall(Expr Message) : Stmt;
+
+/// <summary>
+/// A local function, which is declared where its block declares the locals it captures. <see cref="Captures"/> are the
+/// locals and the parameters of the member around it that its body names. <see cref="IsStatic"/> is a function that
+/// reads no member of <c>this</c>: a static local function, or one in a static member.
+/// </summary>
+internal sealed record LocalFunction(
+	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IReadOnlyList<Capture> Captures, bool IsStatic, Place Place) : Stmt;
+
+/// <summary>A local or a parameter that a local function captures, which is <see cref="Held"/> as its <see cref="Name"/> is.</summary>
+internal sealed record Capture(string Identifier, IrType Type, bool Held);
 
 /// <summary>
 /// <c>stackalloc</c>: the span <see cref="Identifier"/> of <see cref="Count"/> zeroed elements, which lives for
@@ -451,6 +512,12 @@ internal sealed record ClassDecl(
 	/// the members <c>equals</c> and <c>copy</c>.
 	/// </summary>
 	public bool IsValue { get; init; }
+
+	/// <summary>
+	/// A class that derives from .NET's <c>Exception</c>: directly when it has no <see cref="Base"/>, or through a class of
+	/// the sources. Each target writes it as an exception of its own.
+	/// </summary>
+	public bool IsException { get; init; }
 }
 
 internal sealed record DelegateDecl(string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, Place? Place = null)

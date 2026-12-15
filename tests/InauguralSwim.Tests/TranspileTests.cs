@@ -143,9 +143,9 @@ public sealed partial class TranspileTests
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"src/runtime/array_copy.ts", "src/runtime/int_parse.ts", "src/runtime/list_add_range.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
-				"src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts",
-				"src/runtime/string_trim.ts",
+				"src/runtime/array_copy.ts", "src/runtime/exceptions.ts", "src/runtime/int_parse.ts", "src/runtime/list_add_range.ts", "src/runtime/math_clamp.ts",
+				"src/runtime/math_round.ts", "src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts",
+				"src/runtime/string_join.ts", "src/runtime/string_trim.ts",
 			]);
 		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
@@ -408,25 +408,16 @@ public sealed partial class TranspileTests
 		("""
 			public static int Pick(int value)
 			{
-				try
+			start:
+				if (value > 0)
 				{
-					return value;
+					value--;
+					goto start;
 				}
-				finally
-				{
-				}
+
+				return value;
 			}
 			""", "statement", 5),
-		("""
-			public static int Pick(double value)
-			{
-				switch (value)
-				{
-					default:
-						return 0;
-				}
-			}
-			""", "switch", 5),
 		("""
 			public static int Pick(int value)
 			{
@@ -457,12 +448,12 @@ public sealed partial class TranspileTests
 			}
 			""", "switch", 11),
 		("public static int Pick(int value) => value switch { 1 => 2, 2 => 3 };", "switch", 3),
-		("public static int Pick(int value) => value switch { > 1 => 2, _ => 3 };", "switch", 3),
-		("public static int Pick(int value) => value switch { 1 when value > 0 => 2, _ => 3 };", "switch", 3),
+		("public static int Pick(int value) => value switch { 1 => 2, _ when value > 0 => 3 };", "switch", 3),
+		("public static int Pick(int[] values) => values switch { [1] => 2, _ => 3 };", "expression", 3),
 		("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3),
 		("public static int[] Copy(int[] values) => [.. values];", "expression", 3),
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
-		("public static bool Big(int value) => value is > 3;", "expression", 3),
+		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
 		("public static bool Infinite(double value) => double.IsInfinity(value);", "call", 3),
 		("public static int Broken() => missing;", "csharp", 3),
@@ -510,9 +501,13 @@ public sealed partial class TranspileTests
 
 			internal static class Sample
 			{
-				public static Step Add(int by) => value => value + by;
+				public static Step Add(int by)
+				{
+					by++;
+					return value => value + by;
+				}
 			}
-			""", "lambda", 5),
+			""", "lambda", 8),
 		("""
 			internal delegate int Step(int value);
 

@@ -84,11 +84,11 @@ public sealed partial class TranspileTests
 	[Row("internal class Base\n{\n\tprivate int _size;\n\n\tpublic virtual int Size\n\t{\n\t\tget => _size;\n\t\tset => _size = value;\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic override int Size => 2;\n}\n", "member", 14)]
 	[Row("internal abstract class Base\n{\n\tprotected Base()\n\t{\n\t\tSize = Area();\n\t}\n\n\tpublic int Size { get; }\n\n\tpublic abstract int Area();\n}\n", "member", 5)]
 	[Row("internal abstract class Base\n{\n\tpublic abstract int Area();\n}\n\ninternal abstract class Middle : Base\n{\n\tpublic abstract override int Area();\n}\n", "member", 8)]
-	[Row("internal sealed class Failure : Exception\n{\n}\n", "type", 1)]
+	[Row("internal sealed class Failure : InvalidOperationException\n{\n}\n", "type", 1)]
 	[Row("internal class Box<T>\n{\n}\n\ninternal sealed class IntBox : Box<int>\n{\n}\n", "type", 5)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.TargetName(\"other\")]\n\tpublic virtual int Size() => 1;\n}\n", "target-name", 3)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.DotNetOnly]\n\tpublic virtual int Size() => 1;\n}\n", "dotnet-only", 3)]
-	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: > 1 };\n}\n", "expression", 5)]
+	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: { } };\n}\n", "expression", 5)]
 	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal delegate bool Test(Box box);\n\ninternal static class Sample\n{\n\tpublic static Test Make() => box => box is Tin tin && tin.A > 1;\n}\n", "expression", 14)]
 	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static Tin? Pick(Box[] boxes, int at) => boxes[at++] as Tin;\n}\n", "expression", 11)]
 	public void AConstructOfInheritanceOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)

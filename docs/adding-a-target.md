@@ -53,7 +53,10 @@ refuses a base class that names a class extending it, directly or through the ty
 `Tuples`, which TypeScript and Dart have and Java does not, selects `TuplesAsClasses` without it, which makes each shape
 of tuple a unit's methods return a class of the unit. `Coalesce`, which TypeScript and Dart have and Java does not,
 selects `CoalesceAsConditional` without it, which writes `a ?? b` as a conditional and refuses a left with a side
-effect.
+effect. `MutableCaptures`, which TypeScript and Dart have and Java does not, selects `HoldCapturedLocals` without it,
+which holds each local that a lambda or a local function captures and that changes in an array of one element.
+`LocalFunctions`, which TypeScript and Dart have and Java does not, selects `LocalFunctionsAsMethods` without it,
+which makes each local function a method of its class that takes what it captures as parameters.
 
 `ListIndexer`, which TypeScript and Dart have and Java does not, selects `ListElementsAsCalls` without it, which writes
 an assignment to an element of a list as a call of `set` and refuses one whose value is read.

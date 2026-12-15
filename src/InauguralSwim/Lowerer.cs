@@ -36,6 +36,9 @@ internal sealed partial class Lowerer(
 	private readonly List<OutputName> _names = [];
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
 
+	// The names of the locals that the output names apart from another local of their name.
+	private readonly Dictionary<ILocalSymbol, string> _localNames = new(SymbolEqualityComparer.Default);
+
 	// The locals that out var declares in the member being lowered, which a statement declares before it runs.
 	private readonly HashSet<ILocalSymbol> _hoisted = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<string, Unit> _featureUnits = features.Values.Where(feature => feature.IsCSharp)
@@ -219,6 +222,9 @@ internal sealed partial class Lowerer(
 	}
 
 	private static string Rename(string name) => Reserved.Contains(name) ? name + "_" : name;
+
+	/// <summary>A local's name in the output, which is its own name unless another local of the statement has it.</summary>
+	private string LocalName(ILocalSymbol local) => _localNames.GetValueOrDefault(local) ?? Rename(local.Name);
 
 	/// <summary>
 	/// The array of a span field. Another type reads it to rebuild a span this type returns, so it has no leading
@@ -471,8 +477,17 @@ internal sealed partial class Lowerer(
 		var (extended, interfaces) = Hierarchy(symbol, parts);
 		if (symbol.IsRecord && extended is not null)
 			Report(parts[0], "record", "A record extends no record, because its equality compares the fields of its own type.");
+		var isException = IsSourceException(symbol);
+		if (isException)
+		{
+			RefuseExceptionMembers(symbol);
+			if (IsSystemException(symbol.BaseType) && symbol.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared))
+				Report(parts[0], "exception", $"{symbol.Name} extends Exception and declares no constructor, whose base() .NET gives the text of the exception's type. Declare one that calls base(message).");
+		}
+
 		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods)
 		{
+			IsException = isException,
 			Kind = KindOf(symbol),
 			Base = extended,
 			Interfaces = interfaces,
@@ -555,7 +570,12 @@ internal sealed partial class Lowerer(
 		var parameters = Parameters(constructor, declaration);
 		var body = new List<Stmt>();
 		RefuseVirtualCalls(declaration);
-		if (declaration.Initializer is { } initializer)
+		if (IsSystemException(_type.BaseType) && declaration.Initializer is not { RawKind: (int)SyntaxKind.ThisConstructorInitializer })
+		{
+			if (ExceptionCallOf(declaration.Initializer, declaration) is { } call)
+				body.Add(call);
+		}
+		else if (declaration.Initializer is { } initializer)
 		{
 			if (_model.GetSymbolInfo(initializer).Symbol is not IMethodSymbol called)
 				Report(initializer, "call", "This constructor call does not bind to a constructor.");
@@ -849,6 +869,8 @@ internal sealed partial class Lowerer(
 	{
 		_hoisted.Clear();
 		_before = null;
+		_catches.Clear();
+		RefuseRepeatedLocalFunctions(block);
 		if (block is not null)
 			return LowerBlock(block.Statements, 0);
 		var statements = new List<Stmt>();
@@ -856,7 +878,9 @@ internal sealed partial class Lowerer(
 			return statements;
 		Hoist(arrow, statements);
 		_before = statements;
-		if (_returnsSpan)
+		if (arrow.Expression is ThrowExpressionSyntax thrown)
+			LowerThrow(thrown.Expression, thrown, statements);
+		else if (_returnsSpan)
 			statements.Add(SpanReturn(arrow.Expression));
 		else if (isVoid)
 			LowerEffect(arrow.Expression, statements);
@@ -873,6 +897,18 @@ internal sealed partial class Lowerer(
 		var into = new List<Stmt>();
 		for (var i = start; i < statements.Count; i++)
 		{
+			WriteLocalFunctions(statements, i, into);
+			if (statements[i] is LocalFunctionStatementSyntax)
+				continue;
+			if (statements[i] is LocalDeclarationStatementSyntax { UsingKeyword.RawKind: (int)SyntaxKind.UsingKeyword } resources)
+			{
+				var before = _before;
+				_before = into;
+				LowerUsingDeclaration(resources, statements, i, into);
+				_before = before;
+				return into;
+			}
+
 			if (StackAllocation(statements[i]) is { } allocation)
 			{
 				var (local, creation) = allocation;
@@ -887,6 +923,7 @@ internal sealed partial class Lowerer(
 			LowerStatement(statements[i], into);
 		}
 
+		WriteLocalFunctions(statements, statements.Count, into);
 		return into;
 	}
 
@@ -981,11 +1018,17 @@ internal sealed partial class Lowerer(
 				into.Add(new Block(LowerBlock(block.Block.Statements, 0)));
 				_unchecked--;
 				break;
-			case ThrowStatementSyntax { Expression: ObjectCreationExpressionSyntax creation }:
-				var message = _model.GetTypeInfo(creation).Type?.Name ?? "Exception";
-				if (creation.ArgumentList is { Arguments: [{ Expression: { } first }, ..] } && _model.GetConstantValue(first) is { HasValue: true, Value: string text })
-					message += ": " + text;
-				into.Add(new Throw(message));
+			case ThrowStatementSyntax thrown:
+				LowerThrow(thrown.Expression, thrown, into);
+				break;
+			case TryStatementSyntax attempt:
+				LowerTry(attempt, into);
+				break;
+			case UsingStatementSyntax resources:
+				LowerUsing(resources, into);
+				break;
+			case LocalFunctionStatementSyntax function:
+				into.Add(LowerLocalFunction(function));
 				break;
 			case EmptyStatementSyntax:
 				break;
@@ -1024,8 +1067,9 @@ internal sealed partial class Lowerer(
 			if (value is not null && Initialized(value) is { } creation)
 			{
 				var type = LocalType(local, variable);
-				into.Add(new Declare(name, type, MadeValue(creation)));
-				Initialize(new Name(name, type with { Nullable = false }), creation, into);
+				var held = IsHeld(local);
+				into.Add(new Declare(name, type, MadeValue(creation)) { Held = held ? PlaceOf(variable) : null });
+				Initialize(new Name(name, type with { Nullable = false }) { Held = held }, creation, into);
 				return;
 			}
 
@@ -1034,7 +1078,7 @@ internal sealed partial class Lowerer(
 			var lowered = value is null ? null : LowerValue(value);
 			if (variable.Parent is VariableDeclarationSyntax { Type.IsVar: true } && !Lowers(local.Type) && problems.Count > reported)
 				return;
-			into.Add(new Declare(name, LocalType(local, variable), lowered));
+			into.Add(new Declare(name, LocalType(local, variable), lowered) { Held = IsHeld(local) ? PlaceOf(variable) : null });
 			return;
 		}
 
@@ -1196,16 +1240,22 @@ internal sealed partial class Lowerer(
 			_hoisted.Add(local);
 		}
 
-		// A local of x is T t, which is null until the test assigns it.
-		var patterns = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
-			.OfType<DeclarationPatternSyntax>()
-			.Where(pattern => pattern.Parent is IsPatternExpressionSyntax or UnaryPatternSyntax { Parent: IsPatternExpressionSyntax });
-		foreach (var pattern in patterns)
+		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
+		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
+			.OfType<SingleVariableDesignationSyntax>()
+			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax);
+		// Two arms or sections may each declare a local of one name, which the output declares before the statement once each.
+		var names = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var single in designations)
 		{
-			if (pattern.Designation is not SingleVariableDesignationSyntax single || _model.GetDeclaredSymbol(single) is not ILocalSymbol local || !IsRead(local))
+			if (_model.GetDeclaredSymbol(single) is not ILocalSymbol { Type.IsReferenceType: true } local || !IsRead(local))
 				continue;
+			var name = Rename(local.Name);
+			for (var i = 2; !names.Add(name); i++)
+				name = $"{Rename(local.Name)}_{i}";
+			_localNames[local] = name;
 			var type = LocalType(local, single);
-			into.Add(new Declare(Rename(local.Name), type, new NullLiteral(type)));
+			into.Add(new Declare(name, type, new NullLiteral(type)) { Held = IsHeld(local) ? PlaceOf(single) : null });
 			_hoisted.Add(local);
 		}
 	}
@@ -1264,7 +1314,7 @@ internal sealed partial class Lowerer(
 			if (IsSpan(local.Type) || variable.Initializer is null || IsBoxed(local))
 				Report(variable, "statement", "A for statement declares locals that are not spans, have initializers and are not passed as out.");
 			else
-				declarations.Add(new Declare(Rename(local.Name), LocalType(local, variable), LowerValue(variable.Initializer.Value)));
+				declarations.Add(new Declare(Rename(local.Name), LocalType(local, variable), LowerValue(variable.Initializer.Value)) { Held = IsHeld(local) ? PlaceOf(variable) : null });
 		}
 
 		into.Add(new ForLoop(
@@ -1331,7 +1381,7 @@ internal sealed partial class Lowerer(
 	{
 		var type = Map(local.Type, at);
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
-		if (declaration is SingleVariableDesignationSyntax { Parent: DeclarationPatternSyntax })
+		if (declaration is SingleVariableDesignationSyntax { Parent: DeclarationPatternSyntax or RecursivePatternSyntax } && local.Type.IsReferenceType)
 			return type with { Nullable = true };
 		if (!type.Nullable)
 			return type;
@@ -1369,22 +1419,18 @@ internal sealed partial class Lowerer(
 
 	// Switch
 
-	private static bool IsSwitchable(ITypeSymbol? type) => Primitive(type) is Kind.Int or Kind.Char or Kind.String;
-
 	/// <summary>
 	/// A switch statement as an if chain. The value is read once, and each section's test runs before any body, so a
 	/// section that changes the value does not change which section runs.
 	/// </summary>
 	private void LowerSwitch(SwitchStatementSyntax statement, List<Stmt> into)
 	{
-		if (!IsSwitchable(_model.GetTypeInfo(statement.Expression).Type))
-		{
-			Report(statement.Expression, "switch", "A switch tests an int, a char, an enum or a string.");
-			return;
-		}
-
+		var input = _model.GetTypeInfo(statement.Expression).Type;
 		var value = LowerValue(statement.Expression);
-		if (value is not (Name or Literal))
+
+		// A pattern's local of a value reads the value, so the value is held where no statement changes it.
+		var declares = statement.Sections.SelectMany(section => section.Labels).Any(label => label.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Any());
+		if (value is not (Name or Literal) || (declares && value is not Literal))
 		{
 			var held = new Name(Fresh("s"), value.Type);
 			into.Add(new Declare(held.Identifier, value.Type, value));
@@ -1405,14 +1451,18 @@ internal sealed partial class Lowerer(
 					case DefaultSwitchLabelSyntax:
 						isDefault = true;
 						break;
+					case CaseSwitchLabelSyntax { Value: TypeSyntax type } when _model.GetSymbolInfo(type).Symbol is ITypeSymbol:
+						test = Or(test, TypeOnly(value, input, type, label));
+						break;
+					case CaseSwitchLabelSyntax { Value: var constant } when constant.IsKind(SyntaxKind.NullLiteralExpression):
+						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
+						break;
 					case CaseSwitchLabelSyntax { Value: var constant }:
-						test = Or(test, Equal(value, LowerValue(constant)));
+						test = Or(test, OfValue(value, input, present => Equal(present, LowerValue(constant))));
 						break;
-					case CasePatternSwitchLabelSyntax { WhenClause: null, Pattern: var pattern }:
-						test = Or(test, PatternTest(value, pattern));
-						break;
-					default:
-						Report(label, "switch", "A case is a constant, constants joined by or, or default, without when.");
+					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
+						var matched = PatternTest(value, input, pattern, null);
+						test = Or(test, when is null ? matched : And(matched, LowerValue(when.Condition)));
 						break;
 				}
 			}
@@ -1468,12 +1518,7 @@ internal sealed partial class Lowerer(
 	private Expr LowerSwitchExpression(SwitchExpressionSyntax switching)
 	{
 		var type = TypeOf(switching);
-		if (!IsSwitchable(_model.GetTypeInfo(switching.GoverningExpression).Type))
-		{
-			Report(switching.GoverningExpression, "switch", "A switch tests an int, a char, an enum or a string.");
-			return Zero;
-		}
-
+		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
 		if (!IsPure(switching.GoverningExpression))
 			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
@@ -1482,33 +1527,21 @@ internal sealed partial class Lowerer(
 			return Zero;
 		}
 
+		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var value = LowerValue(switching.GoverningExpression);
+		var arms = new List<(Expr Test, Expr Value)>();
+		foreach (var arm in switching.Arms.Take(switching.Arms.Count - 1))
+		{
+			var test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
+			if (arm.WhenClause is { } when)
+				test = And(test, LowerValue(when.Condition));
+			arms.Add((test, LowerValue(arm.Expression)));
+		}
+
 		var result = LowerValue(last.Expression);
-		for (var i = switching.Arms.Count - 2; i >= 0; i--)
-		{
-			var arm = switching.Arms[i];
-			if (arm.WhenClause is not null)
-				Report(arm.WhenClause, "switch", "An arm has no when.");
-			result = new Conditional(PatternTest(value, arm.Pattern), LowerValue(arm.Expression), result, type);
-		}
-
+		for (var i = arms.Count - 1; i >= 0; i--)
+			result = new Conditional(arms[i].Test, arms[i].Value, result, type);
 		return result;
-	}
-
-	private Expr PatternTest(Expr value, PatternSyntax pattern)
-	{
-		switch (pattern)
-		{
-			case ConstantPatternSyntax constant:
-				return Equal(value, LowerValue(constant.Expression));
-			case BinaryPatternSyntax { RawKind: (int)SyntaxKind.OrPattern } either:
-				return Or(PatternTest(value, either.Left), PatternTest(value, either.Right));
-			case ParenthesizedPatternSyntax inner:
-				return PatternTest(value, inner.Pattern);
-		}
-
-		Report(pattern, "switch", "A pattern of a switch is a constant or constants joined by or.");
-		return new Literal(false, IrType.Bool);
 	}
 
 	private static Binary Equal(Expr left, Expr right) => new(BinaryOp.Equal, left, right, false, IrType.Bool);

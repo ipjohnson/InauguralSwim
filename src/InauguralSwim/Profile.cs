@@ -51,6 +51,19 @@ internal sealed record Profile
 	public required bool Coalesce { get; init; }
 
 	/// <summary>
+	/// A function may be declared in a block, as TypeScript's arrow functions and Dart's local functions may. Without it
+	/// each local function is a method of its class, which takes the locals and parameters it captures as parameters.
+	/// </summary>
+	public required bool LocalFunctions { get; init; }
+
+	/// <summary>
+	/// A lambda reads and writes a local of the member around it that changes, as TypeScript's and Dart's closures do.
+	/// Without it, as in Java, whose lambdas capture only a local that does not change, each such local is an array of one
+	/// element.
+	/// </summary>
+	public required bool MutableCaptures { get; init; }
+
+	/// <summary>
 	/// A list's element is read and written with <c>[]</c>, as an array's is, as in TypeScript and Dart. Without it an
 	/// element is read with <c>get</c> and written with <c>set</c>, so an assignment to one is a statement of its own.
 	/// </summary>

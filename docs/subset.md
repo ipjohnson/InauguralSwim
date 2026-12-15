@@ -200,8 +200,9 @@ A parser makes it once for its source.
   which keeps .NET's results: a NaN value gives NaN, a NaN bound clamps nothing on its side, -0.0 stays -0.0 against a
   bound of 0.0, and a least past the most throws. Dart writes its own `clamp` of `int`, which throws `ArgumentError`
   there. Dart's `clamp` of `double` gives the most for NaN, throws for a NaN least and gives 0.0 for -0.0, so Dart
-  writes the feature for `double`. The throw is the target's error of `throw`, as the table of statements gives it, and
-  no target can catch it, so the probe does not reach it. `CSharpFeatureTests` holds the feature's throw to .NET's.
+  writes the feature for `double`. The throw is `ArgumentException` as [Exceptions](#exceptions) gives it, Dart's
+  `ArgumentError` included, so a catch of `ArgumentException` catches it in every target, as the probe holds.
+  `CSharpFeatureTests` holds the feature's throw to .NET's.
 - **The seven, `Math.Clamp` and `double.IsNaN` are bindings of the built-in binding file**, `src/InauguralSwim/bindings.json`, which
   ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
   brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
@@ -283,8 +284,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 - **`int.Parse` and `int.TryParse` are .NET's with `NumberStyles.Integer` and the invariant culture**: white space of
   .NET's at either end, one sign, the digits 0 to 9, and trailing `'\0'`. Every target's own parse differs: Java's
   takes other digits, Dart's takes `0x`, white space of its own and 64 bits, and TypeScript's stops at the first char that
-  is not a digit. `int.Parse` throws the target's error of `throw` where .NET throws, which no target can catch, so the
-  probe does not reach it.
+  is not a digit. `int.Parse` throws where .NET throws: `ArgumentException` for null, and the target's error of `throw`
+  for a text it does not parse, which only a catch of every exception catches, as [Exceptions](#exceptions) gives.
 - **A culture other than the invariant one and a comparison other than the ordinal one are refused with the rule
   `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, and where
   it takes an `IFormatProvider`, `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
@@ -364,12 +365,13 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | a static method as a delegate | `Owner.method` | `Owner.method` | `Owner::method` |
 | an instance method as a delegate, `x.M` | `x.m.bind(x)` | `x.m` | `x::m` |
 | a lambda | an arrow function | a function literal | a lambda |
+| a local function | an arrow function in a constant | a local function | a private method of the class |
 | `switch` | an `if` chain | an `if` chain | an `if` chain |
 | a switch expression | conditionals | conditionals | conditionals |
 | a getter with a body | `get name()` | `get name` | `name()` |
 | a method `Name` | `name` | `name` | `name` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
-| `throw new X("text")` | `throw new Error` | `throw StateError` | `throw new IllegalStateException` |
+| `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](#exceptions) gives them | the same | the same |
 
 - **A `ref struct` is one object in the output**, where .NET has none. A copy of it would share that object, so the
   transpiler refuses a copy. Pass it by `ref`.
@@ -451,18 +453,20 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 - **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.
 - **A delegate of an instance method reads its object once**, where C# makes the delegate. TypeScript writes the object
   twice, in `x.m.bind(x)`, so the object has no side effect.
-- **A lambda captures `this` only.** Java's lambdas take no local that changes, so a lambda that reads a local or a
-  parameter of the method around it is refused. Each target makes a new function each time a lambda runs, as .NET
-  does for one that captures `this`. .NET caches a lambda that captures nothing and the targets do not, so code that
+- **A lambda captures `this` and the locals and parameters of the member around it**, as
+  [Local functions and lambdas](#local-functions-and-lambdas) gives. Each target makes a new function each time a
+  lambda runs, as .NET does for one that captures. .NET caches a lambda that captures nothing and the targets do not, so code that
   makes one often holds it in a field.
-- **A switch is over an `int`, a `char`, an enum or a string.** A case is a constant, constants joined by `or`, or `default`,
-  without `when`. The value is read once, into a local unless it is a name. The `break` that ends a section is dropped,
+- **A switch is over a value of any type of the subset.** A case is a constant or a pattern of [Patterns](#patterns),
+  with or without `when`, or `default`. The value is read once, into a local unless it is a name, and into a local when
+  a case declares a local. The `break` that ends a section is dropped,
   and another `break` out of the switch is refused. A local of a section is used in that section only, because the
   output scopes it there. An `if` chain costs a comparison per case before the one that matches, where .NET may jump.
-- **A switch expression ends with the arm `_`**, which the output takes when no other arm matches. Its value has no
-  side effect, because each arm's test reads it again.
-- **The statements are** locals, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach` over a span, an
-  array or a [list](#lists), `switch`, `return`, `break`, `continue`, `throw`, blocks and `unchecked` blocks.
+- **A switch expression ends with the arm `_` without `when`**, which the output takes when no other arm matches.
+  Another arm may have `when`. Its value has no side effect, because each arm's test reads it again.
+- **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
+  over a span, an array or a [list](#lists), `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  `unchecked` blocks.
 - **Arrays are `int[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes, and arrays of
   those arrays**, made with `new T[n]` or with their elements. A multidimensional array, `int[,]`, is refused with the rule
   `type`. An array of arrays is the target's own:
@@ -551,7 +555,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 
 `tests/InauguralSwim.Tests/Samples/ListWork.cs` fills, sorts with a comparison, searches and enumerates lists of ints and
 of a class of the sources through `List<T>`, `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>`, with arrays of arrays,
-and the probe's line 31 gives .NET's results in every target.
+and the probe's line 32 gives .NET's results in every target.
 
 ## Interfaces and inheritance
 
@@ -611,12 +615,13 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   counts for nothing.
 - **What stays refused**, with the rule `member`: a default body or a static member of an interface, `static abstract`
   included; an explicit interface implementation, because a type has one member of a name in the output; and an
-  `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `Exception` or
+  `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
   `IComparable<T>`, a native one, a generic one of a type argument that Java boxes, as [Generics](#generics) gives,
-  and an interface of a struct. A member that a call through its
+  and an interface of a struct. `Exception` as a base and `IDisposable` of a class are as [Exceptions](#exceptions)
+  gives them. A member that a call through its
   base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
-  rule `dotnet-only`, and has no binding, with the rule `binding`. A pattern other than null, a type and a type with a
-  local, such as a property pattern, is refused with the rule `expression`.
+  rule `dotnet-only`, and has no binding, with the rule `binding`. [Patterns](#patterns) gives the patterns of
+  `is` and of a switch.
 
 ## Generics
 
@@ -781,15 +786,142 @@ type parameter is a type parameter in each, and the output writes each type argu
   `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
   is one conditional with it, as [Strings](#strings) gives. `??=` is refused.
 
+## Local functions and lambdas
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `void Add(int v) => total += v;`, `static int Square(int v) => v * v;` | `const add = (v: number): void => { total += v; };` | `void add(int v) => total += v;` | `private static void sum_add(int v, int[] total)`, a method of the class |
+| `Add(value)` | `add(value)` | `add(value)` | `Sample.sum_add(value, total)` |
+| `var count = 0; Visit visit = v => count++;` | `let count: number = 0; let visit: Visit = (v: number): void => { count++; };` | `int count = 0; Visit visit = (int v) => count++;` | `int[] count = new int[] {0}; Visit visit = (int v) -> count[0]++;` |
+
+- **A local function is declared where its block declares the last local it captures**, itself or through the local
+  functions it calls, in TypeScript and Dart. Dart names no local before its declaration, and C# calls a local function
+  after the locals it reads are assigned, so a statement that calls the function before that, or two local functions
+  that call each other, are refused with the rule `local-function`. A function that captures nothing is declared at the
+  top of its block, so a call before its declaration in C# is one after it in the output. Its name is in camel case, as
+  a method's is, so it does not hide a type, and a local or a parameter of its member of that name is refused.
+- **Java has no local functions**, so `LocalFunctionsAsMethods` makes each a private method of its class, named after its
+  member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
+  lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
+  parameters and then each local and parameter it captures, and each call passes them, so the method reads each as it
+  is at the call, as the function does. **The cost** is one argument for each capture on each call.
+- **A lambda and a local function capture the locals and the parameters of the member around them.** TypeScript's and
+  Dart's closures capture a local as it is, so a write by either is seen by the other. Java's capture only a local that
+  does not change, so `HoldCapturedLocals` makes each captured local that changes after its declaration an array of one
+  element for its whole life, as an out local is, and each read and write is of its element. A local that a pattern
+  declares is held too, because the output assigns it in the test. **The cost** is an array of one element in Java for
+  each such local each time it is declared, which a JIT may remove where the lambda does not escape. That was not
+  measured. A held local of a nullable value has no array in Java and is refused with the rule `lambda` when `java`
+  is a target.
+- **What is refused**, with the rule `lambda` or `local-function`: a capture of a parameter that changes, which Java
+  cannot hold, so copy it to a local; a capture of a span or a tuple local; a capture of a `for` statement's local by a
+  lambda, which C# shares between the loop's rounds and TypeScript and Dart make anew for each; a capture of a catch
+  clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
+  one that returns a span or a tuple, a local function as a delegate, which a lambda writes, and two local functions of
+  one name in a member.
+
+`tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
+one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and
+the probe's line 30 gives .NET's results in every target.
+
+## Patterns
+
+A pattern of `is`, of a switch statement's case and of a switch expression's arm is a test of the value, which reads it
+once per test it makes, so the value has no side effect. A switch statement holds its value in a local.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `x is 3`, `x is > 0 and < 10`, `c is >= 'a' or 'z'` | `x === 3`, `(x > 0) && (x < 10)`, `(c >= 97) \|\| (c === 122)` | the same, with `==` | the same, with `==` |
+| `x is not (> 0)` | `!(x > 0)` | the same | the same |
+| `s is Circle`, `s is Circle c` | as [Interfaces and inheritance](#interfaces-and-inheritance) gives them | the same | the same |
+| `s is Rect { Width: > 2 } r` | `(r = s instanceof Rect ? s : null) !== null && r!.width > 2` | `(r = s is Rect ? s as Rect : null) != null && r!.width > 2` | `(r = s instanceof Rect ? (Rect) s : null) != null && r.width > 2` |
+| `text is { Length: > 0 }` | `text !== null && text!.length > 0` | the same, with `!=` | `text != null && text.length() > 0` |
+| `n is > 0 and var m`, `case var m when m > 3:` | `n > 0`, and `m` is `n` | the same | the same |
+| `int? x is > 0` | `x !== null && x! > 0` | the same | `x != null && x.intValue() > 0` |
+| `case Circle c when c.Radius > 1:` | the pattern's test `&&` the condition | the same | the same |
+
+- **A pattern is** a constant, a relational pattern of a constant, `and`, `or`, `not`, a type with or without a local,
+  `var`, `_`, and a property pattern of one level, with or without a type and a local. A member of a property pattern
+  is a field or a property of the sources, or the `Length` of a string or an array, and its pattern has no members of
+  its own. A positional pattern, a list pattern and a property pattern of more than one level are refused with the
+  rule `expression`.
+- **A local of a pattern of an object is declared before the statement**, null until the test assigns it, as the local
+  of `out var` is. Two arms or sections that each declare a local of one name have a name each in the output, the
+  second with `_2`. A local of a value, as `var m` or `int m` of an int, is the value the pattern tests, which the
+  output reads in its place. So it does not change, and the value is a local the output holds or a local or a
+  parameter that does not change. `var` of an object is refused: name its type.
+- **A property pattern reads each member once per test**, where C# reads it once. A getter with a body runs once for
+  each.
+- **A constant of NaN is refused**, because a pattern of NaN matches NaN and the output's `==` does not. Test with
+  `double.IsNaN`.
+- **A switch tests its cases in C#'s order**, with `default` last, so `when` runs only when its case's pattern matches.
+
+`Flow.cs` holds relational and logical patterns, property patterns of a string, of a nullable value and of classes,
+type patterns with and without locals, and `when` in switch statements and switch expressions.
+
+## Exceptions
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `class Failure : Exception`, `: base(message)` | `class Failure extends Error`, `super(message);` | `class Failure implements Exception` with `final String message;`, `: message = message` | `class Failure extends RuntimeException`, `super(message);` |
+| `failure.Message` | `failure.message` | `failure.message` | `failure.getMessage()` |
+| `throw new Failure("x")`, `throw failure;` | `throw new Failure("x");` | `throw Failure("x");` | `throw new Failure("x");` |
+| `ArgumentException` | `ArgumentException` of the feature `exceptions` | `ArgumentError` | `IllegalArgumentException` |
+| `InvalidOperationException` | `InvalidOperationException` of the feature `exceptions` | `StateError` | `IllegalStateException` |
+| `IndexOutOfRangeException` | `IndexOutOfRangeException` of the feature `exceptions` | `RangeError` | `IndexOutOfBoundsException` |
+| another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
+| `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
+| `throw;` | `throw e;` | `rethrow;` | `throw e;` |
+| `using (var r = new R()) { }`, `using var r = new R();` | `let r: R = new R(); try { } finally { r.dispose(); }` | the same | the same |
+
+- **An exception of the sources is a class that derives from `Exception`**, directly or through another of the
+  sources, and each target writes it as an exception of its own. Its constructor calls `base(message)`, so the
+  message is the sources'. `base()`, whose message .NET writes from the type's name, an inner exception, and a class
+  that declares no constructor are refused with the rule `exception`. When `ts` or `dart` is a target, it has one
+  constructor, which the rule `overload` holds, as for a class that extends another. A member whose name in the
+  output is one of the target's exception, as `message`, `name`, `stack` or `getMessage`, is refused with the rule
+  `exception`. Java writes `serialVersionUID`, because `Throwable` is serializable. It costs nothing.
+- **`ArgumentException`, `InvalidOperationException` and `IndexOutOfRangeException` are each target's own**, bound in
+  the built-in binding file, which writes their type and their constructor of a message. TypeScript has none of its own,
+  so the feature `exceptions` declares a class of each that extends `Error`. A new exception of .NET that derives from
+  one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does. Another
+  new exception of .NET is the target's error of throw, with the text of its type and its constant message, which only
+  a catch of every exception catches.
+- **`Message` is read of an exception of the sources.** .NET writes its own text for its exceptions, which the targets
+  do not, so `Message` of one of .NET is refused with the rule `exception`.
+- **A catch clause catches an exception of the sources, a bound exception of .NET, or every exception**, as `catch` and
+  `catch (Exception)` do. TypeScript and Dart test the one exception they catch against each clause's type in C#'s
+  order, and throw it again when none matches. Dart's `RangeError` extends `ArgumentError`, so a clause of
+  `ArgumentException` tests `e is ArgumentError && e is! RangeError`. Java writes a clause for each, and catches every
+  exception as `RuntimeException`, because every exception the output throws is unchecked. A filter, a clause of
+  another exception of .NET, and the name of a clause of `Exception` that is read other than to throw it are refused
+  with the rule `exception` or `type`. **The cost** is a type test for each clause before the one that matches in
+  TypeScript and Dart, which is what their engines do for a catch of a type.
+- **`throw;` and `throw e;` of the caught exception throw it again**, in Dart with `rethrow`. A throw expression, as in
+  `??`, is refused with the rule `expression`, and a member or a lambda whose body is `=> throw ...` throws as a
+  statement does.
+- **An exception that .NET throws itself is the target's**: an index past an array's end throws in Dart and Java, as
+  `RangeError` and `IndexOutOfBoundsException`, which a catch of `IndexOutOfRangeException` catches, and does not throw
+  in TypeScript. As with an index, .NET's tests hold it.
+- **`using` is a try whose finally calls `Dispose`**, of each resource in turn, the last innermost, as C# does, and of
+  the rest of the block for a using declaration. A resource is an object of a class of the sources that implements
+  `IDisposable` with a public `Dispose`, which is a method of the class in the targets. A resource that may be null is
+  tested first. A struct, an interface and `await using` are refused with the rule `statement`. It costs nothing.
+
+`Flow.cs` holds an exception of the sources and one derived from it, caught in order, its message and property read,
+`finally`, `throw;` and `throw e;` to a try around them, the three exceptions of .NET, `ArgumentNullException` and
+`Math.Clamp`'s caught as `ArgumentException`, one caught only by a catch of every exception, and a using declaration and
+a using statement whose code throws.
+
 ## Allowed by the rule and not emitted yet
 
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
 
-- Pattern matching beyond the constants of a switch, `is null`, `is not null` and the type patterns of
-  [Interfaces and inheritance](#interfaces-and-inheritance).
+- A positional pattern, a list pattern, and a property pattern of more than one level.
 - `??=` and `a?[i]`.
 - `Dictionary<TKey, TValue>` and `HashSet<T>`.
-- A lambda that captures a local or a parameter, which Java takes only when it does not change.
+- A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
+- A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
 - An out value of a string, a struct or an array.
 - A span of structs, static data as a span, and `ulong` and the other integer types.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple

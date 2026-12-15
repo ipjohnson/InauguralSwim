@@ -123,7 +123,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	private static string ElementName(Kind element) => element switch
 	{
 		Kind.Char => "char",
-		Kind.Int => "int",
+		Kind.Int or Kind.UInt => "int",
+		Kind.Long => "long",
 		Kind.Double => "double",
 		Kind.String => "String",
 		_ => "boolean",
@@ -152,8 +153,11 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			ClassKind.Abstract => "abstract ",
 			_ => "final ",
 		};
-		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : "";
+		// An exception of the sources is unchecked, as every exception of C# is, and serializable, as Throwable is.
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : declaration.IsException ? " extends RuntimeException" : "";
 		Open($"public {modifier}class {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
+		if (declaration.IsException)
+			Line("private static final long serialVersionUID = 1L;");
 		foreach (var field in declaration.Fields)
 		{
 			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "");
@@ -295,7 +299,32 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Statements(allocation.Body);
 	}
 
-	protected override string ThrowText(string message) => $"throw new IllegalStateException({Quote(message)})";
+	protected override string ThrowText(string message, TypeReference? error) => $"throw new {(error is null ? CatchAllType : ReferenceName(error))}({Quote(message)})";
+
+	/// <summary>What a catch of every exception catches: each exception the output throws is unchecked.</summary>
+	private const string CatchAllType = "RuntimeException";
+
+	/// <summary><c>try</c> with a catch clause for each of C#'s, in its order, and its <c>finally</c>.</summary>
+	protected override void Try(TryStatement attempt)
+	{
+		Open("try");
+		Statements(attempt.Body);
+		foreach (var clause in attempt.Catches)
+		{
+			Reopen($"}} catch ({(clause.Type is { } type ? TypeName(type) : CatchAllType)} {clause.Identifier}) {{");
+			Statements(clause.Body);
+		}
+
+		if (attempt.Finally is { } final)
+		{
+			Reopen("} finally {");
+			Statements(final);
+		}
+
+		Close();
+	}
+
+	protected override string MessageText(MessageOf message) => Operand(message.Exception) + ".getMessage()";
 
 	protected override string LongText(long value) => base.LongText(value) + "L";
 

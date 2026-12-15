@@ -76,7 +76,30 @@ internal abstract class Emitter
 
 	protected abstract void Stack(StackAllocate allocation);
 
-	protected abstract string ThrowText(string message);
+	/// <summary>
+	/// <c>throw</c> of an exception of .NET: of <paramref name="error"/>, a bound exception, or the target's error of throw
+	/// when it is null.
+	/// </summary>
+	protected abstract string ThrowText(string message, TypeReference? error);
+
+	/// <summary><c>throw;</c>, which throws the exception that the catch clause around it caught as <see cref="Rethrow.Identifier"/>.</summary>
+	protected virtual string RethrowText(Rethrow rethrow) => $"throw {rethrow.Identifier}";
+
+	/// <summary>
+	/// The test of a catch clause of a type in a target that writes the clauses as one catch and an if chain, whose
+	/// exception is <paramref name="caught"/>.
+	/// </summary>
+	protected virtual string CatchTest(IrType type, string caught) => throw new InvalidOperationException($"{GetType().Name} writes each catch clause.");
+
+	/// <summary>The catch of a target that writes the clauses as one, which catches every exception as <paramref name="caught"/>.</summary>
+	protected virtual string CatchAll(string caught) => $"catch ({caught})";
+
+	/// <summary><c>: base(message)</c> of a class that extends .NET's <c>Exception</c>, as the first statement of its constructor.</summary>
+	protected virtual string ExceptionCallText(ExceptionCall call) => $"super({Expression(call.Message)})";
+
+	/// <summary>A local function, declared as a statement of its block.</summary>
+	protected virtual void LocalFunctionStatement(LocalFunction function) =>
+		throw new InvalidOperationException($"{GetType().Name} writes no local function, because a pass makes each a method.");
 
 	protected abstract string CharText(char value);
 
@@ -137,6 +160,14 @@ internal abstract class Emitter
 	{
 		_depth--;
 		Line("}" + trailer);
+	}
+
+	/// <summary>A line that closes a block and opens the next, as <c>} else {</c>, one level out from the block's statements.</summary>
+	protected void Reopen(string text)
+	{
+		_depth--;
+		Line(text);
+		_depth++;
 	}
 
 	/// <summary>A member's name as every target writes it: <c>Count</c> is <c>count</c>, and a word a target reserves takes a <c>_</c>.</summary>
@@ -227,7 +258,22 @@ internal abstract class Emitter
 				Close();
 				break;
 			case Throw thrown:
-				Line(ThrowText(thrown.Message) + ";");
+				Line(ThrowText(thrown.Message, thrown.Error) + ";");
+				break;
+			case ThrowValue thrown:
+				Line($"throw {Expression(thrown.Value)};");
+				break;
+			case Rethrow rethrow:
+				Line(RethrowText(rethrow) + ";");
+				break;
+			case TryStatement attempt:
+				Try(attempt);
+				break;
+			case ExceptionCall call:
+				Line(ExceptionCallText(call) + ";");
+				break;
+			case LocalFunction function:
+				LocalFunctionStatement(function);
 				break;
 			case StackAllocate allocation:
 				Stack(allocation);
@@ -242,6 +288,71 @@ internal abstract class Emitter
 	}
 
 	protected virtual void DeclareStatement(Declare declaration) => Line(Declaration(declaration) + ";");
+
+	/// <summary>
+	/// <c>try</c> with one catch, which tests the exception against each clause's type in C#'s order and throws it again
+	/// when none matches, and its <c>finally</c>. A clause with a name declares it as the exception of its type.
+	/// </summary>
+	protected virtual void Try(TryStatement attempt)
+	{
+		Open("try");
+		Statements(attempt.Body);
+		if (attempt.Catches.Count > 0)
+		{
+			Reopen($"}} {CatchAll(attempt.Caught)} {{");
+			var opened = false;
+			var caughtAll = false;
+			foreach (var clause in attempt.Catches)
+			{
+				if (clause.Type is not { } type)
+				{
+					if (opened)
+						Else();
+					WriteClause(clause, null);
+					caughtAll = true;
+					break;
+				}
+
+				if (opened)
+				{
+					Reopen($"}} else if ({CatchTest(type, attempt.Caught)}) {{");
+				}
+				else
+				{
+					Open($"if ({CatchTest(type, attempt.Caught)})");
+				}
+
+				opened = true;
+				WriteClause(clause, attempt.Caught);
+			}
+
+			if (opened && !caughtAll)
+			{
+				Else();
+				Line(RethrowText(new Rethrow(attempt.Caught)) + ";");
+			}
+
+			if (opened)
+				Close();
+		}
+
+		if (attempt.Finally is { } final)
+		{
+			Reopen("} finally {");
+			Statements(final);
+		}
+
+		Close();
+
+		void Else() => Reopen("} else {");
+
+		void WriteClause(CatchClause clause, string? caught)
+		{
+			if (caught is not null && clause.Identifier != caught)
+				DeclareStatement(new Declare(clause.Identifier, clause.Type!.Value, new Name(caught, clause.Type!.Value)));
+			Statements(clause.Body);
+		}
+	}
 
 	/// <summary>The locals a for statement declares, which C# gives one type.</summary>
 	protected virtual string ForDeclarations(IReadOnlyList<Declare> declarations) =>
@@ -286,6 +397,8 @@ internal abstract class Emitter
 		TupleItem item => TupleItemText(item),
 		Coalesce coalesce => CoalesceText(coalesce),
 		ValueEquals equals => ValueEqualsText(equals),
+		LocalCall call => $"{call.Function}({List(call.Arguments)})",
+		MessageOf message => MessageText(message),
 		_ => throw new InvalidOperationException(expression.GetType().Name),
 	};
 
@@ -305,6 +418,9 @@ internal abstract class Emitter
 	/// <summary>The equality of two values of a value type, which calls the method <c>equals</c> that the target writes for it.</summary>
 	protected virtual string ValueEqualsText(ValueEquals equals) => $"{Operand(equals.Left)}.equals({Expression(equals.Right)})";
 
+	/// <summary>The <c>Message</c> of an exception of a class of the sources.</summary>
+	protected virtual string MessageText(MessageOf message) => Operand(message.Exception) + ".message";
+
 	/// <summary>An expression inside another, in brackets unless it is one term.</summary>
 	protected string Operand(Expr expression)
 	{
@@ -317,7 +433,7 @@ internal abstract class Emitter
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
 			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray }
 			|| (expression is Concat && ConcatIsTerm)
-			|| expression is TupleNew or TupleItem;
+			|| expression is TupleNew or TupleItem or LocalCall or MessageOf;
 		return isTerm ? text : $"({text})";
 	}
 
@@ -517,14 +633,15 @@ internal abstract class Emitter
 
 	/// <summary>
 	/// The body of a lambda: its expression when it is one statement that returns or evaluates one, and otherwise its
-	/// statements in braces, indented one level under the line that holds the lambda.
+	/// statements in braces, indented one level under the line that holds the lambda. With <paramref name="evaluates"/>
+	/// false, an expression that the lambda evaluates and does not return is a statement in braces too.
 	/// </summary>
-	protected string LambdaBody(Lambda lambda, out bool isExpression)
+	protected string LambdaBody(Lambda lambda, out bool isExpression, bool evaluates = true)
 	{
-		isExpression = lambda.Body is [ReturnValue { Value: not null }] or [Evaluate];
+		isExpression = lambda.Body is [ReturnValue { Value: not null }] || (evaluates && lambda.Body is [Evaluate]);
 		if (lambda.Body is [ReturnValue { Value: { } value }])
 			return Expression(value);
-		if (lambda.Body is [Evaluate evaluate])
+		if (evaluates && lambda.Body is [Evaluate evaluate])
 			return Expression(evaluate.Expression);
 		var start = _text.Length;
 		_depth++;

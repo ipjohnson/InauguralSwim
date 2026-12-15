@@ -237,7 +237,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			return;
 		}
 
-		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : "";
+		// An exception of the sources extends JavaScript's Error, which gives it its message.
+		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : declaration.IsException ? " extends Error" : "";
 		var implements = declaration.Interfaces.Count > 0 ? " implements " + string.Join(", ", declaration.Interfaces.Select(ReferenceText)) : "";
 		var typeParameters = TypeParameters(declaration.TypeParameters);
 		Open($"export {(declaration.Kind == ClassKind.Abstract ? "abstract " : "")}class {declaration.Identifier}{typeParameters}{extends}{implements}");
@@ -270,7 +271,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			_emptyReturn = "return this;";
 			Statements(constructor.Body);
 			_emptyReturn = "return;";
-			if (constructor.Body is not [.., ReturnValue or Throw])
+			if (constructor.Body is not [.., ReturnValue or Throw or ThrowValue])
 				Line("return this;");
 			Close();
 		}
@@ -400,7 +401,16 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Line("}");
 	}
 
-	protected override string ThrowText(string message) => $"throw new Error({Quote(message)})";
+	protected override string ThrowText(string message, TypeReference? error) => $"throw new {(error is null ? "Error" : ReferenceName(error))}({Quote(message)})";
+
+	protected override string CatchTest(IrType type, string caught) => $"{caught} instanceof {ReferenceName(type.Reference!)}";
+
+	/// <summary>A local function is an arrow function in a constant, which captures what a lambda does. One that nothing calls is not declared.</summary>
+	protected override void LocalFunctionStatement(LocalFunction function)
+	{
+		if (_named.Contains(function.Identifier))
+			Line($"const {function.Identifier} = {LambdaText(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void))};");
+	}
 
 	protected override string CharText(char value) => ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -521,7 +531,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		var emptyReturn = _emptyReturn;
 		_emptyReturn = "return;";
-		var body = LambdaBody(lambda, out _);
+		// An arrow function typed void returns no value, which an expression body would.
+		var body = LambdaBody(lambda, out _, evaluates: false);
 		_emptyReturn = emptyReturn;
 		return $"({Parameters(lambda.Parameters)}): {TypeName(lambda.ReturnType)} => {body}";
 	}
@@ -641,6 +652,23 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				case BaseCall call:
 					AddAll(call.Arguments, names);
 					break;
+				case ThrowValue thrown:
+					Add(thrown.Value, names);
+					break;
+				case Rethrow rethrow:
+					names.Add(rethrow.Identifier);
+					break;
+				case TryStatement attempt:
+					foreach (var inner in attempt.Body.Concat(attempt.Catches.SelectMany(clause => clause.Body)).Concat(attempt.Finally ?? []))
+						Add(inner, names);
+					break;
+				case ExceptionCall call:
+					Add(call.Message, names);
+					break;
+				case LocalFunction function:
+					foreach (var inner in function.Body)
+						Add(inner, names);
+					break;
 			}
 		}
 
@@ -759,6 +787,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				case ValueEquals equals:
 					Add(equals.Left, names);
 					Add(equals.Right, names);
+					break;
+				case LocalCall call:
+					names.Add(call.Function);
+					AddAll(call.Arguments, names);
+					break;
+				case MessageOf message:
+					Add(message.Exception, names);
 					break;
 			}
 		}

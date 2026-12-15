@@ -66,4 +66,135 @@ public sealed partial class TranspileTests
 		foreach (var target in Target.All)
 			writing.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
 	}
+
+	/// <summary>Dictionary, IReadOnlyDictionary and HashSet as docs/subset.md gives their lowering to each target.</summary>
+	[VerifyTest]
+	public void DictionariesAndSetsAreWrittenAsEachTargetsOwnMapAndSet()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/DictionaryWork.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/dictionary_work.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/DictionaryWork.java"];
+
+		// A dictionary is a Map, a Map and a LinkedHashMap, and a set a Set, a Set and a LinkedHashSet, which each enumerate in the order of insertion.
+		ts.Should().Contain("let counts: Map<string, number> = new Map<string, number>();");
+		dart.Should().Contain("Map<String, int> counts = <String, int>{};");
+		java.Should().Contain("java.util.LinkedHashMap<String, Integer> counts = new java.util.LinkedHashMap<String, Integer>();");
+		ts.Should().Contain("static weighted(counts: Map<string, number>): number {");
+		ts.Should().Contain("let seen: Set<number> = new Set<number>([3, 1, repeated, 2]);");
+		dart.Should().Contain("Set<int> seen = <int>{3, 1, repeated, 2};");
+		java.Should().Contain("new java.util.LinkedHashSet<Integer>(java.util.Arrays.<Integer>asList(3, 1, repeated, 2));");
+
+		// The indexer reads with the feature dictionary_get, which throws, and writes with the target's set.
+		ts.Should().Contain("counts.set(word, (dictionaryGet(counts, word)) + 1);");
+		ts.Should().Contain("import { dictionaryGet } from '../runtime/dictionary_get.ts';");
+		dart.Should().Contain("counts[word] = (dictionaryGet<String, int>(counts, word)) + 1;");
+		java.Should().Contain("counts.put(word, (DictionaryGet.get(counts, word)) + 1);");
+		java.Should().Contain("return (int) (DictionaryGet.get(counts, key));");
+		ts.Should().Contain("runs.set(c, `${dictionaryGet(runs, c)}${String.fromCharCode(c)}`);");
+
+		// Count, TryGetValue with its default, and the members of the built-in binding file.
+		ts.Should().Contain("((counts.size * 100) + (dictionaryGet(counts, \"a\"))) + (counts.has(\"zz\") ? 1000 : 0)");
+		ts.Should().Contain("dictionaryTryGetValue(bySuit, suit, held, 0);");
+		dart.Should().Contain("dictionaryTryGetValue<int, int>(bySuit, suit, held, 0);");
+		java.Should().Contain("DictionaryTryGetValue.tryGetValue(bySuit, suit, held);");
+		ts.Should().Contain("hashSetAdd(seen, value)");
+		dart.Should().Contain("dictionaryRemove(counts, key)");
+		java.Should().Contain("counts.keySet().remove(key)");
+		ts.Should().Contain("if (t25_e instanceof KeyNotFoundException) {");
+		java.Should().Contain("catch (java.util.NoSuchElementException t");
+
+		// foreach over keys, values, pairs and a set is the target's own loop, which reads only what the body reads.
+		ts.Should().Contain("for (const key of counts.keys()) {");
+		ts.Should().Contain("for (const [word, count] of counts) {");
+		Regex.IsMatch(ts, @"for \(const \[, t\d+_v\] of powers\) \{").Should().BeTrue();
+		dart.Should().Contain("for (final String key in counts.keys) {");
+		dart.Should().Contain("for (final MapEntry(key: word, value: count) in counts.entries) {");
+		java.Should().Contain("for (int value : counts.values()) {");
+		Regex.IsMatch(java, @"for \(java\.util\.Map\.Entry<String, Integer> (t\d+_e) : counts\.entrySet\(\)\) \{\n\t+String word = \1\.getKey\(\);\n\t+int count = \1\.getValue\(\);").Should().BeTrue();
+		java.Should().Contain("for (Racer racer : seats.values()) {");
+
+		// A record compares a dictionary field by its reference, as C# does, and Java's maps compare their entries.
+		result.Files["java"]["src/main/java/example/swim/samples/WordTally.java"].Should().Contain("this.counts == that.counts");
+	}
+
+	[VerifyTest]
+	[RowSource(nameof(RefusedCollections))]
+	public void ADictionaryOrASetOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", CollectionSample(member))]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == rule && problem.Line == CollectionSampleLine + line && problem.File == "Sample.cs")
+			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	public static readonly (string Member, string Rule, int Line)[] RefusedCollections =
+	[
+		("public static int Count(Dictionary<Point, int> points) => points.Count;", "key", 1),
+		("public static bool Has(HashSet<Named> names, Named name) => names.Contains(name);", "key", 1),
+		("public static int Count(Dictionary<IShape, int> shapes) => shapes.Count;", "key", 1),
+		("public static int Count(Dictionary<double, int> values) => values.Count;", "key", 1),
+		("public static int Count(HashSet<long> values) => values.Count;", "key", 1),
+		("public static int Count<T>(HashSet<T> values) where T : notnull => values.Count;", "key", 1),
+		("public static int Count(Dictionary<(int, int), int> cells) => cells.Count;", "key", 1),
+		("public static int Write(Dictionary<string, int> counts) => counts[\"a\"] = 1;", "dictionary", 1),
+		("public static int Step(Dictionary<string, int> counts) => counts[\"a\"]++;", "dictionary", 1),
+		("public static void Flip(Dictionary<string, bool> flags) => flags[\"a\"] |= true;", "dictionary", 1),
+		("public static void Grow(Dictionary<string, char> letters) => letters[\"a\"]++;", "dictionary", 1),
+		("public static void Grow(Dictionary<string, int> counts, string[] keys, int i) => counts[keys[i++]] += 1;", "expression", 1),
+		("public static Dictionary<string, int> Make() => new Dictionary<string, int> { [\"a\"] = 1 };", "initializer", 1),
+		("public static HashSet<int> Make() => new HashSet<int> { 1, 2 };", "initializer", 1),
+		("private static readonly Dictionary<string, int> Table = new();", "static-state", 1),
+		("private static readonly HashSet<int> Seen = [];", "static-state", 1),
+		("public static bool Any(Dictionary<string, int> counts) => counts.Any();", "linq", 1),
+		("public static bool Any(HashSet<int> values) => values.Any();", "linq", 1),
+		("public static int Get(Dictionary<string, int> counts) => counts.GetValueOrDefault(\"a\");", "call", 1),
+		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(\"a\", out _);", "call", 1),
+		("public static string Name(Dictionary<int, string> names) => names.TryGetValue(1, out var name) ? name : \"\";", "out", 1),
+		("public static int Size(KeyValuePair<string, int> pair) => pair.Value;", "type", 1),
+		("public static int Count(Dictionary<string, int> counts) => counts.Keys.Count;", "type", 1),
+		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other);", "call", 1),
+		("public static HashSet<int> Sized() => new HashSet<int>(4);", "call", 1),
+		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
+		("""
+			public static int Count(HashSet<string> names)
+				{
+					var count = 0;
+					foreach (object name in names)
+						count++;
+					return count;
+				}
+			""", "statement", 4),
+	];
+
+	/// <summary>
+	/// A class of the sources with the members of a row, after the types the rows name: a record, a class that overrides
+	/// Equals and an interface, whose keys the targets compare otherwise than .NET does.
+	/// </summary>
+	private static string CollectionSample(string member) => $$"""
+		internal sealed record Point(int X);
+
+		internal sealed class Named
+		{
+			public override bool Equals(object? other) => ReferenceEquals(this, other);
+
+			public override int GetHashCode() => 1;
+		}
+
+		internal interface IShape
+		{
+		}
+
+		internal static class Sample
+		{
+			{{member}}
+		}
+
+		""";
+
+	/// <summary>The line before a row's member in <see cref="CollectionSample"/>.</summary>
+	private const int CollectionSampleLine = 15;
 }

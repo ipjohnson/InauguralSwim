@@ -46,6 +46,19 @@ internal enum Kind
 	/// element type is the one of <see cref="IrType.Elements"/>.
 	/// </summary>
 	List,
+
+	/// <summary>
+	/// <c>Dictionary&lt;TKey, TValue&gt;</c> or <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>: a <c>Map</c> in TypeScript and
+	/// Dart and a <c>LinkedHashMap</c> in Java, each of which enumerates in the order of insertion. Its key type and its
+	/// value type are the two of <see cref="IrType.Elements"/>.
+	/// </summary>
+	Map,
+
+	/// <summary>
+	/// <c>HashSet&lt;T&gt;</c>: a <c>Set</c> in TypeScript and Dart and a <c>LinkedHashSet</c> in Java. Its element type is
+	/// the one of <see cref="IrType.Elements"/>.
+	/// </summary>
+	Set,
 }
 
 /// <summary>
@@ -102,6 +115,10 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	public static IrType ListOf(IrType element, bool nullable = false) => new(Kind.List, Nullable: nullable, Elements: [element]);
 
+	public static IrType MapOf(IrType key, IrType value, bool nullable = false) => new(Kind.Map, Nullable: nullable, Elements: [key, value]);
+
+	public static IrType SetOf(IrType element, bool nullable = false) => new(Kind.Set, Nullable: nullable, Elements: [element]);
+
 	/// <summary>An array of arrays, whose <see cref="Elements"/> holds the type of its elements.</summary>
 	public static IrType ArrayOfArrays(IrType inner, bool nullable = false) => new(Kind.Array, Kind.Array, Nullable: nullable, Elements: [inner]);
 
@@ -113,10 +130,10 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	/// <summary>
 	/// What an element of an array or a list holds. An array of objects, of strings or of arrays holds null until it is
-	/// written, in every target. An array of structs holds a struct in each element from when it is made. A list holds what
-	/// C# gives as its type argument.
+	/// written, in every target. An array of structs holds a struct in each element from when it is made. A list and a set
+	/// hold what C# gives as their type argument.
 	/// </summary>
-	public IrType ElementType() => Kind == Kind.List ? Elements![0] : Element switch
+	public IrType ElementType() => Kind is Kind.List or Kind.Set ? Elements![0] : Element switch
 	{
 		Kind.Object when Reference is { IsStruct: true } => new IrType(Kind.Object, Reference: Reference),
 		Kind.Object => new IrType(Kind.Object, Reference: Reference, Nullable: true),
@@ -124,6 +141,12 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 		Kind.Array => Elements![0] with { Nullable = true },
 		_ => new IrType(Element),
 	};
+
+	/// <summary>The key type of a map.</summary>
+	public IrType KeyType() => Elements![0];
+
+	/// <summary>The value type of a map.</summary>
+	public IrType ValueType() => Elements![1];
 
 	/// <summary>Whether the type is an int, a double or a bool that may be null, which Java boxes.</summary>
 	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.Double or Kind.Bool;
@@ -213,6 +236,21 @@ internal enum IntrinsicKind
 	/// <see cref="ListElementsAsCalls"/> makes each such assignment one.
 	/// </summary>
 	ListSet,
+
+	/// <summary>
+	/// The value of a dictionary's key, which throws .NET's <c>KeyNotFoundException</c> as the target's when the dictionary
+	/// has no such key: the dictionary and the key.
+	/// </summary>
+	DictionaryGet,
+
+	/// <summary>Writes the value of a dictionary's key, a statement of its own: the dictionary, the key and the value.</summary>
+	DictionarySet,
+
+	/// <summary>
+	/// <c>TryGetValue</c>, which writes the value, or .NET's default of the value's type when the key is not found, to an
+	/// out argument's array and gives whether the key was found: the dictionary, the key, the array and the default.
+	/// </summary>
+	DictionaryTryGetValue,
 }
 
 internal abstract record Expr(IrType Type);
@@ -385,6 +423,30 @@ internal sealed record WhileLoop(Expr Test, Stmt Body) : Stmt;
 internal sealed record DoLoop(Stmt Body, Expr Test) : Stmt;
 
 internal sealed record ForLoop(IReadOnlyList<Declare> Declarations, IReadOnlyList<Expr> Initializers, Expr? Test, IReadOnlyList<Expr> Incrementors, Stmt Body) : Stmt;
+
+/// <summary>What a <see cref="ForEachLoop"/> runs over.</summary>
+internal enum Iterated
+{
+	/// <summary>The elements of a set.</summary>
+	Elements,
+
+	/// <summary>The keys of a dictionary, its <c>Keys</c>.</summary>
+	Keys,
+
+	/// <summary>The values of a dictionary, its <c>Values</c>.</summary>
+	Values,
+
+	/// <summary>The pairs of a dictionary, each a key and its value.</summary>
+	Entries,
+}
+
+/// <summary>
+/// <c>foreach</c> over a set or a dictionary, in the order the target's set or map enumerates. <see cref="Item"/> is the
+/// local of each element, key or value, and of each key of <see cref="Iterated.Entries"/>, where <see cref="Value"/> is the
+/// local of its value. Either of those two is null when the body reads none. <see cref="Entry"/> is the name of each pair
+/// in a target that reads a key and a value of it.
+/// </summary>
+internal sealed record ForEachLoop(Expr Collection, Iterated Over, Parameter? Item, Parameter? Value, string Entry, Stmt Body) : Stmt;
 
 internal sealed record ReturnValue(Expr? Value) : Stmt;
 

@@ -21,5 +21,10 @@
   "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
   "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] },
   "list_add_range": { "needs": [] },
-  "list_reverse": { "needs": [] }
+  "list_reverse": { "needs": [] },
+  "dictionary_get": { "needs": ["exceptions"] },
+  "dictionary_try_get_value": { "needs": [] },
+  "dictionary_add": { "needs": ["exceptions"] },
+  "dictionary_remove": { "needs": [] },
+  "hash_set_add": { "needs": [] }
 }

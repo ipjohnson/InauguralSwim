@@ -68,6 +68,7 @@ internal abstract class Rewriter
 		WhileLoop node => Rewrite(node),
 		DoLoop node => Rewrite(node),
 		ForLoop node => Rewrite(node),
+		ForEachLoop node => Rewrite(node),
 		ReturnValue node => Rewrite(node),
 		BreakLoop node => Rewrite(node),
 		ContinueLoop node => Rewrite(node),
@@ -101,6 +102,14 @@ internal abstract class Rewriter
 		Initializers = Expressions(node.Initializers),
 		Test = Optional(node.Test),
 		Incrementors = Expressions(node.Incrementors),
+		Body = Statement(node.Body),
+	};
+
+	public virtual Stmt Rewrite(ForEachLoop node) => node with
+	{
+		Collection = Expression(node.Collection),
+		Item = node.Item is null ? null : node.Item with { Type = Rewrite(node.Item.Type) },
+		Value = node.Value is null ? null : node.Value with { Type = Rewrite(node.Value.Type) },
 		Body = Statement(node.Body),
 	};
 

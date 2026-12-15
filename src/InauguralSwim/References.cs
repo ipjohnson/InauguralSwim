@@ -126,6 +126,15 @@ internal sealed class References : Rewriter
 		return base.Rewrite(node);
 	}
 
+	public override Stmt Rewrite(ForEachLoop node)
+	{
+		if (node.Item is { } item)
+			Write(item.Type);
+		if (node.Value is { } value)
+			Write(value.Type);
+		return base.Rewrite(node);
+	}
+
 	public override Stmt Rewrite(StackAllocate node)
 	{
 		_allocations.Add(node);
@@ -269,9 +278,9 @@ internal sealed class References : Rewriter
 	{
 		_written.Add(type);
 
-		// A tuple's shape is a type of its own only in a target without tuples, after the pass that makes it a class. A list and
-		// an array of arrays write the types of their elements.
-		if (type.Kind is Kind.Tuple or Kind.List || type is { Kind: Kind.Array, Element: Kind.Array })
+		// A tuple's shape is a type of its own only in a target without tuples, after the pass that makes it a class. A list, a
+		// map, a set and an array of arrays write the types of their elements.
+		if (type.Kind is Kind.Tuple or Kind.List or Kind.Map or Kind.Set || type is { Kind: Kind.Array, Element: Kind.Array })
 		{
 			foreach (var element in type.Elements ?? [])
 				Write(element);

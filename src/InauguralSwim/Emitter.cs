@@ -241,6 +241,13 @@ internal abstract class Emitter
 				Body(loop.Body);
 				Close();
 				break;
+			case ForEachLoop loop:
+				Open(ForEachHeader(loop));
+				foreach (var line in ForEachLocals(loop))
+					Line(line);
+				Body(loop.Body);
+				Close();
+				break;
 			case ReturnValue { Value: null }:
 				Line(EmptyReturn);
 				break;
@@ -289,6 +296,12 @@ internal abstract class Emitter
 	}
 
 	protected virtual void DeclareStatement(Declare declaration) => Line(Declaration(declaration) + ";");
+
+	/// <summary>The header of a loop over a set or a dictionary, as <c>for (const k of m.keys())</c>.</summary>
+	protected abstract string ForEachHeader(ForEachLoop loop);
+
+	/// <summary>The statements that declare a loop's key and value from each pair, in a target whose header declares the pair.</summary>
+	protected virtual IEnumerable<string> ForEachLocals(ForEachLoop loop) => [];
 
 	/// <summary>
 	/// <c>try</c> with one catch, which tests the exception against each clause's type in C#'s order and throws it again

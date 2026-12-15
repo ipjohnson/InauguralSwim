@@ -45,7 +45,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `Stack` | `stack_arena.dart`: `stack` | none, a new array |
 | `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
-| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException` | `exceptions.ts`: a class of each that extends `Error` | none, `ArgumentError`, `StateError`, `RangeError` | none, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException` |
+| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException` | `exceptions.ts`: a class of each that extends `Error` | `exceptions.dart`: `KeyNotFoundException`, and `ArgumentError`, `StateError`, `RangeError` for the others | none, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
 | `string_trim`, C# | `string.Trim()` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
@@ -62,6 +62,11 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
+| `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
+| `dictionary_try_get_value` | `Dictionary<TKey, TValue>.TryGetValue` | `dictionary_try_get_value.ts`: `dictionaryTryGetValue` | `dictionary_try_get_value.dart`: `dictionaryTryGetValue` | `DictionaryTryGetValue.java`, an overload for each out array |
+| `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds | `dictionary_add.ts`: `dictionaryAdd` | `dictionary_add.dart`: `dictionaryAdd` | `DictionaryAdd.java` |
+| `dictionary_remove` | `Dictionary<TKey, TValue>.Remove`, which gives whether it removed | none, `delete` | `dictionary_remove.dart`: `dictionaryRemove` | none, `keySet().remove` |
+| `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
@@ -74,7 +79,8 @@ source serves every target, so the targets do not drift apart, and `CSharpFeatur
 it replaces on .NET. A feature is written by hand per target when it needs what only the target has, such as the typed
 arrays and the arena of `stack_arena` or the `chars` of `string_chars`, or a cost the subset cannot write. A binding calls a
 feature of C# by a method that is not generic, so a helper over a list of any element type, as `listAddRange` of
-`list_add_range` and `listReverse` of `list_reverse`, is written by hand in the target that needs it.
+`list_add_range`, `listReverse` of `list_reverse` and the helpers of dictionaries and sets, is written by hand in the
+target that needs it.
 
 A binding may choose per target. Where a target's own API gives .NET's results, its template is that API. Where it
 does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's own `clamp`, and the feature

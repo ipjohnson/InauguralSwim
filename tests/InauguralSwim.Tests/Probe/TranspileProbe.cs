@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 37;
+	public const int Count = 38;
 
 	public static int Run(int index) => index switch
 	{
@@ -50,6 +50,7 @@ internal static class TranspileProbe
 		33 => Spans(),
 		34 => Calls(),
 		35 => StructCopies(),
+		36 => Dictionaries(),
 		_ => Bools(),
 	};
 
@@ -1169,6 +1170,43 @@ internal static class TranspileProbe
 		int[][] grid = [[1, 2, 3], [4]];
 		string[][] words = [["a", "b"], ["c"]];
 		return Mix(sum, grid[0][2] * 100 + grid[1].Length * 10 + words[1][0]!.Length);
+	}
+
+	/// <summary>
+	/// Dictionaries and sets enumerated in the order of insertion, a missing key that throws KeyNotFoundException, Add of a
+	/// key twice that throws ArgumentException, and a set and a dictionary of objects by their references.
+	/// </summary>
+	private static int Dictionaries()
+	{
+		var counts = DictionaryWork.Count(["the", "cat", "the", "hat", "a", "cat", "the"]);
+		var sum = Mix(counts.Count, DictionaryWork.Weighted(counts));
+		sum = MixText(sum, DictionaryWork.Listed(counts));
+		sum = Mix(sum, DictionaryWork.ReadOnly(counts));
+		sum = Mix(sum, DictionaryWork.Missing(counts, "dog"));
+		sum = Mix(sum, DictionaryWork.Missing(counts, "cat"));
+		sum = Mix(sum, DictionaryWork.Twice(counts, "dog"));
+		sum = Mix(sum, DictionaryWork.Twice(counts, "the"));
+		sum = MixText(sum, DictionaryWork.Listed(counts));
+		sum = Mix(sum, counts.Count);
+		counts.Clear();
+		sum = Mix(sum, counts.Count + DictionaryWork.Missing(counts, "a"));
+		sum = Mix(sum, DictionaryWork.Compound("mississippi"));
+		sum = Mix(sum, DictionaryWork.Sets([4, 3, 4, 9, 1], 3));
+		sum = Mix(sum, DictionaryWork.ByReference());
+		sum = Mix(sum, DictionaryWork.Suits([Suit.Hearts, Suit.Clubs, Suit.Hearts, Suit.Spades, Suit.Clubs]));
+		sum = Mix(sum, DictionaryWork.Nested());
+		sum = Mix(sum, DictionaryWork.Records());
+
+		var roster = new Roster();
+		sum = Mix(sum, roster.Enter(new Racer("ada", 7, 61)) ? 1 : 0);
+		sum = Mix(sum, roster.Enter(new Racer("bo", 2, 64)) ? 1 : 0);
+		sum = Mix(sum, roster.Enter(new Racer("ada", 9, 70)) ? 1 : 0);
+		var found = roster.Find(2);
+		var lost = roster.Find(9);
+		sum = Mix(sum, roster.Count * 100 + (found is null ? -1 : found.Lap) + (lost is null ? 7 : 0));
+		foreach (var number in roster.ByNumber.Keys)
+			sum = Mix(sum, number);
+		return Mix(sum, roster.ByNumber[7].Lap);
 	}
 
 	/// <summary>

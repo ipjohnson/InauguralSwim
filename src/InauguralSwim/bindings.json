@@ -423,5 +423,65 @@
     "ts": { "template": "{this}.length" },
     "dart": { "template": "{this}.length" },
     "java": { "template": "{this}.size()" }
+  },
+  "T:System.Collections.Generic.KeyNotFoundException": {
+    "ts": { "type": "KeyNotFoundException", "feature": "exceptions" },
+    "dart": { "type": "KeyNotFoundException", "feature": "exceptions" },
+    "java": { "type": "java.util.NoSuchElementException" }
+  },
+  "M:System.Collections.Generic.KeyNotFoundException.#ctor(System.String)": {
+    "ts": { "template": "new KeyNotFoundException({0})", "feature": "exceptions" },
+    "dart": { "template": "KeyNotFoundException({0})", "feature": "exceptions" },
+    "java": { "template": "new java.util.NoSuchElementException({0})" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)": {
+    "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.Remove(`0)": {
+    "ts": { "template": "{this}.delete({0})" },
+    "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
+    "java": { "template": "{this}.keySet().remove({0})" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.IReadOnlyDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "template": "new Set({0})" },
+    "dart": { "template": "Set.of({0})" },
+    "java": { "template": "new java.util.LinkedHashSet<>({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Add(`0)": {
+    "ts": { "template": "hashSetAdd({this}, {0})", "feature": "hash_set_add" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Remove(`0)": {
+    "ts": { "template": "{this}.delete({0})" },
+    "dart": { "template": "{this}.remove({0})" },
+    "java": { "template": "{this}.remove({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Contains(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
   }
 }

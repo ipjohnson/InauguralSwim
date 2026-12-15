@@ -93,6 +93,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	{
 		IntrinsicKind.Chars => Feature.StringChars,
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
+		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
+		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		_ => null,
 	};
 
@@ -152,6 +154,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.String => "String",
 			Kind.Array => type.Element is Kind.Object or Kind.Array ? $"List<{TypeName(type.ElementType())}>" : ArrayName(type.Element),
 			Kind.List => $"List<{TypeName(type.ElementType())}>",
+			Kind.Map => $"Map<{TypeName(type.KeyType())}, {TypeName(type.ValueType())}>",
+			Kind.Set => $"Set<{TypeName(type.ElementType())}>",
 			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
@@ -451,6 +455,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element switch
 	{
+		_ when literal.Type.Kind == Kind.Map => $"<{TypeName(literal.Type.KeyType())}, {TypeName(literal.Type.ValueType())}>{{}}",
+		_ when literal.Type.Kind == Kind.Set => $"<{TypeName(literal.Type.ElementType())}>{{{List(literal.Elements)}}}",
 		_ when literal.Type.Kind == Kind.List => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Array => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Bool or Kind.Long => $"{ArrayName(literal.Type.Element)}.of([{List(literal.Elements)}], growable: false)",
@@ -458,6 +464,30 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Kind.String => $"<String?>[{List(literal.Elements)}]",
 		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
 	};
+
+	private string MapArguments(IrType map) => $"{TypeName(map.KeyType())}, {TypeName(map.ValueType())}";
+
+	/// <summary>A loop over a map or a set. A map's pairs are its entries, whose key and value a pattern declares.</summary>
+	protected override string ForEachHeader(ForEachLoop loop)
+	{
+		if (loop.Over != Iterated.Entries)
+		{
+			var source = loop.Over switch
+			{
+				Iterated.Keys => Operand(loop.Collection) + ".keys",
+				Iterated.Values => Operand(loop.Collection) + ".values",
+				_ => Expression(loop.Collection),
+			};
+			return $"for (final {TypeName(loop.Item!.Type)} {loop.Item.Identifier} in {source})";
+		}
+
+		string[] fields =
+		[
+			.. loop.Item is null ? [] : new[] { "key: " + loop.Item.Identifier },
+			.. loop.Value is null ? [] : new[] { "value: " + loop.Value.Identifier },
+		];
+		return $"for (final MapEntry({string.Join(", ", fields)}) in {Operand(loop.Collection)}.entries)";
+	}
 
 	/// <summary>An interpolated string, in which a char is its unit, a bool is .NET's text and a string that is null is empty.</summary>
 	protected override string ConcatText(Concat concat)
@@ -528,6 +558,10 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.fromList({arguments})",
 			IntrinsicKind.ListToArray => $"{TypeName(intrinsic.Type with { Nullable = false })}.of({arguments}, growable: false)",
 			IntrinsicKind.ListSet => throw new InvalidOperationException("Dart writes an element of a list with []."),
+			// Dart would infer the type arguments from the context, as num where the value is an operand of +.
+			IntrinsicKind.DictionaryGet => $"dictionaryGet<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
+			IntrinsicKind.DictionaryTryGetValue => $"dictionaryTryGetValue<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
+			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}] = {Expression(intrinsic.Arguments[2])}",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}

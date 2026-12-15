@@ -44,8 +44,13 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, null);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
-	private static string? FeatureOf(Intrinsic intrinsic) =>
-		intrinsic is { Function: IntrinsicKind.EmptyArray, Type.Element: Kind.Char or Kind.Int or Kind.Double or Kind.Long } ? Feature.ArrayEmpty : null;
+	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
+	{
+		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
+		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
+		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
+		_ => null,
+	};
 
 	protected override string TypeName(IrType type) => type.Kind switch
 	{
@@ -60,6 +65,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.Packed => "long",
 		Kind.Array => ElementName(type) + "[]",
 		Kind.List => ListName(type),
+		Kind.Map => MapName(type),
+		Kind.Set => SetName(type),
 		Kind.Parameter => type.Reference!.Name,
 		Kind.Function => Function(type.Reference!).Interface + TypeArguments(type.Reference!.Arguments),
 		_ => ReferenceText(type.Reference!),
@@ -109,6 +116,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	/// <summary>A list, which Java holds as an ArrayList of boxes.</summary>
 	private string ListName(IrType list) => $"java.util.ArrayList<{TypeArgumentName(list.ElementType())}>";
+
+	/// <summary>A dictionary, which Java holds as a LinkedHashMap of boxes, so it enumerates in the order of insertion.</summary>
+	private string MapName(IrType map) => $"java.util.LinkedHashMap<{TypeArgumentName(map.KeyType())}, {TypeArgumentName(map.ValueType())}>";
+
+	/// <summary>A set, which Java holds as a LinkedHashSet of boxes, so it enumerates in the order of insertion.</summary>
+	private string SetName(IrType set) => $"java.util.LinkedHashSet<{TypeArgumentName(set.ElementType())}>";
 
 	/// <summary>
 	/// A new array of an array type's elements, of <paramref name="count"/> elements: Java writes the count of an array of
@@ -264,8 +277,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 				$"({mine} == null ? {other} == null : {other} != null && ({mine}.doubleValue() == {other}.doubleValue() || ({mine}.isNaN() && {other}.isNaN())))",
 			{ Kind: Kind.Int or Kind.UInt or Kind.Long or Kind.Char or Kind.Bool, Nullable: false } => $"{mine} == {other}",
 
-			// C# compares a list by its reference, and an ArrayList's equals compares its elements.
-			{ Kind: Kind.List } => $"{mine} == {other}",
+			// C# compares a collection by its reference, and Java's collections compare their elements in equals.
+			{ Kind: Kind.List or Kind.Map or Kind.Set } => $"{mine} == {other}",
 			_ => $"java.util.Objects.equals({mine}, {other})",
 		};
 	}
@@ -281,7 +294,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			{ Kind: Kind.Long, Nullable: false } => $"Long.hashCode({mine})",
 			{ Kind: Kind.Bool, Nullable: false } => $"Boolean.hashCode({mine})",
 			{ Kind: Kind.Int or Kind.UInt or Kind.Char, Nullable: false } => mine,
-			{ Kind: Kind.List } => $"System.identityHashCode({mine})",
+			{ Kind: Kind.List or Kind.Map or Kind.Set } => $"System.identityHashCode({mine})",
 			_ => $"java.util.Objects.hashCode({mine})",
 		};
 	}
@@ -409,11 +422,34 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string NonFiniteText(double value) =>
 		double.IsNaN(value) ? "Double.NaN" : value > 0 ? "Double.POSITIVE_INFINITY" : "Double.NEGATIVE_INFINITY";
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind != Kind.List
-		? $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}"
-		: literal.Elements.Count == 0
-			? $"new {ListName(literal.Type)}()"
-			: $"new {ListName(literal.Type)}(java.util.Arrays.<{TypeArgumentName(literal.Type.ElementType())}>asList({List(literal.Elements)}))";
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind switch
+	{
+		Kind.Map => $"new {MapName(literal.Type)}()",
+		Kind.List or Kind.Set when literal.Elements.Count == 0 => $"new {TypeName(literal.Type with { Nullable = false })}()",
+		Kind.List or Kind.Set =>
+			$"new {TypeName(literal.Type with { Nullable = false })}(java.util.Arrays.<{TypeArgumentName(literal.Type.ElementType())}>asList({List(literal.Elements)}))",
+		_ => $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}",
+	};
+
+	/// <summary>A loop over a map or a set. A map's pairs are its entries, from which the body's first statements read the key and the value.</summary>
+	protected override string ForEachHeader(ForEachLoop loop) => loop.Over switch
+	{
+		Iterated.Keys => $"for ({TypeName(loop.Item!.Type)} {loop.Item.Identifier} : {Operand(loop.Collection)}.keySet())",
+		Iterated.Values => $"for ({TypeName(loop.Item!.Type)} {loop.Item.Identifier} : {Operand(loop.Collection)}.values())",
+		Iterated.Entries =>
+			$"for (java.util.Map.Entry<{TypeArgumentName(loop.Collection.Type.KeyType())}, {TypeArgumentName(loop.Collection.Type.ValueType())}> {loop.Entry} : {Operand(loop.Collection)}.entrySet())",
+		_ => $"for ({TypeName(loop.Item!.Type)} {loop.Item.Identifier} : {Expression(loop.Collection)})",
+	};
+
+	protected override IEnumerable<string> ForEachLocals(ForEachLoop loop)
+	{
+		if (loop.Over != Iterated.Entries)
+			yield break;
+		if (loop.Item is { } key)
+			yield return $"{TypeName(key.Type)} {key.Identifier} = {loop.Entry}.getKey();";
+		if (loop.Value is { } value)
+			yield return $"{TypeName(value.Type)} {value.Identifier} = {loop.Entry}.getValue();";
+	}
 
 	/// <summary>An element of a list, which Java reads with get. <see cref="ListElementsAsCalls"/> makes each write a call of set.</summary>
 	protected override string ElementText(Element element) => element.Array.Type.Kind == Kind.List
@@ -476,7 +512,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string LengthText(Length length) => Operand(length.Operand) + length.Operand.Type.Kind switch
 	{
 		Kind.String => ".length()",
-		Kind.List => ".size()",
+		Kind.List or Kind.Map or Kind.Set => ".size()",
 		_ => ".length",
 	};
 
@@ -526,6 +562,11 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 				_ => $"{Operand(intrinsic.Arguments[0])}.toArray({NewArrayOf(intrinsic.Type, "0")})",
 			},
 			IntrinsicKind.ListSet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
+			IntrinsicKind.DictionaryGet => $"{JavaTarget.FeatureClass(Feature.DictionaryGet)}.get({arguments})",
+			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.put({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
+
+			// Java's method has an overload for each array an out value is, so it knows each default.
+			IntrinsicKind.DictionaryTryGetValue => $"{JavaTarget.FeatureClass(Feature.DictionaryTryGetValue)}.tryGetValue({List(intrinsic.Arguments.Take(3).ToList())})",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",
 		};
 	}

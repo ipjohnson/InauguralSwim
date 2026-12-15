@@ -119,6 +119,9 @@ internal sealed partial class Lowerer
 	private bool HoldsTypeParameter(ExpressionSyntax syntax) => _model.GetSymbolInfo(syntax).Symbol switch
 	{
 		IMethodSymbol method when syntax is InvocationExpressionSyntax => method.OriginalDefinition.ReturnType is ITypeParameterSymbol,
+
+		// The key and the value of a foreach's pair are locals of their own types.
+		IPropertySymbol property when IsKeyValuePair(property.ContainingType) => false,
 		IPropertySymbol property => property.OriginalDefinition.Type is ITypeParameterSymbol,
 		IFieldSymbol { ContainingType.IsTupleType: true } => false,
 		IFieldSymbol field => field.OriginalDefinition.Type is ITypeParameterSymbol,

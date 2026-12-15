@@ -237,6 +237,8 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
 | `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
 | `char.IsAsciiDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
+| `char.IsWhiteSpace(c)` | `CharIsWhiteSpace` of the feature `char_is_white_space`, C# | the same | the same |
+| `BitConverter.DoubleToInt64Bits(d)`, `Int64BitsToDouble(l)` | `doubleToInt64Bits(d)`, `int64BitsToDouble(l)` of the feature `bit_converter` | the same | `Double.doubleToRawLongBits(d)`, `Double.longBitsToDouble(l)` |
 | `long`, `5L` | `bigint`, `5n` | `int`, `5` | `long`, `5L` |
 | `uint`, `5u` | `number`, `5` | `int`, `5` | `int` of the same bits, `5` |
 | `unchecked(a * b)` of longs | `BigInt.asIntN(64, a * b)` | `a * b` | `a * b` |
@@ -288,6 +290,15 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
   is. An author's binding file replaces the entry of an id, and binds other members of `Math`, as
   [escape-hatches.md](escape-hatches.md#binding-files) gives it.
+- **`char.IsWhiteSpace` is .NET's**, the chars of Unicode's White_Space, which no target's own test is: TypeScript's
+  and Dart's take U+FEFF, and Java's `Character.isWhitespace` leaves U+00A0 and takes U+001C to U+001F. So every target
+  writes the feature `char_is_white_space`. `CSharpFeatureTests` holds it to .NET's for each UTF-16 unit.
+- **`BitConverter` gives a double's bits as a long and back**, as .NET does, without making a NaN canonical. TypeScript
+  and Dart write them through one `DataView` and one `ByteData` of 8 bytes, which the feature `bit_converter` makes
+  when it is loaded, and Java writes its own. **The cost** is a write and a read of 8 bytes in TypeScript and Dart,
+  and the long is a bigint in TypeScript. That was not measured. The bits of `double.NaN` are .NET's constant, a NaN
+  with its sign set, where each target's own NaN has it clear, so code that tests the bits of a NaN it did not make from
+  bits differs. Dart on the web has no 64-bit int, and the feature does not run there.
 - **`Math.Sign` is of a number that is not NaN.** .NET and Dart throw on NaN, TypeScript gives NaN and Java gives 0.
   TypeScript gives -0 for -0.0, which is 0 as an int.
 - **A long is a bigint in TypeScript**, whose arithmetic is exact. A sum that C# does not overflow needs no wrapping,
@@ -343,6 +354,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
+| `string.Equals(a, b)`, `string.Equals(a, b, StringComparison.Ordinal)` | `a === b` | `a == b` | `java.util.Objects.equals(a, b)` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
 | `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
@@ -981,7 +993,8 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
   name is the unit's, `Tuple` and the element types, such as `SamplesTupleIntString`, and its fields are `item1` and on.
   A method returns its own unit's class, so a tuple that it returns from a call of another unit's method is copied into
   its own.
-- **A tuple has 2 to 7 elements, none a tuple or a span.** A tuple parameter, field, array, property or lambda's return,
+- **A tuple has 2 to 7 elements, none a tuple or a span.** A nullable tuple is one object, as
+  [Nullable values](#nullable-values) gives. A tuple parameter, field, array, property or lambda's return,
   a nested tuple or deconstruction, a tuple local without a value, the Deconstruct of a record, and a tuple assigned to
   a tuple of other element types unless it is a literal are refused with the rule `tuple`.
 
@@ -994,12 +1007,36 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
 | `x.Value`, `(int)x` | `x!` | `x!` | `x.intValue()` |
 | `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
 | `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
+| `Side?` of an enum | `number \| null` | `int?` | `Integer` |
+| `Rect?` of a struct, a record struct or a readonly struct of the sources | `Rect \| null` | `Rect?` | `Rect` |
+| `r.Value`, `r.Value.Width`, `r?.Width ?? 0` | `r!`, `r!.width`, `r === null ? 0 : r!.width` | the same, with `==` | `r`, `r.width()`, `(r == null) ? 0 : r.width()` |
+| `r.GetValueOrDefault()` of a struct without constructors | `r ?? new Rect()` | `r ?? Rect()` | `(r != null) ? r : new Rect()` |
+| `(int Q, int R)? M() => b == 0 ? null : (a, b);` | `[number, number] \| null`, `b === 0 ? null : [a, b]` | `(int, int)?`, `b == 0 ? null : (a, b)` | `SamplesTupleIntInt`, `(b == 0) ? null : new SamplesTupleIntInt(a, b)` |
+| `t.Value.Q`, `t?.Q ?? 0`, `var (q, r) = t.Value;` | `t![0]`, `t === null ? 0 : t![0]`, `let t1_t = t!; let q = t1_t[0];` | `t!.$1` and so on | `t.item1` and so on |
 
 - **A nullable value is tested against null and read** with `Value`, `GetValueOrDefault` or `??`. An operator of one,
   which C# lifts, such as `x + 1` or `x == 3`, and its conversion to a nullable of another type are refused with the rule
-  `nullable`. A nullable of another type, such as `long?` or a nullable struct, is refused with the rule `type`.
-- **`Value` of null throws in .NET, Dart and Java**, and TypeScript's `x!` gives null. As with an index, .NET's tests
-  hold it.
+  `nullable`. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
+  nullable int, as its enum is an int, and a switch over a nullable value tests null before it reads the value.
+- **A nullable struct is the struct's object or null**, in every target, as a reference that may be null is. The struct
+  is one of the sources: a struct, a record struct or a readonly struct that is not a ref struct. `HasValue`, `Value`,
+  `??`, `?.`, a test against null and a pattern read it as they read a reference. `Value` of a struct that is not
+  readonly is copied where C# copies it, as [Records and structs](#records-and-structs) gives, so `kept = tally` keeps
+  a copy. `GetValueOrDefault()` gives the struct's zero, which a struct with constructors has not, so it is refused for
+  one with the rule `struct`. `a == b` of two nullable records is refused with the rule `record`, as a record compared
+  with null is. **The cost** is nothing more than the struct's own object, because the output allocates one for each
+  struct already.
+- **A nullable tuple is the tuple's one object or null**: an array in TypeScript, a record in Dart and the unit's class
+  of its shape in Java, as a tuple a method returns is in [Tuples](#tuples). So it is a local, a parameter, a field or a
+  method's return, where a tuple is not. A tuple literal or a tuple local converted to one, as in `c ? (a, b) : null`,
+  is a new tuple, and a call's tuple is the one the call gives. `Value` and a pattern's local read its elements, and a
+  deconstruction of its `Value` holds it in a local first. Java's class is its unit's, so a call of a method of another
+  unit that returns a nullable tuple, and a tuple of a call of another unit converted to one, are refused with the rule
+  `tuple`, as is `GetValueOrDefault()` of a nullable tuple. **The cost** is one allocation for each tuple made, as for a
+  tuple a method returns.
+- **`Value` of null throws in .NET, Dart and Java**, and TypeScript's `x!` gives null. Java's `Value` of a nullable
+  struct or tuple is the reference itself, so it throws only where the code reads a member of it. As with an index,
+  .NET's tests hold it.
 - **Java boxes a nullable value.** A conditional whose value is one boxes its branches, so Java does not unbox the
   other branch to meet a primitive. **The cost** is an allocation for each value that Java does not cache: an int
   outside -128 to 127, and every double. TypeScript allocates nothing, and Dart's VM may box a double that may be null.
@@ -1011,6 +1048,10 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
   `java.util.Objects.requireNonNullElse(x, y)`, which evaluates `y` first, so `y` is such a value and is not null, as in
   `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
   is one conditional with it, as [Strings](#strings) gives. `??=` is refused.
+
+`tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
+readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its
+deconstruction, `?.` of each, and the bits of doubles, and the probe's line 37 gives .NET's results in every target.
 
 ## Local functions and lambdas
 

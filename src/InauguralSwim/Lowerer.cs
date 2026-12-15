@@ -286,12 +286,26 @@ internal sealed partial class Lowerer(
 
 	private static bool IsNullable(ITypeSymbol? type) => type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 
+	/// <summary>The struct of a nullable struct of the sources, as <c>Rect?</c>, which the output holds as a reference that may be null.</summary>
+	private static INamedTypeSymbol? NullableStruct(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [INamedTypeSymbol inner] } && IsSourceStruct(inner) && !inner.IsRefLikeType
+			? inner
+			: null;
+
+	/// <summary>The tuple of a nullable tuple, as <c>(int, int)?</c>, which the output holds as the tuple's one object or null.</summary>
+	private static INamedTypeSymbol? NullableTuple(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [INamedTypeSymbol { IsTupleType: true } inner] } ? inner : null;
+
 	private static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true };
 
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
 		if (NullableValue(type) is { } value)
 			return new IrType(value, Nullable: true);
+		if (NullableStruct(type) is { } structType)
+			return Map(structType, at) with { Nullable = true };
+		if (NullableTuple(type) is { } tuple)
+			return TupleType(tuple, _unit.Name, at) with { Nullable = true };
 		if (IsTuple(type))
 		{
 			Report(at, "tuple", "A tuple is a local, the return of a method or a deconstruction.");
@@ -342,6 +356,7 @@ internal sealed partial class Lowerer(
 		Primitive(type) != Kind.Object
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
+		|| NullableStruct(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))

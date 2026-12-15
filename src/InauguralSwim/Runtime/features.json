@@ -20,11 +20,13 @@
   "char_is_ascii": { "needs": [], "sources": ["CharIsAscii.cs"] },
   "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
   "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] },
+  "char_is_white_space": { "needs": [], "sources": ["CharIsWhiteSpace.cs"] },
   "list_add_range": { "needs": [] },
   "list_reverse": { "needs": [] },
   "dictionary_get": { "needs": ["exceptions"] },
   "dictionary_try_get_value": { "needs": [] },
   "dictionary_add": { "needs": ["exceptions"] },
   "dictionary_remove": { "needs": [] },
-  "hash_set_add": { "needs": [] }
+  "hash_set_add": { "needs": [] },
+  "bit_converter": { "needs": [] }
 }

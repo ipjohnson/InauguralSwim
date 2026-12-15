@@ -76,6 +76,7 @@ public sealed class RuntimeTests
 				"char_is_ascii",
 				"array_sort",
 				"array_index_of",
+				"char_is_white_space",
 				"list_add_range",
 				"list_reverse",
 				"dictionary_get",
@@ -83,6 +84,7 @@ public sealed class RuntimeTests
 				"dictionary_add",
 				"dictionary_remove",
 				"hash_set_add",
+				"bit_converter",
 			]);
 		foreach (var feature in Feature.BuiltIn.Values)
 			(feature.Files.Count > 0 != feature.IsCSharp).Should().BeTrue(feature.Name);

@@ -161,7 +161,7 @@ internal sealed partial class Lowerer
 				Report(pattern, "expression", $"{local.Name} is the value the pattern tests in the output, so it does not change.");
 			else if (source is not null && !(Unwrap(source) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is ILocalSymbol or IParameterSymbol && !Changes(_model.GetSymbolInfo(name).Symbol!)))
 				Report(pattern, "expression", $"{local.Name} is the value the pattern tests in the output, which is a local or a parameter that does not change.");
-			_aliases[local] = value.Type.IsNullableValue && !IsNullable(local.Type) ? nonNull : value;
+			_aliases[local] = value.Type.Nullable && !IsNullable(local.Type) ? nonNull : value;
 			return (type is null ? True : TypeOnly(value, input, type, pattern), _aliases[local]);
 		}
 

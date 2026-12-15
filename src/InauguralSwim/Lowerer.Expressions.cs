@@ -310,6 +310,9 @@ internal sealed partial class Lowerer
 		{
 			case ParenthesizedExpressionSyntax inner:
 				return LowerValue(inner.Expression);
+			case TupleExpressionSyntax or IdentifierNameSyntax or InvocationExpressionSyntax or MemberAccessExpressionSyntax
+				when syntax != _convertingTuple && NullableTupleOf(syntax) is { } converted:
+				return converted;
 			case CheckedExpressionSyntax { RawKind: (int)SyntaxKind.UncheckedExpression } inner:
 				_unchecked++;
 				var wrapped = LowerValue(inner.Expression);

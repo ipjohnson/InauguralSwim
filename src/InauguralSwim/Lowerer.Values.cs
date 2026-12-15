@@ -12,6 +12,9 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed partial class Lowerer
 {
+	/// <summary>The tuple that <see cref="NullableTupleOf"/> converts, which its own values do not convert again.</summary>
+	private ExpressionSyntax? _convertingTuple;
+
 	/// <summary>The target of a deconstruction: a local it declares, a place it writes, or a discard when both are null.</summary>
 	private readonly record struct Slot(ILocalSymbol? Declared, Expr? Write);
 
@@ -43,8 +46,14 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>The type of a call's value: the tuple of a method that returns one is of the unit of the method.</summary>
-	private IrType ReturnType(IMethodSymbol method, SyntaxNode at) =>
-		IsTuple(method.ReturnType) && IsSource(method) ? TupleType((INamedTypeSymbol)method.ReturnType, UnitOf(method.ContainingType), at) : Map(method.ReturnType, at);
+	private IrType ReturnType(IMethodSymbol method, SyntaxNode at)
+	{
+		if (IsTuple(method.ReturnType) && IsSource(method))
+			return TupleType((INamedTypeSymbol)method.ReturnType, UnitOf(method.ContainingType), at);
+		if (NullableTuple(method.ReturnType) is not null && IsSource(method) && UnitOf(method.ContainingType) != _unit.Name)
+			Report(at, "tuple", $"{method.Name} returns a nullable tuple, which is read in its own unit, {UnitOf(method.ContainingType)}.");
+		return Map(method.ReturnType, at);
+	}
 
 	/// <summary>A local for each element of a tuple local, named after it and the element's position, as <c>pair_1</c>.</summary>
 	private static string ElementName(ILocalSymbol local, int index) => $"{Rename(local.Name)}_{index + 1}";
@@ -87,7 +96,8 @@ internal sealed partial class Lowerer
 			case IdentifierNameSyntax when _model.GetSymbolInfo(syntax).Symbol is ILocalSymbol { Type: INamedTypeSymbol { IsTupleType: true } tuple } local:
 				SameShape(tuple, target, syntax);
 				return [.. tuple.TupleElements.Select((element, i) => Copied(element.Type, new Name(ElementName(local, i), Map(element.Type, syntax)), syntax))];
-			case InvocationExpressionSyntax when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol { IsTupleType: true } returned:
+			case InvocationExpressionSyntax or MemberAccessExpressionSyntax or IdentifierNameSyntax
+				when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol { IsTupleType: true } returned && (syntax is InvocationExpressionSyntax || IsTupleObject(syntax)):
 				SameShape(returned, target, syntax);
 				var call = LowerValue(syntax);
 				if (call.Type is not { Kind: Kind.Tuple, Elements: { } elements } || elements.Count != count)
@@ -99,6 +109,39 @@ internal sealed partial class Lowerer
 
 		Report(syntax, "tuple", "A tuple's value is a tuple literal, a tuple local or a call of a method that returns a tuple.");
 		return [.. Enumerable.Repeat(Zero, count)];
+	}
+
+	/// <summary>
+	/// Whether a tuple is one object in the output: the <c>Value</c> of a nullable tuple, or the local a pattern declares
+	/// of one, which is the value the pattern tests.
+	/// </summary>
+	private bool IsTupleObject(ExpressionSyntax syntax) => Unwrap(syntax) switch
+	{
+		MemberAccessExpressionSyntax { Name.Identifier.Text: "Value" } access => NullableTuple(_model.GetTypeInfo(access.Expression).Type) is not null,
+		IdentifierNameSyntax name => _model.GetSymbolInfo(name).Symbol is ILocalSymbol local && IsTuple(local.Type) && _aliases.ContainsKey(local),
+		_ => false,
+	};
+
+	/// <summary>
+	/// A tuple where C# converts it to a nullable tuple: a literal or a tuple local is a new tuple of its elements, and a
+	/// call's tuple is the one it gives. Null when the value is no tuple.
+	/// </summary>
+	private Expr? NullableTupleOf(ExpressionSyntax syntax)
+	{
+		if (!IsTuple(_model.GetTypeInfo(syntax).Type) || NullableTuple(_model.GetTypeInfo(syntax).ConvertedType) is not { } target)
+			return null;
+		var type = Map(_model.GetTypeInfo(syntax).ConvertedType, syntax);
+		var into = new List<Stmt>();
+		var outer = _convertingTuple;
+		_convertingTuple = syntax;
+		var values = TupleValues(syntax, target, into);
+		_convertingTuple = outer;
+		if (into.Count == 0)
+			return new TupleNew(values, type with { Nullable = false });
+		if (into is [Declare { Value: { } call }] && call.Type.Reference?.Unit == _unit.Name)
+			return call;
+		Report(syntax, "tuple", "A tuple converts to a nullable tuple as a literal, a tuple local or a call of a method of its unit.");
+		return Zero;
 	}
 
 	/// <summary>Refuses a tuple of other element types, which C# converts element by element, unless it is a literal.</summary>
@@ -244,12 +287,14 @@ internal sealed partial class Lowerer
 	{
 		var index = TupleIndex(element);
 		var receiver = syntax is MemberAccessExpressionSyntax access ? Unwrap(access.Expression) : null;
-		if (receiver is not null && _model.GetSymbolInfo(receiver).Symbol is ILocalSymbol { Type: INamedTypeSymbol { IsTupleType: true } } local)
+		if (receiver is not null && _model.GetSymbolInfo(receiver).Symbol is ILocalSymbol { Type: INamedTypeSymbol { IsTupleType: true } } local && !_aliases.ContainsKey(local))
 			return new Name(ElementName(local, index), Map(element.Type, syntax));
-		if (receiver is InvocationExpressionSyntax)
+		if (syntax is MemberBindingExpressionSyntax && _conditional is { Type: { Kind: Kind.Tuple, Elements: { } held } })
+			return new TupleItem(_conditional, index, held[index]);
+		if (receiver is InvocationExpressionSyntax || (receiver is not null && IsTupleObject(receiver)))
 		{
-			var call = LowerValue(receiver);
-			return call.Type is { Kind: Kind.Tuple, Elements: { } elements } ? new TupleItem(call, index, elements[index]) : Zero;
+			var tuple = LowerValue(receiver);
+			return tuple.Type is { Kind: Kind.Tuple, Elements: { } elements } ? new TupleItem(tuple, index, elements[index]) : Zero;
 		}
 
 		Report(syntax, "tuple", "An element of a tuple is read from a tuple local or from a call.");
@@ -264,14 +309,26 @@ internal sealed partial class Lowerer
 		var value = LowerValue(access.Expression);
 		return member == "HasValue"
 			? new Binary(BinaryOp.NotEqual, value, new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool)
-			: new NonNull(value, value.Type with { Nullable = false });
+			: value is NonNull ? value : new NonNull(value, value.Type with { Nullable = false });
 	}
 
 	/// <summary><c>x.GetValueOrDefault()</c> and <c>x.GetValueOrDefault(d)</c>, which are <c>x ?? 0</c> and <c>x ?? d</c>.</summary>
 	private Expr ValueOrDefault(InvocationExpressionSyntax invocation, ExpressionSyntax nullable)
 	{
 		var value = LowerValue(nullable);
-		Expr fallback = invocation.ArgumentList.Arguments is [{ Expression: var given }] ? LowerValue(given) : value.Type.Kind switch
+		var underlying = ((INamedTypeSymbol)_model.GetTypeInfo(nullable).Type!).TypeArguments[0];
+		if (invocation.ArgumentList.Arguments.Count == 0 && NullableValue(_model.GetTypeInfo(nullable).Type) is null)
+		{
+			if (IsTuple(underlying))
+			{
+				Report(invocation, "tuple", "GetValueOrDefault of a nullable tuple has no lowering. Test HasValue, or give the default.");
+				return Zero;
+			}
+
+			return new Coalesce(value, ZeroOrRefuse(underlying, invocation), value.Type with { Nullable = false }, PlaceOf(invocation));
+		}
+
+		Expr fallback = invocation.ArgumentList.Arguments is [{ Expression: var given }] ? LowerCopy(given) : value.Type.Kind switch
 		{
 			Kind.Double => new Literal(0.0, IrType.Double),
 			Kind.Bool => new Literal(false, IrType.Bool),

@@ -186,6 +186,20 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 
+	/// <summary>The feature char_is_white_space gives IsWhiteSpace for each UTF-16 unit.</summary>
+	[VerifyTest]
+	public void TheFeatureCharIsWhiteSpaceGivesIsWhiteSpace()
+	{
+		var differ = new List<string>();
+		for (var unit = 0; unit <= char.MaxValue; unit++)
+		{
+			if (CharIsWhiteSpace.IsWhiteSpace((char)unit) != char.IsWhiteSpace((char)unit))
+				differ.Add($"U+{unit:X4} differs from char.IsWhiteSpace.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
 	/// <summary>
 	/// The feature array_sort gives Array.Sort's order of ints, and of doubles bit for bit: where -0.0 and 0.0 fall, and the
 	/// order of NaNs of other payloads. The arrays are random, sorted, reversed, of few values and of one value, of every

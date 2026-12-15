@@ -28,6 +28,7 @@
   "list_reverse": { "needs": [] },
   "dictionary_get": { "needs": ["exceptions"] },
   "dictionary_try_get_value": { "needs": [] },
+  "dictionary_get_value_or_default": { "needs": [] },
   "dictionary_add": { "needs": ["exceptions"] },
   "dictionary_remove": { "needs": [] },
   "hash_set_add": { "needs": [] },

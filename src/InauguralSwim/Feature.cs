@@ -35,6 +35,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>TryGetValue</c> of a dictionary, which writes the value or a default to an out argument's array.</summary>
 	public const string DictionaryTryGetValue = "dictionary_try_get_value";
 
+	/// <summary><c>GetValueOrDefault</c> of a dictionary, which reads the key once.</summary>
+	public const string DictionaryGetValueOrDefault = "dictionary_get_value_or_default";
+
 	/// <summary><c>double.Parse</c> and <c>double.TryParse</c> with the invariant culture, of a string or a span of chars.</summary>
 	public const string DoubleParse = "double_parse";
 

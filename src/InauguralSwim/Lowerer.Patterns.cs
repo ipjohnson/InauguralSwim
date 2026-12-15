@@ -17,13 +17,54 @@ internal sealed partial class Lowerer
 	private readonly Dictionary<ILocalSymbol, Expr> _aliases = new(SymbolEqualityComparer.Default);
 
 	/// <summary>
-	/// <c>x is pattern</c>. A pattern other than a type writes the value more than once, so it has no side effect.
+	/// <c>x is pattern</c>. A pattern other than a type writes the value more than once, so a value with a side effect is
+	/// held in a local declared before the statement, which the test's first read assigns.
 	/// </summary>
 	private Expr LowerPattern(IsPatternExpressionSyntax test)
 	{
-		if (!IsPure(test.Expression) && test.Pattern is not (TypePatternSyntax or UnaryPatternSyntax { Pattern: TypePatternSyntax }))
-			Report(test.Expression, "expression", "The value a pattern tests is written once per test in the output, so it has no side effect.");
-		return PatternTest(LowerValue(test.Expression), _model.GetTypeInfo(test.Expression).Type, test.Pattern, test.Expression);
+		var input = _model.GetTypeInfo(test.Expression).Type;
+		if (IsPure(test.Expression) || test.Pattern is TypePatternSyntax or UnaryPatternSyntax { Pattern: TypePatternSyntax })
+			return PatternTest(LowerValue(test.Expression), input, test.Pattern, test.Expression);
+		var value = LowerValue(test.Expression);
+		if (_before is null)
+		{
+			Report(test.Expression, "expression", "The value a pattern tests has a side effect, so the output holds it in a local, which a field's initializer has no statement to declare.");
+			return PatternTest(value, input, test.Pattern, test.Expression);
+		}
+
+		var held = new Name(Fresh("p"), value.Type);
+		var tested = PatternTest(held, input, test.Pattern, null);
+		var reads = new FirstRead(held.Identifier, held);
+		reads.Expression(tested);
+		if (reads.Count == 0)
+		{
+			Report(test.Pattern, "expression", "The pattern reads no part of a value that has a side effect, which the output would not evaluate.");
+			return tested;
+		}
+
+		// A test that reads the value once, as a type pattern's local does, reads the value itself, unless a local of the
+		// pattern is the held value, which the statement reads after the test.
+		var isAliased = _aliases.Values.Any(alias => (alias is NonNull nonNull ? nonNull.Operand : alias) is Name { Identifier: var name } && name == held.Identifier);
+		if (reads.Count == 1 && !isAliased)
+			return new FirstRead(held.Identifier, value).Expression(tested);
+		_before.Add(new Declare(held.Identifier, held.Type, null));
+		return new FirstRead(held.Identifier, new Assign(held, value, value.Type)).Expression(tested);
+	}
+
+	/// <summary>
+	/// Puts an expression in the place of the first read of a held value's local, which the test evaluates first because
+	/// <c>&amp;&amp;</c> and <c>||</c> evaluate their left first, and counts the reads.
+	/// </summary>
+	private sealed class FirstRead(string identifier, Expr first) : Rewriter
+	{
+		public int Count { get; private set; }
+
+		public override Expr Rewrite(Name node)
+		{
+			if (node.Identifier != identifier)
+				return node;
+			return ++Count == 1 ? first : node;
+		}
 	}
 
 	/// <summary>

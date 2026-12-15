@@ -51,6 +51,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
 | `string_join`, C# | `string.Join` of an array | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse` | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
+| `double_parse` | `double.Parse`, `double.TryParse` with `NumberStyles.Float` and the invariant culture, of a string or a span of chars | `double_parse.ts`: `doubleParse`, `doubleParseSpan`, `doubleTryParse` and `doubleTryParseSpan`, which read .NET's grammar and call `Number` | `double_parse.dart`: the same names, which call `double.parse` | `DoubleParse.java`: `parse` and `tryParse`, which call `Double.parseDouble` |
 | `math_round`, C# | `Math.Round` of `double` | `math_round.ts`: `MathRound` | `math_round.dart`: `MathRound` | none, `Math.rint` |
 | `math_truncate`, C# | `Math.Truncate` of `double` | none, `Math.trunc` | none, `truncateToDouble` | `MathTruncate.java` |
 | `math_scale_b`, C# | `Math.ScaleB` | `math_scale_b.ts`: `MathScaleB` | `math_scale_b.dart`: `MathScaleB` | none, `Math.scalb` |
@@ -86,7 +87,8 @@ feature of C# names the feature and no template, as [A feature of C#](#a-feature
 A new feature is C# of the subset unless it must call a target's own API that the subset has no lowering for. One C#
 source serves every target, so the targets do not drift apart, and `CSharpFeatureTests` holds it to the member of .NET
 it replaces on .NET. A feature is written by hand per target when it needs what only the target has, such as the typed
-arrays and the arena of `stack_arena` or the `chars` of `string_chars`, or a cost the subset cannot write. A binding calls a
+arrays and the arena of `stack_arena`, the `chars` of `string_chars` or the correctly rounded parser that
+`double_parse` calls, or a cost the subset cannot write. A binding calls a
 feature of C# by a method that is not generic, so a helper over a list of any element type, as `listAddRange` of
 `list_add_range`, `listReverse` of `list_reverse` and the helpers of dictionaries and sets, is written by hand in the
 target that needs it.

@@ -67,6 +67,7 @@ public sealed class RuntimeTests
 				"string_split",
 				"string_join",
 				"int_parse",
+				"double_parse",
 				"math_round",
 				"math_truncate",
 				"math_scale_b",

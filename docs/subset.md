@@ -172,12 +172,15 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | `s.Fill(v)`, `Array.Fill(a, v)`, `Array.Fill(a, v, i, n)` | `a.fill(v, o, o + n)` | `a.fillRange(o, o + n, v)` | `java.util.Arrays.fill(a, o, o + n, v)` |
 | `s.Clear()`, `Array.Clear(a)`, `Array.Clear(a, i, n)` | the same, with `0`, `0n`, `false` or `null` | the same, with `0`, `false` or `null` | the same, with `0`, `0L`, `false` or `null` |
 | `s.CopyTo(t)`, `a.CopyTo(b, i)`, `Array.Copy(a, b, n)`, `Array.Copy(a, i, b, j, n)` | `arrayCopy(a, o, b, p, n)` | `b.setRange(p, p + n, a, o)` | `System.arraycopy(a, o, b, p, n)` |
+| `s.TryCopyTo(t)` of int, double or char | `SpanTryCopyTo.tryCopyToCharSpanCharSpan(a, o, n, b, p, m)` of the feature `span_try_copy_to`, C# | the same | `SpanTryCopyTo.tryCopyTo(a, o, n, b, p, m)` |
 
 - **None of them allocates in TypeScript.** The runtime's `arrayCopy` copies within one array with `copyWithin` and
   between two with a loop, because `set` of a `subarray` makes a view. Allocation in Dart and Java was not measured.
 - **A copy within one array is right where the runs overlap**, as .NET's is: `copyWithin`, `setRange` and
   `System.arraycopy` each copy as memmove does.
-- **The output does not check that the target is long enough**, where .NET throws. As with an index, .NET's tests hold
+- **`TryCopyTo` copies the whole source or nothing**, and gives whether it copied, as .NET does. The feature
+  `span_try_copy_to` compares the lengths and copies as `CopyTo` does, so it allocates nothing either.
+- **`CopyTo` and `Copy` do not check that the target is long enough**, where .NET throws. As with an index, .NET's tests hold
   it.
 - **A start or a length given to `Array.Fill`, `Array.Clear` or `Array.Copy` has no side effect**, because the output
   writes it twice, as a slice's argument.
@@ -188,6 +191,7 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 |---|---|---|---|
 | `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `s.IndexOf(v)` of a span of int, double or char | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
 | `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
@@ -197,6 +201,8 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   own sort gives. It sorts ints and doubles by their order. A comparer, a `Comparison`, a second array of items and an
   array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+  `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
+  a double or a char the same way. A span of values to find has no lowering, and is refused with the rule `call`.
   A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
   refused with the rule `call`, because .NET calls an object's `Equals`.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a

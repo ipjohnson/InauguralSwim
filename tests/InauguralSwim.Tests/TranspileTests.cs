@@ -151,6 +151,8 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/MathTruncate.java",
 				$"{java}/runtime/NumberCompare.java",
 				$"{java}/runtime/RoundDigits.java",
+				$"{java}/runtime/SpanIndexOf.java",
+				$"{java}/runtime/SpanTryCopyTo.java",
 				$"{java}/runtime/StringCompareOrdinal.java",
 				$"{java}/runtime/StringJoin.java",
 				$"{java}/runtime/StringSplit.java",
@@ -181,6 +183,8 @@ public sealed partial class TranspileTests
 				"src/runtime/math_scale_b.ts",
 				"src/runtime/number_compare.ts",
 				"src/runtime/round_digits.ts",
+				"src/runtime/span_index_of.ts",
+				"src/runtime/span_try_copy_to.ts",
 				"src/runtime/stack_arena.ts",
 				"src/runtime/string_builder.ts",
 				"src/runtime/string_chars.ts",
@@ -193,7 +197,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\nimport 'src/runtime/span_try_copy_to.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_chars.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
@@ -218,6 +222,8 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/math_scale_b.dart",
 				"lib/src/runtime/number_compare.dart",
 				"lib/src/runtime/round_digits.dart",
+				"lib/src/runtime/span_index_of.dart",
+				"lib/src/runtime/span_try_copy_to.dart",
 				"lib/src/runtime/stack_arena.dart",
 				"lib/src/runtime/string_chars.dart",
 				"lib/src/runtime/string_compare_ordinal.dart",

@@ -77,6 +77,8 @@ public sealed class RuntimeTests
 				"array_sort",
 				"array_index_of",
 				"char_is_white_space",
+				"span_index_of",
+				"span_try_copy_to",
 				"list_add_range",
 				"list_reverse",
 				"dictionary_get",

@@ -21,6 +21,8 @@
   "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
   "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] },
   "char_is_white_space": { "needs": [], "sources": ["CharIsWhiteSpace.cs"] },
+  "span_index_of": { "needs": [], "sources": ["SpanIndexOf.cs"] },
+  "span_try_copy_to": { "needs": [], "sources": ["SpanTryCopyTo.cs"] },
   "list_add_range": { "needs": [] },
   "list_reverse": { "needs": [] },
   "dictionary_get": { "needs": ["exceptions"] },

@@ -845,6 +845,8 @@ internal sealed partial class Lowerer
 					return Copy(SpanOf(receiver), SpanOf(arguments[0]));
 				case ("CopyTo", 2) when receiverType is IArrayTypeSymbol:
 					return Copy(SpanOf(receiver), Slice(SpanOf(arguments[0]), arguments[1], null, isEnd: false));
+				case ("TryCopyTo", 1) when IsSpan(receiverType):
+					return TryCopy(invocation, method, receiverType!, receiver, arguments[0]);
 			}
 		}
 
@@ -867,6 +869,23 @@ internal sealed partial class Lowerer
 		}
 
 		return null;
+	}
+
+	/// <summary><c>TryCopyTo</c> of a span of int, double or char, which calls the feature span_try_copy_to with both spans.</summary>
+	private Expr TryCopy(InvocationExpressionSyntax invocation, IMethodSymbol method, ITypeSymbol receiverType, ExpressionSyntax source, ExpressionSyntax destination)
+	{
+		var element = ((INamedTypeSymbol)receiverType).TypeArguments[0];
+		if (Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char))
+		{
+			Report(invocation, "call", "TryCopyTo copies a span of int, double or char.");
+			return Zero;
+		}
+
+		var from = SpanOf(source);
+		var to = SpanOf(destination);
+		var readOnly = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
+		var span = compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
+		return FeatureMethod(SpanTryCopyToFeature, method, [readOnly, span], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count], invocation);
 	}
 
 	/// <summary>Writes <paramref name="value"/> to each element of a span, or the element's zero when it is null, as Clear does.</summary>

@@ -7,6 +7,8 @@ internal sealed partial class Lowerer
 {
 	private const string ArraySortFeature = "array_sort";
 	private const string ArrayIndexOfFeature = "array_index_of";
+	private const string SpanIndexOfFeature = "span_index_of";
+	private const string SpanTryCopyToFeature = "span_try_copy_to";
 
 	// The functions of Math whose results IEEE 754 does not fix, which each engine computes its own way.
 	private static readonly HashSet<string> EngineMath =
@@ -38,6 +40,8 @@ internal sealed partial class Lowerer
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
 			case "IndexOf" when isArray:
 				return IndexOf(invocation, method);
+			case "IndexOf" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanIndexOf(invocation, method);
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
 				return Sort(invocation, method);
 			case "Resize" when isArray:
@@ -133,6 +137,28 @@ internal sealed partial class Lowerer
 		}
 
 		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.IndexOf</c> of a span of int, double or char and one value, which calls the feature
+	/// span_index_of with the span.
+	/// </summary>
+	private Expr SpanIndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [_, var value] }
+			|| !SymbolEqualityComparer.Default.Equals(value.Type, element) || Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char) || arguments.Count != 2)
+		{
+			Report(invocation, "call", "IndexOf of a span finds one int, double or char in a span of them.");
+			return Zero;
+		}
+
+		var span = SpanOf(arguments[0]);
+		var readOnly = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
+		return FeatureMethod(SpanIndexOfFeature, plain, [readOnly, element], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
 	}
 
 	/// <summary>

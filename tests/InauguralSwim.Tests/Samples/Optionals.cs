@@ -154,6 +154,27 @@ internal static class Optionals
 
 	private static int Depth(Settings settings) => settings.Depth * 10 + settings.Mode.Length;
 
+	public static int Find(string text, char c)
+	{
+		ReadOnlySpan<char> span = text;
+		var inner = span.Slice(1);
+		Span<double> numbers = stackalloc double[3];
+		numbers[1] = double.NaN;
+		return inner.IndexOf(c) * 100 + numbers.IndexOf(double.NaN) * 10 + numbers.IndexOf(-0.0);
+	}
+
+	public static int Copied(string text, int room)
+	{
+		Span<char> buffer = stackalloc char[room];
+		ReadOnlySpan<char> source = text;
+		if (!source.TryCopyTo(buffer.Slice(1)))
+			return -1;
+		var sum = 0;
+		for (var i = 0; i < buffer.Length; i++)
+			sum = sum * 31 + buffer[i];
+		return sum;
+	}
+
 	public static long Bits(double value) => BitConverter.DoubleToInt64Bits(value);
 
 	public static double FromBits(long bits) => BitConverter.Int64BitsToDouble(bits);

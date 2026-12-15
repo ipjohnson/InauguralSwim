@@ -391,6 +391,8 @@ internal sealed partial class Lowerer
 					return child == branch.Condition;
 				case SwitchStatementSyntax switching:
 					return child == switching.Expression;
+				case ForEachStatementSyntax loop:
+					return child == loop.Expression;
 				case ArrowExpressionClauseSyntax arrow:
 					return arrow.Parent is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax;
 			}

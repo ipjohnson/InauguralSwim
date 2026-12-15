@@ -967,8 +967,6 @@ internal sealed partial class Lowerer
 			Report(binary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
 			Report(binary, "expression", "An operator on strings other than ==, != and + has no lowering.");
-		if (left.Type.Kind == Kind.Bool && op is BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor)
-			Report(binary, "expression", "A bitwise operator on bools has no lowering. Write && or ||.");
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 
@@ -1069,6 +1067,9 @@ internal sealed partial class Lowerer
 			Report(assignment, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 
 		// A target writes these differently from the operator alone, so the assignment is written out in full.
+		// A target without the operators of bools writes a compound assignment of one in full, and refuses it at its place.
+		if (target.Type.Kind == Kind.Bool)
+			place = PlaceOf(assignment);
 		var wraps = Wraps(op, target.Type);
 		var plain = target.Type.Kind is Kind.Long or Kind.UInt
 			? op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply

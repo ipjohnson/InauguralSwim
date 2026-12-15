@@ -81,7 +81,7 @@ dotnet build -t:SwimBuild
 ## Testing
 
 [SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical) is the test target, and CI transpiles its units at a
-pinned commit and runs them on every target against .NET. `tests/stm/run.sh` does the same run on a laptop, and
+pinned commit, type-checks the TypeScript with tsc, and runs them on every target against .NET. `tests/stm/run.sh` does the same run on a laptop, and
 `tests/stm/run.sh <commit or branch>` runs another commit than the pin.
 
 The library is MIT licensed.

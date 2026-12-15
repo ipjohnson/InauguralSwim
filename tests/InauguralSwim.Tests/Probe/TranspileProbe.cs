@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 36;
+	public const int Count = 37;
 
 	public static int Run(int index) => index switch
 	{
@@ -49,7 +49,8 @@ internal static class TranspileProbe
 		32 => FrameworkLists(),
 		33 => Spans(),
 		34 => Calls(),
-		_ => StructCopies(),
+		35 => StructCopies(),
+		_ => Bools(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1019,6 +1020,21 @@ internal static class TranspileProbe
 	}
 
 	/// <summary>Structs that are not readonly, each copy changed and the original read after it.</summary>
+	private static int Bools()
+	{
+		var flags = new Flags();
+		var sum = Mix(0, flags.Combine());
+		sum = Mix(sum, flags.Calls);
+		for (var i = 0; i < 8; i++)
+			sum = Mix(sum, Flags.Plain((i & 1) != 0, (i & 2) != 0, (i & 4) != 0));
+		List<bool> marks = [true, false, true, false];
+		for (var i = 0; i < 8; i++)
+			sum = Mix(sum, flags.Mark(i % 4, i % 3 == 0, marks));
+		foreach (var mark in marks)
+			sum = Mix(sum, mark ? 1 : 0);
+		return Mix(sum, flags.Calls);
+	}
+
 	private static int StructCopies()
 	{
 		var a = new Spot { X = 1, Y = 2 };

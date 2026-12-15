@@ -55,6 +55,9 @@ of tuple a unit's methods return a class of the unit. `Coalesce`, which TypeScri
 selects `CoalesceAsConditional` without it, which writes `a ?? b` as a conditional and refuses a left with a side
 effect.
 
+`ListIndexer`, which TypeScript and Dart have and Java does not, selects `ListElementsAsCalls` without it, which writes
+an assignment to an element of a list as a call of `set` and refuses one whose value is read.
+
 ## What a target supplies
 
 | What | Where | Example |

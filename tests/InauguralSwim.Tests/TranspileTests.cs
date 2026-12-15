@@ -143,8 +143,9 @@ public sealed partial class TranspileTests
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"src/runtime/array_copy.ts", "src/runtime/int_parse.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts", "src/runtime/stack_arena.ts",
-				"src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts", "src/runtime/string_trim.ts",
+				"src/runtime/array_copy.ts", "src/runtime/int_parse.ts", "src/runtime/list_add_range.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
+				"src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts",
+				"src/runtime/string_trim.ts",
 			]);
 		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
@@ -155,8 +156,9 @@ public sealed partial class TranspileTests
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"lib/src/runtime/int_parse.dart", "lib/src/runtime/math_clamp.dart", "lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart",
-				"lib/src/runtime/string_chars.dart", "lib/src/runtime/string_join.dart", "lib/src/runtime/string_trim.dart",
+				"lib/src/runtime/int_parse.dart", "lib/src/runtime/list_add_range.dart", "lib/src/runtime/list_reverse.dart", "lib/src/runtime/math_clamp.dart",
+				"lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart", "lib/src/runtime/string_chars.dart", "lib/src/runtime/string_join.dart",
+				"lib/src/runtime/string_trim.dart",
 			]);
 		result.Files["dart"]["lib/src/samples/framework.dart"].Should().Contain("return value.clamp(-3, 7);");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
@@ -341,6 +343,19 @@ public sealed partial class TranspileTests
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
 		("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3),
 		("public static int Count(params int[] values) => values.Length;", "member", 3),
+		("public static int Sum(int[] values) => Total(values);\n\tpublic static int Total(IEnumerable<int> items) => 0;", "type", 3),
+		("public static int Text(string text) => Count(text);\n\tpublic static int Count(IEnumerable<char> items) => 0;", "type", 3),
+		("public static void Order(List<int> values) => values.Sort();", "call", 3),
+		("public static int First(List<int> values) => values.Find(value => value > 0);", "call", 3),
+		("public static bool Has(List<double> values) => values.Contains(0.5);", "call", 3),
+		("public static int Where(IList<double> values) => values.IndexOf(0.5);", "call", 3),
+		("public static char[] Chars(List<char> values) => values.ToArray();", "call", 3),
+		("public static List<int> Make() => new List<int> { 1, 2 };", "initializer", 3),
+		("public static List<int> Make(int size) => new List<int>(size++);", "expression", 3),
+		("private static readonly List<int> Shared = [1];", "static-state", 3),
+		("public static List<int> Join(List<int> a, List<int> b) => [.. a, .. b];", "expression", 3),
+		("public static List<int>[] Rows() => new List<int>[2];", "type", 3),
+		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
 			public static bool Name(out string text)
 			{
@@ -684,6 +699,8 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n}\n", "type", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
+		("internal class Shape\n{\n}\n\ninternal sealed class Circle : Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Count(IEnumerable<Shape> shapes) => 0;\n\n\tpublic static int Circles(List<Circle> circles) => Count(circles);\n}\n", "type", 13),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Has(List<Point> points) => points.Contains(new Point(1));\n}\n", "call", 5),
 	];
 
 	[VerifyTest]
@@ -703,11 +720,11 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
-	[Row("public static int Size(List<int> cents)\n\t{\n\t\treturn cents.Count;\n\t}", 5)]
-	[Row("public static int Size(List<int> cents) => cents.Count;", 3)]
-	[Row("public static int Size(List<int> cents) => cents[0] + cents.IndexOf(250);", 3)]
-	[Row("public static int Size()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Count;\n\t}", 5)]
-	[Row("public static int Size()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Count;\n\t}", 6)]
+	[Row("public static int Size(System.Collections.ObjectModel.Collection<int> cents)\n\t{\n\t\treturn cents.Count;\n\t}", 5)]
+	[Row("public static int Size(System.Collections.ObjectModel.Collection<int> cents) => cents.Count;", 3)]
+	[Row("public static int Size(System.Collections.ObjectModel.Collection<int> cents) => cents[0] + cents.IndexOf(250);", 3)]
+	[Row("public static int Size()\n\t{\n\t\tvar cents = new System.Collections.ObjectModel.Collection<int> { 199, 250 };\n\t\treturn cents.Count;\n\t}", 5)]
+	[Row("public static int Size()\n\t{\n\t\tvar cents = new System.Collections.ObjectModel.Collection<int> { 199, 250 };\n\t\treturn cents.Count;\n\t}", 6)]
 	public void WhatIsDoneWithAValueOfARefusedTypeIsRefusedOnceAsTheType(string member, int line)
 	{
 		var source = "internal static class Sample\n{\n\t" + member + "\n}\n";
@@ -716,7 +733,7 @@ public sealed partial class TranspileTests
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Where(problem => problem.Line == line).Should().Equal(
-			[new Problem("Sample.cs", line, "type", "The type System.Collections.Generic.List<int> has no lowering.")]);
+			[new Problem("Sample.cs", line, "type", "The type System.Collections.ObjectModel.Collection<int> has no lowering.")]);
 		result.Problems.Where(problem => problem.Rule != "type").Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
@@ -995,6 +1012,20 @@ public sealed partial class TranspileTests
 		"internal sealed class Box\n{\n\tprivate int? _value;\n\n\tpublic int? Next() => _value;\n\n\tpublic int? Read() => Next() ?? _value;\n}\n",
 		"java", 7, "coalesce",
 		"Java has no ??, so the output writes its left twice or evaluates its right first. The left or the right is a local, a parameter, a field or a constant, and such a right is not null.")]
+	[Row(
+		"internal static class Box\n{\n\tpublic static int Set(List<int> values) => values[0] = 5;\n}\n",
+		"java", 3, "list", "An assignment to an element of a list is a statement of its own in Java, whose set gives the element it replaced.")]
+	[Row(
+		"internal static class Box\n{\n\tpublic static int Next() => 0;\n\n\tpublic static void Grow(List<int> values) => values[Next()] += 1;\n}\n",
+		"java", 5, "list",
+		"Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields or constants.")]
+	[Row(
+		"internal static class Box\n{\n\tpublic static void Grow(List<char> values) => values[0]++;\n}\n",
+		"java", 3, "list",
+		"A compound assignment or ++ of an element of a list of chars has no lowering to Java, whose char arithmetic gives an int. Write the assignment in full.")]
+	[Row(
+		"internal static class Box\n{\n\tpublic static int Grow(List<int> values) => values[0]++;\n}\n",
+		"java", 3, "list", "++ and -- of an element of a list whose value is read have no lowering to Java. Write them as a statement of their own.")]
 	public void AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
 	{
 		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };
@@ -1438,7 +1469,7 @@ public sealed partial class TranspileTests
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]
 	[Row("public int Read(ref int at) => at;", 6)]
-	[Row("public List<int> Ticks = new();", 6)]
+	[Row("public Queue<int> Ticks = new();", 6)]
 	[Row("public int this[int at] => at;", 6)]
 	[Row("public T Echo<T>(T value) => value;", 6)]
 	public void AMemberOfANativeTypeThatOtherTypesCallIsRefusedOutsideTheSubset(string member, int line)

@@ -50,6 +50,8 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
 | `string_join`, C# | `string.Join` of an array | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse` | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
+| `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
+| `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
@@ -60,7 +62,9 @@ feature of C# names the feature and no template, as [A feature of C#](#a-feature
 A new feature is C# of the subset unless it must call a target's own API that the subset has no lowering for. One C#
 source serves every target, so the targets do not drift apart, and `CSharpFeatureTests` holds it to the member of .NET
 it replaces on .NET. A feature is written by hand per target when it needs what only the target has, such as the typed
-arrays and the arena of `stack_arena` or the `chars` of `string_chars`, or a cost the subset cannot write.
+arrays and the arena of `stack_arena` or the `chars` of `string_chars`, or a cost the subset cannot write. A binding calls a
+feature of C# by a method that is not generic, so a helper over a list of any element type, as `listAddRange` of
+`list_add_range` and `listReverse` of `list_reverse`, is written by hand in the target that needs it.
 
 A binding may choose per target. Where a target's own API gives .NET's results, its template is that API. Where it
 does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's own `clamp`, and the feature

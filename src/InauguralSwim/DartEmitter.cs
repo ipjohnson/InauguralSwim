@@ -150,7 +150,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.Bool => "bool",
 			Kind.Double => "double",
 			Kind.String => "String",
-			Kind.Array => type.Element == Kind.Object ? $"List<{type.Reference!.Name}?>" : ArrayName(type.Element),
+			Kind.Array => type.Element is Kind.Object or Kind.Array ? $"List<{TypeName(type.ElementType())}>" : ArrayName(type.Element),
+			Kind.List => $"List<{TypeName(type.ElementType())}>",
 			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
@@ -394,6 +395,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
+		// A list's capacity, which a growable list has no form of.
+		_ when creation.Type.Kind == Kind.List => $"<{TypeName(creation.Type.ElementType())}>[]",
+		Kind.Array => $"List<{TypeName(creation.Type.ElementType())}>.filled({Expression(creation.Count)}, null)",
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
 		Kind.String => $"List<String?>.filled({Expression(creation.Count)}, null)",
 		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
@@ -402,6 +406,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element switch
 	{
+		_ when literal.Type.Kind == Kind.List => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
+		Kind.Array => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Bool => $"List<bool>.of([{List(literal.Elements)}], growable: false)",
 		Kind.Object => $"<{literal.Type.Reference!.Name}?>[{List(literal.Elements)}]",
 		Kind.String => $"<String?>[{List(literal.Elements)}]",
@@ -471,6 +477,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.EmptyArray => "empty" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",
+			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.fromList({arguments})",
+			IntrinsicKind.ListToArray => $"{TypeName(intrinsic.Type with { Nullable = false })}.of({arguments}, growable: false)",
+			IntrinsicKind.ListSet => throw new InvalidOperationException("Dart writes an element of a list with []."),
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}

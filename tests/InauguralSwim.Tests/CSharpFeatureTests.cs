@@ -287,7 +287,7 @@ public sealed class CSharpFeatureTests
 	/// an author's source is, and so is one that does not declare the one class of its feature's name.
 	/// </summary>
 	[VerifyTest]
-	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(List<int> values) => values.Count;\n}\n", 5, "type")]
+	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(Queue<int> values) => values.Count;\n}\n", 5, "type")]
 	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(int[] values) => values.Sum();\n}\n", 5, "linq")]
 	[Row("namespace Test;\n\ninternal static class Narrow\n{\n\tpublic static int One() => 1;\n}\n", 1, "feature")]
 	[Row("namespace Test;\n\ninternal static class Wide\n{\n}\n\ninternal static class Other\n{\n}\n", 1, "feature")]

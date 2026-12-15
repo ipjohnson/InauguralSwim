@@ -259,9 +259,10 @@ internal sealed partial class Lowerer
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
 			&& info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
-		if (result is Name or FieldRef or Call or Invoke && result.Type.IsPrimitive && HoldsTypeParameter(syntax))
+		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } && result.Type.IsPrimitive && HoldsTypeParameter(syntax))
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
+		RefuseListConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
 	}
 
@@ -307,7 +308,9 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object with an initializer is the value of a local's declaration, of an assignment statement or of a return.");
 				return LowerNew(creation);
-			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }] } creation:
+			// An array of arrays gives its own length, and its elements are null until they are written.
+			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }, ..] } creation
+				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
 				return new NewArray(LowerValue(size), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: { } initializer }:
 				return LowerArrayData(syntax, initializer.Expressions);
@@ -353,6 +356,9 @@ internal sealed partial class Lowerer
 			case QueryExpressionSyntax:
 				Report(syntax, "linq", "A query expression is LINQ, which is not in the subset. Write a loop.");
 				return Zero;
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [] or [{ Type.SpecialType: SpecialType.System_Int32 }] } constructor
+				&& IsListClass(constructor.ContainingType):
+				return LowerNewList(creation, constructor);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
@@ -504,6 +510,12 @@ internal sealed partial class Lowerer
 		}
 		if (receiver?.SpecialType == SpecialType.System_String)
 			return new CharAt(LowerValue(element.Expression), LowerValue(index));
+		if (IsList(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
+		{
+			var list = LowerValue(element.Expression);
+			return new Element(list, LowerValue(index), list.Type.ElementType());
+		}
+
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
@@ -541,6 +553,10 @@ internal sealed partial class Lowerer
 			return new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
 		}
 
+		if (method is { Name: "ToArray", Parameters: [] } && IsListClass(method.ContainingType))
+			return LowerListToArray(invocation, method);
+		if (RefuseListSearch(invocation, method))
+			return Zero;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (bindings.Of(method) is { } bound)
@@ -767,7 +783,7 @@ internal sealed partial class Lowerer
 			Kind.Double => new Literal(0.0, IrType.Double),
 			Kind.Char => new Literal('\0', IrType.Char),
 			Kind.Bool => new Literal(false, IrType.Bool),
-			Kind.Object or Kind.String => new NullLiteral(new IrType(element, Nullable: true)),
+			Kind.Object or Kind.String or Kind.Array => new NullLiteral(new IrType(element, Nullable: true)),
 			_ => Zero,
 		};
 		return new Intrinsic(IntrinsicKind.Fill, [target.Array, target.Offset, target.Count, written], IrType.Void);
@@ -784,6 +800,8 @@ internal sealed partial class Lowerer
 	private Expr LowerArrayData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements)
 	{
 		var target = _model.GetTypeInfo(syntax).ConvertedType;
+		if (IsList(target) && syntax is CollectionExpressionSyntax)
+			return LowerListData(syntax, elements, target!);
 		if (target is not IArrayTypeSymbol)
 		{
 			Report(syntax, "expression", $"An array with elements is an array. A collection of {target?.ToDisplayString() ?? "?"} has no lowering.");
@@ -909,7 +927,7 @@ internal sealed partial class Lowerer
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
 				var stepped = LowerTarget(operand);
-				return new Step(stepped, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression, isPrefix, type, stepped is Call ? PlaceOf(unary) : null);
+				return new Step(stepped, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression, isPrefix, type, HasPlace(stepped) ? PlaceOf(unary) : null);
 		}
 
 		Report(unary, "expression", $"{unary.Kind()} has no lowering.");
@@ -927,6 +945,12 @@ internal sealed partial class Lowerer
 		return target;
 	}
 
+	/// <summary>
+	/// Whether an assignment to the target keeps its place in the C#, for a pass that writes it as a call: a property with
+	/// a setter, and an element of a list.
+	/// </summary>
+	private static bool HasPlace(Expr target) => target is Call or Element { Array.Type.Kind: Kind.List };
+
 	/// <summary><paramref name="made"/> is the value when the statement around the assignment has lowered it already.</summary>
 	private Expr LowerAssignment(AssignmentExpressionSyntax assignment, Expr? made = null)
 	{
@@ -941,11 +965,11 @@ internal sealed partial class Lowerer
 		{
 			if (!IsPure(assignment.Left))
 				Report(assignment.Left, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
-			return new Assign(target, new Concat([target, Part(assignment.Right)]), target.Type, target is Call ? PlaceOf(assignment) : null);
+			return new Assign(target, new Concat([target, Part(assignment.Right)]), target.Type, HasPlace(target) ? PlaceOf(assignment) : null);
 		}
 
 		var value = made ?? LowerValue(assignment.Right);
-		var place = target is Call ? PlaceOf(assignment) : null;
+		var place = HasPlace(target) ? PlaceOf(assignment) : null;
 		if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
 		{
 			RefuseCopy(assignment.Right);

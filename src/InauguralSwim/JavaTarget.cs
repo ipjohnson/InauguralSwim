@@ -43,7 +43,7 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	public override string Name => "java";
 
 	internal override Profile Profile { get; } =
-		new() { Overloads = true, Properties = false, ConstructorCalls = true, InterfaceTypes = true, BaseImportCycles = true, Tuples = false, Coalesce = false };
+		new() { Overloads = true, Properties = false, ConstructorCalls = true, InterfaceTypes = true, BaseImportCycles = true, Tuples = false, Coalesce = false, ListIndexer = false };
 
 	/// <summary>The root package, which holds a package per unit and the package <c>runtime</c>.</summary>
 	public string Package => package;

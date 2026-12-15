@@ -223,7 +223,9 @@ internal sealed partial class Lowerer
 			refuse($"The property {name} has a binding, so it has a getter and no setter.");
 		if (member is IMethodSymbol { IsGenericMethod: true } or IMethodSymbol { IsExtensionMethod: true })
 			refuse($"The method {name} has a binding, so it is not generic and not an extension method.");
-		if (member.IsVirtual || member.IsAbstract || (member.IsOverride && !isSealed))
+		// A type of the sources implements no interface of .NET, so each call of a member of one reaches .NET's.
+		var isInterfaceOfDotNet = !IsSource(member) && member.ContainingType.TypeKind == TypeKind.Interface;
+		if ((member.IsVirtual || member.IsAbstract || (member.IsOverride && !isSealed)) && !isInterfaceOfDotNet)
 			refuse($"{name} has a binding, so it is not virtual, abstract or override.");
 		bool Takes(IParameterSymbol parameter) => parameter.RefKind == RefKind.Out && callsFeatures
 			? Primitive(parameter.Type) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named))

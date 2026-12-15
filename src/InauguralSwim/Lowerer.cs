@@ -28,7 +28,7 @@ internal sealed partial class Lowerer(
 		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async",
 
 		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
-		"chars", "stack", "math", "arrayCopy", "stringFromChars",
+		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse",
 	];
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
@@ -298,6 +298,10 @@ internal sealed partial class Lowerer(
 			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
 		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element } && IsSource(element))
 			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
+		if (type is IArrayTypeSymbol { Rank: 1, ElementType: IArrayTypeSymbol { Rank: 1 } inner })
+			return IrType.ArrayOfArrays(Map(inner, at) with { Nullable = false }, nullable);
+		if (IsList(type))
+			return MapList((INamedTypeSymbol)type!, nullable, at);
 		if (type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol or INamedTypeSymbol { IsGenericType: true } } generic && (generic.ElementType is ITypeParameterSymbol || IsSource(generic.ElementType)))
 		{
 			Report(at, "type", $"An array of {Display(generic.ElementType)} has no lowering, because Java makes no array of a type parameter or of a generic type.");
@@ -326,7 +330,9 @@ internal sealed partial class Lowerer(
 		|| NullableValue(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String
-				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element && IsSource(element))))
+				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element && IsSource(element))
+				|| (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
+		|| (IsList(type) && Lowers(((INamedTypeSymbol)type!).TypeArguments[0]))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
@@ -634,6 +640,8 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
+		if (isStatic && IsList(fieldType))
+			Report(at, "static-state", "A static field's list is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		if (initializer is not null)
 			RefuseCopy(initializer);
@@ -1268,9 +1276,15 @@ internal sealed partial class Lowerer(
 	{
 		var type = _model.GetTypeInfo(loop.Expression).Type;
 		var item = _model.GetDeclaredSymbol(loop)!;
+		if (IsList(type))
+		{
+			LowerListForEach(loop, item, into);
+			return;
+		}
+
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
-			Report(loop, "statement", "foreach runs over a span or an array.");
+			Report(loop, "statement", "foreach runs over a span, an array or a list.");
 			return;
 		}
 
@@ -1333,7 +1347,12 @@ internal sealed partial class Lowerer(
 		{
 			nullable = declaration switch
 			{
-				ForEachStatementSyntax loop => _model.GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol { ElementNullableAnnotation: NullableAnnotation.Annotated },
+				ForEachStatementSyntax loop => _model.GetTypeInfo(loop.Expression).Type switch
+				{
+					IArrayTypeSymbol array => array.ElementNullableAnnotation == NullableAnnotation.Annotated,
+					INamedTypeSymbol list when IsList(list) => list.TypeArgumentNullableAnnotations[0] == NullableAnnotation.Annotated,
+					_ => false,
+				},
 				VariableDeclaratorSyntax { Initializer.Value: { } value } => MaybeNull(value),
 				_ => true,
 			};

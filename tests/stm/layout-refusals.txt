@@ -8,7 +8,7 @@
 #
 # When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
 binding 2
-call 309
+call 300
 culture 1
 dictionary 4
 expression 460
@@ -29,4 +29,4 @@ static-state 2
 struct 4
 tuple 237
 type 271
-total 1681
+total 1672

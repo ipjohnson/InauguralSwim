@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 42;
+	public const int Count = 43;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -58,7 +58,8 @@ internal static class TranspileProbe
 		38 => OutsAndQueues(),
 		39 => ValueKeyed(),
 		40 => ValueKeys.Hashes(),
-		_ => Optional(),
+		41 => Optional(),
+		_ => Casings(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1367,6 +1368,37 @@ internal static class TranspileProbe
 		sum = Mix(sum, Thrown(() => FrameworkCalls.Resized(same, -1).Length));
 		sum = Mix(sum, Thrown(() => FrameworkCalls.Find(same, 1, 3)));
 		return Mix(sum, Thrown(() => FrameworkCalls.Find([1.0, 2.0], 1.0, 1, 2)));
+	}
+
+	/// <summary>
+	/// Casing's strings and chars of ASCII, Latin-1, Greek, the Turkish i, a titlecase letter, a surrogate pair and a lone
+	/// surrogate, upper-cased and lower-cased with the invariant culture.
+	/// </summary>
+	private static int Casings()
+	{
+		string[] texts =
+		[
+			"Hello, World 42", "Stra\u00DFe \u00E9t\u00E9 \u00FF \u00B5", "\u03A3\u03AF\u03C3\u03C5\u03C6\u03BF\u03C2", "\u0130stanbul \u0131 i I",
+			"\U00010428\U00010400 a\uD801", "\u01C5ungla", "",
+		];
+		var sum = 0;
+		foreach (var text in texts)
+		{
+			sum = MixText(sum, Casing.UpperText(text));
+			sum = MixText(sum, Casing.LowerText(text));
+			sum = MixText(sum, Casing.UpperEach(text));
+			sum = MixText(sum, Casing.Title(text));
+		}
+
+		var chars = "aZ\u00E9\u00DF\u00FF\u00B5\u03C2\u03A3\u0131\u0130\u01C5\uD801\uDC28";
+		for (var i = 0; i < chars.Length; i++)
+		{
+			sum = Mix(sum, Casing.UpperChar(chars[i]));
+			sum = Mix(sum, Casing.LowerChar(chars[i]));
+		}
+
+		sum = Mix(sum, Casing.SameIgnoringCase("Stra\u00DFe", "STRA\u00DFE") ? 1 : 0);
+		return Mix(sum, Casing.SameIgnoringCase("stra\u00DFe", "STRASSE") ? 1 : 0);
 	}
 
 	/// <summary>Optionals' nullable structs, enums and tuples, its switch over a string and the bits of doubles.</summary>

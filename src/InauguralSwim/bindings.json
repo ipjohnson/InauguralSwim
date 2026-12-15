@@ -149,6 +149,26 @@
     "dart": { "feature": "char_is_white_space" },
     "java": { "feature": "char_is_white_space" }
   },
+  "M:System.Char.ToUpperInvariant(System.Char)": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.Char.ToLowerInvariant(System.Char)": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.String.ToUpperInvariant": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.String.ToLowerInvariant": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
   "M:System.String.Equals(System.String,System.String)": {
     "ts": { "template": "{0} === {1}" },
     "dart": { "template": "{0} == {1}" },

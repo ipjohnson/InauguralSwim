@@ -304,7 +304,8 @@ internal sealed record Unary(UnaryOp Op, Expr Operand, bool Wrap, IrType Type) :
 
 /// <summary>
 /// <see cref="Place"/> is where a step, an assignment or a compound assignment of a property with a setter or of an
-/// element of a list is in the C#, which a pass that refuses it reports. It is null for any other target.
+/// element of a list, or a compound assignment of a bool, is in the C#, which a pass that refuses it reports. It is null
+/// for any other.
 /// </summary>
 internal sealed record Step(Expr Target, bool Increment, bool Prefix, IrType Type, Place? Place = null) : Expr(Type);
 

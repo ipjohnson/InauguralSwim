@@ -137,15 +137,19 @@ public sealed partial class TranspileTests
 		result.Files["java"][$"{java}/runtime/MathRound.java"].Should().Contain("package example.swim.runtime;");
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathRound;");
 		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal(
-			[$"{java}/runtime/IntParse.java", $"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java"]);
+			[
+				$"{java}/runtime/DictionaryAdd.java", $"{java}/runtime/DictionaryGet.java", $"{java}/runtime/DictionaryTryGetValue.java", $"{java}/runtime/IntParse.java",
+				$"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java",
+			]);
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"src/runtime/array_copy.ts", "src/runtime/exceptions.ts", "src/runtime/int_parse.ts", "src/runtime/list_add_range.ts", "src/runtime/math_clamp.ts",
-				"src/runtime/math_round.ts", "src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts",
-				"src/runtime/string_join.ts", "src/runtime/string_trim.ts",
+				"src/runtime/array_copy.ts", "src/runtime/dictionary_add.ts", "src/runtime/dictionary_get.ts", "src/runtime/dictionary_try_get_value.ts", "src/runtime/exceptions.ts",
+				"src/runtime/hash_set_add.ts", "src/runtime/int_parse.ts", "src/runtime/list_add_range.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
+				"src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts",
+				"src/runtime/string_trim.ts",
 			]);
 		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
@@ -156,9 +160,10 @@ public sealed partial class TranspileTests
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"lib/src/runtime/int_parse.dart", "lib/src/runtime/list_add_range.dart", "lib/src/runtime/list_reverse.dart", "lib/src/runtime/math_clamp.dart",
-				"lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart", "lib/src/runtime/string_chars.dart", "lib/src/runtime/string_join.dart",
-				"lib/src/runtime/string_trim.dart",
+				"lib/src/runtime/dictionary_add.dart", "lib/src/runtime/dictionary_get.dart", "lib/src/runtime/dictionary_remove.dart", "lib/src/runtime/dictionary_try_get_value.dart",
+				"lib/src/runtime/exceptions.dart", "lib/src/runtime/int_parse.dart", "lib/src/runtime/list_add_range.dart", "lib/src/runtime/list_reverse.dart",
+				"lib/src/runtime/math_clamp.dart", "lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart", "lib/src/runtime/string_chars.dart",
+				"lib/src/runtime/string_join.dart", "lib/src/runtime/string_trim.dart",
 			]);
 		result.Files["dart"]["lib/src/samples/framework.dart"].Should().Contain("return value.clamp(-3, 7);");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");

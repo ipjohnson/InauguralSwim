@@ -111,12 +111,16 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.Chars => Feature.StringChars,
 		IntrinsicKind.StringOf => Feature.StringFromChars,
 		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
+		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
+		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		_ => null,
 	};
 
 	/// <summary>The name of the runtime that an intrinsic is written with, or null when it is written without one.</summary>
 	private static string? RuntimeName(Intrinsic intrinsic) => intrinsic.Function switch
 	{
+		IntrinsicKind.DictionaryGet => "dictionaryGet",
+		IntrinsicKind.DictionaryTryGetValue => "dictionaryTryGetValue",
 		IntrinsicKind.Copy => "arrayCopy",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
@@ -186,6 +190,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
 			Kind.Array => ArrayName(type),
 			Kind.List => ListName(type.ElementType()),
+			Kind.Map => $"Map<{TypeName(type.KeyType())}, {TypeName(type.ValueType())}>",
+			Kind.Set => $"Set<{TypeName(type.ElementType())}>",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
 			Kind.Function => FunctionName(type.Reference!),
@@ -480,9 +486,25 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind == Kind.List || literal.Type.Element is Kind.Bool or Kind.Object or Kind.String or Kind.Array
-		? $"[{List(literal.Elements)}]"
-		: $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])";
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind switch
+	{
+		Kind.Map => $"new {TypeName(literal.Type with { Nullable = false })}()",
+		Kind.Set => literal.Elements.Count == 0 ? $"new {TypeName(literal.Type with { Nullable = false })}()" : $"new {TypeName(literal.Type with { Nullable = false })}([{List(literal.Elements)}])",
+		_ when literal.Type.Kind == Kind.List || literal.Type.Element is Kind.Bool or Kind.Object or Kind.String or Kind.Array => $"[{List(literal.Elements)}]",
+		_ => $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])",
+	};
+
+	protected override string LengthText(Length length) =>
+		length.Operand.Type.Kind is Kind.Map or Kind.Set ? Operand(length.Operand) + ".size" : base.LengthText(length);
+
+	/// <summary>A loop over a map or a set, whose for-of gives each key and value of a map as an array of two.</summary>
+	protected override string ForEachHeader(ForEachLoop loop) => loop.Over switch
+	{
+		Iterated.Keys => $"for (const {loop.Item!.Identifier} of {Operand(loop.Collection)}.keys())",
+		Iterated.Values => $"for (const {loop.Item!.Identifier} of {Operand(loop.Collection)}.values())",
+		Iterated.Entries => $"for (const [{loop.Item?.Identifier}{(loop.Value is null ? "" : ", " + loop.Value.Identifier)}] of {Expression(loop.Collection)})",
+		_ => $"for (const {loop.Item!.Identifier} of {Expression(loop.Collection)})",
+	};
 
 	protected override string ThisCallText(ThisCall call) => $"this.{call.Constructor}({List(call.Arguments)})";
 
@@ -573,6 +595,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
 			IntrinsicKind.ListToArray => $"{Operand(intrinsic.Arguments[0])}.slice()",
 			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),
+			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}
@@ -625,6 +649,10 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				case DoLoop loop:
 					Add(loop.Body, names);
 					Add(loop.Test, names);
+					break;
+				case ForEachLoop loop:
+					Add(loop.Collection, names);
+					Add(loop.Body, names);
 					break;
 				case ForLoop loop:
 					foreach (var declaration in loop.Declarations)

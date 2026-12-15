@@ -8,22 +8,24 @@
 #
 # When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
 binding 1
-call 314
-expression 667
+call 565
+dictionary 4
+expression 522
 format 3
 initializer 50
-linq 127
+key 7
+linq 128
 load 3
 local-function 10
 member 32
 nullable 9
-out 154
+out 159
 record 73
 span 95
 span-return 46
-statement 69
-static-state 1
-struct-copy 80
-tuple 210
-type 1724
-total 3668
+statement 56
+static-state 2
+struct-copy 87
+tuple 298
+type 681
+total 2831

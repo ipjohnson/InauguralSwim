@@ -29,6 +29,12 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>Math.Clamp</c> of <c>int</c> and <c>double</c>, a feature of C#.</summary>
 	public const string MathClamp = "math_clamp";
 
+	/// <summary>The value of a dictionary's key, which throws .NET's <c>KeyNotFoundException</c> when it has none.</summary>
+	public const string DictionaryGet = "dictionary_get";
+
+	/// <summary><c>TryGetValue</c> of a dictionary, which writes the value or a default to an out argument's array.</summary>
+	public const string DictionaryTryGetValue = "dictionary_try_get_value";
+
 	/// <summary>The manifest of the built-in features, a resource of the assembly.</summary>
 	private const string Manifest = "runtime/features.json";
 

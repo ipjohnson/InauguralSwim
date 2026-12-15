@@ -431,7 +431,7 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
-			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray }
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.EmptyArray or IntrinsicKind.Clone }
 			|| (expression is Concat && ConcatIsTerm)
 			|| expression is TupleNew or TupleItem or LocalCall or MessageOf;
 		return isTerm ? text : $"({text})";

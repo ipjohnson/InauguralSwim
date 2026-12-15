@@ -163,16 +163,17 @@ the author cannot put Bind on the member.
 
 ```json
 {
-  "M:System.Double.IsFinite(System.Double)": {
-    "ts": { "template": "Number.isFinite({0})" },
-    "dart": { "template": "{0}.isFinite" },
-    "java": { "template": "Double.isFinite({0})" }
+  "M:System.Math.Log(System.Double)": {
+    "ts": { "template": "Math.log({0})" },
+    "dart": { "template": "math.log({0})", "import": "dart:math as math" },
+    "java": { "template": "Math.log({0})" }
   }
 }
 ```
 
-`double.IsFinite(value)` is `Number.isFinite(value)` in TypeScript, `value.isFinite` in Dart and
-`Double.isFinite(value)` in Java.
+`Math.Log(value)` is `Math.log(value)` in TypeScript, `math.log(value)` in Dart and `Math.log(value)` in Java. The
+transpiler refuses `Math.Log` without a binding, because each engine computes it its own way. A library that takes each
+engine's bits binds it so.
 
 ### What an id binds
 
@@ -247,20 +248,20 @@ named as the target writes it: `ts/<feature>.ts`, `dart/<feature>.dart` and `jav
 ```json
 {
   "features": {
-    "math_round": { "needs": [] }
+    "round_digits": { "needs": [] }
   },
   "featureFolder": "Features",
   "M:System.Math.Round(System.Double,System.Int32)": {
-    "ts": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
-    "dart": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
-    "java": { "template": "MathRound.round({0}, {1})", "feature": "math_round" }
+    "ts": { "template": "roundDigits({0}, {1})", "feature": "round_digits" },
+    "dart": { "template": "roundDigits({0}, {1})", "feature": "round_digits" },
+    "java": { "template": "RoundDigits.round({0}, {1})", "feature": "round_digits" }
   }
 }
 ```
 
 A file that calls `Math.Round(value, 2)` writes `roundDigits(value, 2)` and imports `roundDigits` from
-`../runtime/math_round.ts` in TypeScript, its unit's library imports `runtime/math_round.dart` in Dart, and it imports
-`<package>.runtime.MathRound` in Java. The transpiler writes the feature's file only in a build that calls the member.
+`../runtime/round_digits.ts` in TypeScript, its unit's library imports `runtime/round_digits.dart` in Dart, and it imports
+`<package>.runtime.RoundDigits` in Java. The transpiler writes the feature's file only in a build that calls the member.
 The tests' `bindings.json` is this pack, and every target runs it and gives .NET's results.
 
 ### The built-in binding file

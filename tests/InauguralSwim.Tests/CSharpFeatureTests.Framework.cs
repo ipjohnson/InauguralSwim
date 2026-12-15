@@ -1,0 +1,298 @@
+using InauguralSwim.Features;
+
+namespace InauguralSwim.Tests;
+
+/// <summary>
+/// Holds the features of C# that replace members of .NET whose targets' own members give other results to those members,
+/// bit for bit: Math's Round, Truncate, ScaleB and FusedMultiplyAdd, CompareTo, string.CompareOrdinal, the tests of an
+/// ASCII char, Array.Sort and Array.IndexOf.
+/// </summary>
+public sealed partial class CSharpFeatureTests
+{
+	/// <summary>Doubles of every kind: the zeros, the subnormals, the bounds of the normals, ties of a half and the non-finite.</summary>
+	private static readonly double[] Edges =
+	[
+		0.0, -0.0, double.Epsilon, -double.Epsilon, 2.2250738585072009E-308, 2.2250738585072014E-308, 1e-310, 0.49999999999999994, 0.5, -0.5, 1.5, 2.5,
+		-2.5, 3.5, 0.1, 1.0, -1.0, 1.0000000000000002, 0.9999999999999999, 3.0, 7.0, 4503599627370495.5, -4503599627370495.5, 4503599627370496.0,
+		9007199254740993.0, 1e300, -1e300, double.MaxValue, -double.MaxValue, double.PositiveInfinity, double.NegativeInfinity, double.NaN,
+	];
+
+	/// <summary>The feature math_round gives Math.Round's bits of a double: ties to even, the sign of a zero, and what is already whole.</summary>
+	[VerifyTest]
+	public void TheFeatureMathRoundGivesTheBitsOfMathRound()
+	{
+		var differ = new List<string>();
+		foreach (var value in Edges.Concat(Doubles).Concat(RandomDoubles(1, 20000)).Concat(Enumerable.Range(-50, 101).Select(half => half + 0.5)))
+		{
+			if (Bits(MathRound.Round(value)) != Bits(Math.Round(value)))
+				differ.Add($"Round({value:R}) is {MathRound.Round(value):R}, and Math.Round gives {Math.Round(value):R}.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature math_truncate gives Math.Truncate's bits of a double.</summary>
+	[VerifyTest]
+	public void TheFeatureMathTruncateGivesTheBitsOfMathTruncate()
+	{
+		var differ = new List<string>();
+		foreach (var value in Edges.Concat(Doubles).Concat(RandomDoubles(2, 20000)))
+		{
+			if (Bits(MathTruncate.Truncate(value)) != Bits(Math.Truncate(value)))
+				differ.Add($"Truncate({value:R}) is {MathTruncate.Truncate(value):R}, and Math.Truncate gives {Math.Truncate(value):R}.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature math_scale_b gives Math.ScaleB's bits for each value and each exponent, into the subnormals and past the largest double.</summary>
+	[VerifyTest]
+	public void TheFeatureMathScaleBGivesTheBitsOfMathScaleB()
+	{
+		var differ = new List<string>();
+		var exponents = Enumerable.Range(-2200, 4401).Where(n => n % 7 == 0 || Math.Abs(n) < 60 || Math.Abs(Math.Abs(n) - 1074) < 60 || Math.Abs(Math.Abs(n) - 2098) < 8).ToList();
+		foreach (var value in Edges.Concat(RandomDoubles(3, 200)))
+		{
+			foreach (var n in exponents)
+			{
+				if (Bits(MathScaleB.ScaleB(value, n)) != Bits(Math.ScaleB(value, n)))
+					differ.Add($"ScaleB({value:R}, {n}) is {MathScaleB.ScaleB(value, n):R}, and Math.ScaleB gives {Math.ScaleB(value, n):R}.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature math_fused_multiply_add gives Math.FusedMultiplyAdd's bits, rounded once: of each triple of the edge
+	/// values, of products that cancel a sum, of ties that only the bits below the product's double break, and of random
+	/// values of every exponent, into the subnormals and past the largest double. A NaN is NaN.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureMathFusedMultiplyAddGivesTheBitsOfMathFusedMultiplyAdd()
+	{
+		var differ = new List<string>();
+
+		void Check(double x, double y, double z)
+		{
+			var actual = MathFusedMultiplyAdd.FusedMultiplyAdd(x, y, z);
+			var expected = Math.FusedMultiplyAdd(x, y, z);
+			if (double.IsNaN(actual) ? !double.IsNaN(expected) : Bits(actual) != Bits(expected))
+				differ.Add($"FusedMultiplyAdd({x:R}, {y:R}, {z:R}) is {actual:R}, and Math.FusedMultiplyAdd gives {expected:R}.");
+		}
+
+		foreach (var x in Edges)
+		{
+			foreach (var y in Edges)
+			{
+				foreach (var z in Edges)
+					Check(x, y, z);
+				Check(x, y, -(x * y));
+			}
+		}
+
+		var random = new Random(4);
+		for (var i = 0; i < 300000; i++)
+		{
+			var x = Spread(random, i % 3 == 0 ? 1100 : 60);
+			var y = Spread(random, i % 3 == 0 ? 1100 : 60);
+			var product = x * y;
+			var z = (i % 5) switch
+			{
+				0 => -product,
+				1 => -product * (1.0 + (random.NextDouble() - 0.5) * 1e-14),
+				2 => Spread(random, 1100),
+				3 => product * Math.ScaleB(random.NextDouble() - 0.5, -random.Next(0, 120)),
+				_ => Math.ScaleB(product, random.Next(-60, 60)) * (random.Next(2) == 0 ? 1.0 : -1.0),
+			};
+			Check(x, y, z);
+		}
+
+		for (var i = 0; i < 100000; i++)
+		{
+			// Products of two 27-bit halves are exact ties of the product's double, which only z breaks.
+			var x = (double)((random.Next(1 << 26) << 1) | 1 | (1 << 27));
+			var y = (double)((random.Next(1 << 25) << 1) | 1 | (1 << 26));
+			var scale = random.Next(-1100, 900);
+			Check(Math.ScaleB(x, scale), Math.ScaleB(y, -60), Math.ScaleB(random.NextDouble() - 0.5, scale - 120 - random.Next(0, 40)));
+			Check(Math.ScaleB(x, -540), Math.ScaleB(y, -540 + random.Next(-40, 40)), random.Next(3) == 0 ? 0.0 : Math.ScaleB(random.NextDouble() - 0.5, -1074 + random.Next(0, 60)));
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature number_compare gives CompareTo of int and of double: -1, 0 or 1, with NaN first.</summary>
+	[VerifyTest]
+	public void TheFeatureNumberCompareGivesCompareTo()
+	{
+		var differ = new List<string>();
+		foreach (var value in Ints)
+		{
+			foreach (var other in Ints)
+			{
+				if (NumberCompare.CompareTo(value, other) != value.CompareTo(other))
+					differ.Add($"CompareTo({value}, {other}) differs from int.CompareTo.");
+			}
+		}
+
+		foreach (var value in Edges.Concat(Doubles))
+		{
+			foreach (var other in Edges.Concat(Doubles))
+			{
+				if (NumberCompare.CompareTo(value, other) != value.CompareTo(other))
+					differ.Add($"CompareTo({value:R}, {other:R}) differs from double.CompareTo.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature string_compare_ordinal gives string.CompareOrdinal's number, of null, of empty strings and of other instances of equal strings.</summary>
+	[VerifyTest]
+	public void TheFeatureStringCompareOrdinalGivesCompareOrdinal()
+	{
+		var texts = new List<string?> { null };
+		for (var length = 0; length <= 3; length++)
+			texts.AddRange(Words(['\0', 'a', 'b', '\uFFFF'], length));
+		for (var length = 4; length <= 7; length++)
+			texts.AddRange(Words(['\0', 'a'], length));
+		var differ = new List<string>();
+		foreach (var first in texts)
+		{
+			foreach (var second in texts)
+			{
+				var copy = second is null ? null : new string(second.AsSpan());
+				if (StringCompareOrdinal.CompareOrdinal(first, copy) != string.CompareOrdinal(first, copy))
+					differ.Add($"CompareOrdinal({Show(first)}, {Show(copy)}) is {StringCompareOrdinal.CompareOrdinal(first, copy)}, and string.CompareOrdinal gives {string.CompareOrdinal(first, copy)}.");
+			}
+		}
+
+		StringCompareOrdinal.CompareOrdinal("", "").Should().Be(string.CompareOrdinal("", ""));
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>The feature char_is_ascii gives IsAsciiDigit, IsAsciiLetter and IsAsciiLetterLower for each UTF-16 unit.</summary>
+	[VerifyTest]
+	public void TheFeatureCharIsAsciiGivesTheTestsOfChar()
+	{
+		var differ = new List<string>();
+		for (var unit = 0; unit <= char.MaxValue; unit++)
+		{
+			var c = (char)unit;
+			if (CharIsAscii.IsAsciiDigit(c) != char.IsAsciiDigit(c) || CharIsAscii.IsAsciiLetter(c) != char.IsAsciiLetter(c) || CharIsAscii.IsAsciiLetterLower(c) != char.IsAsciiLetterLower(c))
+				differ.Add($"U+{unit:X4} differs from char's tests.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature array_sort gives Array.Sort's order of ints, and of doubles bit for bit: where -0.0 and 0.0 fall, and the
+	/// order of NaNs of other payloads. The arrays are random, sorted, reversed, of few values and of one value, of every
+	/// length to 70 and of some to 3000.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureArraySortGivesTheOrderOfArraySort()
+	{
+		var random = new Random(5);
+		var differ = new List<string>();
+		var lengths = Enumerable.Range(0, 70).Concat([100, 257, 1000, 3000]).ToList();
+		foreach (var length in lengths)
+		{
+			for (var shape = 0; shape < 6; shape++)
+			{
+				var ints = new int[length];
+				var doubles = new double[length];
+				for (var i = 0; i < length; i++)
+				{
+					ints[i] = shape switch
+					{
+						0 => random.Next(),
+						1 => i,
+						2 => length - i,
+						3 => random.Next(4),
+						4 => 7,
+						_ => i % 2 == 0 ? i : length - i,
+					};
+					doubles[i] = random.Next(8) switch
+					{
+						0 => 0.0,
+						1 => -0.0,
+						2 => BitConverter.Int64BitsToDouble(0x7FF8000000000000 + random.Next(1, 100)),
+						3 => double.NegativeInfinity,
+						_ => ints[i] % 5 * 0.5,
+					};
+				}
+
+				var expectedInts = (int[])ints.Clone();
+				Array.Sort(expectedInts);
+				ArraySort.Sort(ints);
+				if (!ints.SequenceEqual(expectedInts))
+					differ.Add($"Sort of {length} ints of shape {shape} differs from Array.Sort.");
+				var expectedDoubles = (double[])doubles.Clone();
+				Array.Sort(expectedDoubles);
+				ArraySort.Sort(doubles);
+				if (!doubles.Select(Bits).SequenceEqual(expectedDoubles.Select(Bits)))
+					differ.Add($"Sort of {length} doubles of shape {shape} differs from Array.Sort.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature array_index_of gives Array.IndexOf's index of an int, a double, a char and a string, and its exception
+	/// of a start or a count outside the array. A double is found by Equals, so NaN finds NaN and 0.0 finds -0.0.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureArrayIndexOfGivesTheIndexOfArrayIndexOf()
+	{
+		int[] ints = [3, 1, 3, 7];
+		double[] doubles = [1.0, double.NaN, -0.0, 0.0, double.NaN];
+		char[] chars = ['a', 'b', 'a'];
+		string?[] texts = ["x", null, "y", "x"];
+		var differ = new List<string>();
+
+		void Check(string name, object? value, Func<int> feature, Func<int> net)
+		{
+			var actual = Outcome(feature);
+			var expected = Outcome(net);
+			if (actual != expected)
+				differ.Add($"IndexOf of {name} {value} is {actual}, and Array.IndexOf gives {expected}.");
+		}
+
+		for (var start = -1; start <= 6; start++)
+		{
+			for (var count = -1; count <= 6; count++)
+			{
+				foreach (var value in new[] { 3, 7, 9 })
+					Check($"ints from {start} for {count}", value, () => ArrayIndexOf.IndexOf(ints, value, start, count), () => Array.IndexOf(ints, value, start, count));
+				foreach (var value in new[] { double.NaN, 0.0, -0.0, 1.0 })
+					Check($"doubles from {start} for {count}", value, () => ArrayIndexOf.IndexOf(doubles, value, start, count), () => Array.IndexOf(doubles, value, start, count));
+				Check($"chars from {start} for {count}", 'a', () => ArrayIndexOf.IndexOf(chars, 'a', start, count), () => Array.IndexOf(chars, 'a', start, count));
+				foreach (var value in new[] { "x", null, "z" })
+					Check($"texts from {start} for {count}", value, () => ArrayIndexOf.IndexOf(texts, value, start, count), () => Array.IndexOf(texts, value, start, count));
+			}
+
+			Check($"ints from {start}", 3, () => ArrayIndexOf.IndexOf(ints, 3, start), () => Array.IndexOf(ints, 3, start));
+			Check($"texts from {start}", null, () => ArrayIndexOf.IndexOf(texts, null, start), () => Array.IndexOf(texts, null, start));
+		}
+
+		Check("doubles", double.NaN, () => ArrayIndexOf.IndexOf(doubles, double.NaN), () => Array.IndexOf(doubles, double.NaN));
+		Check("chars", 'b', () => ArrayIndexOf.IndexOf(chars, 'b'), () => Array.IndexOf(chars, 'b'));
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	private static long Bits(double value) => BitConverter.DoubleToInt64Bits(value);
+
+	private static IEnumerable<double> RandomDoubles(int seed, int count)
+	{
+		var random = new Random(seed);
+		for (var i = 0; i < count; i++)
+			yield return Spread(random, i % 2 == 0 ? 60 : 1100);
+	}
+
+	/// <summary>A random double with a random sign and an exponent within <paramref name="exponents"/> of 0, a subnormal among them.</summary>
+	private static double Spread(Random random, int exponents) =>
+		Math.ScaleB(random.NextDouble() + 0.5, random.Next(-exponents, exponents)) * (random.Next(2) == 0 ? 1.0 : -1.0);
+}

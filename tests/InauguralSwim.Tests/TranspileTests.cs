@@ -134,30 +134,75 @@ public sealed partial class TranspileTests
 		result.Files["java"].Keys.Should().Contain($"{java}/samples/SpanText.java");
 		result.Files["java"].Keys.Should().Contain($"{java}/probe/TranspileProbe.java");
 		result.Files["java"][$"{java}/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
-		result.Files["java"][$"{java}/runtime/MathRound.java"].Should().Contain("package example.swim.runtime;");
-		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathRound;");
+		result.Files["java"][$"{java}/runtime/RoundDigits.java"].Should().Contain("package example.swim.runtime;");
+		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.RoundDigits;");
 		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal(
-			[$"{java}/runtime/IntParse.java", $"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java"]);
+			[
+				$"{java}/runtime/ArrayEmpty.java",
+				$"{java}/runtime/ArrayIndexOf.java",
+				$"{java}/runtime/ArraySort.java",
+				$"{java}/runtime/CharIsAscii.java",
+				$"{java}/runtime/IntParse.java",
+				$"{java}/runtime/MathClamp.java",
+				$"{java}/runtime/MathTruncate.java",
+				$"{java}/runtime/NumberCompare.java",
+				$"{java}/runtime/RoundDigits.java",
+				$"{java}/runtime/StringCompareOrdinal.java",
+				$"{java}/runtime/StringJoin.java",
+				$"{java}/runtime/StringSplit.java",
+				$"{java}/runtime/StringTrim.java",
+			]);
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"src/runtime/array_copy.ts", "src/runtime/exceptions.ts", "src/runtime/int_parse.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
-				"src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts",
+				"src/runtime/array_copy.ts",
+				"src/runtime/array_empty.ts",
+				"src/runtime/array_index_of.ts",
+				"src/runtime/array_sort.ts",
+				"src/runtime/char_is_ascii.ts",
+				"src/runtime/exceptions.ts",
+				"src/runtime/int_parse.ts",
+				"src/runtime/math_clamp.ts",
+				"src/runtime/math_fused_multiply_add.ts",
+				"src/runtime/math_round.ts",
+				"src/runtime/math_scale_b.ts",
+				"src/runtime/number_compare.ts",
+				"src/runtime/round_digits.ts",
+				"src/runtime/stack_arena.ts",
+				"src/runtime/string_builder.ts",
+				"src/runtime/string_chars.ts",
+				"src/runtime/string_compare_ordinal.ts",
+				"src/runtime/string_from_chars.ts",
+				"src/runtime/string_join.ts",
 				"src/runtime/string_trim.ts",
 			]);
-		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
+		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/round_digits.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/math_round.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"lib/src/runtime/int_parse.dart", "lib/src/runtime/math_clamp.dart", "lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart",
-				"lib/src/runtime/string_chars.dart", "lib/src/runtime/string_join.dart", "lib/src/runtime/string_trim.dart",
+				"lib/src/runtime/array_empty.dart",
+				"lib/src/runtime/array_index_of.dart",
+				"lib/src/runtime/array_sort.dart",
+				"lib/src/runtime/char_is_ascii.dart",
+				"lib/src/runtime/int_parse.dart",
+				"lib/src/runtime/math_clamp.dart",
+				"lib/src/runtime/math_fused_multiply_add.dart",
+				"lib/src/runtime/math_round.dart",
+				"lib/src/runtime/math_scale_b.dart",
+				"lib/src/runtime/number_compare.dart",
+				"lib/src/runtime/round_digits.dart",
+				"lib/src/runtime/stack_arena.dart",
+				"lib/src/runtime/string_chars.dart",
+				"lib/src/runtime/string_compare_ordinal.dart",
+				"lib/src/runtime/string_join.dart",
+				"lib/src/runtime/string_trim.dart",
 			]);
 		result.Files["dart"]["lib/src/samples/framework.dart"].Should().Contain("return value.clamp(-3, 7);");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
@@ -441,7 +486,7 @@ public sealed partial class TranspileTests
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
 		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
-		("public static bool Infinite(double value) => double.IsInfinity(value);", "call", 3),
+		("public static bool Normal(double value) => double.IsNormal(value);", "call", 3),
 		("public static int Broken() => missing;", "csharp", 3),
 		("""
 			public static int Count(ReadOnlySpan<char> text) => text.Length;

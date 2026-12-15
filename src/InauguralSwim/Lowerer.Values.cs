@@ -360,6 +360,8 @@ internal sealed partial class Lowerer
 	/// <summary>An explicit cast between the numbers of the subset, or of a nullable value to its value.</summary>
 	private Expr LowerCast(CastExpressionSyntax cast)
 	{
+		if (LowerClone(cast) is { } clone)
+			return clone;
 		var operand = LowerValue(cast.Expression);
 		if (LowerObjectCast(cast, operand) is { } converted)
 			return converted;

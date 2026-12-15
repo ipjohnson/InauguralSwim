@@ -1425,7 +1425,6 @@ internal static class TranspileProbe
 		return Mix(sum, Exact(Optionals.FromBits(0x7FEFFFFFFFFFFFFF)));
 	}
 
-	/// <summary>What a call gives, or 4242 when it throws ArgumentException.</summary>
 	/// <summary>
 	/// Each way of ParsedDoubles to parse each text, with NumberStyles.Float and with the style of an overload without
 	/// one: whether TryParse of the string and of a span takes it and its value, and Parse's value or its throw. With
@@ -1507,6 +1506,7 @@ internal static class TranspileProbe
 		return sum;
 	}
 
+	/// <summary>What a call gives, or 4242 when it throws ArgumentException.</summary>
 	private static int Thrown(Func<int> call)
 	{
 		try

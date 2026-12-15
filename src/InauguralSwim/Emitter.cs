@@ -388,7 +388,7 @@ internal abstract class Emitter
 		New creation => NewText(creation),
 		NewArray creation => NewArrayText(creation),
 		ArrayLiteral literal => ArrayLiteralText(literal),
-		Element element => $"{Operand(element.Array)}[{Expression(element.Index)}]",
+		Element element => ElementText(element),
 		Length length => LengthText(length),
 		CharAt at => CharAtText(at),
 		Convert conversion => ConvertText(conversion),
@@ -597,6 +597,9 @@ internal abstract class Emitter
 	protected virtual string NewText(New creation) => $"new {ReferenceText(creation.Owner)}({List(creation.Arguments)})";
 
 	protected virtual string LengthText(Length length) => Operand(length.Operand) + ".length";
+
+	/// <summary>An element of an array or of a list.</summary>
+	protected virtual string ElementText(Element element) => $"{Operand(element.Array)}[{Expression(element.Index)}]";
 
 	protected virtual string CharAtText(CharAt at) => $"{Operand(at.Text)}.charCodeAt({Expression(at.Index)})";
 

@@ -95,6 +95,18 @@ internal static class Structs
 		return pair.Item1.Weight * 10000 + taken.Weight * 100 + again.Item1.Weight + again.Item2;
 	}
 
+	/// <summary>A list holds a copy of each struct it is given, and a call on its element changes a copy, as C# makes one.</summary>
+	public static int Listed(Spot spot)
+	{
+		List<Spot> spots = [spot];
+		spots.Add(spot);
+		spot.Move(1, 1);
+		spots[0].Move(5, 5);
+		var taken = spots[1];
+		taken.Move(2, 2);
+		return spots[0].Weight * 10000 + spots[1].Weight * 100 + taken.Weight;
+	}
+
 	public static int Sum(Spot[] spots)
 	{
 		var sum = 0;

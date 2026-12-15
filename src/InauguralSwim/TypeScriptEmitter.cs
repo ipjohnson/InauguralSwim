@@ -185,6 +185,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Long => "bigint",
 			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
 			Kind.Array => ArrayName(type),
+			Kind.List => ListName(type.ElementType()),
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
 			Kind.Function => FunctionName(type.Reference!),
@@ -202,12 +203,20 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		return $"({string.Join(", ", parameters.Select((parameter, index) => $"arg{index}: {TypeName(parameter)}"))}) => {TypeName(returned)}";
 	}
 
-	private static string ArrayName(IrType array) => array switch
+	private string ArrayName(IrType array) => array switch
 	{
 		{ Element: Kind.Object, Reference.IsStruct: true } => $"{array.Reference.Name}[]",
 		{ Element: Kind.Object } => $"({array.Reference!.Name} | null)[]",
+		{ Element: Kind.Array } => $"({TypeName(array.ElementType())})[]",
 		_ => ArrayName(array.Element),
 	};
+
+	/// <summary>A list is an array of its elements, whose type is in brackets when it is more than one word.</summary>
+	private string ListName(IrType element)
+	{
+		var name = TypeName(element);
+		return name.Contains(' ') ? $"({name})[]" : name + "[]";
+	}
 
 	private static string ArrayName(Kind element) => element switch
 	{
@@ -470,6 +479,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
+		// A list's capacity, which a JavaScript array has no form of.
+		_ when creation.Type.Kind == Kind.List => "[]",
+		Kind.Array => $"new Array<{TypeName(creation.Type.ElementType())}>({Expression(creation.Count)}).fill(null)",
 		Kind.Bool => $"new Array<boolean>({Expression(creation.Count)}).fill(false)",
 		Kind.String => $"new Array<string | null>({Expression(creation.Count)}).fill(null)",
 		Kind.Object when creation.Type.Reference!.IsStruct => $"Array.from({{ length: {Expression(creation.Count)} }}, (): {creation.Type.Reference.Name} => new {creation.Type.Reference.Name}())",
@@ -477,7 +489,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Element is Kind.Bool or Kind.Object or Kind.String
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind == Kind.List || literal.Type.Element is Kind.Bool or Kind.Object or Kind.String or Kind.Array
 		? $"[{List(literal.Elements)}]"
 		: $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])";
 
@@ -567,6 +579,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
+			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
+			IntrinsicKind.ListToArray => $"{Operand(intrinsic.Arguments[0])}.slice()",
+			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}

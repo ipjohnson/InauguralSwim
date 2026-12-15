@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 33;
+	public const int Count = 34;
 
 	public static int Run(int index) => index switch
 	{
@@ -46,6 +46,7 @@ internal static class TranspileProbe
 		29 => Ints(),
 		30 => Flows(),
 		31 => Generic(),
+		32 => FrameworkLists(),
 		_ => StructCopies(),
 	};
 
@@ -988,6 +989,7 @@ internal static class TranspileProbe
 		Structs.Shift(ref a);
 		sum = Mix(sum, a.X);
 		sum = Mix(sum, Structs.Unpacked(a));
+		sum = Mix(sum, Structs.Listed(a));
 
 		var walk = new Walk();
 		walk.Advance(2);
@@ -1030,6 +1032,85 @@ internal static class TranspileProbe
 		assigned.X = 7;
 		assigned.Y = 8;
 		return Mix(sum, zero.Weight * 1000 + assigned.Weight);
+	}
+
+	/// <summary>
+	/// List of ints and of a class of the sources: filled, sorted with a comparison, searched and enumerated, through its
+	/// interfaces too, and arrays of arrays.
+	/// </summary>
+	private static int FrameworkLists()
+	{
+		var squares = ListWork.Squares(10);
+		var sum = Mix(squares.Count, ListWork.Sum(squares));
+		List<int> picked = [5, -3, 12, 7, 5, 0];
+		picked.AddRange(squares);
+		picked.Insert(2, 99);
+		picked.RemoveAt(0);
+		picked.Sort((a, b) => a - b);
+		sum = Mix(sum, ListWork.Weighted(picked));
+		picked.Sort(ListWork.CompareDescending);
+		sum = Mix(sum, ListWork.Weighted(picked));
+		sum = Mix(sum, picked.IndexOf(12) * 100 + picked.IndexOf(1000));
+		sum = Mix(sum, (picked.Contains(49) ? 10 : 0) + (picked.Contains(50) ? 1 : 0));
+		sum = Mix(sum, picked[picked.Count - 2] == picked[picked.Count - 1] ? 1 : 0);
+		picked[0] = picked[1] + 1000;
+		picked[2] += 7;
+		picked[3]++;
+		picked.Reverse();
+		ListWork.Rotate(picked);
+		sum = Mix(sum, ListWork.Weighted(picked));
+		sum = Mix(sum, ListWork.Weighted(ListWork.Counts(picked)));
+		var array = picked.ToArray();
+		sum = Mix(sum, array.Length * 1000 + array[0] + ListWork.Last(picked));
+		var copy = new List<int>(picked);
+		picked.AddRange(picked);
+		sum = Mix(sum, picked.Count);
+		picked.Clear();
+		sum = Mix(sum, picked.Count * 100 + copy.Count + ListWork.Sum([1, 2, 3]));
+
+		List<Racer> racers = [new Racer("ada", 7, 61), new Racer("bo", 2, 64), new Racer("cy", 9, 61)];
+		racers.Add(new Racer("lin", 3, 58));
+		racers.Insert(1, new Racer("max", 5, 70));
+		racers.Sort(ListWork.ByLap);
+		foreach (var racer in racers)
+			sum = Mix(sum, racer.Number * 100 + racer.Lap);
+		var found = ListWork.Find(racers, "lin");
+		sum = Mix(sum, found is null ? -1 : racers.IndexOf(found));
+		sum = Mix(sum, racers.Contains(new Racer("ada", 7, 61)) ? 1 : 0);
+		racers[0].Lap += 10;
+		racers.Sort((a, b) => b.Number - a.Number);
+		IList<Racer> view = racers;
+		view.RemoveAt(view.Count - 1);
+		sum = Mix(sum, view.Count * 100 + view[0].Number + ListWork.Last(racers).Number);
+		var names = new List<string>();
+		foreach (var racer in view)
+			names.Add(racer.Name);
+		sum = Mix(sum, names.IndexOf("lin") * 10 + (names.Contains("bo") ? 1 : 0));
+		var fastest = racers.ToArray();
+		sum = Mix(sum, fastest.Length * 100 + fastest[0]!.Lap);
+		var standings = new Standings();
+		foreach (var racer in racers)
+			standings.Enter(racer);
+		sum = Mix(sum, standings.Racers.Count * 100 + (standings.Leader is null ? -1 : standings.Leader.Number));
+
+		List<List<int>> rows = [[1, 2], [], [3]];
+		rows[1].Add(4);
+		foreach (var row in rows)
+			sum = Mix(sum, row.Count * 10 + ListWork.Sum(row));
+		var triangle = ListWork.Triangle(7);
+		foreach (var line in triangle)
+			sum = Mix(sum, ListWork.Weighted(new List<int>(line.Length)) + line[line.Length / 2]);
+		List<int> times = [61, 64];
+		var laps = new Laps("ada", times);
+		var same = new Laps("ada", times);
+		var copied = new Laps("ada", [61, 64]);
+		sum = Mix(sum, (laps == same ? 10 : 0) + (laps == copied ? 1 : 0));
+		Array.Clear(triangle);
+		triangle[0] = [5, 6];
+		sum = Mix(sum, triangle[0][1]);
+		int[][] grid = [[1, 2, 3], [4]];
+		string[][] words = [["a", "b"], ["c"]];
+		return Mix(sum, grid[0][2] * 100 + grid[1].Length * 10 + words[1][0]!.Length);
 	}
 }
 

@@ -167,7 +167,7 @@ internal sealed partial class Lowerer
 			if (slots[i].Declared is { } local)
 				into.Add(new Declare(Rename(local.Name), LocalType(local, assignment), reads[i]));
 			else if (slots[i].Write is { } write)
-				into.Add(new Evaluate(new Assign(write, reads[i], write.Type, write is Call ? PlaceOf(assignment) : null)));
+				into.Add(new Evaluate(new Assign(write, reads[i], write.Type, HasPlace(write) ? PlaceOf(assignment) : null)));
 			else if (reads[i] is not (Literal or NullLiteral or Name or TupleItem))
 				into.Add(new Evaluate(reads[i]));
 		}
@@ -419,7 +419,7 @@ internal sealed partial class Lowerer
 			case ILocalSymbol local:
 				return local.IsForEach || local.IsUsing;
 			case IPropertySymbol property:
-				return IsAuto(property);
+				return IsAuto(property) || (property.IsIndexer && IsListMember(property));
 			case IFieldSymbol { IsStatic: true } field:
 				return field.IsReadOnly && _model.GetEnclosingSymbol(at.SpanStart) is not IMethodSymbol { MethodKind: MethodKind.StaticConstructor };
 			case IFieldSymbol field:

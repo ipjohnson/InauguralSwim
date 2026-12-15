@@ -137,7 +137,7 @@ internal sealed partial class Lowerer
 	{
 		if (info.ConvertedType is not INamedTypeSymbol { IsGenericType: true } to || info.Type is not INamedTypeSymbol from || SymbolEqualityComparer.Default.Equals(from, to))
 			return;
-		if (!IsSource(to) && FunctionName(to) is null)
+		if (!IsSource(to) && FunctionName(to) is null && !IsList(to))
 			return;
 		IEnumerable<INamedTypeSymbol> reached = from.AllInterfaces;
 		for (var extended = from.BaseType; extended is not null; extended = extended.BaseType)

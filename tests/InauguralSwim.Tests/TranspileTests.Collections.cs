@@ -103,7 +103,7 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("hashSetAdd(seen, value)");
 		dart.Should().Contain("dictionaryRemove(counts, key)");
 		java.Should().Contain("counts.keySet().remove(key)");
-		ts.Should().Contain("if (t25_e instanceof KeyNotFoundException) {");
+		Regex.IsMatch(ts, @"if \(t\d+_e instanceof KeyNotFoundException\) \{").Should().BeTrue();
 		java.Should().Contain("catch (java.util.NoSuchElementException t");
 
 		// foreach over keys, values, pairs and a set is the target's own loop, which reads only what the body reads.

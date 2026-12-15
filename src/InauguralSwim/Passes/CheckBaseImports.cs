@@ -14,15 +14,20 @@ internal sealed class CheckBaseImports : Pass
 
 	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
-		var classes = units.SelectMany(unit => unit.Classes).ToList();
-		if (!classes.Any(declaration => declaration.Base is not null))
+		var classes = units.SelectMany(unit => unit.Classes.Select(declaration => (unit.Unit, Declaration: declaration))).ToList();
+		if (!classes.Any(pair => pair.Declaration.Base is not null))
 			return units;
-		var imports = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+		var imports = new Dictionary<(string Unit, string Name), List<(string Unit, string Name)>>();
 		foreach (var file in units.SelectMany(unit => unit.Files()))
-			imports.TryAdd(file.Identifier, [.. References.Of([file]).Types.Where(type => !type.IsInterface && !type.IsDelegate && type.Name != file.Identifier).Select(type => type.Name)]);
-		foreach (var declaration in classes.Where(declaration => declaration.Base is not null && declaration.Place is not null))
 		{
-			if (Reaches(imports, declaration.Base!.Name, declaration.Identifier))
+			imports.TryAdd(
+				(file.Unit, file.Identifier),
+				[.. References.Of([file]).Types.Where(type => !type.IsInterface && !type.IsDelegate && (type.Unit, type.Name) != (file.Unit, file.Identifier)).Select(type => (type.Unit, type.Name))]);
+		}
+
+		foreach (var (unit, declaration) in classes.Where(pair => pair.Declaration.Base is not null && pair.Declaration.Place is not null))
+		{
+			if (Reaches(imports, (declaration.Base!.Unit, declaration.Base.Name), (unit, declaration.Identifier)))
 			{
 				problems.Add(Refuse(
 					declaration.Place!, "load",
@@ -33,10 +38,10 @@ internal sealed class CheckBaseImports : Pass
 		return units;
 	}
 
-	private static bool Reaches(Dictionary<string, List<string>> imports, string from, string to)
+	private static bool Reaches(Dictionary<(string Unit, string Name), List<(string Unit, string Name)>> imports, (string Unit, string Name) from, (string Unit, string Name) to)
 	{
-		var seen = new HashSet<string>(StringComparer.Ordinal) { from };
-		var next = new Queue<string>([from]);
+		var seen = new HashSet<(string Unit, string Name)> { from };
+		var next = new Queue<(string Unit, string Name)>([from]);
 		while (next.TryDequeue(out var at))
 		{
 			foreach (var imported in imports.GetValueOrDefault(at) ?? [])

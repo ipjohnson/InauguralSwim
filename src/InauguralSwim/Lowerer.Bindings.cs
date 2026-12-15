@@ -21,7 +21,7 @@ internal sealed partial class Lowerer
 		{
 			void Refuse(string text) => problems.Add(new Problem(entry.Place.File, entry.Place.Line, "binding", text));
 
-			var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(entry.Id, compilation);
+			var symbol = DocumentationCommentId.GetFirstSymbolForDeclarationId(entry.Id, compilations.Top);
 			if (symbol is null)
 				Refuse($"{entry.Id} matches no symbol of the compilation.");
 			else if (IsSource(symbol))
@@ -35,9 +35,9 @@ internal sealed partial class Lowerer
 		foreach (var (entry, symbol) in symbols.Where(pair => pair.Symbol is not INamedTypeSymbol))
 			ReadMember(entry, symbol);
 
-		foreach (var tree in compilation.SyntaxTrees.Where(tree => _unitOfPath.ContainsKey(tree.FilePath)))
+		foreach (var tree in compilations.Trees.Where(tree => _unitOfPath.ContainsKey(tree.FilePath)))
 		{
-			var model = compilation.GetSemanticModel(tree);
+			var model = Model(tree);
 			foreach (var node in tree.GetRoot().DescendantNodes())
 			{
 				switch (node)
@@ -185,7 +185,7 @@ internal sealed partial class Lowerer
 			.. method.IsStatic ? [] : new[] { ((ITypeSymbol)method.ContainingType, RefKind.None) },
 			.. BoundParameters(method).Select(parameter => (parameter.Type, parameter.RefKind)),
 		];
-		var type = compilation.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
+		var type = compilations.Features.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
 			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
 		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
 			candidate is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: false }

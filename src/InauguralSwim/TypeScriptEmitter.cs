@@ -53,12 +53,16 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Line(import);
 		foreach (var (used, names) in RuntimeNames(references).Where(pair => !feature || pair.Key != module.Unit))
 			Line(FeatureImport(used, names));
-		foreach (var type in references.Types.Where(type => type.Name != module.Identifier))
+		foreach (var type in references.Types.Where(type => type.Unit != module.Unit || type.Name != module.Identifier))
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
-			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name} }} from '{folder}/{type.Name}.ts';");
+			var alias = module.IsQualified(type) ? " as " + QualifiedName(type) : "";
+			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{type.Name}.ts';");
 		}
 	}
+
+	/// <summary>A type of another unit by the name it is imported as, its unit's and its own joined by <c>$</c>, which no name of C# holds.</summary>
+	protected override string QualifiedName(TypeReference reference) => $"{reference.Unit}${reference.Name}";
 
 	/// <summary>What TypeScript writes after <c>import</c>, which the <c>Import</c> of a binding for ts is.</summary>
 	[GeneratedRegex(@"^(\{\s*(?<names>[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?(\s*,\s*[A-Za-z_$][\w$]*(\s+as\s+[A-Za-z_$][\w$]*)?)*)\s*\}|\*\s+as\s+[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*)\s+from\s+(?<module>'[^'\\]+')$")]
@@ -217,8 +221,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	private string ArrayName(IrType array) => array switch
 	{
-		{ Element: Kind.Object, Reference.IsStruct: true } => $"{array.Reference.Name}[]",
-		{ Element: Kind.Object } => $"({array.Reference!.Name} | null)[]",
+		{ Element: Kind.Object, Reference.IsStruct: true } => $"{Named(array.Reference)}[]",
+		{ Element: Kind.Object } => $"({Named(array.Reference!)} | null)[]",
 		{ Element: Kind.Array } => $"({TypeName(array.ElementType())})[]",
 		_ => ArrayName(array.Element),
 	};
@@ -498,8 +502,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Kind.Array => $"new Array<{TypeName(creation.Type.ElementType())}>({Expression(creation.Count)}).fill(null)",
 		Kind.Bool => $"new Array<boolean>({Expression(creation.Count)}).fill(false)",
 		Kind.String => $"new Array<string | null>({Expression(creation.Count)}).fill(null)",
-		Kind.Object when creation.Type.Reference!.IsStruct => $"Array.from({{ length: {Expression(creation.Count)} }}, (): {creation.Type.Reference.Name} => new {creation.Type.Reference.Name}())",
-		Kind.Object => $"new Array<{creation.Type.Reference!.Name} | null>({Expression(creation.Count)}).fill(null)",
+		Kind.Object when creation.Type.Reference!.IsStruct => $"Array.from({{ length: {Expression(creation.Count)} }}, (): {Named(creation.Type.Reference)} => new {Named(creation.Type.Reference)}())",
+		Kind.Object => $"new Array<{Named(creation.Type.Reference!)} | null>({Expression(creation.Count)}).fill(null)",
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 

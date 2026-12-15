@@ -77,6 +77,13 @@ gives `exclude` lists `**/Platform/**` too, unless it means to transpile that fo
 so transpiled code cannot name its types. A type that transpiled code calls and each target writes by hand is
 `[Native]` instead, as [escape-hatches.md](escape-hatches.md) says.
 
+Each unit compiles on its own, as a project of .NET does: as an assembly named after the unit, which references the
+units it uses, directly or through another, and the framework and the `references` of swim.json. A unit sees only its own
+sources and the public types of those units. A unit grants each unit that uses it its internal types and members, as
+`[assembly: InternalsVisibleTo("<unit>")]` does, so a library whose projects grant InternalsVisibleTo to the projects
+that use them compiles as its units do. A unit does not see the internal members of a unit that it uses only through
+another.
+
 [subset.md](subset.md) says what a unit may hold and how the units are written in each target.
 
 ### `targets`

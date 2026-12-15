@@ -28,7 +28,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		[
 			.. references.BindingImports(TargetName).Order(StringComparer.Ordinal),
 			.. feature ? [] : Features(references).Order(StringComparer.Ordinal).Select(FeatureImport),
-			.. references.Types.Where(type => type.Unit != module.Unit).Select(type => $"{package}.{type.Unit}.{type.Name}"),
+			.. references.Types.Where(type => type.Unit != module.Unit && !module.IsQualified(type)).Select(type => $"{package}.{type.Unit}.{type.Name}"),
 		];
 		imports = [.. imports.Distinct(StringComparer.Ordinal)];
 		if (imports.Length > 0)
@@ -36,6 +36,9 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		foreach (var import in imports)
 			Line($"import {import};");
 	}
+
+	/// <summary>A type of another unit by its full name, which the file does not import, because a type of its name is in its package or imported.</summary>
+	protected override string QualifiedName(TypeReference reference) => $"{package}.{reference.Unit}.{reference.Name}";
 
 	/// <summary>The class of a feature, which a file imports from the runtime's package. Every import of the runtime is formed here.</summary>
 	private string FeatureImport(string used) => $"{runtime}.{JavaTarget.FeatureClass(used)}";
@@ -112,7 +115,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	private string ElementName(IrType array) => array.Element switch
 	{
-		Kind.Object => array.Reference!.Name,
+		Kind.Object => Named(array.Reference!),
 		Kind.Array => TypeArgumentName(array.ElementType() with { Nullable = false }),
 		_ => ElementName(array.Element),
 	};
@@ -379,7 +382,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string CallText(Call call)
 	{
-		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
+		var target = call.Target is null ? Named(call.Owner) : Operand(call.Target);
 		return $"{target}.{TypeArguments(call.TypeArguments)}{call.Method}({List(call.Arguments)})";
 	}
 
@@ -395,7 +398,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string UnboxOperand(Unbox unbox) => $"({UnboxText(unbox)})";
 
 	protected override string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}::{reference.Method}";
+		$"{(reference.Target is null ? Named(reference.Owner) : Operand(reference.Target))}::{reference.Method}";
 
 	// A boxed value is unboxed where C# reads its Value, which throws for null in both.
 	protected override string NonNullText(NonNull nonNull) => nonNull.Operand.Type.IsNullableValue

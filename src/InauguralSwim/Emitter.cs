@@ -11,9 +11,11 @@ internal abstract class Emitter
 
 	private readonly StringBuilder _text = new();
 	private int _depth;
+	private Module? _module;
 
 	public string Emit(Module module)
 	{
+		_module = module;
 		Header(module);
 		foreach (var declaration in module.Delegates)
 		{
@@ -43,7 +45,16 @@ internal abstract class Emitter
 	protected abstract string TypeName(IrType type);
 
 	/// <summary>The name of a type the tree names: a type of the sources by its own, and a bound type of .NET by its binding for the target.</summary>
-	protected string ReferenceName(TypeReference reference) => reference.Bound is { } bound ? bound[TargetName].Type : reference.Name;
+	protected string ReferenceName(TypeReference reference) => reference.Bound is { } bound ? bound[TargetName].Type : Named(reference);
+
+	/// <summary>
+	/// The name of a type of the sources as the file writes it: qualified by its unit, as <see cref="QualifiedName"/>
+	/// gives it, when it is a type of another unit that <see cref="Module.IsQualified"/> names, and its name otherwise.
+	/// </summary>
+	protected string Named(TypeReference reference) => _module?.IsQualified(reference) == true ? QualifiedName(reference) : reference.Name;
+
+	/// <summary>A type of another unit qualified by its unit, which the file imports so.</summary>
+	protected abstract string QualifiedName(TypeReference reference);
 
 	/// <summary>A type the tree names with its type arguments, as <c>Box&lt;T&gt;</c>.</summary>
 	protected string ReferenceText(TypeReference reference) => ReferenceName(reference) + TypeArguments(reference.Arguments);
@@ -390,7 +401,7 @@ internal abstract class Emitter
 		TypeTest test => TypeTestText(test),
 		TypeAs test => TypeAsText(test),
 		Cast cast => CastText(cast),
-		FieldRef { Target: null } field => $"{field.Owner.Name}.{field.Field}",
+		FieldRef { Target: null } field => $"{Named(field.Owner)}.{field.Field}",
 		FieldRef { Target: { } target } field => $"{Operand(target)}.{field.Field}",
 		Binary binary => BinaryText(binary),
 		Unary unary => UnaryText(unary),
@@ -580,7 +591,7 @@ internal abstract class Emitter
 
 	protected virtual string CallText(Call call)
 	{
-		var target = call.Target is null ? call.Owner.Name : Operand(call.Target);
+		var target = call.Target is null ? Named(call.Owner) : Operand(call.Target);
 		return call.IsGetter ? $"{target}.{call.Method}" : $"{target}.{call.Method}{TypeArguments(call.TypeArguments)}({List(call.Arguments)})";
 	}
 
@@ -612,7 +623,7 @@ internal abstract class Emitter
 	protected virtual string InvokeText(Invoke invoke) => $"{Operand(invoke.Delegate)}({List(invoke.Arguments)})";
 
 	protected virtual string MethodReferenceText(MethodReference reference) =>
-		$"{(reference.Target is null ? reference.Owner.Name : Operand(reference.Target))}.{reference.Method}";
+		$"{(reference.Target is null ? Named(reference.Owner) : Operand(reference.Target))}.{reference.Method}";
 
 	protected virtual string NonNullText(NonNull nonNull) => Operand(nonNull.Operand) + "!";
 

@@ -236,7 +236,7 @@ internal sealed partial class Lowerer
 	private Stmt? Dispose(ITypeSymbol? type, Name resource, SyntaxNode at)
 	{
 		var dispose = type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
-			? compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers("Dispose").FirstOrDefault() is { } member
+			? Compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers("Dispose").FirstOrDefault() is { } member
 				? named.FindImplementationForInterfaceMember(member) as IMethodSymbol
 				: null
 			: null;
@@ -485,7 +485,7 @@ internal sealed partial class Lowerer
 			return held;
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		var model = Model(declaration.SyntaxTree);
 		var isCaptured = member.DescendantNodes().Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax && !node.Span.Contains(declaration.Span))
 			.Any(function => function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local)));
 		held = isCaptured && !IsBoxed(local) && (declaration is SingleVariableDesignationSyntax { Parent: not DeclarationExpressionSyntax } || Changes(local));
@@ -500,7 +500,7 @@ internal sealed partial class Lowerer
 		if (declaration is VariableDeclaratorSyntax { Initializer: null } && declaration.Parent?.Parent is not (UsingStatementSyntax or FixedStatementSyntax))
 			return true;
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		var model = Model(declaration.SyntaxTree);
 		bool Is(ExpressionSyntax target) => Unwrap(target) switch
 		{
 			TupleExpressionSyntax tuple => tuple.Arguments.Any(argument => Is(argument.Expression)),

@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 53;
+	public const int Count = 54;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -68,7 +68,8 @@ internal static class TranspileProbe
 		48 => ParsedTexts(ParsedDoubles.Grouped()),
 		49 => ParsedHalves(),
 		50 => ParsedWhiteSpace(),
-		51 => PrimaryConstructors(),
+		51 => SameNames.Run(),
+		52 => PrimaryConstructors(),
 		_ => LayoutIdioms(),
 	};
 

@@ -700,9 +700,38 @@ internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes
 	/// </summary>
 	public bool IsFeature { get; init; }
 
+	/// <summary>The units this unit uses, whose types its files may name.</summary>
+	public IReadOnlyList<string> Uses { get; init; } = [];
+
+	/// <summary>
+	/// The types of other units that the unit's files write qualified, by their unit and their name in the output: those
+	/// whose name is a type of this unit too, or of another unit it uses. <see cref="Qualify"/> gives them.
+	/// </summary>
+	public IReadOnlySet<(string Unit, string Name)> Qualified { get; init; } = new HashSet<(string Unit, string Name)>();
+
 	/// <summary>Each type as the one declaration of a file, delegates first.</summary>
 	public IEnumerable<Module> Files() =>
-		Delegates.Select(declaration => new Module(Unit, [], [declaration])).Concat(Classes.Select(declaration => new Module(Unit, [declaration], [])));
+		Delegates.Select(declaration => new Module(Unit, [], [declaration]) { Qualified = Qualified })
+			.Concat(Classes.Select(declaration => new Module(Unit, [declaration], []) { Qualified = Qualified }));
+
+	/// <summary>
+	/// The units with the types of other units that each writes qualified. A type's name is its own within its unit only,
+	/// and a unit sees its own types and those of the units it uses by their names.
+	/// </summary>
+	public static IReadOnlyList<LoweredUnit> Qualify(IReadOnlyList<LoweredUnit> units)
+	{
+		var names = units.ToDictionary(unit => unit.Unit, unit => unit.TypeNames().ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+		return
+		[
+			.. units.Select(unit => unit with
+			{
+				Qualified = unit.Uses.Where(names.ContainsKey)
+					.SelectMany(used => names[used].Where(name => names[unit.Unit].Contains(name) || unit.Uses.Any(other => other != used && names.GetValueOrDefault(other)?.Contains(name) == true))
+						.Select(name => (used, name)))
+					.ToHashSet(),
+			}),
+		];
+	}
 
 	/// <summary>The name of each type the unit declares, its native types included.</summary>
 	public IEnumerable<string> TypeNames() =>
@@ -712,6 +741,12 @@ internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes
 /// <summary>What one file holds: one type of a unit.</summary>
 internal sealed record Module(string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates)
 {
+	/// <summary>The types of other units that the file writes qualified, as <see cref="LoweredUnit.Qualified"/> gives them.</summary>
+	public IReadOnlySet<(string Unit, string Name)> Qualified { get; init; } = new HashSet<(string Unit, string Name)>();
+
+	/// <summary>Whether the file writes a type of the sources qualified by its unit.</summary>
+	public bool IsQualified(TypeReference reference) => reference.Feature is null && reference.Bound is null && reference.Unit != Unit && Qualified.Contains((reference.Unit, reference.Name));
+
 	public string Identifier => Delegates is [var declaration] ? declaration.Identifier : Classes[0].Identifier;
 }
 

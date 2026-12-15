@@ -40,10 +40,22 @@ over the ones it uses, as .NET projects do.
 - **A unit lists its folders in place.** The owner decided on 2026-12-10 that the transpiler enforces the subset where
   the code is. A unit is the folders it names in [swim.json](config.md), read where they are, and no code moves
   between projects to be transpiled. A project may hold folders outside its unit.
+- **A unit compiles on its own**, as a project does, over the units it uses and with their internal members, as
+  [config.md](config.md#units) gives. A type of a unit it does not use is not seen, and the rule `csharp` refuses it.
 - **A unit takes types only from the units it uses**, and two units do not use each other. The transpiler refuses
-  both with the rule `unit`.
-- **A type's name is its own in all the units.** The output has no namespaces, so the transpiler refuses two types of
-  one name with the rule `type`, even in two namespaces.
+  a type of a unit that it reaches only through another, and a cycle, with the rule `unit`.
+- **A type's name is its own within its unit.** The output has no namespaces, so the transpiler refuses two types of
+  one name in a unit with the rule `type`, even in two namespaces, and a type named as the class of a feature of C#
+  that the units use. Two units may each declare a type of one name, because each unit is a module, a library and a
+  package of its own.
+- **A type of another unit is written qualified where its unit sees two types of its name**: when the unit declares a
+  type of the name, or another unit it uses does. TypeScript imports it under an alias of its unit's name, `$` and its
+  name, as `import { PathData as layout$PathData } from '../layout/PathData.ts';`. Dart imports its unit's library with
+  the prefix of its unit's name and `$`, as `import 'layout.dart' as layout$;`, and writes `layout$.PathData`. Java
+  writes its full name, `swim.layout.PathData`, and does not import it. No name of C# holds `$`, so no local hides the
+  alias or the prefix. A type of a name that the unit sees once is written by its name. Where a method's overloads or
+  a tuple's class are named by their types, as [Types, members and statements](#types-members-and-statements) and
+  [Tuples](#tuples) give, such a type's word is its unit's name and its own, as `LayoutPathData`.
 - **A unit is `<unit>.ts`, `<unit>.dart` and the Java package `<package>.<unit>`**, each under its target's out
   folder, or under `src`, `lib` and `src/main/java` of the package that swim.json names.
   `<package>` is the root package of swim.json, `swim` by default. What C# leaves `internal` is `public` in
@@ -553,7 +565,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   output copies where C# copies it, as [Records and structs](#records-and-structs) gives. Pass it by `ref` to copy
   nothing.
 - **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
-  one unit. A partial method is refused.
+  one unit, because each unit compiles on its own, as a project does. A partial method is refused.
 - **An enum is of `int`**, and every target holds its values as ints. Its class names the values for code written by
   hand, and code written in C# reads them as folded constants. A cast between an enum and an int writes nothing.
 - **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
@@ -628,7 +640,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   JIT may remove the array when it inlines the call, and that was not measured.
 - **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
   `AccountEntry` for `Account.Entry`, in a file of its own. It reads the private members of the types around it, so a
-  type with nested types writes its private members as public. Its name is its own in all the units, as every type's
+  type with nested types writes its private members as public. Its name is its own within its unit, as every type's
   is.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
   both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
@@ -928,7 +940,7 @@ new key and enumerates each, and the probe's line 39 gives .NET's results in eve
 of ints, of lists, of strings that may be null and of tuple keys, adds with `TryAdd`, makes dictionaries and sets with a
 capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
 element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
-patterns. The probe's line 52 gives .NET's results in every target.
+patterns. The probe's line 53 gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
 of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 38 gives
@@ -1200,7 +1212,7 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
 `tests/InauguralSwim.Tests/Samples/Primaries.cs` holds a class whose primary constructor's parameters initializers read
 and methods read and write, one whose field is `_text`, a derived class whose primary constructor calls its base's, an
 exception's, a struct's that a copy keeps apart, and a record's initializer that reads its parameters, and the probe's
-line 51 gives .NET's results in every target.
+line 52 gives .NET's results in every target.
 
 ## Tuples
 

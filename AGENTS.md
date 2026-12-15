@@ -58,7 +58,8 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | Path | Purpose |
 |---|---|
 | `src/InauguralSwim` | The library, namespace `InauguralSwim`, a package of its own. |
-| `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles them with Roslyn and writes the files of the targets it is given. |
+| `src/InauguralSwim/Transpiler.cs` | The public entry: `Transpiler`, `SourceFile`, `Unit` and `TranspileResult`. It checks the units, compiles each with Roslyn over the units it uses and writes the files of the targets it is given. |
+| `src/InauguralSwim/Compilations.cs` | `Compilations`, the Roslyn compilation of each unit and of the features of C#, and the semantic model of each syntax tree from the compilation that holds it. |
 | `src/InauguralSwim/Config.cs` | `Config`, which reads swim.json with System.Text.Json source generation. |
 | `src/InauguralSwim/Target.cs`, `TypeScriptTarget.cs`, `DartTarget.cs`, `JavaTarget.cs` | The registry of targets, `Target.All`, and the type of each target, which gives its profile, its emitter, its file paths, its runtime and its options. |
 | `src/InauguralSwim/Lowerer.cs`, `Lowerer.Expressions.cs`, `Lowerer.Values.cs` | The front end, which lowers C# into the tree of `Ir.cs` and reports each construct outside the subset as a `Problem`. `Lowerer.Values.cs` is its part for tuples, nullable values, the equality and copy of records and readonly structs, the copies of a struct that is not readonly, and the widening of numbers. |

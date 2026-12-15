@@ -1,0 +1,23 @@
+# The problems of swim check on SplashTheMusical's project src/SplashTheMusical.Cli, as the unit cli of
+# tests/stm/cli.swim.json, at the commit of tests/stm/commit.txt. Each line is a rule and its count, and the last line
+# is the total.
+#
+# The unit uses app and layout, whose problems their own files count. It leaves out Program.cs, whose top-level
+# statements a unit cannot hold because it compiles as a library, and Probe, which the project's build leaves out.
+# tests/stm/run.sh writes StmVersion, which the project's build generates.
+#
+# tests/stm/run.sh fails when a count or the total is not its line, and prints the line to set. A pull request that
+# widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --write writes them from a run
+# at the pin and keeps these comments.
+#
+# When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
+call 14
+exception 2
+expression 9
+initializer 1
+linq 2
+member 9
+span 2
+statement 6
+type 210
+total 255

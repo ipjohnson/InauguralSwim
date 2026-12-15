@@ -1,0 +1,40 @@
+# The problems of swim check on SplashTheMusical's project src/SplashTheMusical, as the unit app of
+# tests/stm/app.swim.json, at the commit of tests/stm/commit.txt. Each line is a rule and its count, and the last line
+# is the total.
+#
+# The unit uses layout, whose problems tests/stm/layout-refusals.txt counts. It leaves out Services.cs, which registers
+# STM with Microsoft.Extensions.DependencyInjection, a package the transpiler does not reference.
+#
+# tests/stm/run.sh fails when a count or the total is not its line, and prints the line to set. A pull request that
+# widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --write writes them from a run
+# at the pin and keeps these comments.
+#
+# When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
+binding 22
+call 3112
+culture 11
+dictionary 2
+exception 31
+expression 4719
+format 80
+hash 2
+initializer 231
+key 4
+lambda 6
+linq 471
+load 416
+local-function 81
+member 1079
+nullable 73
+out 334
+record 571
+span 1773
+span-return 156
+statement 340
+static-state 13
+struct 200
+struct-copy 15
+switch 33
+tuple 1157
+type 3357
+total 18289

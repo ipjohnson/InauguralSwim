@@ -1019,7 +1019,7 @@ internal static class TranspileProbe
 		return Mix(sum, Generics.Total(new Circle(2), () => 5));
 	}
 
-	/// <summary>Structs that are not readonly, each copy changed and the original read after it.</summary>
+	/// <summary>Bools combined with &amp;, | and ^ and their compound assignments, whose right side counts its calls.</summary>
 	private static int Bools()
 	{
 		var flags = new Flags();
@@ -1035,6 +1035,7 @@ internal static class TranspileProbe
 		return Mix(sum, flags.Calls);
 	}
 
+	/// <summary>Structs that are not readonly, each copy changed and the original read after it.</summary>
 	private static int StructCopies()
 	{
 		var a = new Spot { X = 1, Y = 2 };

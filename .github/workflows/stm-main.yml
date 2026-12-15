@@ -1,9 +1,9 @@
 name: STM main
 
 # Transpiles SplashTheMusical's four units at its main, type-checks the TypeScript with tsc and runs the probe on every
-# target against .NET, as the job stm of CI does at the commit of tests/stm/commit.txt. A failure means the transpiler is behind STM's main. The summary names
-# STM's commit, the first problems and the pin. It changes no file: moving the pin is a pull request that edits
-# tests/stm/commit.txt and tests/stm/layout-refusals.txt.
+# target against .NET, as the job stm of CI does at the commit of tests/stm/commit.txt. A failure means the transpiler
+# is behind STM's main. The summary names STM's commit, the first problems and the pin. It changes no file: moving the
+# pin is a pull request that edits tests/stm/commit.txt and tests/stm/layout-refusals.txt.
 on:
   schedule:
     - cron: "17 5 * * *"

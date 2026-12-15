@@ -75,4 +75,11 @@ internal sealed record Profile
 	/// written with <c>&amp;&amp;</c>, <c>||</c>, <c>!==</c> and a conditional, and each compound assignment in full.
 	/// </summary>
 	public required bool BoolOperators { get; init; }
+
+	/// <summary>
+	/// The language's own map and set compare a key with the key's own equality, as Dart's <c>==</c> and <c>hashCode</c>
+	/// and Java's <c>equals</c> and <c>hashCode</c> do. Without it, as TypeScript's Map and Set compare an object by its
+	/// reference, a map or a set whose keys C# compares by value is a type of the feature value_keys.
+	/// </summary>
+	public required bool KeyEquality { get; init; }
 }

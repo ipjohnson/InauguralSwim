@@ -70,6 +70,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.Set => SetName(type),
 		Kind.Parameter => type.Reference!.Name,
 		Kind.Function => Function(type.Reference!).Interface + TypeArguments(type.Reference!.Arguments),
+		Kind.Any => "Object",
 		_ => ReferenceText(type.Reference!),
 	};
 
@@ -213,7 +214,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "") + (method.IsAbstract ? "abstract " : "")
 				+ (method.TypeParameters.Count > 0 ? TypeParameters(method.TypeParameters) + " " : "");
 			Line();
-			if (method.IsOverride)
+			if (method.IsOverride || method.Overrides != ObjectMember.None)
 				Line("@Override");
 			if (method.IsAbstract)
 			{

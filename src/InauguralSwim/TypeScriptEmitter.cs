@@ -188,6 +188,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.String => "string",
 			Kind.Long => "bigint",
 			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
+			Kind.Any => "unknown",
 			Kind.Array => ArrayName(type),
 			Kind.List => ListName(type.ElementType()),
 			Kind.Map => $"Map<{TypeName(type.KeyType())}, {TypeName(type.ValueType())}>",
@@ -197,7 +198,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Function => FunctionName(type.Reference!),
 			_ => "number",
 		};
-		if (!type.Nullable)
+		if (!type.Nullable || type.Kind == Kind.Any)
 			return name;
 		return type.Kind == Kind.Function ? $"({name}) | null" : name + " | null";
 	}

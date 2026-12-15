@@ -55,6 +55,12 @@ internal enum Kind
 	Map,
 
 	/// <summary>
+	/// C#'s <c>object</c>, which is only the type of the parameter of an override of <c>Equals(object)</c>: <c>unknown</c> in
+	/// TypeScript, <c>Object</c> in Dart and Java.
+	/// </summary>
+	Any,
+
+	/// <summary>
 	/// <c>HashSet&lt;T&gt;</c>: a <c>Set</c> in TypeScript and Dart and a <c>LinkedHashSet</c> in Java. Its element type is
 	/// the one of <see cref="IrType.Elements"/>.
 	/// </summary>
@@ -68,18 +74,20 @@ internal enum Kind
 /// feature of C# that a binding calls has <see cref="Feature"/>, and a file imports it from the feature's file.
 /// <see cref="IsInterface"/> is an interface of the sources, which TypeScript imports as a type only. <see cref="IsValue"/>
 /// is a record or a readonly struct, whose objects are compared by their fields. <see cref="IsStruct"/> is a struct that is
-/// not readonly, which the output copies where C# copies it. <see cref="Arguments"/> are the type arguments of a generic
+/// not readonly, which the output copies where C# copies it. <see cref="IsEquatable"/> is a class of the sources that
+/// overrides <c>Equals</c> and <c>GetHashCode</c>, or derives from one that does. <see cref="Arguments"/> are the type arguments of a generic
 /// type. Two references are equal when their arguments are.
 /// </summary>
 internal sealed record TypeReference(
 	string Name, string Unit, bool IsDelegate, bool IsNative = false, IReadOnlyDictionary<string, TypeBinding>? Bound = null, string? Feature = null,
-	bool IsInterface = false, bool IsValue = false, bool IsStruct = false)
+	bool IsInterface = false, bool IsValue = false, bool IsStruct = false, bool IsEquatable = false)
 {
 	public IReadOnlyList<IrType> Arguments { get; init; } = [];
 
 	public bool Equals(TypeReference? other) =>
 		other is not null && Name == other.Name && Unit == other.Unit && IsDelegate == other.IsDelegate && IsNative == other.IsNative && Bound == other.Bound
-		&& Feature == other.Feature && IsInterface == other.IsInterface && IsValue == other.IsValue && IsStruct == other.IsStruct && Arguments.SequenceEqual(other.Arguments);
+		&& Feature == other.Feature && IsInterface == other.IsInterface && IsValue == other.IsValue && IsStruct == other.IsStruct && IsEquatable == other.IsEquatable
+		&& Arguments.SequenceEqual(other.Arguments);
 
 	public override int GetHashCode() => HashCode.Combine(Name, Unit, Arguments.Count);
 
@@ -164,6 +172,12 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	/// <summary>The value type of a map.</summary>
 	public IrType ValueType() => Elements![1];
+
+	/// <summary>
+	/// Whether C# compares a key of the type by value where a target may compare it by reference: a tuple, a record or a
+	/// readonly struct, or an object of a class that overrides Equals and GetHashCode.
+	/// </summary>
+	public bool IsComparedByValue => Kind == Kind.Tuple || (Kind == Kind.Object && Reference is { IsValue: true } or { IsEquatable: true });
 
 	/// <summary>Whether the type is an int, a double or a bool that may be null, which Java boxes.</summary>
 	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.Double or Kind.Bool;
@@ -553,6 +567,9 @@ internal sealed record MethodDecl(
 	/// <summary>A member that overrides one of its base class, as C#'s <c>override</c>.</summary>
 	public bool IsOverride { get; init; }
 
+	/// <summary>The member of <c>object</c> the method overrides, <c>Equals(object)</c> or <c>GetHashCode()</c>, which the targets' maps and sets call.</summary>
+	public ObjectMember Overrides { get; init; }
+
 	/// <summary>The type parameters of a generic method.</summary>
 	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
 }
@@ -564,6 +581,18 @@ internal sealed record MethodDecl(
 /// constructor for a target without constructor overloads.
 /// </summary>
 internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null);
+
+/// <summary>A member of <c>object</c> that a method of a class of the sources overrides.</summary>
+internal enum ObjectMember
+{
+	None,
+
+	/// <summary><c>Equals(object)</c>, which every target names <c>equals</c>.</summary>
+	Equals,
+
+	/// <summary><c>GetHashCode()</c>, which TypeScript and Java name <c>hashCode</c> and Dart <c>getHashCode</c>.</summary>
+	GetHashCode,
+}
 
 /// <summary>What a class may be extended or made as.</summary>
 internal enum ClassKind

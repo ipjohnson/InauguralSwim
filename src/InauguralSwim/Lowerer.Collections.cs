@@ -81,15 +81,16 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses Contains and IndexOf of a list of doubles or of a value type of the sources, which .NET compares with
-	/// Equals. The targets compare a double's NaN and -0.0 otherwise, and TypeScript compares a record by its reference.
+	/// Refuses Contains and IndexOf of a list of doubles, of a value type of the sources or of a class that overrides
+	/// Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and TypeScript
+	/// compares a record and such an object by its reference.
 	/// </summary>
 	private bool RefuseListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (method.Name is not ("Contains" or "IndexOf") || !IsListMember(method))
 			return false;
 		var element = method.ContainingType.TypeArguments[0];
-		if (Primitive(element) != Kind.Double && !IsValueType(element))
+		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element))
 			return false;
 		Report(
 			invocation, "call",

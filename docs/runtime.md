@@ -73,6 +73,8 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
 | `out_box` | the array of one element of an out value of a generic type | none, `new Array` | none, `List.filled` | `OutBox.java`: `OutBox.of`, whose unchecked cast Java's `new` cannot make |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
+| `hash_code_combine`, C# | `HashCode.Combine`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
+| `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
@@ -129,7 +131,10 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)
-gives.
+gives. `HashCode.Combine` is generic too, and the transpiler calls `Combine` of `hash_code_combine` with the hash of each
+value, which is `Hash` of the feature for a string, a long and a double, as [subset.md](subset.md#dictionaries-and-sets)
+gives. .NET seeds its own `HashCode` at random, so `CSharpFeatureTests` holds the feature to hash equal doubles alike and
+to the values it pins, and `TranspileTests` holds every target to the feature's values on .NET.
 
 ### Where the features are written
 

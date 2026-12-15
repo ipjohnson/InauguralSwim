@@ -9,6 +9,7 @@ internal sealed partial class Lowerer
 	private const string ArrayIndexOfFeature = "array_index_of";
 	private const string SpanIndexOfFeature = "span_index_of";
 	private const string SpanTryCopyToFeature = "span_try_copy_to";
+	private const string HashCodeCombineFeature = "hash_code_combine";
 
 	// The functions of Math whose results IEEE 754 does not fix, which each engine computes its own way.
 	private static readonly HashSet<string> EngineMath =
@@ -22,8 +23,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
-	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.Sort</c> and <c>MemoryExtensions.Sort</c>, which are generic
-	/// and call a method of a feature of C#. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
+	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
+	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
 	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast. Null for
 	/// any other member.
 	/// </summary>
@@ -46,6 +47,8 @@ internal sealed partial class Lowerer
 				return SpanIndexOf(invocation, method);
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
 				return Sort(invocation, method);
+			case "Combine" when IsSystemType(owner, "HashCode"):
+				return CombineHashes(invocation, method);
 			case "Resize" when isArray:
 				Report(invocation, "call", "Array.Resize is a statement of its own.");
 				return Zero;
@@ -244,26 +247,89 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>HashCode.Combine</c> of one to eight values, which calls the feature hash_code_combine with the hash of each, so
+	/// every target gives the same value. A value is an int, a char, an enum, a bool, a uint, a long, a double, a string,
+	/// or an object of a class of the sources that overrides GetHashCode, whose hash is its GetHashCode. A record, a
+	/// struct and an object that keeps object's GetHashCode have a hash of their own in each target, and a nullable value
+	/// and a type parameter have no one hash, so the rule <c>hash</c> refuses them.
+	/// </summary>
+	private Expr CombineHashes(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var hashes = new List<Expr>();
+		foreach (var argument in invocation.ArgumentList.Arguments)
+		{
+			if (argument.NameColon is not null)
+			{
+				Report(argument, "call", "HashCode.Combine takes its values in order, without names.");
+				return Zero;
+			}
+
+			hashes.Add(HashOf(argument.Expression));
+		}
+
+		var parameters = hashes.Select(_ => (ITypeSymbol)compilation.GetSpecialType(SpecialType.System_Int32)).ToList();
+		return FeatureMethod(HashCodeCombineFeature, method, parameters, hashes, invocation);
+	}
+
+	/// <summary>The int that <see cref="CombineHashes"/> combines for a value, which every target computes alike.</summary>
+	private Expr HashOf(ExpressionSyntax syntax)
+	{
+		var type = _model.GetTypeInfo(syntax).Type;
+		var intType = compilation.GetSpecialType(SpecialType.System_Int32);
+		switch (Primitive(type))
+		{
+			case Kind.Int or Kind.Char when !IsNullable(type):
+				return LowerValue(syntax);
+			case Kind.Bool when !IsNullable(type):
+				var test = LowerValue(syntax);
+				return test is Literal { Value: bool known } ? new Literal(known ? 1 : 0, IrType.Int) : new Conditional(test, new Literal(1, IrType.Int), Zero, IrType.Int);
+			case Kind.UInt:
+				return new Convert(Conversion.UIntToInt, LowerValue(syntax), IrType.Int);
+			case Kind.Long or Kind.Double or Kind.String:
+				var hashed = compilation.GetSpecialType(type!.SpecialType);
+				return FeatureMethod(HashCodeCombineFeature, "HashCode.Combine", "Hash", intType, [hashed], [LowerValue(syntax)], syntax);
+		}
+
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false, NullableAnnotation: not NullableAnnotation.Annotated } named && IsSource(named)
+			&& HashCodeOverride(named) is { } hashCode)
+		{
+			return new Call(LowerValue(syntax), Owner(hashCode.ContainingType, syntax), hashCode.Name, [], false, IrType.Int, Signature(hashCode));
+		}
+
+		Report(
+			syntax, "hash",
+			$"HashCode.Combine hashes an int, a char, an enum, a bool, a uint, a long, a double, a string, or an object of a class of the sources that overrides GetHashCode, which every target hashes alike. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
+		return Zero;
+	}
+
+	/// <summary>
 	/// A call of the static method of a feature of C# of the name of <paramref name="method"/>, of the parameter types given
 	/// and its return. A feature without one is refused with the rule <c>call</c>.
 	/// </summary>
-	private Expr FeatureMethod(string feature, IMethodSymbol method, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at)
+	private Expr FeatureMethod(string feature, IMethodSymbol method, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at) =>
+		FeatureMethod(feature, $"{method.ContainingType.Name}.{method.Name}", method.Name, method.ReturnType, parameters, arguments, at);
+
+	/// <summary>
+	/// A call of the static method <paramref name="name"/> of a feature of C#, of the parameter types and the return given.
+	/// <paramref name="replaced"/> names the member of .NET it replaces in the refusal of a feature without one.
+	/// </summary>
+	private Expr FeatureMethod(
+		string feature, string replaced, string name, ITypeSymbol returned, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at)
 	{
-		var name = Feature.ClassName(feature);
-		var type = compilation.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
+		var type = compilation.GetSymbolsWithName(Feature.ClassName(feature), SymbolFilter.Type).OfType<INamedTypeSymbol>()
 			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
-		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
+		var found = type?.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
 			candidate is { IsStatic: true, IsGenericMethod: false }
-			&& SymbolEqualityComparer.Default.Equals(candidate.ReturnType, method.ReturnType)
+			&& SymbolEqualityComparer.Default.Equals(candidate.ReturnType, returned)
 			&& candidate.Parameters.Length == parameters.Count
 			&& candidate.Parameters.Zip(parameters).All(pair => SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second)));
 		if (type is null || found is null)
 		{
-			Report(at, "call", $"{method.ContainingType.Name}.{method.Name} of these parameters has no method in the feature {feature}.");
+			Report(at, "call", $"{replaced} of these parameters has no method in the feature {feature}.");
 			return Zero;
 		}
 
-		return new Call(null, new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, arguments, false, Map(method.ReturnType, at), Signature(found));
+		return new Call(null, new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, arguments, false, Map(returned, at), Signature(found));
 	}
 
 	/// <summary>

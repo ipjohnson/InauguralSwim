@@ -435,7 +435,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   refused.
 - **Dart's analyzer is told to ignore** `unnecessary_null_comparison`, `dead_null_aware_expression` and
   `invalid_null_aware_operator` in every file, because a test or a `??` that C# writes of a value it knows is not null is
-  dead code in Dart.
+  dead code in Dart. It ignores `equal_elements_in_set` too, because a set's collection expression may repeat an
+  element, which the set holds once, as in C#.
 
 `tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every row above,
 and the probe's lines 23 and 24 give .NET's results in every target.
@@ -738,15 +739,63 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 | `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
 | `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
+| `HashSet<(int, int)>`, `Dictionary<Cell, int>` of a record | `Set<[number, number]>`, `Map<Cell, number>` | `Set<(int, int)>`, `Map<Cell, int>` | `java.util.LinkedHashSet<SamplesTupleIntInt>`, `java.util.LinkedHashMap<Cell, Integer>` |
+| `new HashSet<(int, int)>()`, `new Dictionary<Cell, int>()` | `new ValueSet<[number, number]>()`, `new ValueMap<Cell, number>()` of the feature `value_keys` | `<(int, int)>{}`, `<Cell, int>{}` | `new java.util.LinkedHashSet<SamplesTupleIntInt>()`, `new java.util.LinkedHashMap<Cell, Integer>()` |
+| `s.Add((v, w))`, `d[(name, side)]` | `hashSetAdd(s, [v, w])`, `dictionaryGet(d, [name, side])` | `s.add((v, w))`, `dictionaryGet<(String, int), int>(d, (name, side))` | `s.add(new SamplesTupleIntInt(v, w))`, `DictionaryGet.get(d, new SamplesTupleStringSide(name, side))` |
+| `foreach (var (a, b) in s)`, `foreach (var t in s)` of tuples | `for (const t1_e of s)`, then `let a: number = t1_e[0];` | `for (final (int, int) t1_e in s)`, then `int a = t1_e.$1;` | `for (SamplesTupleIntInt t1_e : s)`, then `int a = t1_e.item1;` |
+| `HashCode.Combine(x, name)` | `HashCodeCombine.combineIntInt(x, HashCodeCombine.hashString(name))` of the feature `hash_code_combine` | the same | `HashCodeCombine.combine(x, HashCodeCombine.hash(name))` |
 
-- **A key is a string, an int, a char, an enum, or an object of a class of the sources that keeps object's `Equals` and
-  `GetHashCode`.** Each target compares those as .NET's default comparer does: a string, an int and a char by their
-  values, an enum as its int, and such an object by its reference. TypeScript's `Map` and `Set` compare an object by its
-  reference, and Dart and Java call `==` and `equals`, which such a class does not override. A struct, a record, a tuple,
-  a class that overrides `Equals` or `GetHashCode` or implements `IEquatable<T>`, or whose base does, an interface, a type
-  parameter, a double and a key that may be null are refused with the rule `key`, once for each type. TypeScript
-  compares a record and a struct by its reference, and the targets compare a double's NaN and -0.0 otherwise. A `long`
-  and a `bool` are refused too, until a change gives them a lowering. An element of a set takes the same types.
+- **A key is a string, an int, a char, an enum, an object of a class of the sources, a record, a readonly struct or a
+  tuple.** Each target compares those as .NET's default comparer does. A string, an int and a char are compared by their
+  values and an enum as its int, in each target's own map and set. An object of a class that keeps object's `Equals` and
+  `GetHashCode` is compared by its reference, which every target's own map and set do too. A record, a record struct
+  and a readonly struct are compared by their fields, a class that overrides both `Equals(object)` and `GetHashCode` by
+  those, and a tuple by its elements. The owner decided on 2026-12-14 that these keys are compared by value in every
+  target, with a hash of the transpiler's own. An element of a set takes the same types.
+- **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or an
+  object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is a tuple literal, a
+  tuple local or a conditional of those, where it is an argument of a member of the dictionary or the set, the index of
+  the dictionary, or an element of a set's collection expression. A call that returns a tuple is read into a local first,
+  with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's `Keys` of tuples or over its pairs gives each
+  tuple as a local of its own elements, as a tuple local is, or deconstructs it, as `foreach (var (a, b) in s)` and
+  `foreach (var ((name, side), count) in d)`. `pair.Key.Item1` reads an element of a pair's key.
+- **Each target compares these keys by value its own way.** Dart's `Map` and `Set` call `==` and `hashCode`, which a
+  Dart record has, which the output gives a record and a readonly struct, and which call a class's overrides of `Equals`
+  and `GetHashCode`. Java's `LinkedHashMap` and `LinkedHashSet` call `equals` and `hashCode`, which `TuplesAsClasses`
+  gives each class of a tuple too, so a tuple key is a new object of its unit's class. TypeScript's `Map` and `Set`
+  compare an object by its reference, so `ValueKeysAsFeature` makes a map or a set of such keys a `ValueMap` or a
+  `ValueSet` of the feature `value_keys`, which extend `Map` and `Set`. They find a key by its hash among the keys they
+  hold, and hold the key they found, so they enumerate in the order of insertion and every helper of a dictionary takes
+  them. A record's hash there is of its fields, and an object's of its `hashCode`. **The cost** is an allocation for
+  each tuple key that is passed, in TypeScript an array and in Java an object, where .NET passes the tuple in place.
+  Each lookup in TypeScript hashes the key in the feature's code, a string by each of its units, and keeps a second map
+  of the hashes, and a record that holds an object other than a record hashes that object as 0. None of it was
+  measured.
+- **Dart compares a double of a tuple key with `==`**, so a NaN element of a tuple does not equal itself there, where
+  .NET's tuple equals it. A record and a readonly struct compare a NaN field as .NET does in every target. A tuple key
+  of a NaN therefore finds no entry in Dart. The output does not check it.
+- **A class that overrides `Equals(object)` and `GetHashCode`** is a key, and so is a class that derives from one. Its
+  `Equals` takes the `object` it compares, which is `unknown` in TypeScript and `Object` in Dart and Java, and tests it
+  with `is` or `as`, the only `object` of the subset. Each target names it `equals`, so the class declares no other
+  `Equals`, with the rule `member`. `GetHashCode` is `hashCode` in TypeScript and Java and `getHashCode` in Dart, whose
+  `hashCode` is a getter of every object. Dart's class gets `operator ==` and the getter `hashCode`, which call them.
+  `==` of two of its objects compares their references, as in C#, and is `identical` in Dart. `Contains` and `IndexOf`
+  of a list of them are refused with the rule `call`, as for a record. A class that overrides one of the two, or that
+  implements `IEquatable<T>`, is refused as a key.
+- **`HashCode.Combine` gives the same value in every target and on .NET** through the feature `hash_code_combine`, of
+  one to eight values. .NET's own `HashCode` takes a seed at random for each process, so its values differ from run to
+  run and from the targets'. The transpiler hashes each value to an int and mixes the ints in as xxHash32 mixes the
+  last words of a short input, from the seed 0. An int, a char and an enum are their own hash, a bool 1 or 0, and a uint its bits. A string is hashed by its
+  UTF-16 units and is 0 when it is null, a long as .NET's `GetHashCode` of a long, and a double as an odd integer times a
+  power of 2, which is the same for -0.0 and 0.0 and for every NaN. An object of a class of the sources that overrides
+  `GetHashCode` is its `GetHashCode`. A record, a struct, an object that keeps object's `GetHashCode`, an interface, a
+  type parameter, an object that may be null and a nullable value are refused with the rule `hash`, because their hash
+  is the target's own. **The cost** is a call of the feature for each value that is not an int, and a loop over a
+  string's units or over a double's powers of 2. `GetHashCode` of a record and a struct is refused with the rule `record`.
+- **A struct that is not readonly, a double, a long, a bool, an interface, a type parameter and a key that may be null are
+  refused** with the rule `key`, once for each type. Java's `LinkedHashMap` takes a struct by its reference where C#
+  copies it, and the targets compare a double's NaN and -0.0 otherwise. A `long` and a `bool` are refused until a
+  change gives them a lowering.
 - **`OrderedDictionary<TKey, TValue>` is the same map**, because each target's map keeps its keys in the order
   OrderedDictionary does: a new key goes last, a removal keeps the order of the others, and an assignment to a key it
   holds keeps the key's place. Its creation, indexer, `Count`, `ContainsKey`, `Add`, `Remove`, `Clear`, `TryGetValue`,
@@ -754,7 +803,7 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   `SetAt`, `IndexOf`, `Insert` and `RemoveAt`, are refused with the rule `call`, because no target's map has them.
 - **`StringComparer.Ordinal` is the comparer of a dictionary or a set of string keys**, as `new()` with no comparer is:
   every target compares a string by its UTF-16 units. Another comparer is refused with the rule `call`.
-- **Each target enumerates in the order of insertion, and .NET does until a key is removed.** .NET's `Dictionary` and
+- **Each target enumerates in the order of insertion, and .NET does until a key is removed**, for every key above. .NET's `Dictionary` and
   `HashSet` put the next new key in the place of the last key removed. So after `Remove` and then `Add`, .NET enumerates
   the new key where the removed one was, and each target enumerates it last. The output does not check it. A removal
   that no add follows gives the same order everywhere. Code that enumerates after it removes and adds sorts what it
@@ -801,11 +850,15 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 
 `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
-the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 37 gives .NET's
-results in every target.
+the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 36 gives .NET's
+results in every target. `tests/InauguralSwim.Tests/Samples/ValueKeys.cs` fills a `HashSet<(int, int)>`, dictionaries
+keyed by a record, by tuples of a string and an enum, of doubles and of a string that may be null, and by a class that
+overrides `Equals` and `GetHashCode`, and a set of a readonly record struct with NaN and -0.0. It finds each by an equal
+new key and enumerates each, and the probe's line 39 gives .NET's results in every target. Its `Hashes` calls
+`HashCode.Combine` of each kind of value, and the probe's line 40 gives the feature's results on .NET in every target.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
-of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 39 gives
+of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 38 gives
 .NET's results in every target.
 
 ## Queues
@@ -842,7 +895,7 @@ target, as `CSharpFeatureTests` holds it to .NET's `Queue<T>`. Each member is th
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` walks links breadth first, grows a ring with its head in the middle,
 enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empty queue, and holds null in a queue of
-strings, and the probe's line 39 gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
+strings, and the probe's line 38 gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
 type, and the same line gives them.
 
 ## Interfaces and inheritance
@@ -1089,6 +1142,9 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
   [Nullable values](#nullable-values) gives. A tuple parameter, field, array, property or lambda's return,
   a nested tuple or deconstruction, a tuple local without a value, the Deconstruct of a record, and a tuple assigned to
   a tuple of other element types unless it is a literal are refused with the rule `tuple`.
+- **A tuple is one value as a key of a dictionary or an element of a set**, an array in TypeScript, a record in Dart and
+  an object of its unit's class in Java, as [Dictionaries and sets](#dictionaries-and-sets) gives. Java's class of a
+  tuple has `equals` and `hashCode`, which compare and hash its elements.
 
 ## Nullable values
 
@@ -1143,7 +1199,7 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
 
 `tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
 readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its
-deconstruction, `?.` of each, and the bits of doubles, and the probe's line 38 gives .NET's results in every target.
+deconstruction, `?.` of each, and the bits of doubles, and the probe's line 41 gives .NET's results in every target.
 
 ## Local functions and lambdas
 

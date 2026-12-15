@@ -146,6 +146,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/DictionaryAdd.java",
 				$"{java}/runtime/DictionaryGet.java",
 				$"{java}/runtime/DictionaryTryGetValue.java",
+				$"{java}/runtime/HashCodeCombine.java",
 				$"{java}/runtime/IntParse.java",
 				$"{java}/runtime/MathClamp.java",
 				$"{java}/runtime/MathTruncate.java",
@@ -176,6 +177,7 @@ public sealed partial class TranspileTests
 				"src/runtime/dictionary_get.ts",
 				"src/runtime/dictionary_try_get_value.ts",
 				"src/runtime/exceptions.ts",
+				"src/runtime/hash_code_combine.ts",
 				"src/runtime/hash_set_add.ts",
 				"src/runtime/int_parse.ts",
 				"src/runtime/list_add_range.ts",
@@ -195,6 +197,7 @@ public sealed partial class TranspileTests
 				"src/runtime/string_from_chars.ts",
 				"src/runtime/string_join.ts",
 				"src/runtime/string_trim.ts",
+				"src/runtime/value_keys.ts",
 			]);
 		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/round_digits.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
@@ -216,6 +219,7 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/dictionary_remove.dart",
 				"lib/src/runtime/dictionary_try_get_value.dart",
 				"lib/src/runtime/exceptions.dart",
+				"lib/src/runtime/hash_code_combine.dart",
 				"lib/src/runtime/int_parse.dart",
 				"lib/src/runtime/list_add_range.dart",
 				"lib/src/runtime/list_reverse.dart",
@@ -838,6 +842,9 @@ public sealed partial class TranspileTests
 		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13),
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
+		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),
+		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is string;\n}\n", "type", 3),
+		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given) => given && (p with { X = 1 }).X > 0;\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int Twice { get; } = X * 2;\n}\n", "record", 3),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
@@ -2071,7 +2078,8 @@ public sealed partial class TranspileTests
 
 	private static string HelpersFolder() => Path.Combine(TestsFolder(), "Helpers");
 
-	private static string[] Expected() => [.. Enumerable.Range(0, TranspileProbe.Count).Select(index => $"{index} {TranspileProbe.Run(index)}")];
+	private static string[] Expected() =>
+		[.. Enumerable.Range(0, TranspileProbe.Count).Select(index => $"{index} {(index == TranspileProbe.HashLine ? FeatureHashes() : TranspileProbe.Run(index))}")];
 
 	/// <summary>
 	/// Writes one target's files to its out folder of the tests' swim.json, under .artifacts, with its main, and gives the

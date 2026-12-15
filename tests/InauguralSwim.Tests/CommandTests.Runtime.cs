@@ -194,6 +194,7 @@ public sealed partial class CommandTests
 				"ts/src/dictionary_get.ts",
 				"ts/src/dictionary_try_get_value.ts",
 				"ts/src/exceptions.ts",
+				"ts/src/hash_code_combine.ts",
 				"ts/src/hash_set_add.ts",
 				"ts/src/int_parse.ts",
 				"ts/src/list_add_range.ts",
@@ -214,6 +215,7 @@ public sealed partial class CommandTests
 				"ts/src/string_join.ts",
 				"ts/src/string_split.ts",
 				"ts/src/string_trim.ts",
+				"ts/src/value_keys.ts",
 			]);
 		folder.Read("ts/package.json").Should().StartWith($$"""
 			{
@@ -245,6 +247,7 @@ public sealed partial class CommandTests
 				"dart/lib/dictionary_remove.dart",
 				"dart/lib/dictionary_try_get_value.dart",
 				"dart/lib/exceptions.dart",
+				"dart/lib/hash_code_combine.dart",
 				"dart/lib/int_parse.dart",
 				"dart/lib/list_add_range.dart",
 				"dart/lib/list_reverse.dart",
@@ -275,6 +278,7 @@ public sealed partial class CommandTests
 				"java/src/main/java/swim/runtime/DictionaryAdd.java",
 				"java/src/main/java/swim/runtime/DictionaryGet.java",
 				"java/src/main/java/swim/runtime/DictionaryTryGetValue.java",
+				"java/src/main/java/swim/runtime/HashCodeCombine.java",
 				"java/src/main/java/swim/runtime/IntParse.java",
 				"java/src/main/java/swim/runtime/MathClamp.java",
 				"java/src/main/java/swim/runtime/MathFusedMultiplyAdd.java",

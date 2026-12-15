@@ -15,11 +15,11 @@ internal sealed class NameConstructors : Pass
 
 	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
-		var several = units.SelectMany(unit => unit.Classes).Where(declaration => declaration.Constructors.Count > 1).ToList();
-		var extended = units.SelectMany(unit => unit.Classes).Select(declaration => declaration.Base?.Name).OfType<string>().ToHashSet(StringComparer.Ordinal);
-		foreach (var declaration in several)
+		var several = units.SelectMany(unit => unit.Classes.Select(declaration => (unit.Unit, Declaration: declaration))).Where(pair => pair.Declaration.Constructors.Count > 1).ToList();
+		var extended = units.SelectMany(unit => unit.Classes).Select(declaration => declaration.Base).OfType<TypeReference>().Select(type => (type.Unit, type.Name)).ToHashSet();
+		foreach (var (unit, declaration) in several)
 		{
-			if (declaration.Base is not null || declaration.IsException || extended.Contains(declaration.Identifier))
+			if (declaration.Base is not null || declaration.IsException || extended.Contains((unit, declaration.Identifier)))
 			{
 				var relation = declaration.Base is not null ? "extends a class" : declaration.IsException ? "extends Exception" : "a class extends it";
 				problems.Add(Refuse(
@@ -38,24 +38,32 @@ internal sealed class NameConstructors : Pass
 			}
 		}
 
-		var namer = new Namer([.. several.Select(declaration => declaration.Identifier)]);
+		var namer = new Namer([.. several.Select(pair => (pair.Unit, pair.Declaration.Identifier))]);
 		return [.. units.Select(namer.Rewrite)];
 	}
 
 	public static string Of(IReadOnlyList<string> signature) => "of" + string.Concat(signature);
 
-	private sealed class Namer(HashSet<string> several) : Rewriter
+	private sealed class Namer(HashSet<(string Unit, string Name)> several) : Rewriter
 	{
+		private string _unit = "";
+
+		public override LoweredUnit Rewrite(LoweredUnit unit)
+		{
+			_unit = unit.Unit;
+			return base.Rewrite(unit);
+		}
+
 		public override ClassDecl Rewrite(ClassDecl declaration)
 		{
 			var rewritten = base.Rewrite(declaration);
-			return several.Contains(declaration.Identifier)
+			return several.Contains((_unit, declaration.Identifier))
 				? rewritten with { Constructors = [.. rewritten.Constructors.Select(constructor => constructor with { Name = Of(constructor.Signature) })] }
 				: rewritten;
 		}
 
 		public override Expr Rewrite(New node) =>
-			base.Rewrite(several.Contains(node.Owner.Name) ? node with { Constructor = Of(node.Signature) } : node);
+			base.Rewrite(several.Contains((node.Owner.Unit, node.Owner.Name)) ? node with { Constructor = Of(node.Signature) } : node);
 
 		public override Stmt Rewrite(ThisCall node) => base.Rewrite(node with { Constructor = Of(node.Signature) });
 	}

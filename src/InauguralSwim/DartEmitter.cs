@@ -22,7 +22,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	/// A unit's library, <c>&lt;unit&gt;.dart</c>. It holds the imports, and each type is a part of it in
 	/// <c>&lt;parts&gt;&lt;unit&gt;/&lt;type&gt;.dart</c>, so the types share the library's scope and its private names. It
 	/// imports what its parts use: dart:typed_data, what the bindings they call and the bound types they write import, each
-	/// feature of the runtime, each unit whose types they name, and each native type of its own. An import is written once, so the
+	/// feature of the runtime, each unit whose types they name, with a prefix when they write a type of it qualified,
+	/// and each native type of its own. An import is written once, so the
 	/// bindings that import dart:math as math share one. A native type's file is a library of its own beside the parts,
 	/// which the unit exports. <paramref name="runtime"/> is the name of the runtime package it imports the features from,
 	/// or null when it imports them from the runtime's folder.
@@ -38,11 +39,14 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 				.Concat(runtime is null ? [] : Features(references).Select(feature => $"import '{FeatureImport(parts, runtime, feature)}';"))
 				.Distinct().Order(StringComparer.Ordinal),
 		];
+		var foreign = references.Types.Where(type => type.Unit != unit.Unit).ToList();
 		string[] own =
 		[
-			.. runtime is null ? Features(references).Order(StringComparer.Ordinal).Select(feature => FeatureImport(parts, runtime, feature)) : [],
-			.. references.Types.Select(type => type.Unit).Where(used => used != unit.Unit).Distinct().Select(used => $"{used}.dart"),
-			.. references.Types.Where(type => type.IsNative && type.Unit == unit.Unit).Select(type => $"{parts}{unit.Unit}/{FileName(type.Name)}"),
+			.. (runtime is null ? Features(references).Order(StringComparer.Ordinal).Select(feature => FeatureImport(parts, runtime, feature)) : [])
+				.Concat(foreign.Where(type => !unit.Qualified.Contains((type.Unit, type.Name))).Select(type => type.Unit).Distinct().Select(used => $"{used}.dart"))
+				.Concat(references.Types.Where(type => type.IsNative && type.Unit == unit.Unit).Select(type => $"{parts}{unit.Unit}/{FileName(type.Name)}"))
+				.Select(library => $"import '{library}';"),
+			.. foreign.Where(type => unit.Qualified.Contains((type.Unit, type.Name))).Select(type => type.Unit).Distinct().Select(used => $"import '{used}.dart' as {Prefix(used)};"),
 		];
 		string[] natives = [.. unit.Natives.Select(native => $"{parts}{unit.Unit}/{FileName(native.Identifier)}")];
 		return string.Join('\n', [
@@ -51,13 +55,22 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			.. platform.Length > 0 ? [""] : Array.Empty<string>(),
 			.. packages,
 			.. packages.Length > 0 ? [""] : Array.Empty<string>(),
-			.. own.Select(library => $"import '{library}';"),
+			.. own,
 			.. own.Length > 0 ? [""] : Array.Empty<string>(),
 			.. natives.Select(library => $"export '{library}';"),
 			.. natives.Length > 0 ? [""] : Array.Empty<string>(),
 			.. unit.Files().Select(file => $"part '{parts}{unit.Unit}/{FileName(file.Identifier)}';"),
 			""]);
 	}
+
+	/// <summary>
+	/// The prefix of the import of a unit whose types a library writes qualified: the unit's name and <c>$</c>, which no name
+	/// of C# holds, so no local hides it.
+	/// </summary>
+	private static string Prefix(string unit) => unit + "$";
+
+	/// <summary>A type of another unit by the prefix of its unit's import.</summary>
+	protected override string QualifiedName(TypeReference reference) => $"{Prefix(reference.Unit)}.{reference.Name}";
 
 	/// <summary>The imports of the platform's libraries: dart:typed_data when the tree writes a typed list, and those of the bindings.</summary>
 	private static string[] Platform(References references, List<string> bound)
@@ -188,9 +201,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static bool IsTyped(Kind element) => element is Kind.Char or Kind.Int or Kind.Double;
 
 	/// <summary>The type of an element of an array, as a list's type argument.</summary>
-	private static string ElementText(IrType array) => array.Element switch
+	private string ElementText(IrType array) => array.Element switch
 	{
-		Kind.Object => array.Reference!.Name + "?",
+		Kind.Object => Named(array.Reference!) + "?",
 		Kind.String => "String?",
 		Kind.Bool => "bool",
 		_ => "int",
@@ -469,8 +482,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
 		Kind.Long => $"List<int>.filled({Expression(creation.Count)}, 0)",
 		Kind.String => $"List<String?>.filled({Expression(creation.Count)}, null)",
-		Kind.Object when creation.Type.Reference!.IsStruct => $"List<{creation.Type.Reference.Name}>.generate({Expression(creation.Count)}, (_) => {creation.Type.Reference.Name}(), growable: false)",
-		Kind.Object => $"List<{creation.Type.Reference!.Name}?>.filled({Expression(creation.Count)}, null)",
+		Kind.Object when creation.Type.Reference!.IsStruct => $"List<{Named(creation.Type.Reference)}>.generate({Expression(creation.Count)}, (_) => {Named(creation.Type.Reference)}(), growable: false)",
+		Kind.Object => $"List<{Named(creation.Type.Reference!)}?>.filled({Expression(creation.Count)}, null)",
 		_ => $"{ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
 	};
 
@@ -481,7 +494,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		_ when literal.Type.Kind == Kind.List => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Array => $"<{TypeName(literal.Type.ElementType())}>[{List(literal.Elements)}]",
 		Kind.Bool or Kind.Long => $"{ArrayName(literal.Type.Element)}.of([{List(literal.Elements)}], growable: false)",
-		Kind.Object => $"<{literal.Type.Reference!.Name}{(literal.Type.Reference.IsStruct ? "" : "?")}>[{List(literal.Elements)}]",
+		Kind.Object => $"<{Named(literal.Type.Reference!)}{(literal.Type.Reference!.IsStruct ? "" : "?")}>[{List(literal.Elements)}]",
 		Kind.String => $"<String?>[{List(literal.Elements)}]",
 		_ => $"{ArrayName(literal.Type.Element)}.fromList([{List(literal.Elements)}])",
 	};

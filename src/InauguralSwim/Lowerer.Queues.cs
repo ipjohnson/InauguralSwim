@@ -20,7 +20,7 @@ internal sealed partial class Lowerer
 	/// unit is the feature's, so <see cref="Owner"/> names it as a class of the feature.
 	/// </summary>
 	private INamedTypeSymbol? QueueClass(INamedTypeSymbol queue) =>
-		_featureUnits.ContainsKey(QueueFeature) && compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(QueueFeature)}`1") is { } feature
+		_featureUnits.ContainsKey(QueueFeature) && Compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(QueueFeature)}`1") is { } feature
 			? feature.Construct(queue.TypeArguments[0])
 			: null;
 

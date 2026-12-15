@@ -230,7 +230,7 @@ internal sealed partial class Lowerer
 	{
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		var model = Model(declaration.SyntaxTree);
 		return member.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local));
 	}
 
@@ -244,7 +244,7 @@ internal sealed partial class Lowerer
 		var from = _model.GetTypeInfo(cast.Expression).Type;
 		if (!IsHierarchyType(target) && !IsHierarchyType(from))
 			return null;
-		if (from is not null && target is not null && compilation.ClassifyConversion(from, target).IsImplicit && IsHierarchyType(target))
+		if (from is not null && target is not null && Compilation.ClassifyConversion(from, target).IsImplicit && IsHierarchyType(target))
 			return operand;
 		if (Tested(cast.Expression, cast.Type, cast) is not { } tested)
 			return Zero;

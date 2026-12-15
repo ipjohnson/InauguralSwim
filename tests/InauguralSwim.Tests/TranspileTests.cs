@@ -366,16 +366,23 @@ public sealed partial class TranspileTests
 		Imports(java["swim/code/User.java"]).Should().BeEmpty();
 	}
 
+	/// <summary>
+	/// Each unit compiles on its own, so a unit that does not use another does not see its types, as in .NET. A unit sees
+	/// the types of a unit that one it uses uses, which the rule unit refuses.
+	/// </summary>
 	[VerifyTest]
 	public void AUnitTakesTypesOnlyFromTheUnitsItUses()
 	{
-		var below = new SourceFile("Below.cs", "internal static class Below\n{\n\tpublic static int One() => 1;\n}\n");
+		var below = new SourceFile("Below.cs", "public static class Below\n{\n\tpublic static int One() => 1;\n}\n");
 		var above = new SourceFile("Above.cs", "internal static class Above\n{\n\tpublic static int Two() => Below.One() + 1;\n}\n");
+		var middle = new SourceFile("Middle.cs", "public static class Middle\n{\n}\n");
 
-		var refused = Transpile([new Unit("below", [], [below]), new Unit("above", [], [above])]);
+		var unseen = Transpile([new Unit("below", [], [below]), new Unit("above", [], [above])]);
+		var refused = Transpile([new Unit("below", [], [below]), new Unit("middle", ["below"], [middle]), new Unit("above", ["middle"], [above])]);
 		var allowed = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
 		var circular = Transpile([new Unit("below", ["above"], [below]), new Unit("above", ["below"], [above])]);
 
+		Single(unseen.Problems).Should().Be(new Problem("Above.cs", 3, "csharp", "The name 'Below' does not exist in the current context"));
 		Single(refused.Problems).Should().Be(new Problem("Above.cs", 3, "unit", "Below is in the unit below, which the unit above does not use."));
 		allowed.Problems.Should().BeEmpty($"{string.Join('\n', allowed.Problems)}");
 		allowed.Files["ts"]["above/Above.ts"].Should().Contain("import { Below } from '../below/Below.ts';");
@@ -400,16 +407,51 @@ public sealed partial class TranspileTests
 		Single(result.Problems).Should().Be(new Problem("Above.cs", 3, "tuple", "Pair returns a nullable tuple, which is read in its own unit, below."));
 	}
 
+	/// <summary>Each unit is a module of its own, so two units may each declare a type of one name, and one unit may not.</summary>
 	[VerifyTest]
-	public void ATypeNameIsItsOwnInAllTheUnits()
+	public void ATypeNameIsItsOwnWithinItsUnit()
 	{
 		var first = new SourceFile("First.cs", "namespace One;\n\ninternal static class Twice\n{\n}\n");
 		var second = new SourceFile("Second.cs", "namespace Two;\n\ninternal static class Twice\n{\n}\n");
 
-		var result = Transpile([new Unit("first", [], [first]), new Unit("second", [], [second])]);
+		var twoUnits = Transpile([new Unit("first", [], [first]), new Unit("second", ["first"], [second])]);
+		var oneUnit = Transpile([first, second]);
 
-		Single(result.Problems).Rule.Should().Be("type");
-		result.Files.Should().BeEmpty();
+		twoUnits.Problems.Should().BeEmpty($"{string.Join('\n', twoUnits.Problems)}");
+		twoUnits.Files["ts"].Should().ContainKey("first/Twice.ts");
+		twoUnits.Files["ts"].Should().ContainKey("second/Twice.ts");
+		oneUnit.Problems.Should().Equal([new Problem("Twice", 0, "type", "The type Twice is named 2 times in the unit code. A type's name is its own within its unit.")]);
+		oneUnit.Files.Should().BeEmpty();
+	}
+
+	/// <summary>
+	/// A file writes a type of another unit qualified where its unit sees two types of the name: TypeScript by an alias of
+	/// the import, Dart by the prefix of the unit's import, and Java by the full name, which it does not import. A type of
+	/// a name the unit sees once is written by its name.
+	/// </summary>
+	[VerifyTest]
+	public void ATypeOfAnotherUnitIsWrittenQualifiedWhereItsUnitSeesTwoOfItsName()
+	{
+		var below = new SourceFile("Below.cs", "namespace Below;\n\npublic class Shape\n{\n\tpublic virtual int Sides() => 3;\n}\n\npublic static class Only\n{\n\tpublic static int One() => 1;\n}\n");
+		var above = new SourceFile(
+			"Above.cs",
+			"namespace Above;\n\npublic sealed class Shape : Below.Shape\n{\n\tpublic override int Sides() => base.Sides() + Below.Only.One();\n}\n\ninternal static class User\n{\n\tpublic static int Sum() => new Shape().Sides() + new Below.Shape().Sides();\n}\n");
+
+		var result = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		Imports(ts["above/Shape.ts"]).Should().Equal(["import { Only } from '../below/Only.ts';", "import { Shape as below$Shape } from '../below/Shape.ts';"]);
+		ts["above/Shape.ts"].Should().Contain("export class Shape extends below$Shape");
+		ts["above/User.ts"].Should().Contain("(new Shape()).sides() + (new below$Shape()).sides()");
+		var dart = result.Files["dart"];
+		Imports(dart["above.dart"]).Should().Equal(["import 'below.dart';", "import 'below.dart' as below$;"]);
+		dart["above/shape.dart"].Should().Contain("class Shape extends below$.Shape");
+		dart["above/user.dart"].Should().Contain("(Shape()).sides() + (below$.Shape()).sides()");
+		var java = result.Files["java"];
+		Imports(java["swim/above/Shape.java"]).Should().Equal(["import swim.below.Only;"]);
+		java["swim/above/Shape.java"].Should().Contain("class Shape extends swim.below.Shape");
+		java["swim/above/User.java"].Should().Contain("(new Shape()).sides() + (new swim.below.Shape()).sides()");
 	}
 
 	[VerifyTest]
@@ -1309,7 +1351,7 @@ public sealed partial class TranspileTests
 		merged.Files["ts"]["code/Both.ts"].Split("export class Both").Length.Should().Be(2);
 		merged.Files["dart"]["code/both.dart"].Should().Contain("static int two()");
 		merged.Files["java"]["swim/code/Both.java"].Should().Contain("public static int one()");
-		split.Problems.Where(problem => problem.Rule == "unit").Should().NotBeEmpty($"{string.Join('\n', split.Problems)}");
+		Single(split.Problems).Should().Be(new Problem("Second.cs", 3, "csharp", "The name 'One' does not exist in the current context"));
 		split.Files.Should().BeEmpty();
 	}
 
@@ -1865,7 +1907,7 @@ public sealed partial class TranspileTests
 		var result = Transpile([source]);
 
 		result.Files.Should().BeEmpty();
-		result.Problems.Should().Equal([new Problem("Other", 0, "type", "The type Other is named 2 times in the target dart. The output has no namespaces.")]);
+		result.Problems.Should().Equal([new Problem("Other", 0, "type", "The type Other is named 2 times in the unit code in the target dart. A type's name is its own within its unit.")]);
 	}
 
 	/// <summary>

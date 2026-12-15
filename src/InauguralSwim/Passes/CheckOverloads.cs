@@ -49,7 +49,7 @@ internal sealed class CheckOverloads : Pass
 	private static string Erasure(IrType type, IReadOnlyList<TypeParameter> typeParameters) => type.Kind switch
 	{
 		Kind.Parameter => typeParameters.FirstOrDefault(parameter => parameter.Name == type.Reference!.Name)?.Constraint is { } constraint ? Erasure(constraint, []) : "Object",
-		Kind.Object or Kind.Delegate or Kind.Function => $"{type.Kind}:{type.Reference!.Name}/{(type.Kind == Kind.Function ? type.Reference.Arguments.Count : 0)}",
+		Kind.Object or Kind.Delegate or Kind.Function => $"{type.Kind}:{type.Reference!.Unit}.{type.Reference.Name}/{(type.Kind == Kind.Function ? type.Reference.Arguments.Count : 0)}",
 		_ => (type with { Nullable = false }).ToString(),
 	};
 }

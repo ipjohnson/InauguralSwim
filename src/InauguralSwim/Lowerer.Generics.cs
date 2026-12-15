@@ -114,12 +114,13 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Whether a value of int, double, char or bool is held where C# declares a type parameter: what a generic method, a
 	/// generic type's member or a generic delegate gives, or a parameter of a lambda of a generic delegate. Java holds such a
-	/// value boxed.
+	/// value boxed. An element of a tuple is held in a local or a field of its own type.
 	/// </summary>
 	private bool HoldsTypeParameter(ExpressionSyntax syntax) => _model.GetSymbolInfo(syntax).Symbol switch
 	{
 		IMethodSymbol method when syntax is InvocationExpressionSyntax => method.OriginalDefinition.ReturnType is ITypeParameterSymbol,
 		IPropertySymbol property => property.OriginalDefinition.Type is ITypeParameterSymbol,
+		IFieldSymbol { ContainingType.IsTupleType: true } => false,
 		IFieldSymbol field => field.OriginalDefinition.Type is ITypeParameterSymbol,
 		IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } lambda } parameter =>
 			lambda.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } function

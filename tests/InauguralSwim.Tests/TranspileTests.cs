@@ -959,6 +959,29 @@ public sealed partial class TranspileTests
 		}
 	}
 
+	/// <summary>Java unboxes an int a generic method gives, and reads an element of a tuple local from a local of its own type.</summary>
+	[VerifyTest]
+	public void JavaUnboxesATypeParametersValueAndNotATuplesElement()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal static class Sample
+			{
+				public static T Same<T>(T value) => value;
+
+				public static int Sum(int count)
+				{
+					var pair = (count, 2);
+					return pair.Item2 + Same(count);
+				}
+			}
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("\t\treturn pair_2 + ((int) Sample.<Integer>same(count));\n");
+	}
+
 	/// <summary>A construct that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
 	[Row(

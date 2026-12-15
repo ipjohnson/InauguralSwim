@@ -1363,6 +1363,8 @@ internal static class TranspileProbe
 		sum = Mix(sum, Optionals.Deeper(7) + (int)Optionals.Wider(box) * 1000);
 		sum = Mix(sum, Optionals.Find("abcabc", 'c') + Optionals.Find("abc", 'a') * 1000);
 		sum = Mix(sum, Optionals.Copied("hey", 4) + Optionals.Copied("hey", 3) * 7 + Optionals.Copied("", 1) * 11);
+		sum = MixText(sum, Optionals.Joined("a--b", "!"));
+		sum = MixText(sum, Optionals.Joined("ab", null));
 		sum = Mix(sum, Optionals.Spaces(" a\tb\u00A0c\u2003d\uFEFFe\u200Bf\u3000\u0085\u001F\r\n"));
 		sum = Mix(sum, Optionals.Equal("ab", "ab") + Optionals.Equal("ab", "aB") * 10 + Optionals.Equal(null, null) * 100 + Optionals.Equal(null, "") * 1000);
 		double[] values = [1.0, -2.5, 0.1, double.MaxValue, double.Epsilon, -0.0, double.PositiveInfinity, double.NegativeInfinity, 123456789.987654];

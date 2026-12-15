@@ -40,6 +40,8 @@ internal sealed partial class Lowerer
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
 			case "IndexOf" when isArray:
 				return IndexOf(invocation, method);
+			case "Concat" when owner.SpecialType == SpecialType.System_String:
+				return StringConcat(invocation, method);
 			case "IndexOf" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanIndexOf(invocation, method);
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
@@ -137,6 +139,63 @@ internal sealed partial class Lowerer
 		}
 
 		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
+	}
+
+	/// <summary>
+	/// <c>string.Concat</c> of two to four strings or spans of chars, which is the <c>+</c> of their texts: a span's text
+	/// is <c>new string(span)</c>, and a string that is null is empty, as in .NET.
+	/// </summary>
+	private Expr StringConcat(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		if (method.Parameters.Length is < 2 or > 4 || arguments.Count != method.Parameters.Length
+			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_String || (IsSpan(parameter.Type) && ((INamedTypeSymbol)parameter.Type).TypeArguments[0].SpecialType == SpecialType.System_Char)))
+		{
+			Report(invocation, "call", "string.Concat joins two to four strings or spans of chars. Join more with +, or with string.Join of an array.");
+			return new Literal("", IrType.String);
+		}
+
+		var parts = new List<Expr>();
+		foreach (var (argument, parameter) in arguments.Zip(method.Parameters))
+		{
+			if (IsSpan(parameter.Type) && SpanText(argument.Expression) is { } text)
+			{
+				parts.Add(text);
+			}
+			else if (IsSpan(parameter.Type))
+			{
+				var run = SpanOf(argument.Expression);
+				parts.Add(new Intrinsic(IntrinsicKind.StringOf, [run.Array, run.Offset, run.Count], IrType.String));
+			}
+			else
+			{
+				parts.Add(LowerValue(argument.Expression));
+			}
+		}
+
+		return new Concat(parts);
+	}
+
+	/// <summary>
+	/// The text of a span of chars that is a string's: a string converted to a span is the string, and <c>AsSpan</c> of a
+	/// string is its <c>Substring</c>, so no chars are copied. Null for another span.
+	/// </summary>
+	private Expr? SpanText(ExpressionSyntax value)
+	{
+		if (IsText(value))
+			return LowerValue(value);
+		if (Unwrap(value) is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" } access } invocation
+			|| !IsText(access.Expression)
+			|| invocation.ArgumentList.Arguments.Count > 2
+			|| !invocation.ArgumentList.Arguments.All(argument => _model.GetTypeInfo(argument.Expression).ConvertedType?.SpecialType == SpecialType.System_Int32))
+			return null;
+		var receiver = LowerValue(access.Expression);
+		var given = invocation.ArgumentList.Arguments.Count;
+		if (given == 0)
+			return receiver;
+		var substring = compilation.GetSpecialType(SpecialType.System_String).GetMembers("Substring").OfType<IMethodSymbol>().First(method => method.Parameters.Length == given);
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => LowerValue(argument.Expression)).ToList();
+		return bindings.Of(substring) is { } bound ? LowerBound(invocation, substring, receiver, arguments, bound, IrType.String) : null;
 	}
 
 	/// <summary>

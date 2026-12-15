@@ -361,6 +361,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `string.Equals(a, b)`, `string.Equals(a, b, StringComparison.Ordinal)` | `a === b` | `a == b` | `java.util.Objects.equals(a, b)` |
+| `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
 | `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
@@ -393,6 +394,10 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   it takes an `IFormatProvider`, `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
   current culture, as `StartsWith(string)` and `IndexOf(string)` do, is refused with a text that names the ordinal one.
   `ToUpper`, `ToLower`, `CompareTo` and `string.Compare` have no binding and are refused with the rule `call`.
+- **`string.Concat` joins two to four strings or spans of chars** as `+` joins them, so a string that is null is empty.
+  A span that is a string, or `AsSpan` of a string with a start and a length, is that string or its `Substring`, so
+  nothing is copied into chars, and the string is not null. Another span of chars is `new string(span)`. `Concat` of
+  objects, of an array or of more than four parts is refused with the rule `call`.
 - **`Split` splits on one char with `StringSplitOptions.None`**, and keeps every empty part, as .NET does. Another
   option is refused with the rule `call`. Java's own split takes a regular expression and drops the empty parts at the
   end, so Java writes the feature `string_split`.

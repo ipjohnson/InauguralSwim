@@ -175,6 +175,13 @@ internal static class Optionals
 		return sum;
 	}
 
+	public static string Joined(string text, string? tail)
+	{
+		var at = text.IndexOf("--", StringComparison.Ordinal);
+		var cut = at < 0 ? text : string.Concat(text.AsSpan(0, at), " ", text.AsSpan(at + 2));
+		return string.Concat(cut, tail) + string.Concat("<", cut, tail, ">");
+	}
+
 	public static long Bits(double value) => BitConverter.DoubleToInt64Bits(value);
 
 	public static double FromBits(long bits) => BitConverter.Int64BitsToDouble(bits);

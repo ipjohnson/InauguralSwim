@@ -116,6 +116,9 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 - A new feature of the runtime is C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target transpiles,
   unless it must call a target's own API that the subset has no lowering for. Then it is written by hand per target.
   `CSharpFeatureTests` holds a feature of C# to the member of .NET it replaces, and a sample every target runs calls it.
+- Work is filed as an issue of ipjohnson/InauguralSwim before it is queued. The issue gives the work's goal, and the
+  Task that builds it names the issue, so each pull request of the Task names it and the issue closes when the Task is
+  done.
 
 ## Conventions
 

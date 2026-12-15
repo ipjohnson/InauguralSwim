@@ -7,6 +7,8 @@ internal sealed partial class Lowerer
 {
 	private const string ArraySortFeature = "array_sort";
 	private const string ArrayIndexOfFeature = "array_index_of";
+	private const string SpanIndexOfFeature = "span_index_of";
+	private const string SpanTryCopyToFeature = "span_try_copy_to";
 	private const string HashCodeCombineFeature = "hash_code_combine";
 
 	// The functions of Math whose results IEEE 754 does not fix, which each engine computes its own way.
@@ -39,6 +41,10 @@ internal sealed partial class Lowerer
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
 			case "IndexOf" when isArray:
 				return IndexOf(invocation, method);
+			case "Concat" when owner.SpecialType == SpecialType.System_String:
+				return StringConcat(invocation, method);
+			case "IndexOf" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanIndexOf(invocation, method);
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
 				return Sort(invocation, method);
 			case "Combine" when IsSystemType(owner, "HashCode"):
@@ -136,6 +142,85 @@ internal sealed partial class Lowerer
 		}
 
 		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
+	}
+
+	/// <summary>
+	/// <c>string.Concat</c> of two to four strings or spans of chars, which is the <c>+</c> of their texts: a span's text
+	/// is <c>new string(span)</c>, and a string that is null is empty, as in .NET.
+	/// </summary>
+	private Expr StringConcat(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		if (method.Parameters.Length is < 2 or > 4 || arguments.Count != method.Parameters.Length
+			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_String || (IsSpan(parameter.Type) && ((INamedTypeSymbol)parameter.Type).TypeArguments[0].SpecialType == SpecialType.System_Char)))
+		{
+			Report(invocation, "call", "string.Concat joins two to four strings or spans of chars. Join more with +, or with string.Join of an array.");
+			return new Literal("", IrType.String);
+		}
+
+		var parts = new List<Expr>();
+		foreach (var (argument, parameter) in arguments.Zip(method.Parameters))
+		{
+			if (IsSpan(parameter.Type) && SpanText(argument.Expression) is { } text)
+			{
+				parts.Add(text);
+			}
+			else if (IsSpan(parameter.Type))
+			{
+				var run = SpanOf(argument.Expression);
+				parts.Add(new Intrinsic(IntrinsicKind.StringOf, [run.Array, run.Offset, run.Count], IrType.String));
+			}
+			else
+			{
+				parts.Add(LowerValue(argument.Expression));
+			}
+		}
+
+		return new Concat(parts);
+	}
+
+	/// <summary>
+	/// The text of a span of chars that is a string's: a string converted to a span is the string, and <c>AsSpan</c> of a
+	/// string is its <c>Substring</c>, so no chars are copied. Null for another span.
+	/// </summary>
+	private Expr? SpanText(ExpressionSyntax value)
+	{
+		if (IsText(value))
+			return LowerValue(value);
+		if (Unwrap(value) is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" } access } invocation
+			|| !IsText(access.Expression)
+			|| invocation.ArgumentList.Arguments.Count > 2
+			|| !invocation.ArgumentList.Arguments.All(argument => _model.GetTypeInfo(argument.Expression).ConvertedType?.SpecialType == SpecialType.System_Int32))
+			return null;
+		var receiver = LowerValue(access.Expression);
+		var given = invocation.ArgumentList.Arguments.Count;
+		if (given == 0)
+			return receiver;
+		var substring = compilation.GetSpecialType(SpecialType.System_String).GetMembers("Substring").OfType<IMethodSymbol>().First(method => method.Parameters.Length == given);
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => LowerValue(argument.Expression)).ToList();
+		return bindings.Of(substring) is { } bound ? LowerBound(invocation, substring, receiver, arguments, bound, IrType.String) : null;
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.IndexOf</c> of a span of int, double or char and one value, which calls the feature
+	/// span_index_of with the span.
+	/// </summary>
+	private Expr SpanIndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [_, var value] }
+			|| !SymbolEqualityComparer.Default.Equals(value.Type, element) || Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char) || arguments.Count != 2)
+		{
+			Report(invocation, "call", "IndexOf of a span finds one int, double or char in a span of them.");
+			return Zero;
+		}
+
+		var span = SpanOf(arguments[0]);
+		var readOnly = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
+		return FeatureMethod(SpanIndexOfFeature, plain, [readOnly, element], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
 	}
 
 	/// <summary>

@@ -321,6 +321,9 @@ internal sealed partial class Lowerer
 		{
 			case ParenthesizedExpressionSyntax inner:
 				return LowerValue(inner.Expression);
+			case TupleExpressionSyntax or IdentifierNameSyntax or InvocationExpressionSyntax or MemberAccessExpressionSyntax
+				when syntax != _convertingTuple && NullableTupleOf(syntax) is { } converted:
+				return converted;
 			case CheckedExpressionSyntax { RawKind: (int)SyntaxKind.UncheckedExpression } inner:
 				_unchecked++;
 				var wrapped = LowerValue(inner.Expression);
@@ -354,9 +357,9 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String } constructor:
 				return LowerNewString(creation, constructor);
 			case BaseObjectCreationExpressionSyntax creation when IsSourceCreation(creation):
-				if (creation.Initializer is not null)
-					Report(creation, "initializer", "An object with an initializer is the value of a local's declaration, of an assignment statement or of a return.");
-				return LowerNew(creation);
+				if (creation.Initializer is null)
+					return LowerNew(creation);
+				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
@@ -378,8 +381,7 @@ internal sealed partial class Lowerer
 			case SwitchExpressionSyntax switching:
 				return LowerSwitchExpression(switching);
 			case WithExpressionSyntax:
-				Report(syntax, "initializer", "A with expression is the value of a local's declaration, of an assignment statement or of a return.");
-				return Zero;
+				return HoistedInitializer(syntax);
 			case LambdaExpressionSyntax lambda:
 				return LowerLambda(lambda);
 			case IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } } test when constant.IsKind(SyntaxKind.NullLiteralExpression):
@@ -438,6 +440,21 @@ internal sealed partial class Lowerer
 
 		Report(syntax, "expression", $"{syntax.Kind()} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// An object with an initializer, or a with expression, inside another expression: the object is made into a local
+	/// before the statement, which then reads the local. That keeps C#'s order only where the statement evaluates the
+	/// creation once and nothing with a side effect before it.
+	/// </summary>
+	private Expr HoistedInitializer(ExpressionSyntax creation)
+	{
+		if (_before is not null && Hoists(creation))
+			return Made(creation, _before);
+		Report(
+			creation, "initializer",
+			"An object with an initializer is made into a local before its statement, which here would change what runs first, or the statement is a loop's condition. Make the object into a local first.");
+		return creation is WithExpressionSyntax ? Zero : LowerNew((BaseObjectCreationExpressionSyntax)creation);
 	}
 
 	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>
@@ -871,6 +888,8 @@ internal sealed partial class Lowerer
 					return Copy(SpanOf(receiver), SpanOf(arguments[0]));
 				case ("CopyTo", 2) when receiverType is IArrayTypeSymbol:
 					return Copy(SpanOf(receiver), Slice(SpanOf(arguments[0]), arguments[1], null, isEnd: false));
+				case ("TryCopyTo", 1) when IsSpan(receiverType):
+					return TryCopy(invocation, method, receiverType!, receiver, arguments[0]);
 			}
 		}
 
@@ -893,6 +912,23 @@ internal sealed partial class Lowerer
 		}
 
 		return null;
+	}
+
+	/// <summary><c>TryCopyTo</c> of a span of int, double or char, which calls the feature span_try_copy_to with both spans.</summary>
+	private Expr TryCopy(InvocationExpressionSyntax invocation, IMethodSymbol method, ITypeSymbol receiverType, ExpressionSyntax source, ExpressionSyntax destination)
+	{
+		var element = ((INamedTypeSymbol)receiverType).TypeArguments[0];
+		if (Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char))
+		{
+			Report(invocation, "call", "TryCopyTo copies a span of int, double or char.");
+			return Zero;
+		}
+
+		var from = SpanOf(source);
+		var to = SpanOf(destination);
+		var readOnly = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
+		var span = compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
+		return FeatureMethod(SpanTryCopyToFeature, method, [readOnly, span], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count], invocation);
 	}
 
 	/// <summary>Writes <paramref name="value"/> to each element of a span, or the element's zero when it is null, as Clear does.</summary>

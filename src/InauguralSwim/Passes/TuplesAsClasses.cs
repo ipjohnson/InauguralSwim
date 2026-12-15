@@ -72,8 +72,8 @@ internal sealed class TuplesAsClasses : Pass
 			var owner = new TypeReference(Feature.ClassName(shape.Unit) + shape.Name, shape.Unit, false, IsValue: true);
 			if (!Shapes.TryGetValue(owner.Unit, out var shapes))
 				Shapes[owner.Unit] = shapes = new SortedDictionary<string, IrType>(StringComparer.Ordinal);
-			shapes.TryAdd(owner.Name, type with { Reference = owner });
-			return new IrType(Kind.Object, Reference: owner);
+			shapes.TryAdd(owner.Name, type with { Reference = owner, Nullable = false });
+			return new IrType(Kind.Object, Reference: owner, Nullable: type.Nullable);
 		}
 
 		public override Expr Rewrite(TupleNew node)

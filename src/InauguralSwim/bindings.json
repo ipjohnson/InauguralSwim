@@ -114,6 +114,16 @@
     "dart": { "template": "{this}.compareTo({0})" },
     "java": { "template": "Integer.compare({this}, {0})" }
   },
+  "M:System.BitConverter.DoubleToInt64Bits(System.Double)": {
+    "ts": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
+    "dart": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
+    "java": { "template": "Double.doubleToRawLongBits({0})" }
+  },
+  "M:System.BitConverter.Int64BitsToDouble(System.Int64)": {
+    "ts": { "template": "int64BitsToDouble({0})", "feature": "bit_converter" },
+    "dart": { "template": "int64BitsToDouble({0})", "feature": "bit_converter" },
+    "java": { "template": "Double.longBitsToDouble({0})" }
+  },
   "M:System.Double.CompareTo(System.Double)": {
     "ts": { "feature": "number_compare" },
     "dart": { "feature": "number_compare" },
@@ -133,6 +143,41 @@
     "ts": { "feature": "char_is_ascii" },
     "dart": { "feature": "char_is_ascii" },
     "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsWhiteSpace(System.Char)": {
+    "ts": { "feature": "char_is_white_space" },
+    "dart": { "feature": "char_is_white_space" },
+    "java": { "feature": "char_is_white_space" }
+  },
+  "M:System.Char.ToUpperInvariant(System.Char)": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.Char.ToLowerInvariant(System.Char)": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.String.ToUpperInvariant": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.String.ToLowerInvariant": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.String.Equals(System.String,System.String)": {
+    "ts": { "template": "{0} === {1}" },
+    "dart": { "template": "{0} == {1}" },
+    "java": { "template": "java.util.Objects.equals({0}, {1})" }
+  },
+  "M:System.String.Equals(System.String,System.String,System.StringComparison)": {
+    "ts": { "template": "{0} === {1}" },
+    "dart": { "template": "{0} == {1}" },
+    "java": { "template": "java.util.Objects.equals({0}, {1})" }
   },
   "M:System.String.CompareOrdinal(System.String,System.String)": {
     "ts": { "feature": "string_compare_ordinal" },

@@ -5,7 +5,7 @@ namespace InauguralSwim.Tests;
 /// <summary>
 /// Holds the features of C# that replace members of .NET whose targets' own members give other results to those members,
 /// bit for bit: Math's Round, Truncate, ScaleB and FusedMultiplyAdd, CompareTo, string.CompareOrdinal, the tests of an
-/// ASCII char, Array.Sort and Array.IndexOf.
+/// ASCII char, Array.Sort and Array.IndexOf, and the hash of HashCode.Combine, which .NET seeds at random.
 /// </summary>
 public sealed partial class CSharpFeatureTests
 {
@@ -295,4 +295,38 @@ public sealed partial class CSharpFeatureTests
 	/// <summary>A random double with a random sign and an exponent within <paramref name="exponents"/> of 0, a subnormal among them.</summary>
 	private static double Spread(Random random, int exponents) =>
 		Math.ScaleB(random.NextDouble() + 0.5, random.Next(-exponents, exponents)) * (random.Next(2) == 0 ? 1.0 : -1.0);
+
+	/// <summary>
+	/// The feature hash_code_combine hashes two doubles alike when Equals finds them equal, -0.0 and 0.0 and every NaN
+	/// included, hashes the other edges apart, and gives the same values in every run, where .NET's HashCode takes a seed
+	/// at random. The values pinned here are what every target gives, as TranspileTests holds them.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureHashCodeCombineHashesEqualValuesAlikeAndIsTheSameInEveryRun()
+	{
+		double[] values = [.. Edges, BitConverter.Int64BitsToDouble(0x7FF8000000000001), BitConverter.Int64BitsToDouble(unchecked((long)0xFFF8000000000000))];
+		var differ = new List<string>();
+		foreach (var a in values)
+		{
+			foreach (var b in values)
+			{
+				var alike = HashCodeCombine.Hash(a) == HashCodeCombine.Hash(b);
+				if (alike != a.Equals(b))
+					differ.Add($"Hash({a:R}) and Hash({b:R}) are {(alike ? "alike" : "apart")}, and Equals gives {a.Equals(b)}.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+		HashCodeCombine.Hash("ab").Should().NotBe(HashCodeCombine.Hash("ba"));
+		HashCodeCombine.Hash((string?)null).Should().Be(0);
+		HashCodeCombine.Hash(-1L).Should().Be(0);
+		HashCodeCombine.Hash(1L << 32).Should().Be(1);
+		HashCodeCombine.Combine(1, 2).Should().NotBe(HashCodeCombine.Combine(2, 1));
+		int[] pinned =
+		[
+			HashCodeCombine.Combine(7), HashCodeCombine.Combine(1, 2), HashCodeCombine.Combine(1, 2, 3, 4, 5, 6, 7, 8), HashCodeCombine.Hash("ab"),
+			HashCodeCombine.Hash(1.5), HashCodeCombine.Hash(0.1),
+		];
+		pinned.Should().Equal([-1862744796, 2082214386, -1117843320, 708872801, -539229455, -1140182858]);
+	}
 }

@@ -138,7 +138,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private void RefuseVariance(TypeInfo info, ExpressionSyntax syntax)
 	{
-		if (info.ConvertedType is not INamedTypeSymbol { IsGenericType: true } to || info.Type is not INamedTypeSymbol from || SymbolEqualityComparer.Default.Equals(from, to))
+		if (info.ConvertedType is not INamedTypeSymbol { IsGenericType: true, IsTupleType: false } to || info.Type is not INamedTypeSymbol from || SymbolEqualityComparer.Default.Equals(from, to))
 			return;
 		if (!IsSource(to) && FunctionName(to) is null && !IsList(to))
 			return;

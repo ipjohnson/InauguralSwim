@@ -67,6 +67,8 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds | `dictionary_add.ts`: `dictionaryAdd` | `dictionary_add.dart`: `dictionaryAdd` | `DictionaryAdd.java` |
 | `dictionary_remove` | `Dictionary<TKey, TValue>.Remove`, which gives whether it removed | none, `delete` | `dictionary_remove.dart`: `dictionaryRemove` | none, `keySet().remove` |
 | `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
+| `hash_code_combine`, C# | `HashCode.Combine`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
+| `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
@@ -123,7 +125,10 @@ results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)
-gives.
+gives. `HashCode.Combine` is generic too, and the transpiler calls `Combine` of `hash_code_combine` with the hash of each
+value, which is `Hash` of the feature for a string, a long and a double, as [subset.md](subset.md#dictionaries-and-sets)
+gives. .NET seeds its own `HashCode` at random, so `CSharpFeatureTests` holds the feature to hash equal doubles alike and
+to the values it pins, and `TranspileTests` holds every target to the feature's values on .NET.
 
 ### Where the features are written
 

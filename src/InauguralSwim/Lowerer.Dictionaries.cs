@@ -6,8 +6,8 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for dictionaries and sets: <c>Dictionary&lt;TKey, TValue&gt;</c>,
-/// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c> and <c>HashSet&lt;T&gt;</c>, the types their keys and elements take, their
-/// creation, the indexer, <c>Count</c>, <c>TryGetValue</c> and <c>foreach</c> over a set and over a dictionary's keys,
+/// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c> and <c>HashSet&lt;T&gt;</c>, the types their keys and elements take, a
+/// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c> and <c>foreach</c> over a set and over a dictionary's keys,
 /// values and pairs. Their other members are bindings of the built-in binding file. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
@@ -35,21 +35,24 @@ internal sealed partial class Lowerer
 	private IrType MapDictionary(INamedTypeSymbol dictionary, bool nullable, SyntaxNode at)
 	{
 		RefuseKey(dictionary.TypeArguments[0], "a key of a dictionary", at);
-		return IrType.MapOf(Map(dictionary.TypeArguments[0], at), Map(dictionary.TypeArguments[1], at), nullable);
+		return IrType.MapOf(MapKey(dictionary.TypeArguments[0], at), Map(dictionary.TypeArguments[1], at), nullable);
 	}
 
 	private IrType MapSet(INamedTypeSymbol set, bool nullable, SyntaxNode at)
 	{
 		RefuseKey(set.TypeArguments[0], "an element of a set", at);
-		return IrType.SetOf(Map(set.TypeArguments[0], at), nullable);
+		return IrType.SetOf(MapKey(set.TypeArguments[0], at), nullable);
 	}
 
 	/// <summary>
+	/// The type of a key or of an element of a set. A tuple is one value there, of the unit being lowered, as the tuple a
+	/// method returns is of the method's unit, so Java makes it a class of that unit.
+	/// </summary>
+	private IrType MapKey(ITypeSymbol key, SyntaxNode at) => key is INamedTypeSymbol { IsTupleType: true } tuple ? TupleType(tuple, _unit.Name, at) : Map(key, at);
+
+	/// <summary>
 	/// Refuses a key of a dictionary or an element of a set that the targets do not compare as .NET's default comparer
-	/// does, once for each type. A string, an int, a char and an enum are compared by their values everywhere. An object
-	/// of a class of the sources is compared by its reference everywhere unless the class or a base overrides Equals or
-	/// GetHashCode or implements IEquatable, which TypeScript's Map and Set do not call. A record, a struct, a tuple, a
-	/// double, an interface and a type parameter are refused.
+	/// does, once for each type.
 	/// </summary>
 	private void RefuseKey(ITypeSymbol key, string what, SyntaxNode at)
 	{
@@ -58,26 +61,189 @@ internal sealed partial class Lowerer
 		Report(
 			at, "key",
 			$"{Display(key)}{(key.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} is not {what}. The targets compare it otherwise than .NET does. "
-			+ "A key is a string, an int, a char, an enum, or an object of a class of the sources that keeps object's Equals and GetHashCode, which every target compares by its reference.");
+			+ "A key is a string, an int, a char, an enum, a record or a readonly struct of the sources, an object of a class of the sources that keeps object's Equals and GetHashCode or overrides both, "
+			+ "or a tuple of those, of doubles, longs and bools, and of values that may be null.");
 	}
 
+	/// <summary>
+	/// Whether every target compares and hashes a key as .NET's default comparer does. A string, an int, a char and an enum
+	/// are compared by their values, and an object of a class of the sources that keeps object's Equals and GetHashCode by
+	/// its reference, in each target's own map and set. A record and a readonly struct are compared by their fields, a class
+	/// that overrides Equals and GetHashCode by them, and a tuple by its elements, which TypeScript's own Map and Set do not
+	/// do, so TypeScript writes the feature value_keys for them. A struct that is not readonly, a double, a long, a bool, an
+	/// interface, a type parameter, a key that may be null, and a class that overrides one of Equals and GetHashCode or
+	/// implements IEquatable are refused.
+	/// </summary>
 	private static bool IsKey(ITypeSymbol key)
 	{
 		if (key.NullableAnnotation == NullableAnnotation.Annotated)
 			return false;
 		if (key.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Char || key.TypeKind == TypeKind.Enum)
 			return true;
-		if (key is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named || !IsSource(named))
-			return false;
-		for (var at = named; at is not null && IsSource(at); at = at.BaseType)
+		if (key is INamedTypeSymbol { IsTupleType: true } tuple)
+			return tuple.TupleElements.All(element => IsTupleKeyElement(element.Type));
+		if (IsValueType(key))
+			return !IsCopiedStruct(key);
+		return key is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named && IsSource(named) && Equality(named) is not EqualityKind.Partial;
+	}
+
+	/// <summary>
+	/// Whether an element of a tuple key is compared as .NET compares it: a key, a double, a long, a uint, a bool, or a
+	/// string, a record or an object of a class of the sources that may be null, or an int, a double or a bool that may be.
+	/// </summary>
+	private static bool IsTupleKeyElement(ITypeSymbol element) =>
+		element is INamedTypeSymbol { IsTupleType: false }
+		&& (IsKey(element.WithNullableAnnotation(NullableAnnotation.NotAnnotated))
+			|| element.SpecialType is SpecialType.System_Double or SpecialType.System_Int64 or SpecialType.System_UInt32 or SpecialType.System_Boolean
+			|| NullableValue(element) is not null);
+
+	/// <summary>How a class of the sources compares its objects.</summary>
+	private enum EqualityKind
+	{
+		/// <summary>By reference, with object's Equals and GetHashCode.</summary>
+		Reference,
+
+		/// <summary>By the overrides of Equals(object) and GetHashCode of the class or of a base of the sources.</summary>
+		Overridden,
+
+		/// <summary>By one override and not the other, or through IEquatable, which the subset does not take as a key.</summary>
+		Partial,
+	}
+
+	private static EqualityKind Equality(INamedTypeSymbol type)
+	{
+		var equals = false;
+		var hashCode = false;
+		for (var at = type; at is not null && IsSource(at); at = at.BaseType)
 		{
-			var overrides = at.GetMembers().OfType<IMethodSymbol>().Any(method => method is { IsOverride: true, Name: "Equals" or "GetHashCode" });
-			var equatable = at.Interfaces.Any(implemented => implemented is { Name: "IEquatable", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } });
-			if (overrides || equatable)
-				return false;
+			equals |= at.GetMembers("Equals").OfType<IMethodSymbol>().Any(IsEqualsOverride);
+			hashCode |= at.GetMembers("GetHashCode").OfType<IMethodSymbol>().Any(method => method is { IsOverride: true, Parameters.Length: 0 });
+			if (at.Interfaces.Any(implemented => implemented is { Name: "IEquatable", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } }))
+				return EqualityKind.Partial;
 		}
 
-		return true;
+		return (equals, hashCode) switch
+		{
+			(false, false) => EqualityKind.Reference,
+			(true, true) => EqualityKind.Overridden,
+			_ => EqualityKind.Partial,
+		};
+	}
+
+	/// <summary>
+	/// The member of <c>object</c> that a method of a class of the sources overrides, which the targets' maps and sets call.
+	/// A class that overrides Equals declares no other method of that name, because each target names its equality
+	/// <c>equals</c>, and the rule <c>member</c> refuses another.
+	/// </summary>
+	private ObjectMember ObjectOverride(IMethodSymbol method, SyntaxNode at)
+	{
+		if (method.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false } type)
+			return ObjectMember.None;
+		if (IsEqualsOverride(method))
+		{
+			if (type.GetMembers("Equals").Length > 1)
+				Report(at, "member", "A class that overrides Equals declares no other Equals, because each target names its equality equals.");
+			return ObjectMember.Equals;
+		}
+
+		return method is { Name: "GetHashCode", IsOverride: true, Parameters.Length: 0 } ? ObjectMember.GetHashCode : ObjectMember.None;
+	}
+
+	/// <summary>Whether a class of the sources or a base of it in the sources overrides <c>Equals(object)</c>, so Dart's <c>==</c> calls it.</summary>
+	private static bool OverridesEquals(ITypeSymbol? type)
+	{
+		for (var at = type as INamedTypeSymbol; at is { TypeKind: TypeKind.Class, IsRecord: false } && IsSource(at); at = at.BaseType)
+		{
+			if (at.GetMembers("Equals").OfType<IMethodSymbol>().Any(IsEqualsOverride))
+				return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>Whether a method is an override of object's <c>Equals(object)</c>.</summary>
+	private static bool IsEqualsOverride(IMethodSymbol method) =>
+		method is { Name: "Equals", IsOverride: true, Parameters: [{ Type.SpecialType: SpecialType.System_Object }] };
+
+	/// <summary>
+	/// Whether a tuple is a key of a dictionary or an element of a set, as one value: an argument of a member of a
+	/// dictionary or a set, the index of a dictionary, or an element of a set's collection expression, or a branch of a
+	/// conditional that is one.
+	/// </summary>
+	private bool IsKeyPosition(ExpressionSyntax syntax)
+	{
+		var at = syntax;
+		while (at.Parent is ParenthesizedExpressionSyntax || (at.Parent is ConditionalExpressionSyntax conditional && conditional.Condition != at))
+			at = (ExpressionSyntax)at.Parent;
+		return at.Parent switch
+		{
+			ArgumentSyntax { Parent: BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax access } } => IsDictionary(_model.GetTypeInfo(access.Expression).Type),
+			ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } } => _model.GetSymbolInfo(call).Symbol is IMethodSymbol method
+				&& (IsDictionary(method.ContainingType) || IsSet(method.ContainingType)),
+			ExpressionElementSyntax { Parent: CollectionExpressionSyntax collection } => IsSet(_model.GetTypeInfo(collection).ConvertedType),
+			_ => false,
+		};
+	}
+
+	/// <summary>
+	/// Refuses a member of another unit whose type, parameters or return hold a dictionary or a set of tuple keys, and a
+	/// tuple that a method of another unit returns as a key, with the rule <c>tuple</c>. Java makes each unit's tuple a
+	/// class of its own, so the two units' types would differ.
+	/// </summary>
+	private void RefuseForeignTupleKeys(SyntaxNode at)
+	{
+		if (at is not ExpressionSyntax expression || at.SyntaxTree != _model.SyntaxTree)
+			return;
+		var symbol = _model.GetSymbolInfo(expression).Symbol;
+		if (symbol is IMethodSymbol { ReturnType.IsTupleType: true } && IsKeyPosition(expression))
+		{
+			Report(at, "tuple", "A key of a dictionary or an element of a set is a tuple of its own unit, because Java makes each unit's tuple a class of its own. Read the tuple into a local first.");
+			return;
+		}
+
+		IEnumerable<ITypeSymbol> types = symbol switch
+		{
+			IFieldSymbol field => [field.Type],
+			IPropertySymbol property => [property.Type],
+			IMethodSymbol method => [method.ReturnType, .. method.Parameters.Select(parameter => parameter.Type)],
+			_ => [],
+		};
+		if (types.Any(HoldsTupleKeys))
+			Report(at, "tuple", "A dictionary or a set of tuple keys stays in its unit, because Java makes each unit's tuple a class of its own.");
+	}
+
+	private static bool HoldsTupleKeys(ITypeSymbol type) => type is INamedTypeSymbol named
+		&& (((IsDictionary(named) || IsSet(named)) && IsTuple(named.TypeArguments[0])) || named.TypeArguments.Any(HoldsTupleKeys));
+
+	/// <summary>
+	/// A tuple as one value, a key of a dictionary or an element of a set, of the type C# converts it to: a tuple literal
+	/// with its elements, or a tuple local with the locals of its elements.
+	/// </summary>
+	private Expr KeyTuple(ExpressionSyntax syntax)
+	{
+		var tuple = (INamedTypeSymbol)_model.GetTypeInfo(syntax).ConvertedType!;
+		var type = TupleType(tuple, _unit.Name, syntax);
+		var values = new List<Stmt>();
+		var elements = TupleValues(syntax, tuple, values);
+		if (values.Count > 0)
+		{
+			Report(syntax, "tuple", "A tuple that is a key of a dictionary or an element of a set is a tuple literal or a tuple local.");
+			return Zero;
+		}
+
+		return new TupleNew(elements, type);
+	}
+
+	/// <summary>The override of GetHashCode of a class of the sources or of its nearest base of the sources that has one, or null.</summary>
+	private static IMethodSymbol? HashCodeOverride(INamedTypeSymbol type)
+	{
+		for (var at = type; at is not null && IsSource(at); at = at.BaseType)
+		{
+			if (at.GetMembers("GetHashCode").OfType<IMethodSymbol>().FirstOrDefault(method => method is { IsOverride: true, Parameters.Length: 0 }) is { } found)
+				return found;
+		}
+
+		return null;
 	}
 
 	/// <summary>
@@ -267,24 +433,25 @@ internal sealed partial class Lowerer
 	private bool LowerCollectionForEach(ForEachStatementSyntax loop, List<Stmt> into)
 	{
 		var item = _model.GetDeclaredSymbol(loop)!;
-		if (Unwrap(loop.Expression) is MemberAccessExpressionSyntax { Expression: var owner } access
-			&& _model.GetSymbolInfo(access).Symbol is IPropertySymbol { Name: "Keys" or "Values" } part && IsDictionary(part.ContainingType))
+		if (ItemsOf(loop.Expression) is { } items)
 		{
-			var map = LowerValue(owner);
-			var keys = part.Name == "Keys";
-			var element = ((INamedTypeSymbol)part.ContainingType).TypeArguments[keys ? 0 : 1];
-			LowerItemLoop(loop, item, map, keys ? Iterated.Keys : Iterated.Values, element, keys ? KeyOf(map) : ValueOf(map), into);
+			if (!SymbolEqualityComparer.Default.Equals(item.Type, items.Element))
+				Report(loop.Type, "statement", $"foreach over a dictionary or a set declares its local with var or as {Display(items.Element)}, the type of what it runs over.");
+			var body = new List<Stmt>();
+			var name = Rename(item.Name);
+			if (items.Type.Kind == Kind.Tuple)
+			{
+				var held = new Name(Fresh("e"), items.Type);
+				name = held.Identifier;
+				TupleLocalOf(item, held, body);
+			}
+
+			LowerStatement(loop.Statement, body);
+			into.Add(new ForEachLoop(items.Collection, items.Over, new Parameter(name, items.Type), null, "", new Block(body)));
 			return true;
 		}
 
 		var type = _model.GetTypeInfo(loop.Expression).Type;
-		if (IsSet(type))
-		{
-			var set = LowerValue(loop.Expression);
-			LowerItemLoop(loop, item, set, Iterated.Elements, ((INamedTypeSymbol)type!).TypeArguments[0], set.Type.ElementType(), into);
-			return true;
-		}
-
 		if (!IsDictionary(type))
 			return false;
 
@@ -296,55 +463,140 @@ internal sealed partial class Lowerer
 		var key = reads.Contains("Key") ? new Name(Fresh("k"), KeyOf(dictionary)) : null;
 		var value = reads.Contains("Value") ? new Name(Fresh("v"), ValueOf(dictionary)) : null;
 		_pairs[item] = (key, value);
-		var body = new List<Stmt>();
-		LowerStatement(loop.Statement, body);
+		var pairBody = new List<Stmt>();
+		LowerStatement(loop.Statement, pairBody);
 		_pairs.Remove(item);
 		into.Add(new ForEachLoop(
 			dictionary, Iterated.Entries, key is null ? null : new Parameter(key.Identifier, key.Type), value is null ? null : new Parameter(value.Identifier, value.Type),
-			Fresh("e"), new Block(body)));
+			Fresh("e"), new Block(pairBody)));
 		return true;
 	}
 
-	private void LowerItemLoop(ForEachStatementSyntax loop, ILocalSymbol item, Expr collection, Iterated over, ITypeSymbol element, IrType elementType, List<Stmt> into)
+	/// <summary>
+	/// What a <c>foreach</c> over a set or over a dictionary's <c>Keys</c> or <c>Values</c> runs over: the collection, its
+	/// part, the type C# gives each item and the item's type in the output. Null for a loop over anything else.
+	/// </summary>
+	private (Expr Collection, Iterated Over, ITypeSymbol Element, IrType Type)? ItemsOf(ExpressionSyntax expression)
 	{
-		if (!SymbolEqualityComparer.Default.Equals(item.Type, element))
-			Report(loop.Type, "statement", $"foreach over a dictionary or a set declares its local with var or as {Display(element)}, the type of what it runs over.");
-		var body = new List<Stmt>();
-		LowerStatement(loop.Statement, body);
-		into.Add(new ForEachLoop(collection, over, new Parameter(Rename(item.Name), elementType), null, "", new Block(body)));
+		if (Unwrap(expression) is MemberAccessExpressionSyntax { Expression: var owner } access
+			&& _model.GetSymbolInfo(access).Symbol is IPropertySymbol { Name: "Keys" or "Values" } part && IsDictionary(part.ContainingType))
+		{
+			var map = LowerValue(owner);
+			var keys = part.Name == "Keys";
+			return (map, keys ? Iterated.Keys : Iterated.Values, ((INamedTypeSymbol)part.ContainingType).TypeArguments[keys ? 0 : 1], keys ? KeyOf(map) : ValueOf(map));
+		}
+
+		var type = _model.GetTypeInfo(expression).Type;
+		if (!IsSet(type))
+			return null;
+		var set = LowerValue(expression);
+		return (set, Iterated.Elements, ((INamedTypeSymbol)type!).TypeArguments[0], set.Type.Kind == Kind.Set ? set.Type.ElementType() : IrType.Int);
+	}
+
+	/// <summary>The local of each element of a tuple local that a loop declares, read from the tuple the loop gives, at the start of its body.</summary>
+	private void TupleLocalOf(ILocalSymbol local, Expr tuple, List<Stmt> body)
+	{
+		var elements = tuple.Type.Elements!;
+		for (var i = 0; i < elements.Count; i++)
+			body.Add(new Declare(ElementName(local, i), elements[i], new TupleItem(tuple, i, elements[i])));
 	}
 
 	/// <summary>
-	/// <c>foreach (var (key, value) in dictionary)</c>, which deconstructs each pair into two locals. A local the body does
-	/// not read, or a discard, is not written.
+	/// The locals a deconstruction of a tuple that a loop gives declares, as <c>var (a, b)</c> or <c>(var a, var b)</c>,
+	/// read from the tuple at the start of its body. A local the body does not read, or a discard, is not written.
+	/// </summary>
+	private void DeconstructItem(SyntaxNode variables, Expr tuple, List<Stmt> body)
+	{
+		var parts = DeconstructedParts(variables);
+		var elements = tuple.Type.Elements!;
+		if (parts is null || parts.Count != elements.Count)
+		{
+			Report(variables, "tuple", "A deconstruction of a tuple that a foreach gives declares a local or a discard for each element.");
+			return;
+		}
+
+		for (var i = 0; i < parts.Count; i++)
+		{
+			var part = parts[i] is DeclarationExpressionSyntax declaration ? declaration.Designation : parts[i];
+			if (part is DiscardDesignationSyntax || (part is ExpressionSyntax discard && _model.GetSymbolInfo(discard).Symbol is IDiscardSymbol))
+				continue;
+			if (part is not SingleVariableDesignationSyntax single || _model.GetDeclaredSymbol(single) is not ILocalSymbol local)
+			{
+				Report(part, "tuple", "A deconstruction is not nested.");
+				continue;
+			}
+
+			if (IsRead(local))
+				body.Add(new Declare(Rename(local.Name), elements[i], new TupleItem(tuple, i, elements[i])));
+		}
+	}
+
+	/// <summary>The parts of a deconstruction, <c>var (a, b)</c>, <c>(a, b)</c> of a nested one, or <c>(var a, var b)</c>, or null for another node.</summary>
+	private static List<SyntaxNode>? DeconstructedParts(SyntaxNode variables) => variables switch
+	{
+		DeclarationExpressionSyntax declaration => DeconstructedParts(declaration.Designation),
+		ParenthesizedVariableDesignationSyntax designation => [.. designation.Variables],
+		TupleExpressionSyntax tuple => [.. tuple.Arguments.Select(argument => (SyntaxNode)argument.Expression)],
+		_ => null,
+	};
+
+	/// <summary>
+	/// <c>foreach (var (key, value) in dictionary)</c>, which deconstructs each pair into two locals, a key that is a tuple
+	/// into the locals of its elements too, and <c>foreach (var (a, b) in set)</c> of a set of tuples or of a dictionary's
+	/// keys or values that are. A local the body does not read, or a discard, is not written.
 	/// </summary>
 	private void LowerPairForEach(ForEachVariableStatementSyntax loop, List<Stmt> into)
 	{
+		if (ItemsOf(loop.Expression) is { Type.Kind: Kind.Tuple } items)
+		{
+			var held = new Name(Fresh("e"), items.Type);
+			var itemBody = new List<Stmt>();
+			DeconstructItem(loop.Variable, held, itemBody);
+			LowerStatement(loop.Statement, itemBody);
+			into.Add(new ForEachLoop(items.Collection, items.Over, new Parameter(held.Identifier, held.Type), null, "", new Block(itemBody)));
+			return;
+		}
+
 		var type = _model.GetTypeInfo(loop.Expression).Type;
-		var parts = loop.Variable switch
+		var parts = DeconstructedParts(loop.Variable);
+		if (!IsDictionary(type) || parts is not { Count: 2 })
 		{
-			DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax { Variables: [var key, var value] } } => [key, value],
-			TupleExpressionSyntax { Arguments: [{ Expression: DeclarationExpressionSyntax { Designation: var key } }, { Expression: DeclarationExpressionSyntax { Designation: var value } }] } =>
-				new[] { key, value },
-			_ => null,
-		};
-		if (!IsDictionary(type) || parts is null)
-		{
-			Report(loop, "statement", "foreach deconstructs the pairs of a dictionary, into two new locals, as var (key, value).");
+			Report(loop, "statement", "foreach deconstructs the pairs of a dictionary, into two new locals, as var (key, value), or the tuples of a set.");
 			return;
 		}
 
 		var dictionary = LowerValue(loop.Expression);
 		var arguments = ((INamedTypeSymbol)type!).TypeArguments;
 		var declared = new List<ILocalSymbol>();
+		var body = new List<Stmt>();
 
 		// C# gives a local of var deconstructed a type that may be null, and each local has the type of the dictionary's keys or values here.
-		Parameter? Local(VariableDesignationSyntax designation, ITypeSymbol expected, IrType irType)
+		Parameter? Local(SyntaxNode part, ITypeSymbol expected, IrType irType)
 		{
+			var designation = part is DeclarationExpressionSyntax declaration ? declaration.Designation : part;
+			if (irType.Kind == Kind.Tuple && designation is ParenthesizedVariableDesignationSyntax or TupleExpressionSyntax)
+			{
+				var tuple = new Name(Fresh("k"), irType);
+				DeconstructItem(designation, tuple, body);
+				return new Parameter(tuple.Identifier, irType);
+			}
+
 			if (designation is not SingleVariableDesignationSyntax single || _model.GetDeclaredSymbol(single) is not ILocalSymbol local)
+			{
+				if (designation is not DiscardDesignationSyntax && !(designation is ExpressionSyntax discard && _model.GetSymbolInfo(discard).Symbol is IDiscardSymbol))
+					Report(designation, "statement", "foreach over a dictionary declares a local or a discard for its key and for its value.");
 				return null;
+			}
+
 			if (!SymbolEqualityComparer.Default.Equals(local.Type, expected))
 				Report(single, "statement", $"foreach over a dictionary declares its locals with var or as the types of its keys and values, here {Display(expected)}.");
+			if (irType.Kind == Kind.Tuple)
+			{
+				var tuple = new Name(Fresh("k"), irType);
+				TupleLocalOf(local, tuple, body);
+				return new Parameter(tuple.Identifier, irType);
+			}
+
 			if (!IsRead(local))
 				return null;
 			_aliases[local] = new Name(Rename(local.Name), irType);
@@ -354,7 +606,6 @@ internal sealed partial class Lowerer
 
 		var keyLocal = Local(parts[0], arguments[0], KeyOf(dictionary));
 		var valueLocal = Local(parts[1], arguments[1], ValueOf(dictionary));
-		var body = new List<Stmt>();
 		LowerStatement(loop.Statement, body);
 		foreach (var local in declared)
 			_aliases.Remove(local);

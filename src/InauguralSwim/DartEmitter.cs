@@ -12,7 +12,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	private const string Ignored =
-		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast, dead_null_aware_expression, unnecessary_null_comparison, invalid_null_aware_operator";
+		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast, dead_null_aware_expression, unnecessary_null_comparison, invalid_null_aware_operator, equal_elements_in_set";
 
 	private const string TypedDataLibrary = "dart:typed_data";
 
@@ -157,6 +157,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.Map => $"Map<{TypeName(type.KeyType())}, {TypeName(type.ValueType())}>",
 			Kind.Set => $"Set<{TypeName(type.ElementType())}>",
 			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
+			Kind.Any => "Object",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
 			Kind.Function => FunctionName(type.Reference!),
@@ -277,9 +278,24 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Open($"{modifiers}{signature}");
 			Statements(method.Body);
 			Close();
+			ObjectMemberOf(method);
 		}
 
 		Close();
+	}
+
+	/// <summary>
+	/// Dart's <c>==</c> or <c>hashCode</c>, which its Map and Set call, of a method that overrides object's Equals or
+	/// GetHashCode: each calls the method. The method takes the name it has in C#, because <c>==</c> is an operator and
+	/// <c>hashCode</c> a getter of every object.
+	/// </summary>
+	private void ObjectMemberOf(MethodDecl method)
+	{
+		if (method.Overrides == ObjectMember.None)
+			return;
+		Line();
+		Line("@override");
+		Line(method.Overrides == ObjectMember.Equals ? $"bool operator ==(Object other) => {method.Identifier}(other);" : $"int get hashCode => {method.Identifier}();");
 	}
 
 	/// <summary>

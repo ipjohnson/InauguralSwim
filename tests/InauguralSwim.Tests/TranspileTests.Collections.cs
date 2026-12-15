@@ -133,13 +133,19 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Member, string Rule, int Line)[] RefusedCollections =
 	[
-		("public static int Count(Dictionary<Point, int> points) => points.Count;", "key", 1),
+		("public static int Count(Dictionary<Mutable, int> points) => points.Count;", "key", 1),
 		("public static bool Has(HashSet<Named> names, Named name) => names.Contains(name);", "key", 1),
+		("public static int Count(HashSet<string?> names) => names.Count;", "key", 1),
+		("public static int Count(Dictionary<(int[], int), int> cells) => cells.Count;", "key", 1),
+		("public static int Count(HashSet<(Mutable, int)> cells) => cells.Count;", "key", 1),
+		("public static int Hash(Point point) => HashCode.Combine(point, 1);", "hash", 1),
+		("public static int Hash(int? value) => HashCode.Combine(value);", "hash", 1),
+		("public static int Hash(Named? named) => HashCode.Combine(named);", "hash", 1),
+		("public static int Hash(IShape shape) => HashCode.Combine(shape);", "hash", 1),
 		("public static int Count(Dictionary<IShape, int> shapes) => shapes.Count;", "key", 1),
 		("public static int Count(Dictionary<double, int> values) => values.Count;", "key", 1),
 		("public static int Count(HashSet<long> values) => values.Count;", "key", 1),
 		("public static int Count<T>(HashSet<T> values) where T : notnull => values.Count;", "key", 1),
-		("public static int Count(Dictionary<(int, int), int> cells) => cells.Count;", "key", 1),
 		("public static int Write(Dictionary<string, int> counts) => counts[\"a\"] = 1;", "dictionary", 1),
 		("public static int Step(Dictionary<string, int> counts) => counts[\"a\"]++;", "dictionary", 1),
 		("public static void Flip(Dictionary<string, bool> flags) => flags[\"a\"] |= true;", "dictionary", 1),
@@ -172,20 +178,24 @@ public sealed partial class TranspileTests
 
 	/// <summary>
 	/// A class of the sources with the members of a row, after the types the rows name: a record, a class that overrides
-	/// Equals and an interface, whose keys the targets compare otherwise than .NET does.
+	/// Equals and not GetHashCode, an interface and a struct that is not readonly, whose keys the targets compare
+	/// otherwise than .NET does or whose hashes differ.
 	/// </summary>
 	private static string CollectionSample(string member) => $$"""
 		internal sealed record Point(int X);
 
 		internal sealed class Named
 		{
-			public override bool Equals(object? other) => ReferenceEquals(this, other);
-
-			public override int GetHashCode() => 1;
+			public override bool Equals(object? other) => other is Named;
 		}
 
 		internal interface IShape
 		{
+		}
+
+		internal struct Mutable
+		{
+			public int X;
 		}
 
 		internal static class Sample
@@ -196,5 +206,5 @@ public sealed partial class TranspileTests
 		""";
 
 	/// <summary>The line before a row's member in <see cref="CollectionSample"/>.</summary>
-	private const int CollectionSampleLine = 15;
+	private const int CollectionSampleLine = 18;
 }

@@ -61,6 +61,10 @@ which makes each local function a method of its class that takes what it capture
 `ListIndexer`, which TypeScript and Dart have and Java does not, selects `ListElementsAsCalls` without it, which writes
 an assignment to an element of a list as a call of `set` and refuses one whose value is read.
 
+`KeyEquality`, which Dart and Java have and TypeScript does not, selects `ValueKeysAsFeature` without it, which makes a
+new map or set whose keys C# compares by value, a tuple, a record, a readonly struct or an object of a class that
+overrides `Equals` and `GetHashCode`, a `ValueMap` or a `ValueSet` of the feature `value_keys`.
+
 ## What a target supplies
 
 | What | Where | Example |

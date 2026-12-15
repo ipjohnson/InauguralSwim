@@ -35,6 +35,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>TryGetValue</c> of a dictionary, which writes the value or a default to an out argument's array.</summary>
 	public const string DictionaryTryGetValue = "dictionary_try_get_value";
 
+	/// <summary>The map and the set of TypeScript whose keys are compared by value, as a tuple's, a record's and an equatable class's are.</summary>
+	public const string ValueKeys = "value_keys";
+
 	/// <summary>The manifest of the built-in features, a resource of the assembly.</summary>
 	private const string Manifest = "runtime/features.json";
 

@@ -26,5 +26,7 @@
   "dictionary_try_get_value": { "needs": [] },
   "dictionary_add": { "needs": ["exceptions"] },
   "dictionary_remove": { "needs": [] },
-  "hash_set_add": { "needs": [] }
+  "hash_set_add": { "needs": [] },
+  "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
+  "value_keys": { "needs": [] }
 }

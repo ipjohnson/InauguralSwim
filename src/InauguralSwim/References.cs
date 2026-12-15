@@ -215,7 +215,17 @@ internal sealed class References : Rewriter
 
 	public override Expr Rewrite(New node)
 	{
-		Name(node.Owner);
+		if (node.Owner.Feature is null)
+		{
+			Name(node.Owner);
+		}
+		else
+		{
+			_featureTypes.Add(node.Owner.Erased());
+			foreach (var argument in node.Owner.Arguments)
+				Write(argument);
+		}
+
 		return base.Rewrite(node);
 	}
 

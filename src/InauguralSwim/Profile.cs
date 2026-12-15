@@ -68,4 +68,11 @@ internal sealed record Profile
 	/// element is read with <c>get</c> and written with <c>set</c>, so an assignment to one is a statement of its own.
 	/// </summary>
 	public required bool ListIndexer { get; init; }
+
+	/// <summary>
+	/// The language's own map and set compare a key with the key's own equality, as Dart's <c>==</c> and <c>hashCode</c>
+	/// and Java's <c>equals</c> and <c>hashCode</c> do. Without it, as TypeScript's Map and Set compare an object by its
+	/// reference, a map or a set whose keys C# compares by value is a type of the feature value_keys.
+	/// </summary>
+	public required bool KeyEquality { get; init; }
 }

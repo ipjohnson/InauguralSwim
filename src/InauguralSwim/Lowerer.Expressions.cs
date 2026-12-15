@@ -144,6 +144,7 @@ internal sealed partial class Lowerer
 		BinaryExpressionSyntax binary => IsPure(binary.Left) && IsPure(binary.Right),
 		PrefixUnaryExpressionSyntax unary => !unary.IsKind(SyntaxKind.PreIncrementExpression) && !unary.IsKind(SyntaxKind.PreDecrementExpression) && IsPure(unary.Operand),
 		ElementAccessExpressionSyntax element => IsPure(element.Expression) && element.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
+		TupleExpressionSyntax tuple => tuple.Arguments.All(argument => IsPure(argument.Expression)),
 		_ => false,
 	};
 
@@ -386,6 +387,10 @@ internal sealed partial class Lowerer
 				return LowerUnary(unary, unary.Operand, isPrefix: false);
 			case AssignmentExpressionSyntax assignment:
 				return LowerAssignment(assignment);
+			case TupleExpressionSyntax tuple when IsKeyPosition(tuple):
+				return KeyTuple(tuple);
+			case ConditionalExpressionSyntax conditional when _model.GetTypeInfo(conditional).ConvertedType is INamedTypeSymbol { IsTupleType: true } tuple && IsKeyPosition(conditional):
+				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TupleType(tuple, _unit.Name, conditional));
 			case ConditionalExpressionSyntax conditional when !IsSpan(_model.GetTypeInfo(conditional).Type):
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TypeOf(conditional));
 			case CastExpressionSyntax cast:
@@ -458,7 +463,7 @@ internal sealed partial class Lowerer
 		_ => This(),
 	};
 
-	private ThisRef This() => new(new IrType(Kind.Object, Reference: new TypeReference(Joined(_type), _unit.Name, false, IsValue: IsValueType(_type))));
+	private ThisRef This() => new(new IrType(Kind.Object, Reference: new TypeReference(Joined(_type), _unit.Name, false, IsValue: IsValueType(_type), IsEquatable: OverridesEquals(_type))));
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{
@@ -503,8 +508,10 @@ internal sealed partial class Lowerer
 				return alias;
 			case IFieldSymbol { ContainingType.IsTupleType: true } element:
 				return TupleElement(syntax, element);
+			case ILocalSymbol local when IsTuple(local.Type) && syntax is ExpressionSyntax read && IsKeyPosition(read):
+				return KeyTuple(read);
 			case ILocalSymbol local when IsTuple(local.Type):
-				Report(syntax, "tuple", "A tuple local is read by its elements, deconstructed, assigned whole or returned.");
+				Report(syntax, "tuple", "A tuple local is read by its elements, deconstructed, assigned whole, returned, or passed as a key of a dictionary or an element of a set.");
 				return Zero;
 			case IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } constructor }
 				when constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax):
@@ -979,6 +986,14 @@ internal sealed partial class Lowerer
 		if (op is BinaryOp.Equal or BinaryOp.NotEqual && _model.GetSymbolInfo(binary).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } equality
 			&& IsValueType(equality.ContainingType) && !IsNullConstant(binary.Left) && !IsNullConstant(binary.Right))
 			return ValueEquality(binary.Left, binary.Right, op == BinaryOp.Equal, binary);
+		if (op is BinaryOp.Equal or BinaryOp.NotEqual && _model.GetSymbolInfo(binary).Symbol is IMethodSymbol { MethodKind: MethodKind.BuiltinOperator }
+			&& !IsNullConstant(binary.Left) && !IsNullConstant(binary.Right) && (OverridesEquals(_model.GetTypeInfo(binary.Left).Type) || OverridesEquals(_model.GetTypeInfo(binary.Right).Type)))
+		{
+			// C# compares such objects by reference, and Dart's == would call the class's ==, which calls its Equals.
+			Expr same = new Intrinsic(IntrinsicKind.Same, [LowerValue(binary.Left), LowerValue(binary.Right)], IrType.Bool);
+			return op == BinaryOp.Equal ? same : new Unary(UnaryOp.Not, same, false, IrType.Bool);
+		}
+
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		var type = TypeOf(binary);

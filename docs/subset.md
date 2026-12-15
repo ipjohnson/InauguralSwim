@@ -439,6 +439,10 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | `void M(int a, int b = 3)`, `M(1)`, `M(a: 1, b: 2)` | `m(1, 3)`, `m(1, 2)` | the same | the same |
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
+| `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
+| `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.ArrayList<Integer>[] l`, `int[][] a`, `T[] v` |
+| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `OutBox.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 1)` of the feature `out_box`, `OutBox.<T>of(Object.class, 1)` |
+| `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
 | `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
 | `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
 | `Foo?`, `string?` | `Foo \| null` | `Foo?` | `Foo` |
@@ -534,9 +538,21 @@ and the probe's lines 23 and 24 give .NET's results in every target.
   `member`. It costs nothing.
 - **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
   that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
-  that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is an int, a double, a
-  char, a bool or an object of a class of the sources, and an out value of another type is refused with the rule
-  `out`. An out argument is a local, an out parameter of the method or a discard, and `out var` in a lambda's
+  that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
+  lowers but a tuple, a nullable value, a `uint` and a span, which are refused with the rule `out`. An int, a long, a
+  double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
+  generic are in the array of their type. Any other value, as a list, a dictionary, a set, an array, a delegate, a
+  generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. Java makes no
+  array of a generic type, so it makes such an array with `OutBox.of` of the feature `out_box`, whose unchecked cast is
+  inside the runtime. A struct that is not readonly is out only when it has a zero, as an array of it does.
+- **An out parameter of a type parameter**, as `bool TryGet(out T value)`, takes `T[]` in Java and `(T | null)[]` in
+  TypeScript, which an array of ints is not. So a local of an int, a long, a double, a char or a bool that a method
+  passes to such a parameter is an array of the boxed value for its whole life: `Integer[]` in Java, read as its
+  value, and `number[]` and `List<int>` that hold 0 until it is written in TypeScript and Dart. Such a local passed to
+  another out parameter of its type too, and an out parameter of the method passed to one, are refused with the rule
+  `out`, because the two arrays differ in Java. A value of a type parameter read from its array is the type parameter's,
+  which Dart writes as `value[0] as T`, so a type argument that holds null reads null.
+- **An out argument is a local, an out parameter of the method or a discard**, and `out var` in a lambda's
   expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
   element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
   JIT may remove the array when it inlines the call, and that was not measured.
@@ -668,9 +684,9 @@ and the probe's line 32 gives .NET's results in every target.
 
 ## Dictionaries and sets
 
-`Dictionary<TKey, TValue>` and `IReadOnlyDictionary<TKey, TValue>` are each target's own map, and `HashSet<T>` is its own
-set: a `Map` and a `Set` in TypeScript and Dart, and a `java.util.LinkedHashMap` and a `java.util.LinkedHashSet` in
-Java. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
+`Dictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>` and `OrderedDictionary<TKey, TValue>` are each target's
+own map, and `HashSet<T>` is its own set: a `Map` and a `Set` in TypeScript and Dart, and a `java.util.LinkedHashMap`
+and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
 `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the indexer, `Count`,
 `TryGetValue`, `foreach` and a collection expression, which no template can say.
 
@@ -681,6 +697,7 @@ Java. Each of them enumerates in the order of insertion. The members are binding
 | `new Dictionary<string, int>()`, `Dictionary<string, int> d = [];` | `new Map<string, number>()` | `<String, int>{}` | `new java.util.LinkedHashMap<String, Integer>()` |
 | `new HashSet<int>()`, `HashSet<int> s = [1, x];` | `new Set<number>()`, `new Set<number>([1, x])` | `<int>{}`, `<int>{1, x}` | `new java.util.LinkedHashSet<Integer>()`, `new java.util.LinkedHashSet<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
 | `new HashSet<int>(list)` | `new Set(list)` | `Set.of(list)` | `new java.util.LinkedHashSet<>(list)` |
+| `new OrderedDictionary<string, int>()`, `new Dictionary<string, int>(StringComparer.Ordinal)`, `new HashSet<string>(StringComparer.Ordinal)` | `new Map<string, number>()`, `new Set<string>()` | `<String, int>{}`, `<String>{}` | `new java.util.LinkedHashMap<String, Integer>()`, `new java.util.LinkedHashSet<String>()` |
 | `d[k]` | `dictionaryGet(d, k)` of the feature `dictionary_get` | `dictionaryGet<String, int>(d, k)`, whose type arguments Dart would otherwise infer from the context | `DictionaryGet.get(d, k)`, as `(int) DictionaryGet.get(d, k)` where it is compared |
 | `d[k] = v;` | `d.set(k, v);` | `d[k] = v;` | `d.put(k, v);` |
 | `d[k] += v;`, `d[k]++;` | `d.set(k, dictionaryGet(d, k) + v);`, `d.set(k, dictionaryGet(d, k) + 1);` | `d[k] = dictionaryGet<String, int>(d, k) + v;`, and the same for `++` | `d.put(k, DictionaryGet.get(d, k) + v);`, and the same for `++` |
@@ -705,6 +722,13 @@ Java. Each of them enumerates in the order of insertion. The members are binding
   parameter, a double and a key that may be null are refused with the rule `key`, once for each type. TypeScript
   compares a record and a struct by its reference, and the targets compare a double's NaN and -0.0 otherwise. A `long`
   and a `bool` are refused too, until a change gives them a lowering. An element of a set takes the same types.
+- **`OrderedDictionary<TKey, TValue>` is the same map**, because each target's map keeps its keys in the order
+  OrderedDictionary does: a new key goes last, a removal keeps the order of the others, and an assignment to a key it
+  holds keeps the key's place. Its creation, indexer, `Count`, `ContainsKey`, `Add`, `Remove`, `Clear`, `TryGetValue`,
+  and `foreach` over it, its `Keys` and its `Values` are those of a dictionary. Its members by index, as `GetAt`,
+  `SetAt`, `IndexOf`, `Insert` and `RemoveAt`, are refused with the rule `call`, because no target's map has them.
+- **`StringComparer.Ordinal` is the comparer of a dictionary or a set of string keys**, as `new()` with no comparer is:
+  every target compares a string by its UTF-16 units. Another comparer is refused with the rule `call`.
 - **Each target enumerates in the order of insertion, and .NET does until a key is removed.** .NET's `Dictionary` and
   `HashSet` put the next new key in the place of the last key removed. So after `Remove` and then `Add`, .NET enumerates
   the new key where the removed one was, and each target enumerates it last. The output does not check it. A removal
@@ -725,9 +749,10 @@ Java. Each of them enumerates in the order of insertion. The members are binding
   and `++` read the entry, which throws when it is missing as in .NET, and write it. So the dictionary and the key have
   no side effect, and the value is an int, a long or a double, or a string that `+=` appends to. When one of those does
   not hold, the rule `dictionary` or `expression` refuses it.
-- **`TryGetValue` writes its out value as an out argument of the sources does**, an array of one element, so the value
-  is an int, a double, a char, a bool or an object of a class of the sources, and the rule `out` refuses another. A
-  missing key writes .NET's default of the value's type: 0, false, `'\0'` or null.
+- **`TryGetValue` writes its out value as an out argument of the sources does**, an array of one element of any type
+  that [an out parameter](#types-members-and-statements) takes. A missing key writes .NET's default of the value's type:
+  0, false, `'\0'`, the zero of a struct, or null. A struct with constructors has no zero in the output, so a dictionary
+  of it has no `TryGetValue`, which the rule `struct` refuses.
 - **`foreach` runs over a set, over a dictionary's `Keys` or `Values`, or over a dictionary's pairs**, as the target's own
   loop. A pair is read as `pair.Key` and `pair.Value` or deconstructed as `var (key, value)`, and the output declares only
   what the body reads. Anything else done with a `KeyValuePair` is refused with the rule `type`. The body does not add or
@@ -743,8 +768,9 @@ Java. Each of them enumerates in the order of insertion. The members are binding
   `SortedDictionary<TKey, TValue>` and the other collections of .NET, `Keys` and `Values` outside a `foreach`, a
   `KeyValuePair` other than the pair of a `foreach`, and a dictionary or a set where C# converts it to `IEnumerable<T>`,
   because every target writes that as its list. With the rule `call`: a member without a binding, such as
-  `GetValueOrDefault`, `TryAdd`, `Remove(key, out value)`, `UnionWith` and the other operations of a set, and a
-  constructor other than `new()` and `new HashSet<T>(list)`. With the rule `initializer`: a collection initializer, as
+  `GetValueOrDefault`, `TryAdd`, `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members
+  of an OrderedDictionary by index, and a constructor other than `new()`, `new(StringComparer.Ordinal)` of string keys
+  and `new HashSet<T>(list)`. With the rule `initializer`: a collection initializer, as
   `new Dictionary<string, int> { ["a"] = 1 }`. With the rule `static-state`: a static field of a dictionary or a set,
   which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
@@ -752,6 +778,47 @@ Java. Each of them enumerates in the order of insertion. The members are binding
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
 the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 37 gives .NET's
 results in every target.
+
+`tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
+of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 39 gives
+.NET's results in every target.
+
+## Queues
+
+`Queue<T>` is the class `Queue<T>` of the feature `queue`, C# of the subset in `src/InauguralSwim/Runtime/csharp/Queue.cs`,
+which every target transpiles as it transpiles the sources and writes as `queue.ts`, `queue.dart` and `Queue.java` in its
+runtime. TypeScript has no queue, Java's `ArrayDeque` refuses null, and one C# source gives .NET's results in every
+target, as `CSharpFeatureTests` holds it to .NET's `Queue<T>`. Each member is the class's member of its name.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Queue<int>`, `new Queue<int>()` | `Queue<number>`, `new Queue<number>()` | `Queue<int>`, `Queue<int>()` | `Queue<Integer>`, `new Queue<Integer>()` |
+| `q.Enqueue(x)`, `q.Dequeue()`, `q.Peek()`, `q.Clear()` | `q.enqueue(x)`, `q.dequeue()`, `q.peek()`, `q.clear()` | the same | the same, as `(int) q.dequeue()` where it is compared |
+| `q.Count` | `q.count` | `q.count` | `q.count()` |
+| `q.TryDequeue(out var x)` of ints | `q.tryDequeue(x, 0)`, with `x` a `number[]` | `q.tryDequeue(x, 0)`, with `x` a `List<int>` | `q.tryDequeue(x, 0)`, with `x` an `Integer[]` |
+| `foreach (var x in q)` | a `for` over an index, of `q.at(i)` | the same | the same |
+
+- **The queue is a ring buffer**, as .NET's is: `Enqueue` writes at the tail and `Dequeue` reads at the head, each in
+  constant time but when the ring grows to twice its size, from 4. The ring is a list, because Java makes no array of a
+  type parameter. **The cost** is a list's: in Java each int is a box, as [Lists](#lists) gives.
+- **A slot the queue does not hold holds an element it held or the one whose `Enqueue` grew the ring**, because the subset
+  has no default of a type parameter to write there, where .NET writes the default. So the queue keeps such an object
+  alive until an `Enqueue` writes over its slot or the queue is collected. Nothing reads it.
+- **`Dequeue` and `Peek` of an empty queue throw `InvalidOperationException`**, which a catch of it catches in every target
+  as [Exceptions](#exceptions) gives. `TryDequeue` of an empty queue writes .NET's default of the element type, which the
+  transpiler passes after the out value, as `TryGetValue` takes it: 0, false, `'\0'`, the zero of a struct, or null. Its
+  out value is an out parameter of a type parameter, so a local of an int it writes is the array that
+  [an out parameter of a type parameter](#types-members-and-statements) gives.
+- **`foreach` reads the queue and its count once**, as a `for` from the head over the feature's `At`, and allocates
+  nothing. The body does not enqueue or dequeue, as in .NET, which throws where it does. The output does not check it.
+- **What stays refused.** With the rule `call`: `TryPeek`, `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a
+  constructor other than `new()`. With the rule `static-state`: a static field of a queue. With the rule `linq`: LINQ over
+  a queue. `Stack<T>` and the other collections of .NET are refused with the rule `type`.
+
+`tests/InauguralSwim.Tests/Samples/QueueWork.cs` walks links breadth first, grows a ring with its head in the middle,
+enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empty queue, and holds null in a queue of
+strings, and the probe's line 39 gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
+type, and the same line gives them.
 
 ## Interfaces and inheritance
 
@@ -1165,7 +1232,6 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - `??=` and `a?[i]`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
-- An out value of a string, a struct or an array.
 - Static data as a span, a span of `uint` or of a generic type, and `ulong` and the other integer types.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple
   equality, and a tuple as a parameter or a field.

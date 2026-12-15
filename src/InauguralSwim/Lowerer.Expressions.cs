@@ -200,7 +200,7 @@ internal sealed partial class Lowerer
 			return known;
 		_roots[member] = new Root(RootKind.Any);
 		var syntax = member.DeclaringSyntaxReferences[0].GetSyntax();
-		var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+		var model = Model(syntax.SyntaxTree);
 		var root = new Root(RootKind.Any);
 		var returned = syntax.DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Select(arrow => arrow.Expression)
 			.Concat(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Where(statement => statement.Expression is not null).Select(statement => statement.Expression!));
@@ -926,8 +926,8 @@ internal sealed partial class Lowerer
 
 		var from = SpanOf(source);
 		var to = SpanOf(destination);
-		var readOnly = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
-		var span = compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
+		var span = Compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
 		return FeatureMethod(SpanTryCopyToFeature, method, [readOnly, span], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count], invocation);
 	}
 

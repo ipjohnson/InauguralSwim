@@ -42,7 +42,7 @@ internal sealed partial class Lowerer
 			}
 		}
 
-		return new IrType(Kind.Tuple, Reference: new TypeReference(TypeWord(tuple), unit, false), Elements: elements);
+		return new IrType(Kind.Tuple, Reference: new TypeReference(TypeWord(tuple, unit), unit, false), Elements: elements);
 	}
 
 	/// <summary>The type of a call's value: the tuple of a method that returns one is of the unit of the method.</summary>

@@ -200,7 +200,7 @@ internal sealed partial class Lowerer
 		var given = invocation.ArgumentList.Arguments.Count;
 		if (given == 0)
 			return receiver;
-		var substring = compilation.GetSpecialType(SpecialType.System_String).GetMembers("Substring").OfType<IMethodSymbol>().First(method => method.Parameters.Length == given);
+		var substring = Compilation.GetSpecialType(SpecialType.System_String).GetMembers("Substring").OfType<IMethodSymbol>().First(method => method.Parameters.Length == given);
 		var arguments = invocation.ArgumentList.Arguments.Select(argument => LowerValue(argument.Expression)).ToList();
 		return bindings.Of(substring) is { } bound ? LowerBound(invocation, substring, receiver, arguments, bound, IrType.String) : null;
 	}
@@ -223,7 +223,7 @@ internal sealed partial class Lowerer
 		}
 
 		var span = SpanOf(arguments[0]);
-		var readOnly = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
 		return FeatureMethod(SpanIndexOfFeature, plain, [readOnly, element], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
 	}
 
@@ -246,7 +246,7 @@ internal sealed partial class Lowerer
 		}
 
 		var keys = plain.Parameters.Length == 3 ? Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false) : SpanOf(arguments[0]);
-		var span = compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
+		var span = Compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
 		return FeatureMethod(ArraySortFeature, plain, [span], [keys.Array, keys.Offset, keys.Count], invocation);
 	}
 
@@ -271,7 +271,7 @@ internal sealed partial class Lowerer
 			hashes.Add(HashOf(argument.Expression));
 		}
 
-		var parameters = hashes.Select(_ => (ITypeSymbol)compilation.GetSpecialType(SpecialType.System_Int32)).ToList();
+		var parameters = hashes.Select(_ => (ITypeSymbol)Compilation.GetSpecialType(SpecialType.System_Int32)).ToList();
 		return FeatureMethod(HashCodeCombineFeature, method, parameters, hashes, invocation);
 	}
 
@@ -356,7 +356,7 @@ internal sealed partial class Lowerer
 	private Expr HashOf(ExpressionSyntax syntax)
 	{
 		var type = _model.GetTypeInfo(syntax).Type;
-		var intType = compilation.GetSpecialType(SpecialType.System_Int32);
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
 		switch (Primitive(type))
 		{
 			case Kind.Int or Kind.Char when !IsNullable(type):
@@ -367,7 +367,7 @@ internal sealed partial class Lowerer
 			case Kind.UInt:
 				return new Convert(Conversion.UIntToInt, LowerValue(syntax), IrType.Int);
 			case Kind.Long or Kind.Double or Kind.String:
-				var hashed = compilation.GetSpecialType(type!.SpecialType);
+				var hashed = Compilation.GetSpecialType(type!.SpecialType);
 				return FeatureMethod(HashCodeCombineFeature, "HashCode.Combine", "Hash", intType, [hashed], [LowerValue(syntax)], syntax);
 		}
 
@@ -397,7 +397,7 @@ internal sealed partial class Lowerer
 	private Expr FeatureMethod(
 		string feature, string replaced, string name, ITypeSymbol returned, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at)
 	{
-		var type = compilation.GetSymbolsWithName(Feature.ClassName(feature), SymbolFilter.Type).OfType<INamedTypeSymbol>()
+		var type = compilations.Features.GetSymbolsWithName(Feature.ClassName(feature), SymbolFilter.Type).OfType<INamedTypeSymbol>()
 			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
 		var found = type?.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
 			candidate is { IsStatic: true, IsGenericMethod: false }
@@ -440,7 +440,7 @@ internal sealed partial class Lowerer
 		var read = array.Type.Nullable ? new NonNull(array, type) : array;
 		if (count is not Literal { Value: int known } || known < 0)
 		{
-			var outOfRange = compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
+			var outOfRange = Compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
 			into.Add(new IfElse(new Binary(BinaryOp.Less, count, Zero, false, IrType.Bool), new Throw("ArgumentOutOfRangeException: newSize", BoundError(outOfRange)), null));
 		}
 
@@ -492,7 +492,7 @@ internal sealed partial class Lowerer
 		var value = LowerValue(argument);
 		if (!IsName(value))
 			value = Held(value);
-		var thrown = compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
+		var thrown = Compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
 		into.Add(new IfElse(
 			new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool),
 			new Throw("ArgumentNullException: " + name, BoundError(thrown)),

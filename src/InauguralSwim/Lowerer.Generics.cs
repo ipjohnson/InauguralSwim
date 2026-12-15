@@ -127,7 +127,7 @@ internal sealed partial class Lowerer
 		IFieldSymbol field => field.OriginalDefinition.Type is ITypeParameterSymbol,
 		IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } lambda } parameter =>
 			lambda.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } function
-			&& compilation.GetSemanticModel(function.SyntaxTree).GetTypeInfo(function).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke }
+			&& Model(function.SyntaxTree).GetTypeInfo(function).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke }
 			&& invoke.OriginalDefinition.Parameters.ElementAtOrDefault(parameter.Ordinal)?.Type is ITypeParameterSymbol,
 		_ => false,
 	};

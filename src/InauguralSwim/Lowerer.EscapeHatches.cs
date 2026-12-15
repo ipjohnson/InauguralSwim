@@ -71,8 +71,6 @@ internal sealed partial class Lowerer
 	private NativeType LowerNative(INamedTypeSymbol symbol)
 	{
 		var parts = symbol.DeclaringSyntaxReferences.Select(reference => (BaseTypeDeclarationSyntax)reference.GetSyntax()).ToList();
-		foreach (var part in parts.Where(part => _unitOfPath.GetValueOrDefault(part.SyntaxTree.FilePath) != _unit.Name))
-			Report(part.Identifier.GetLocation(), "unit", $"A part of {symbol.Name} is in another unit. A partial type's parts are in one unit.");
 		var at = parts[0].Identifier.GetLocation();
 		if (parts[0] is not ClassDeclarationSyntax)
 			Report(at, "native", "A native type is a class or a static class.");

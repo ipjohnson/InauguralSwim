@@ -85,19 +85,17 @@ public static class Transpiler
 		foreach (var unit in above)
 			problems.Add(new Problem(unit.Name, 0, "unit", $"The unit {unit.Name} uses a unit that uses it."));
 
-		// The sources of the features of C# compile with the units, so their calls take the run's bindings.
-		var compilation = Compile([.. units.SelectMany(unit => unit.Sources), .. features.Values.SelectMany(feature => feature.Sources)], references ?? [], problems);
+		// Each unit compiles on its own over the units it uses, as a project does, and the sources of the features of C#
+		// compile once beside them, so their calls take the run's bindings.
+		var compilations = Compile(units, [.. features.Values.SelectMany(feature => feature.Sources)], references ?? [], problems);
 		var files = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 		var bindings = new Bindings();
-		var lowerer = new Lowerer(compilation, units, features, entries, bindings, problems);
+		var lowerer = new Lowerer(compilations, units, features, entries, bindings, problems);
 		var lowered = lowerer.Lower();
 		var csharp = LowerFeatures(lowerer, lowered, targets.Count > 0 ? targets : Target.All, features);
-
-		// The output has no namespaces, so a type's name is its own in all the units and the features of C# they use.
-		foreach (var repeated in lowered.Concat(csharp).SelectMany(unit => unit.TypeNames()).GroupBy(name => name).Where(group => group.Count() > 1))
-			problems.Add(new Problem(repeated.Key, 0, "type", $"The type {repeated.Key} is declared {repeated.Count()} times. The output has no namespaces."));
+		CheckTypeNames(lowered, csharp, null, problems);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 
@@ -150,11 +148,11 @@ public static class Transpiler
 		// The features of C# take the built-in bindings, which are those they call. A binding file's ids may name the
 		// assemblies of its swim.json's references, which the runtime package does not compile against.
 		var csharp = features.Values.Where(feature => feature.IsCSharp).ToList();
-		var compilation = Compile([.. csharp.SelectMany(feature => feature.Sources)], [], problems);
+		var compilations = Compile([], [.. csharp.SelectMany(feature => feature.Sources)], [], problems);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);
 		var bindings = new Bindings();
-		var lowerer = new Lowerer(compilation, [], features, BindingFile.BuiltIn.Read(problems).Entries, bindings, problems);
+		var lowerer = new Lowerer(compilations, [], features, BindingFile.BuiltIn.Read(problems).Entries, bindings, problems);
 		lowerer.Lower();
 		var lowered = csharp.Select(feature => lowerer.LowerFeature(feature.Name)).ToList();
 		var rewritten = problems.Count > 0 ? [] : target.Rewrite(lowered, problems);
@@ -199,17 +197,79 @@ public static class Transpiler
 	}
 
 	/// <summary>
-	/// The sources compiled with the implicit usings of an SDK project, the framework and <paramref name="references"/>, and
-	/// with the file of InauguralSwim.Annotations. A source that declares one of its attributes is refused, and then the
+	/// A type's name in the output is its own within its unit, and each unit is a module, a library and a package of its
+	/// own. The rule type refuses two types of one name in a unit, and a type of a unit named as the class of a feature of
+	/// C#, which the unit's files import by its name. The names are those of the C#, or of the output of
+	/// <paramref name="target"/>.
+	/// </summary>
+	internal static void CheckTypeNames(IReadOnlyList<LoweredUnit> units, IEnumerable<LoweredUnit> features, string? target, List<Problem> problems)
+	{
+		var featureNames = features.SelectMany(unit => unit.TypeNames()).ToHashSet(StringComparer.Ordinal);
+		var where = target is null ? "" : $" in the target {target}";
+		foreach (var unit in units.Where(unit => !unit.IsFeature))
+		{
+			foreach (var repeated in unit.TypeNames().GroupBy(name => name).Where(group => group.Count() > 1))
+				problems.Add(new Problem(repeated.Key, 0, "type", $"The type {repeated.Key} is named {repeated.Count()} times in the unit {unit.Unit}{where}. A type's name is its own within its unit."));
+			foreach (var name in unit.TypeNames().Distinct().Where(featureNames.Contains))
+				problems.Add(new Problem(name, 0, "type", $"The type {name} of the unit {unit.Unit} has the name of the class of a feature of the runtime{where}, which the unit's files import by that name."));
+		}
+	}
+
+	/// <summary>
+	/// The compilations of the units and of <paramref name="features"/>, the sources of the features of C#. Each unit
+	/// compiles as an assembly named after it, which references the compilations of the units it uses, directly or through
+	/// another, and of the features. A unit grants each unit that uses it its internal members, as InternalsVisibleTo does
+	/// in .NET. A unit of a cycle, which the rule unit refuses, references the units it uses that compiled before it.
+	/// </summary>
+	private static Compilations Compile(IReadOnlyList<Unit> units, IReadOnlyList<SourceFile> features, IReadOnlyList<string> references, List<Problem> problems)
+	{
+		List<MetadataReference> metadata = [.. References(), .. references.Where(File.Exists).Select(path => MetadataReference.CreateFromFile(path))];
+		var compiledFeatures = Compile("InauguralSwim.Features", features, metadata, [], problems);
+		var compiled = new Dictionary<string, CSharpCompilation>(StringComparer.Ordinal);
+		var left = units.ToList();
+		while (left.Count > 0)
+		{
+			var unit = left.FirstOrDefault(unit => unit.Uses.All(used => compiled.ContainsKey(used) || units.All(other => other.Name != used))) ?? left[0];
+			left.Remove(unit);
+			var below = Below(unit, units).Where(compiled.ContainsKey).Select(used => compiled[used].ToMetadataReference());
+			var users = units.Where(other => other.Uses.Contains(unit.Name)).Select(other => other.Name).ToList();
+			compiled[unit.Name] = Compile(unit.Name, unit.Sources, [.. metadata, compiledFeatures.ToMetadataReference(), .. below], users, problems);
+		}
+
+		return new Compilations(compiledFeatures, compiled, metadata);
+	}
+
+	/// <summary>The units that a unit uses, directly or through another, each once.</summary>
+	private static IEnumerable<string> Below(Unit unit, IReadOnlyList<Unit> units)
+	{
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		var next = new Queue<string>(unit.Uses);
+		while (next.TryDequeue(out var used))
+		{
+			if (used == unit.Name || !seen.Add(used))
+				continue;
+			foreach (var deeper in units.Where(other => other.Name == used).SelectMany(other => other.Uses))
+				next.Enqueue(deeper);
+		}
+
+		return seen;
+	}
+
+	/// <summary>
+	/// The sources compiled as the assembly <paramref name="name"/> with the implicit usings of an SDK project and
+	/// <paramref name="references"/>, with the file of InauguralSwim.Annotations, and with InternalsVisibleTo of each of
+	/// <paramref name="users"/>. A source that declares one of the attributes of the annotations is refused, and then the
 	/// compilation is not checked. Each error is a problem with the rule csharp.
 	/// </summary>
-	private static CSharpCompilation Compile(IReadOnlyList<SourceFile> sources, IReadOnlyList<string> references, List<Problem> problems)
+	private static CSharpCompilation Compile(string name, IReadOnlyList<SourceFile> sources, IReadOnlyList<MetadataReference> references, IReadOnlyList<string> users, List<Problem> problems)
 	{
 		var options = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
 		var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Text, options, source.Path)).ToList();
 		trees.Add(CSharpSyntaxTree.ParseText(Usings, options, "usings"));
+		if (users.Count > 0)
+			trees.Add(CSharpSyntaxTree.ParseText(string.Concat(users.Select(user => $"[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"{user}\")]\n")), options, "internals"));
 		var compilation = CSharpCompilation.Create(
-			"Transpiled", trees, [.. References(), .. references.Where(File.Exists).Select(path => MetadataReference.CreateFromFile(path))], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+			name, trees, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
 		// The sources take the attributes from the file of InauguralSwim.Annotations, as the author's project does.
 		var annotations = CSharpSyntaxTree.ParseText(Annotations(), options, AnnotationsPath);

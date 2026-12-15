@@ -227,7 +227,7 @@ public abstract partial class Target
 	internal IReadOnlyDictionary<string, string> Write(IReadOnlyList<LoweredUnit> units, IReadOnlyDictionary<string, Feature> features, List<Problem> problems)
 	{
 		var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
-		var own = units.Where(unit => !unit.IsFeature).ToList();
+		var own = LoweredUnit.Qualify([.. units.Where(unit => !unit.IsFeature)]);
 		foreach (var (path, text) in own.SelectMany(unit => Files(unit, features)).Concat(Published is null ? Runtime(units, features) : []).Concat(Manifest(own)))
 			files.Add(path, text);
 		foreach (var unit in own)

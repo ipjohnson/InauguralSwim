@@ -12,7 +12,7 @@ namespace InauguralSwim;
 /// <see cref="LowerFeature"/> lowers one with the same refusals.
 /// </summary>
 internal sealed partial class Lowerer(
-	CSharpCompilation compilation,
+	Compilations compilations,
 	IReadOnlyList<Unit> units,
 	IReadOnlyDictionary<string, Feature> features,
 	IReadOnlyList<BindingEntry> entries,
@@ -53,6 +53,13 @@ internal sealed partial class Lowerer(
 		.SelectMany(unit => unit.Sources.Select(source => (source.Path, unit.Name)))
 		.ToDictionary(pair => pair.Path, pair => pair.Name, StringComparer.Ordinal);
 	private Unit _unit = null!;
+	private readonly Dictionary<string, HashSet<string>> _typeNames = new(StringComparer.Ordinal);
+
+	/// <summary>The compilation of the unit being lowered, which references those it uses, or the top one before a unit.</summary>
+	private CSharpCompilation Compilation => _unit is null ? compilations.Top : compilations.Of(_unit.Name);
+
+	private SemanticModel Model(SyntaxTree tree) => compilations.Model(tree);
+
 	private string _declaring = null!;
 	private bool _staticInitializer;
 	private SemanticModel _model = null!;
@@ -114,9 +121,9 @@ internal sealed partial class Lowerer(
 		var delegates = new List<DelegateDecl>();
 		var natives = new List<NativeType>();
 		var merged = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-		foreach (var tree in compilation.SyntaxTrees.Where(tree => _unitOfPath.GetValueOrDefault(tree.FilePath) == unit.Name))
+		foreach (var tree in Compilation.SyntaxTrees.Where(tree => _unitOfPath.GetValueOrDefault(tree.FilePath) == unit.Name))
 		{
-			_model = compilation.GetSemanticModel(tree);
+			_model = Model(tree);
 
 			// The front end does not read inside a native type or a type for .NET only, which may use anything.
 			foreach (var node in tree.GetRoot().DescendantNodes(node => !IsEscaped(node)))
@@ -172,7 +179,7 @@ internal sealed partial class Lowerer(
 			}
 		}
 
-		return new LoweredUnit(unit.Name, classes, delegates) { Natives = natives, Names = [.. _names] };
+		return new LoweredUnit(unit.Name, classes, delegates) { Natives = natives, Names = [.. _names], Uses = unit.Uses };
 	}
 
 	/// <summary>
@@ -191,7 +198,7 @@ internal sealed partial class Lowerer(
 		{
 			Arguments = TypeArgumentsOf(type, at),
 		};
-		if (reference.Name == _declaring || feature is not null)
+		if ((reference.Name == _declaring && reference.Unit == _unit.Name) || feature is not null)
 			return reference;
 		RefuseUnit(type, at);
 		if (reference.Unit != _unit.Name)
@@ -203,7 +210,7 @@ internal sealed partial class Lowerer(
 
 	/// <summary>The unit of a type of the sources, or the unit being lowered for a type of .NET.</summary>
 	private string UnitOf(INamedTypeSymbol type) =>
-		_unitOfPath.GetValueOrDefault(type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath ?? "", _unit.Name);
+		_unitOfPath.TryGetValue(type.DeclaringSyntaxReferences.FirstOrDefault()?.SyntaxTree.FilePath ?? "", out var unit) ? unit : _unit.Name;
 
 	/// <summary>Refuses a type of a unit that the unit being lowered does not use, with the rule <c>unit</c>.</summary>
 	private void RefuseUnit(INamedTypeSymbol type, SyntaxNode at)
@@ -432,12 +439,6 @@ internal sealed partial class Lowerer(
 		var isInterface = symbol.TypeKind == TypeKind.Interface;
 		foreach (var type in parts)
 		{
-			if (_unitOfPath.GetValueOrDefault(type.SyntaxTree.FilePath) != _unit.Name)
-			{
-				Report(type, "unit", $"A part of {symbol.Name} is in another unit. A partial type's parts are in one unit.");
-				continue;
-			}
-
 			if (type is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
 			{
 				Report(type, "type", $"An {type.Keyword.Text} is allowed by the subset and not emitted yet.");
@@ -446,7 +447,7 @@ internal sealed partial class Lowerer(
 
 			if (type is StructDeclarationSyntax or RecordDeclarationSyntax && type.TypeParameterList is { } generic)
 				Report(generic, "type", "A generic struct or record has no lowering. A generic type is a class or an interface.");
-			_model = compilation.GetSemanticModel(type.SyntaxTree);
+			_model = Model(type.SyntaxTree);
 			if (type.ParameterList is { } positional)
 			{
 				if (type is RecordDeclarationSyntax)
@@ -609,9 +610,14 @@ internal sealed partial class Lowerer(
 	/// <summary>
 	/// The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it, of the method that
 	/// declares the parameters, so a call of a generic method and an override of a generic base's have the declaration's.
+	/// The words are those of the method's unit, so every unit that calls it gives the same.
 	/// </summary>
-	private static List<string> Signature(IMethodSymbol method) =>
-		[.. Declared(method).Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : "") + TypeWord(parameter.Type))];
+	private List<string> Signature(IMethodSymbol method)
+	{
+		var declared = Declared(method);
+		var unit = IsSource(declared.ContainingType) ? UnitOf(declared.ContainingType) : _unit?.Name ?? "";
+		return [.. declared.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : "") + TypeWord(parameter.Type, unit))];
+	}
 
 	/// <summary>A constructor, whose body starts with a <see cref="ThisCall"/> when it calls another with <c>: this(...)</c>.</summary>
 	private ConstructorDecl? LowerConstructor(ConstructorDeclarationSyntax declaration)
@@ -651,12 +657,12 @@ internal sealed partial class Lowerer(
 		return new ConstructorDecl(parameters, Signature(constructor), body, PlaceOf(declaration));
 	}
 
-	private static string TypeWord(ITypeSymbol type) => type switch
+	private string TypeWord(ITypeSymbol type, string unit) => type switch
 	{
-		IArrayTypeSymbol array => TypeWord(array.ElementType) + "Array",
-		INamedTypeSymbol { IsGenericType: true } span when IsSpan(span) => TypeWord(span.TypeArguments[0]) + "Span",
-		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + TypeWord(value),
-		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => TypeWord(element.Type))),
+		IArrayTypeSymbol array => TypeWord(array.ElementType, unit) + "Array",
+		INamedTypeSymbol { IsGenericType: true } span when IsSpan(span) => TypeWord(span.TypeArguments[0], unit) + "Span",
+		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + TypeWord(value, unit),
+		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => TypeWord(element.Type, unit))),
 		_ => type.SpecialType switch
 		{
 			SpecialType.System_Int32 => "Int",
@@ -666,9 +672,43 @@ internal sealed partial class Lowerer(
 			SpecialType.System_Char => "Char",
 			SpecialType.System_Boolean => "Bool",
 			SpecialType.System_String => "String",
-			_ => type is INamedTypeSymbol named ? Joined(named) : type.Name,
+			_ => type is INamedTypeSymbol named ? SourceWord(named, unit) : type.Name,
 		},
 	};
+
+	/// <summary>
+	/// The word of a named type in <paramref name="unit"/>: its name, after the name of its unit when it is a type of
+	/// another unit whose name <paramref name="unit"/> sees twice, as <c>LayoutPathData</c>.
+	/// </summary>
+	private string SourceWord(INamedTypeSymbol type, string unit)
+	{
+		var name = Joined(type);
+		var owner = IsSource(type) ? UnitOf(type) : unit;
+		var uses = units.FirstOrDefault(other => other.Name == unit)?.Uses ?? [];
+		return owner != unit && (TypeNamesOf(unit).Contains(name) || uses.Any(other => other != owner && TypeNamesOf(other).Contains(name)))
+			? Feature.ClassName(owner) + name
+			: name;
+	}
+
+	/// <summary>The name of each type a unit declares, a nested type's joined.</summary>
+	private HashSet<string> TypeNamesOf(string unit)
+	{
+		if (_typeNames.TryGetValue(unit, out var names))
+			return names;
+		names = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var tree in compilations.Of(unit).SyntaxTrees.Where(tree => _unitOfPath.GetValueOrDefault(tree.FilePath) == unit))
+		{
+			var model = Model(tree);
+			foreach (var node in tree.GetRoot().DescendantNodes().Where(node => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
+			{
+				if (model.GetDeclaredSymbol(node) is INamedTypeSymbol declared)
+					names.Add(Joined(declared));
+			}
+		}
+
+		_typeNames[unit] = names;
+		return names;
+	}
 
 	/// <summary>An enum is a class of int constants. The values it names are folded where they are used.</summary>
 	private ClassDecl? LowerEnum(EnumDeclarationSyntax declaration)
@@ -972,7 +1012,7 @@ internal sealed partial class Lowerer(
 			return passes;
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		var model = Model(declaration.SyntaxTree);
 		passes = member.DescendantNodes().OfType<ArgumentSyntax>()
 			.Where(argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
 			.Where(argument => argument.Expression is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }
@@ -1342,7 +1382,7 @@ internal sealed partial class Lowerer(
 			return boxed;
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		var model = Model(declaration.SyntaxTree);
 		boxed = declaration is SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax { Parent: ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.OutKeyword } } }
 			|| member.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
 				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, local));

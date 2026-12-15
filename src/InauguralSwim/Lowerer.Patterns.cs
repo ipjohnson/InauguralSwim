@@ -110,7 +110,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>Whether a pattern of the type is of a type the value has already, which is a test against null for a reference.</summary>
 	private bool IsSameType(ITypeSymbol? input, ITypeSymbol? tested) =>
-		input is not null && tested is not null && compilation.ClassifyConversion(input, tested) is { IsIdentity: true } or { IsImplicit: true, IsReference: true } or { IsNullable: true, IsImplicit: false };
+		input is not null && tested is not null && Compilation.ClassifyConversion(input, tested) is { IsIdentity: true } or { IsImplicit: true, IsReference: true } or { IsNullable: true, IsImplicit: false };
 
 	/// <summary><c>T</c> as a pattern: a test of its type, or of null when the value is a <c>T</c> already.</summary>
 	private Expr TypeOnly(Expr value, ITypeSymbol? input, TypeSyntax type, SyntaxNode at)

@@ -17,19 +17,19 @@ internal sealed class NameMethods : Pass
 
 	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
-		var overloaded = new HashSet<(string Type, string Method)>();
-		var classes = units.SelectMany(unit => unit.Classes).ToList();
+		var overloaded = new HashSet<(string Unit, string Type, string Method)>();
+		var classes = units.SelectMany(unit => unit.Classes.Select(declaration => (unit.Unit, Declaration: declaration))).ToList();
 		var family = Families(classes);
-		var families = classes.SelectMany(declaration => declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter)
-				.Select(method => (Family: family(declaration.Identifier), method.Identifier, Signature: string.Join(",", method.Signature ?? []))))
+		var families = classes.SelectMany(pair => pair.Declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter)
+				.Select(method => (Family: family((pair.Unit, pair.Declaration.Identifier)), method.Identifier, Signature: string.Join(",", method.Signature ?? []))))
 			.GroupBy(method => (method.Family, method.Identifier))
 			.Where(group => group.Select(method => method.Signature).Distinct(StringComparer.Ordinal).Count() > 1)
 			.Select(group => group.Key)
 			.ToHashSet();
-		foreach (var declaration in classes)
+		foreach (var (unit, declaration) in classes)
 		{
 			var methods = declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter).ToList();
-			var several = methods.Select(method => method.Identifier).Where(name => families.Contains((family(declaration.Identifier), name))).ToHashSet(StringComparer.Ordinal);
+			var several = methods.Select(method => method.Identifier).Where(name => families.Contains((family((unit, declaration.Identifier)), name))).ToHashSet(StringComparer.Ordinal);
 			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier)).Select(method => Key(method.Identifier))
 				.Concat(declaration.Fields.Select(field => field.Identifier)).ToHashSet(StringComparer.Ordinal);
 			var named = new HashSet<string>(StringComparer.Ordinal);
@@ -40,7 +40,7 @@ internal sealed class NameMethods : Pass
 					problems.Add(Refuse(place, "overload", $"The overload {name} of {declaration.Identifier} has the name of another member in the output."));
 			}
 
-			overloaded.UnionWith(several.Select(method => (declaration.Identifier, method)));
+			overloaded.UnionWith(several.Select(method => (unit, declaration.Identifier, method)));
 		}
 
 		var namer = new Namer(overloaded);
@@ -49,22 +49,25 @@ internal sealed class NameMethods : Pass
 
 	private static string Of(string method, IReadOnlyList<string>? signature) => method + string.Concat(signature ?? []);
 
-	/// <summary>The family of each class: the classes and interfaces joined by extending and implementing, by the name of one of them.</summary>
-	private static Func<string, string> Families(IReadOnlyList<ClassDecl> classes)
+	/// <summary>
+	/// The family of each class: the classes and interfaces joined by extending and implementing, by the unit and the name
+	/// of one of them.
+	/// </summary>
+	private static Func<(string Unit, string Name), (string Unit, string Name)> Families(IReadOnlyList<(string Unit, ClassDecl Declaration)> classes)
 	{
-		var parent = new Dictionary<string, string>(StringComparer.Ordinal);
-		string Find(string name)
+		var parent = new Dictionary<(string Unit, string Name), (string Unit, string Name)>();
+		(string Unit, string Name) Find((string Unit, string Name) type)
 		{
-			while (parent.TryGetValue(name, out var up) && up != name)
-				name = up;
-			return name;
+			while (parent.TryGetValue(type, out var up) && up != type)
+				type = up;
+			return type;
 		}
 
-		foreach (var declaration in classes)
+		foreach (var (unit, declaration) in classes)
 		{
 			foreach (var related in declaration.Interfaces.Append(declaration.Base).OfType<TypeReference>())
 			{
-				var (one, other) = (Find(declaration.Identifier), Find(related.Name));
+				var (one, other) = (Find((unit, declaration.Identifier)), Find((related.Unit, related.Name)));
 				if (one != other)
 					parent[one] = other;
 			}
@@ -76,8 +79,16 @@ internal sealed class NameMethods : Pass
 	// The output writes a method in camel case, so two names that differ only in their first letter are one.
 	private static string Key(string name) => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
 
-	private sealed class Namer(HashSet<(string Type, string Method)> overloaded) : Rewriter
+	private sealed class Namer(HashSet<(string Unit, string Type, string Method)> overloaded) : Rewriter
 	{
+		private string _unit = "";
+
+		public override LoweredUnit Rewrite(LoweredUnit unit)
+		{
+			_unit = unit.Unit;
+			return base.Rewrite(unit);
+		}
+
 		public override ClassDecl Rewrite(ClassDecl declaration)
 		{
 			var rewritten = base.Rewrite(declaration);
@@ -85,7 +96,7 @@ internal sealed class NameMethods : Pass
 			{
 				Methods =
 				[
-					.. rewritten.Methods.Select(method => !method.IsGetter && !method.IsSetter && overloaded.Contains((declaration.Identifier, method.Identifier))
+					.. rewritten.Methods.Select(method => !method.IsGetter && !method.IsSetter && overloaded.Contains((_unit, declaration.Identifier, method.Identifier))
 						? method with { Identifier = Of(method.Identifier, method.Signature) }
 						: method),
 				],
@@ -93,9 +104,9 @@ internal sealed class NameMethods : Pass
 		}
 
 		public override Expr Rewrite(Call node) =>
-			base.Rewrite(!node.IsGetter && overloaded.Contains((node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
+			base.Rewrite(!node.IsGetter && overloaded.Contains((node.Owner.Unit, node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
 
 		public override Expr Rewrite(MethodReference node) =>
-			base.Rewrite(overloaded.Contains((node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
+			base.Rewrite(overloaded.Contains((node.Owner.Unit, node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
 	}
 }

@@ -83,6 +83,8 @@ public sealed class RuntimeTests
 				"dictionary_add",
 				"dictionary_remove",
 				"hash_set_add",
+				"out_box",
+				"queue",
 				"hash_code_combine",
 				"value_keys",
 			]);

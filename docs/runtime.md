@@ -63,10 +63,12 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
 | `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
-| `dictionary_try_get_value` | `Dictionary<TKey, TValue>.TryGetValue` | `dictionary_try_get_value.ts`: `dictionaryTryGetValue` | `dictionary_try_get_value.dart`: `dictionaryTryGetValue` | `DictionaryTryGetValue.java`, an overload for each out array |
+| `dictionary_try_get_value` | `Dictionary<TKey, TValue>.TryGetValue` | `dictionary_try_get_value.ts`: `dictionaryTryGetValue` | `dictionary_try_get_value.dart`: `dictionaryTryGetValue` | `DictionaryTryGetValue.java`, an overload for each out array and one that takes the zero of a struct |
 | `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds | `dictionary_add.ts`: `dictionaryAdd` | `dictionary_add.dart`: `dictionaryAdd` | `DictionaryAdd.java` |
 | `dictionary_remove` | `Dictionary<TKey, TValue>.Remove`, which gives whether it removed | none, `delete` | `dictionary_remove.dart`: `dictionaryRemove` | none, `keySet().remove` |
 | `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
+| `out_box` | the array of one element of an out value of a generic type | none, `new Array` | none, `List.filled` | `OutBox.java`: `OutBox.of`, whose unchecked cast Java's `new` cannot make |
+| `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
 | `hash_code_combine`, C# | `HashCode.Combine`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 
@@ -120,8 +122,8 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 `CSharpFeatureTests` calls each feature of C# and the member of .NET it replaces with the same arguments and compares
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
-`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces. Every target runs them and gives .NET's
-results.
+`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, and `Samples/QueueWork.cs` uses a
+`Queue<T>`. Every target runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)

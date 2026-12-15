@@ -260,10 +260,16 @@ internal sealed class References : Rewriter
 			_featureTypes.Add(owner);
 	}
 
-	/// <summary>A type of the sources written by name, without its arguments, and the types its arguments write.</summary>
+	/// <summary>
+	/// A type of the sources written by name, without its arguments, and the types its arguments write. A feature's class
+	/// is imported from its feature's file.
+	/// </summary>
 	private void Name(TypeReference reference)
 	{
-		_types.Add(reference.Erased());
+		if (reference.Feature is null)
+			_types.Add(reference.Erased());
+		else
+			_featureTypes.Add(reference.Erased());
 		foreach (var argument in reference.Arguments)
 			Write(argument);
 	}

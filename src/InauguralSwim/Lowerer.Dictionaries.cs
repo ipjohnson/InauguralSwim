@@ -21,11 +21,24 @@ internal sealed partial class Lowerer
 	/// <summary>The key types refused once each, so a type of many uses is refused at its first.</summary>
 	private readonly HashSet<ITypeSymbol> _refusedKeys = new(SymbolEqualityComparer.Default);
 
-	/// <summary>Whether a type is <c>Dictionary&lt;TKey, TValue&gt;</c> or <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>.</summary>
+	/// <summary>
+	/// Whether a type is <c>Dictionary&lt;TKey, TValue&gt;</c>, <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c> or
+	/// <c>OrderedDictionary&lt;TKey, TValue&gt;</c>, which each target's map is: it enumerates in the order of insertion, a
+	/// removal keeps the order of the other keys, and a new key goes last, as an OrderedDictionary does.
+	/// </summary>
 	private static bool IsDictionary(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" or "IReadOnlyDictionary" } named && IsCollectionsGeneric(named);
+		type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" or "IReadOnlyDictionary" or "OrderedDictionary" } named && IsCollectionsGeneric(named);
 
-	private static bool IsDictionaryClass(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" } named && IsCollectionsGeneric(named);
+	private static bool IsDictionaryClass(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" or "OrderedDictionary" } named && IsCollectionsGeneric(named);
+
+	/// <summary>
+	/// Whether a dictionary or a set of string keys is made with <c>new(StringComparer.Ordinal)</c>, which compares as each
+	/// target's map and set compare a string, by its UTF-16 units.
+	/// </summary>
+	private bool IsOrdinalComparer(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor) =>
+		constructor.Parameters is [{ Type: INamedTypeSymbol { Name: "IEqualityComparer", TypeArguments: [{ SpecialType: SpecialType.System_String }] } }]
+		&& creation.ArgumentList?.Arguments is [{ NameColon: null, Expression: var comparer }]
+		&& _model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>Whether a type is <c>HashSet&lt;T&gt;</c>.</summary>
 	private static bool IsSet(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "HashSet" } named && IsCollectionsGeneric(named);
@@ -247,7 +260,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>new Dictionary&lt;TKey, TValue&gt;()</c> and <c>new HashSet&lt;T&gt;()</c>, which are empty. A collection
+	/// <c>new Dictionary&lt;TKey, TValue&gt;()</c> and <c>new HashSet&lt;T&gt;()</c>, which are empty, with or without the
+	/// ordinal comparer of string keys. A collection
 	/// initializer is refused: a dictionary is filled with its indexer or Add, and a set with elements is a collection
 	/// expression.
 	/// </summary>
@@ -407,16 +421,23 @@ internal sealed partial class Lowerer
 		var map = Receiver(invocation.Expression);
 		var found = LowerValue(key);
 		var box = OutArgument(value, method.Parameters[1]);
-		Expr absent = box.Type.Element switch
-		{
-			Kind.Int => Zero,
-			Kind.Double => new Literal(0.0, IrType.Double),
-			Kind.Char => new Literal('\0', IrType.Char),
-			Kind.Bool => new Literal(false, IrType.Bool),
-			_ => new NullLiteral(box.Type.ElementType()),
-		};
-		return new Intrinsic(IntrinsicKind.DictionaryTryGetValue, [map, found, box, absent], IrType.Bool);
+		return new Intrinsic(IntrinsicKind.DictionaryTryGetValue, [map, found, box, AbsentOf(method.Parameters[1].Type, invocation)], IrType.Bool);
 	}
+
+	/// <summary>
+	/// .NET's default of a type, which a TryGetValue or a TryDequeue that finds nothing writes to its out value: 0, false,
+	/// <c>'\0'</c>, the zero of a struct, or null.
+	/// </summary>
+	private Expr AbsentOf(ITypeSymbol type, SyntaxNode at) => Primitive(type) switch
+	{
+		Kind.Int => Zero,
+		Kind.Long => new Literal(0L, IrType.Long),
+		Kind.Double => new Literal(0.0, IrType.Double),
+		Kind.Char => new Literal('\0', IrType.Char),
+		Kind.Bool => new Literal(false, IrType.Bool),
+		_ when IsSourceStruct(type) => ZeroOrRefuse(type, at),
+		_ => new NullLiteral(Map(type, at) with { Nullable = true }),
+	};
 
 	/// <summary><c>pair.Key</c> or <c>pair.Value</c> of the pair a <c>foreach</c> over a dictionary declares, or null for another pair.</summary>
 	private Name? PairPart(MemberAccessExpressionSyntax access, string member)

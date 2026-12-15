@@ -10,10 +10,10 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 40;
+	public const int Count = 41;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
-	public const int HashLine = 39;
+	public const int HashLine = 40;
 
 	public static int Run(int index) => index switch
 	{
@@ -55,7 +55,8 @@ internal static class TranspileProbe
 		35 => StructCopies(),
 		36 => Dictionaries(),
 		37 => Bools(),
-		38 => ValueKeyed(),
+		38 => OutsAndQueues(),
+		39 => ValueKeyed(),
 		_ => ValueKeys.Hashes(),
 	};
 
@@ -1212,6 +1213,21 @@ internal static class TranspileProbe
 		foreach (var number in roster.ByNumber.Keys)
 			sum = Mix(sum, number);
 		return Mix(sum, roster.ByNumber[7].Lap);
+	}
+
+	/// <summary>
+	/// Out values of a string, a long, a list, an array, a readonly struct, a dictionary and a type parameter, a queue that
+	/// grows as a ring, and an OrderedDictionary and a dictionary and a set made with the ordinal comparer.
+	/// </summary>
+	private static int OutsAndQueues()
+	{
+		var sum = OutValues.Run();
+		int[][] links = [[1, 2], [3], [3, 4], [0], []];
+		sum = Mix(sum, QueueWork.Walk(links, 0));
+		sum = Mix(sum, QueueWork.Walk(links, 4));
+		sum = Mix(sum, QueueWork.Ring());
+		sum = MixText(sum, QueueWork.Names());
+		return MixText(sum, QueueWork.Ordered(["the", "cat", "the", "hat", "a", "cat", "the"]));
 	}
 
 	/// <summary>

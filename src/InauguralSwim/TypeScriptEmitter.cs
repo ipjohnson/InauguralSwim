@@ -489,12 +489,21 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		// A list's capacity, which a JavaScript array has no form of.
 		_ when creation.Type.Kind == Kind.List => "[]",
+		Kind.Array when creation.Type.ElementType() is { IsPrimitive: true } value => $"new Array<{TypeName(value)}>({Expression(creation.Count)}).fill({ZeroText(value.Kind)})",
 		Kind.Array => $"new Array<{TypeName(creation.Type.ElementType())}>({Expression(creation.Count)}).fill(null)",
 		Kind.Bool => $"new Array<boolean>({Expression(creation.Count)}).fill(false)",
 		Kind.String => $"new Array<string | null>({Expression(creation.Count)}).fill(null)",
 		Kind.Object when creation.Type.Reference!.IsStruct => $"Array.from({{ length: {Expression(creation.Count)} }}, (): {creation.Type.Reference.Name} => new {creation.Type.Reference.Name}())",
 		Kind.Object => $"new Array<{creation.Type.Reference!.Name} | null>({Expression(creation.Count)}).fill(null)",
 		_ => $"new {ArrayName(creation.Type.Element)}({Expression(creation.Count)})",
+	};
+
+	/// <summary>The zero of an int, a long, a double, a char or a bool, which a box of one holds until it is written.</summary>
+	private static string ZeroText(Kind kind) => kind switch
+	{
+		Kind.Long => "0n",
+		Kind.Bool => "false",
+		_ => "0",
 	};
 
 	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind switch

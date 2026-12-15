@@ -27,6 +27,8 @@
   "dictionary_add": { "needs": ["exceptions"] },
   "dictionary_remove": { "needs": [] },
   "hash_set_add": { "needs": [] },
+  "out_box": { "needs": [] },
+  "queue": { "needs": [], "sources": ["Queue.cs"] },
   "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
   "value_keys": { "needs": [] }
 }

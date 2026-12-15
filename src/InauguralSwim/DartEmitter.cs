@@ -456,10 +456,14 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.codeUnitAt({Expression(at.Index)})";
 
+	/// <summary>A value of a type parameter is cast, because <c>!</c> throws for null, which a type argument that holds null lets it be.</summary>
+	protected override string NonNullText(NonNull nonNull) => nonNull.Type.Kind == Kind.Parameter ? $"({Operand(nonNull.Operand)} as {TypeName(nonNull.Type)})" : base.NonNullText(nonNull);
+
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch
 	{
 		// A list's capacity, which a growable list has no form of.
 		_ when creation.Type.Kind == Kind.List => $"<{TypeName(creation.Type.ElementType())}>[]",
+		Kind.Array when creation.Type.ElementType() is { IsPrimitive: true } value => $"List<{TypeName(value)}>.filled({Expression(creation.Count)}, {value.Kind switch { Kind.Double => "0.0", Kind.Bool => "false", _ => "0" }})",
 		Kind.Array => $"List<{TypeName(creation.Type.ElementType())}>.filled({Expression(creation.Count)}, null)",
 		Kind.Bool => $"List<bool>.filled({Expression(creation.Count)}, false)",
 		Kind.Long => $"List<int>.filled({Expression(creation.Count)}, 0)",

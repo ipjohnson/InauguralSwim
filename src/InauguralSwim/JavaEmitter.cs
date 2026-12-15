@@ -41,7 +41,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	private string FeatureImport(string used) => $"{runtime}.{JavaTarget.FeatureClass(used)}";
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them. A stack allocation is a new array.</summary>
-	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, null);
+	internal static IEnumerable<string> Features(References references) =>
+		references.Features(TargetKey, FeatureOf, null).Concat(references.Written.Any(type => type.IsGenericBox) ? [Feature.OutBox] : []).Distinct(StringComparer.Ordinal);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
@@ -111,7 +112,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	private string ElementName(IrType array) => array.Element switch
 	{
 		Kind.Object => array.Reference!.Name,
-		Kind.Array => TypeName(array.ElementType() with { Nullable = false }),
+		Kind.Array => TypeArgumentName(array.ElementType() with { Nullable = false }),
 		_ => ElementName(array.Element),
 	};
 
@@ -134,6 +135,17 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		var brackets = element.IndexOf('[', StringComparison.Ordinal);
 		return brackets < 0 ? $"new {element}[{count}]" : $"new {element[..brackets]}[{count}]{element[brackets..]}";
 	}
+
+	/// <summary>The class of a generic type without its type arguments, and Object for a type parameter, as Java erases them.</summary>
+	private string Erased(IrType type) => type.Kind switch
+	{
+		Kind.List => "java.util.ArrayList",
+		Kind.Map => "java.util.LinkedHashMap",
+		Kind.Set => "java.util.LinkedHashSet",
+		Kind.Function => Function(type.Reference!).Interface,
+		Kind.Parameter => "Object",
+		_ => ReferenceText(type.Reference!.Erased()),
+	};
 
 	private static string ElementName(Kind element) => element switch
 	{
@@ -523,6 +535,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		{ Kind: Kind.List } => $"new {ListName(creation.Type)}({Expression(creation.Count)})",
 		{ Reference.IsStruct: true } => $"java.util.stream.Stream.generate({ReferenceText(creation.Type.Reference)}::new).limit({Expression(creation.Count)}).toArray({ReferenceText(creation.Type.Reference)}[]::new)",
+		{ IsGenericBox: true } => $"{JavaTarget.FeatureClass(Feature.OutBox)}.<{ElementName(creation.Type)}>of({Erased(creation.Type.Elements![0])}.class, {Expression(creation.Count)})",
 		_ => NewArrayOf(creation.Type, Expression(creation.Count)),
 	};
 
@@ -567,7 +580,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.put({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 
 			// Java's method has an overload for each array an out value is, so it knows each default.
-			IntrinsicKind.DictionaryTryGetValue => $"{JavaTarget.FeatureClass(Feature.DictionaryTryGetValue)}.tryGetValue({List(intrinsic.Arguments.Take(3).ToList())})",
+			IntrinsicKind.DictionaryTryGetValue => $"{JavaTarget.FeatureClass(Feature.DictionaryTryGetValue)}.tryGetValue({List(intrinsic.Arguments.Take(intrinsic.Arguments[3] is New ? 4 : 3).ToList())})",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",
 		};
 	}

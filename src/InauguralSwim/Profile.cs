@@ -68,4 +68,11 @@ internal sealed record Profile
 	/// element is read with <c>get</c> and written with <c>set</c>, so an assignment to one is a statement of its own.
 	/// </summary>
 	public required bool ListIndexer { get; init; }
+
+	/// <summary>
+	/// <c>&amp;</c>, <c>|</c> and <c>^</c> of bools give a bool and evaluate both sides, and so do <c>&amp;=</c>, <c>|=</c>
+	/// and <c>^=</c>, as in Dart and Java. Without it, as in TypeScript, whose bitwise operators give a number, each is
+	/// written with <c>&amp;&amp;</c>, <c>||</c>, <c>!==</c> and a conditional, and each compound assignment in full.
+	/// </summary>
+	public required bool BoolOperators { get; init; }
 }

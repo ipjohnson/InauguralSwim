@@ -1,0 +1,23 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout"] },
+    {
+      "name": "app",
+      "uses": ["layout"],
+      "folders": ["../../.artifacts/stm/src/SplashTheMusical"],
+      "exclude": ["**/Platform/**", "**/SplashTheMusical/Services.cs"]
+    },
+    {
+      "name": "sugiyama",
+      "uses": ["app"],
+      "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout.Sugiyama"],
+      "exclude": ["**/Platform/**", "**/SplashTheMusical.Layout.Sugiyama/SugiyamaServices.cs"]
+    }
+  ],
+  "references": ["../../.artifacts/stm-sugiyama/package/lib/net10.0/Sugiyama.dll"],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-sugiyama/ts" },
+    "dart": { "out": "../../.artifacts/stm-sugiyama/dart" },
+    "java": { "out": "../../.artifacts/stm-sugiyama/java", "package": "stm" }
+  }
+}

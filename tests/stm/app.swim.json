@@ -1,0 +1,16 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout"] },
+    {
+      "name": "app",
+      "uses": ["layout"],
+      "folders": ["../../.artifacts/stm/src/SplashTheMusical"],
+      "exclude": ["**/Platform/**", "**/SplashTheMusical/Services.cs"]
+    }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-app/ts" },
+    "dart": { "out": "../../.artifacts/stm-app/dart" },
+    "java": { "out": "../../.artifacts/stm-app/java", "package": "stm" }
+  }
+}

@@ -100,8 +100,9 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
-  # Counts the refusals of SplashTheMusical's layout project by rule at the commit of tests/stm/commit.txt against
-  # tests/stm/layout-refusals.txt. tests/stm/run.sh is the whole run, and writes its result to the job summary.
+  # Counts the refusals of SplashTheMusical's projects by rule at the commit of tests/stm/commit.txt: its layout
+  # project, src/SplashTheMusical, Layout.Sugiyama and Cli, each against its tests/stm/<project>-refusals.txt.
+  # tests/stm/run.sh is the whole run, and writes its result to the job summary.
   stm:
     runs-on: ubuntu-latest
     env:
@@ -116,7 +117,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Count the refusals of SplashTheMusical's layout project
+      - name: Count the refusals of SplashTheMusical's projects
         run: tests/stm/run.sh
 
       - name: Check that the run left the repository clean

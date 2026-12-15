@@ -1,0 +1,17 @@
+# The problems of swim check on SplashTheMusical's project src/SplashTheMusical.Layout.Sugiyama, as the unit sugiyama
+# of tests/stm/sugiyama.swim.json, at the commit of tests/stm/commit.txt. Each line is a rule and its count, and the
+# last line is the total.
+#
+# The unit uses app and layout, whose problems their own files count. It compiles against the package Sugiyama at the
+# version of STM's Directory.Packages.props. It leaves out SugiyamaServices.cs, which registers the engine with
+# Microsoft.Extensions.DependencyInjection, a package the transpiler does not reference.
+#
+# tests/stm/run.sh fails when a count or the total is not its line, and prints the line to set. A pull request that
+# widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --write writes them from a run
+# at the pin and keeps these comments.
+#
+# When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
+call 4
+expression 3
+type 53
+total 60

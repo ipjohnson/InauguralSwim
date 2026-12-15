@@ -84,7 +84,8 @@ dotnet build -t:SwimBuild
 [SplashTheMusical](https://github.com/ipjohnson/SplashTheMusical) are the two test targets. CI fetches each from its own
 repository at its own pinned commit. It transpiles ReindeerRenderingKernel's layout engine, samples and probe,
 type-checks the TypeScript with tsc, and runs the probe on every target against .NET. It runs `swim check` on
-SplashTheMusical's layout project and counts its refusals by rule. `tests/rrk/run.sh` and `tests/stm/run.sh` do the same
-runs on a laptop, and each takes a commit or a branch to run another commit than its pin.
+SplashTheMusical's layout project, its main project, Layout.Sugiyama and Cli, and counts each one's refusals by rule.
+`tests/rrk/run.sh` and `tests/stm/run.sh` do the same runs on a laptop, and each takes a commit or a branch to run
+another commit than its pin.
 
 The library is MIT licensed.

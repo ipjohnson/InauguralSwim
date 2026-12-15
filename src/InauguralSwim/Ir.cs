@@ -123,6 +123,21 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static IrType ArrayOfArrays(IrType inner, bool nullable = false) => new(Kind.Array, Kind.Array, Nullable: nullable, Elements: [inner]);
 
 	/// <summary>
+	/// The array of one element that holds an out value of a type that has no array of <see cref="ArrayOf"/>, such as a
+	/// list, a map, a set, a type parameter, a delegate or a generic class, as an array of arrays holds its arrays. An int,
+	/// a long, a double, a char or a bool here is the value of an out parameter of a type parameter, which Java holds boxed.
+	/// </summary>
+	public static IrType BoxOf(IrType element) => new(Kind.Array, Kind.Array, Elements: [element]);
+
+	/// <summary>
+	/// Whether the type is an array of <see cref="BoxOf"/> whose element type Java writes with type arguments or as a type
+	/// parameter, so Java makes it through the feature <c>out_box</c>, because Java makes no array of a generic type.
+	/// </summary>
+	public bool IsGenericBox => Kind == Kind.Array && Element == Kind.Array && Elements![0] is var element
+		&& (element.Kind is Kind.List or Kind.Map or Kind.Set or Kind.Function or Kind.Parameter
+			|| (element.Kind is Kind.Object or Kind.Delegate && element.Reference!.Arguments.Count > 0));
+
+	/// <summary>
 	/// Whether the type is a number, a char or a bool that each target holds unboxed and that cannot be null, which Java
 	/// boxes as a type argument.
 	/// </summary>
@@ -131,13 +146,15 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	/// <summary>
 	/// What an element of an array or a list holds. An array of objects, of strings or of arrays holds null until it is
 	/// written, in every target. An array of structs holds a struct in each element from when it is made. A list and a set
-	/// hold what C# gives as their type argument.
+	/// hold what C# gives as their type argument. A <see cref="BoxOf"/> of an int, a long, a double, a char or a bool holds
+	/// the value's zero until it is written.
 	/// </summary>
 	public IrType ElementType() => Kind is Kind.List or Kind.Set ? Elements![0] : Element switch
 	{
 		Kind.Object when Reference is { IsStruct: true } => new IrType(Kind.Object, Reference: Reference),
 		Kind.Object => new IrType(Kind.Object, Reference: Reference, Nullable: true),
 		Kind.String => new IrType(Kind.String, Nullable: true),
+		Kind.Array when Elements![0].IsPrimitive => Elements[0],
 		Kind.Array => Elements![0] with { Nullable = true },
 		_ => new IrType(Element),
 	};

@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 39;
+	public const int Count = 40;
 
 	public static int Run(int index) => index switch
 	{
@@ -52,7 +52,8 @@ internal static class TranspileProbe
 		35 => StructCopies(),
 		36 => Dictionaries(),
 		37 => Bools(),
-		_ => Optional(),
+		38 => Optional(),
+		_ => OutsAndQueues(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1208,6 +1209,21 @@ internal static class TranspileProbe
 		foreach (var number in roster.ByNumber.Keys)
 			sum = Mix(sum, number);
 		return Mix(sum, roster.ByNumber[7].Lap);
+	}
+
+	/// <summary>
+	/// Out values of a string, a long, a list, an array, a readonly struct, a dictionary and a type parameter, a queue that
+	/// grows as a ring, and an OrderedDictionary and a dictionary and a set made with the ordinal comparer.
+	/// </summary>
+	private static int OutsAndQueues()
+	{
+		var sum = OutValues.Run();
+		int[][] links = [[1, 2], [3], [3, 4], [0], []];
+		sum = Mix(sum, QueueWork.Walk(links, 0));
+		sum = Mix(sum, QueueWork.Walk(links, 4));
+		sum = Mix(sum, QueueWork.Ring());
+		sum = MixText(sum, QueueWork.Names());
+		return MixText(sum, QueueWork.Ordered(["the", "cat", "the", "hat", "a", "cat", "the"]));
 	}
 
 	/// <summary>

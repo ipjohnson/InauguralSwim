@@ -150,6 +150,8 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/MathClamp.java",
 				$"{java}/runtime/MathTruncate.java",
 				$"{java}/runtime/NumberCompare.java",
+				$"{java}/runtime/OutBox.java",
+				$"{java}/runtime/Queue.java",
 				$"{java}/runtime/RoundDigits.java",
 				$"{java}/runtime/SpanIndexOf.java",
 				$"{java}/runtime/SpanTryCopyTo.java",
@@ -182,6 +184,7 @@ public sealed partial class TranspileTests
 				"src/runtime/math_round.ts",
 				"src/runtime/math_scale_b.ts",
 				"src/runtime/number_compare.ts",
+				"src/runtime/queue.ts",
 				"src/runtime/round_digits.ts",
 				"src/runtime/span_index_of.ts",
 				"src/runtime/span_try_copy_to.ts",
@@ -221,6 +224,7 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/math_round.dart",
 				"lib/src/runtime/math_scale_b.dart",
 				"lib/src/runtime/number_compare.dart",
+				"lib/src/runtime/queue.dart",
 				"lib/src/runtime/round_digits.dart",
 				"lib/src/runtime/span_index_of.dart",
 				"lib/src/runtime/span_try_copy_to.dart",
@@ -443,9 +447,17 @@ public sealed partial class TranspileTests
 		("public static List<int>[] Rows() => new List<int>[2];", "type", 3),
 		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
-			public static bool Name(out string text)
+			public static bool Name(out int? value)
 			{
-				text = "";
+				value = 1;
+				return true;
+			}
+			""", "out", 3),
+		("""
+			public static bool Get(out int value) => Take(1, out value);
+			public static bool Take<T>(T given, out T value)
+			{
+				value = given;
 				return true;
 			}
 			""", "out", 3),
@@ -1738,7 +1750,7 @@ public sealed partial class TranspileTests
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]
 	[Row("public int Read(ref int at) => at;", 6)]
-	[Row("public Queue<int> Ticks = new();", 6)]
+	[Row("public Stack<int> Ticks = new();", 6)]
 	[Row("public int this[int at] => at;", 6)]
 	[Row("public T Echo<T>(T value) => value;", 6)]
 	public void AMemberOfANativeTypeThatOtherTypesCallIsRefusedOutsideTheSubset(string member, int line)

@@ -479,6 +479,26 @@
     "dart": { "template": "{this}.clear()" },
     "java": { "template": "{this}.clear()" }
   },
+  "M:System.Collections.Generic.OrderedDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.Add(`0,`1)": {
+    "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.Remove(`0)": {
+    "ts": { "template": "{this}.delete({0})" },
+    "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
+    "java": { "template": "{this}.keySet().remove({0})" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
   "M:System.Collections.Generic.IReadOnlyDictionary`2.ContainsKey(`0)": {
     "ts": { "template": "{this}.has({0})" },
     "dart": { "template": "{this}.containsKey({0})" },

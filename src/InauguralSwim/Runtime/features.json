@@ -30,5 +30,7 @@
   "dictionary_add": { "needs": ["exceptions"] },
   "dictionary_remove": { "needs": [] },
   "hash_set_add": { "needs": [] },
-  "bit_converter": { "needs": [] }
+  "bit_converter": { "needs": [] },
+  "out_box": { "needs": [] },
+  "queue": { "needs": [], "sources": ["Queue.cs"] }
 }

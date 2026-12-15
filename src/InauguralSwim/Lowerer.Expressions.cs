@@ -296,6 +296,16 @@ internal sealed partial class Lowerer
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet }
 			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))
 			result = new Unbox(result, result.Type);
+
+		// The array of a value of a type parameter holds null until it is written, and the value is of the type parameter, which
+		// may be a type that holds null. A T? of a T : class may be null in C# too.
+		if (result is Element { Array.Type: { Kind: Kind.Array, Element: Kind.Array, Elements: [{ Kind: Kind.Parameter }] } } && result.Type.Nullable
+			&& !(info.Type is ITypeParameterSymbol { HasReferenceTypeConstraint: true } && info.Nullability.FlowState != NullableFlowState.NotNull))
+			result = new NonNull(result, result.Type with { Nullable = false });
+
+		// A local passed to an out parameter of a type parameter holds an int, a long, a double, a char or a bool boxed in Java.
+		if (result is Element { Array.Type: { Kind: Kind.Array, Element: Kind.Array } } && result.Type.IsPrimitive)
+			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
 		RefuseListConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
@@ -349,6 +359,10 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is null)
 					return LowerNew(creation);
 				return HoistedInitializer(creation);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
+				if (creation.Initializer is not null)
+					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
+				return LowerNew(creation, constructor);
 			// An array of arrays gives its own length, and its elements are null until they are written.
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }, ..] } creation
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
@@ -404,13 +418,16 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [] } constructor
 				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)):
 				return LowerNewCollection(creation);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
+				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)) && IsOrdinalComparer(creation, constructor):
+				return LowerNewCollection(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
 				return LowerBound(creation, constructor, null, Arguments(creation.ArgumentList, constructor, creation), bound, TypeOf(creation) with { Nullable = false });
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
 				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)):
-				Report(creation, "call", "A dictionary is made with new() or [], and a set with new(), [a, b] or new HashSet<T>(list). Another constructor has no lowering.");
+				Report(creation, "call", "A dictionary is made with new() or [], and a set with new(), [a, b] or new HashSet<T>(list), and either of string keys with new(StringComparer.Ordinal). Another constructor has no lowering.");
 				return Zero;
 			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
 				return Zero;
@@ -439,14 +456,17 @@ internal sealed partial class Lowerer
 	private bool IsSourceCreation(BaseObjectCreationExpressionSyntax creation) =>
 		_model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType);
 
-	/// <summary>The object a creation makes, without its initializer.</summary>
-	private New LowerNew(BaseObjectCreationExpressionSyntax creation)
+	/// <summary>
+	/// The object a creation makes, without its initializer, with <paramref name="replaced"/>, the constructor of a feature's
+	/// class, in place of a constructor of .NET.
+	/// </summary>
+	private New LowerNew(BaseObjectCreationExpressionSyntax creation, IMethodSymbol? replaced = null)
 	{
-		var constructor = (IMethodSymbol)_model.GetSymbolInfo(creation).Symbol!;
+		var constructor = replaced ?? (IMethodSymbol)_model.GetSymbolInfo(creation).Symbol!;
 		if (constructor is { IsImplicitlyDeclared: true, Parameters: [], ContainingType.TypeKind: TypeKind.Struct }
 			&& constructor.ContainingType.InstanceConstructors.Any(other => !other.IsImplicitlyDeclared))
 			Report(creation, "struct", $"{constructor.ContainingType.Name} has constructors, and new() without arguments makes .NET's zero struct, which the output has no form of.");
-		return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(creation.ArgumentList, constructor, creation), TypeOf(creation) with { Nullable = false });
+		return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(creation.ArgumentList, constructor, creation), replaced is null ? TypeOf(creation) with { Nullable = false } : Map(constructor.ContainingType, creation));
 	}
 
 	/// <summary>A field or a property of the sources on an object, or a static one without it.</summary>
@@ -504,6 +524,8 @@ internal sealed partial class Lowerer
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		if (DotNetOnly(symbol) is not null)
 			return Zero;
+		if (symbol is not null && FeatureMember(symbol) is { } replaced)
+			symbol = replaced;
 		switch (symbol)
 		{
 			case IPropertySymbol { Name: "Message" } message when IsSystemException(message.ContainingType):
@@ -528,7 +550,7 @@ internal sealed partial class Lowerer
 				Report(syntax, "record", "A positional record's parameter is read as its property, because the output runs field initializers before the constructor.");
 				return Zero;
 			case ILocalSymbol local when IsBoxed(local):
-				return Unboxed(new Name(Rename(symbol.Name), BoxOf(local.Type, syntax)));
+				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol local:
 				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
 			case IParameterSymbol { RefKind: RefKind.Out, Type: var type }:
@@ -639,6 +661,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
 			return LowerTryGetValue(invocation, method);
+		if (IsQueue(method.ContainingType) && LowerQueueCall(invocation, method) is { } queued)
+			return queued;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (bindings.Of(method) is { } bound)
@@ -788,34 +812,46 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The array that an out argument passes: of a local that <c>out var</c> declares or that is passed as out, of an out
-	/// parameter of the method, or a new one for a discard.
+	/// parameter of the method, or a new one for a discard. An out parameter of a type parameter takes an int, a long, a
+	/// double, a char or a bool in a <see cref="IrType.BoxOf"/>, which a local passed to it is, and which a local passed to
+	/// another out parameter and an out parameter of the method are not, so those are refused with the rule <c>out</c>.
 	/// </summary>
 	private Expr OutArgument(ExpressionSyntax value, IParameterSymbol parameter)
 	{
+		var generic = TakesGenericBox(parameter);
 		switch (value)
 		{
 			case DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }:
 				var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
 				if (_hoisted.Contains(local))
-					return new Name(Rename(local.Name), BoxOf(local.Type, value));
+					return OutLocal(local, value, generic);
 				Report(value, "out", "out var declares its local in a statement of a method's body, which the output declares it before.");
 				return Zero;
 			case DeclarationExpressionSyntax { Designation: DiscardDesignationSyntax }:
 			case IdentifierNameSyntax when _model.GetSymbolInfo(value).Symbol is IDiscardSymbol:
-				var box = BoxOf(parameter.Type, value);
-				return new NewArray(new Literal(1, IrType.Int), box);
+				return NewBox(BoxOf(parameter.Type, value, generic), parameter.Type, value);
 		}
 
 		switch (_model.GetSymbolInfo(value).Symbol)
 		{
 			case ILocalSymbol local:
-				return new Name(Rename(local.Name), BoxOf(local.Type, value));
+				return OutLocal(local, value, generic);
 			case IParameterSymbol { RefKind: RefKind.Out } outer:
+				if (generic && Primitive(outer.Type) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
+					Report(value, "out", $"The out parameter {outer.Name} of {Display(outer.Type)} is passed to an out parameter of a type parameter, whose array holds the value boxed in Java. Pass a local, and assign {outer.Name} from it.");
 				return new Name(Rename(outer.Name), BoxOf(outer.Type, value));
 		}
 
 		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
 		return Zero;
+	}
+
+	/// <summary>The array of a local passed as an out argument, which is the array of a type parameter's out where <paramref name="generic"/>.</summary>
+	private Name OutLocal(ILocalSymbol local, ExpressionSyntax value, bool generic)
+	{
+		if (!generic && PassesToTypeParameter(local) && Primitive(local.Type) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
+			Report(value, "out", $"{local.Name} is passed to an out parameter of a type parameter and to this one of {Display(local.Type)}, whose arrays differ in Java. Pass a local of its own to each.");
+		return new Name(Rename(local.Name), LocalBox(local, value));
 	}
 
 	/// <summary>Fill, Clear and CopyTo of a span or an array, and Array's Fill, Clear and Copy, none of which allocates.</summary>

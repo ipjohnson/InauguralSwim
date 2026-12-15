@@ -87,6 +87,8 @@ public sealed class RuntimeTests
 				"dictionary_remove",
 				"hash_set_add",
 				"bit_converter",
+				"out_box",
+				"queue",
 			]);
 		foreach (var feature in Feature.BuiltIn.Values)
 			(feature.Files.Count > 0 != feature.IsCSharp).Should().BeTrue(feature.Name);

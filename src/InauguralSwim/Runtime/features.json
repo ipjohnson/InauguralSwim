@@ -19,5 +19,7 @@
   "string_compare_ordinal": { "needs": [], "sources": ["StringCompareOrdinal.cs"] },
   "char_is_ascii": { "needs": [], "sources": ["CharIsAscii.cs"] },
   "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
-  "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] }
+  "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] },
+  "list_add_range": { "needs": [] },
+  "list_reverse": { "needs": [] }
 }

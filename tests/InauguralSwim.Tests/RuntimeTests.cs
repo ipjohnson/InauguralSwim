@@ -55,9 +55,29 @@ public sealed class RuntimeTests
 		resources.Should().Equal(files);
 		Feature.BuiltIn.Keys.Should().Equal(
 			[
-				"array_empty", "array_copy", "string_chars", "stack_arena", "math_clamp", "string_builder", "string_from_chars", "exceptions", "string_trim", "string_split", "string_join",
-				"int_parse", "math_round", "math_truncate", "math_scale_b", "math_fused_multiply_add", "number_compare", "string_compare_ordinal", "char_is_ascii", "array_sort",
+				"array_empty",
+				"array_copy",
+				"string_chars",
+				"stack_arena",
+				"math_clamp",
+				"string_builder",
+				"string_from_chars",
+				"exceptions",
+				"string_trim",
+				"string_split",
+				"string_join",
+				"int_parse",
+				"math_round",
+				"math_truncate",
+				"math_scale_b",
+				"math_fused_multiply_add",
+				"number_compare",
+				"string_compare_ordinal",
+				"char_is_ascii",
+				"array_sort",
 				"array_index_of",
+				"list_add_range",
+				"list_reverse",
 			]);
 		foreach (var feature in Feature.BuiltIn.Values)
 			(feature.Files.Count > 0 != feature.IsCSharp).Should().BeTrue(feature.Name);

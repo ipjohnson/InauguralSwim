@@ -43,7 +43,13 @@ internal sealed class TuplesAsClasses : Pass
 
 	private static string Word(IrType type) => type.Kind switch
 	{
-		Kind.Array => (type.Element == Kind.Object ? type.Reference!.Name : type.Element.ToString()) + "Array",
+		Kind.Array => type.Element switch
+		{
+			Kind.Object => type.Reference!.Name,
+			Kind.Array => Word(type.ElementType()),
+			var element => element.ToString(),
+		} + "Array",
+		Kind.List => Word(type.ElementType()) + "List",
 		Kind.Object or Kind.Delegate => type.Reference!.Name,
 		var kind => kind.ToString(),
 	};

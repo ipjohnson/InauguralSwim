@@ -58,6 +58,9 @@ which holds each local that a lambda or a local function captures and that chang
 `LocalFunctions`, which TypeScript and Dart have and Java does not, selects `LocalFunctionsAsMethods` without it,
 which makes each local function a method of its class that takes what it captures as parameters.
 
+`ListIndexer`, which TypeScript and Dart have and Java does not, selects `ListElementsAsCalls` without it, which writes
+an assignment to an element of a list as a call of `set` and refuses one whose value is read.
+
 ## What a target supplies
 
 | What | Where | Example |

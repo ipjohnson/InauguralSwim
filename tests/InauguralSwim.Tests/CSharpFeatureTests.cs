@@ -275,7 +275,7 @@ public sealed partial class CSharpFeatureTests
 		csharp.Select(feature => feature.Name).Should().Equal(
 		[
 			Feature.MathClamp, "string_trim", "string_split", "string_join", "int_parse", "math_round", "math_truncate", "math_scale_b", "math_fused_multiply_add",
-			"number_compare", "string_compare_ordinal", "char_is_ascii", "array_sort", "array_index_of",
+			"number_compare", "string_compare_ordinal", "char_is_ascii", "array_sort", "array_index_of", "queue",
 		]);
 		foreach (var target in Target.All)
 		{
@@ -294,7 +294,7 @@ public sealed partial class CSharpFeatureTests
 	/// an author's source is, and so is one that does not declare the one class of its feature's name.
 	/// </summary>
 	[VerifyTest]
-	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(Queue<int> values) => values.Count;\n}\n", 5, "type")]
+	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(Stack<int> values) => values.Count;\n}\n", 5, "type")]
 	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(int[] values) => values.Sum();\n}\n", 5, "linq")]
 	[Row("namespace Test;\n\ninternal static class Narrow\n{\n\tpublic static int One() => 1;\n}\n", 1, "feature")]
 	[Row("namespace Test;\n\ninternal static class Wide\n{\n}\n\ninternal static class Other\n{\n}\n", 1, "feature")]

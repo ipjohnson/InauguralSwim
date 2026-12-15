@@ -403,7 +403,7 @@ internal sealed partial class Lowerer
 		var captures = CheckCaptures(function, "local-function")
 			.Select(captured => captured switch
 			{
-				ILocalSymbol local when IsBoxed(local) => new Capture(Rename(local.Name), BoxOf(local.Type, function), false),
+				ILocalSymbol local when IsBoxed(local) => new Capture(Rename(local.Name), LocalBox(local, function), false),
 				ILocalSymbol local => new Capture(LocalName(local), LocalType(local, function), IsHeld(local)),
 				IParameterSymbol { RefKind: RefKind.Out } parameter => new Capture(Rename(parameter.Name), BoxOf(parameter.Type, function), false),
 				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), false),

@@ -35,6 +35,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>TryGetValue</c> of a dictionary, which writes the value or a default to an out argument's array.</summary>
 	public const string DictionaryTryGetValue = "dictionary_try_get_value";
 
+	/// <summary>The array of one element of an out value of a generic type, which Java makes with an unchecked cast.</summary>
+	public const string OutBox = "out_box";
+
 	/// <summary>The manifest of the built-in features, a resource of the assembly.</summary>
 	private const string Manifest = "runtime/features.json";
 

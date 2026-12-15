@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace InauguralSwim;
 
@@ -36,6 +37,7 @@ internal sealed partial class Lowerer(
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
 	private readonly List<OutputName> _names = [];
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<ILocalSymbol, bool> _genericOutLocals = new(SymbolEqualityComparer.Default);
 
 	// The names of the locals that the output names apart from another local of their name.
 	private readonly Dictionary<ILocalSymbol, string> _localNames = new(SymbolEqualityComparer.Default);
@@ -173,16 +175,20 @@ internal sealed partial class Lowerer(
 	/// <summary>
 	/// A type of the sources that the type being lowered names. The rule <c>unit</c> refuses a type of a unit that the
 	/// unit being lowered does not use, and the rule <c>load</c> a static field's value that names another type of its unit.
+	/// The class of a feature of C# that replaces a type of .NET, as <c>Queue&lt;T&gt;</c>, has its feature, and any unit
+	/// may name it.
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
+		var unit = UnitOf(type);
+		var feature = unit != _unit.Name && _featureUnits.ContainsKey(unit) ? unit : null;
 		var reference = new TypeReference(
-			Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface, IsValue: IsValueType(type),
+			Joined(type), unit, type.TypeKind == TypeKind.Delegate, IsNative(type), Feature: feature, IsInterface: type.TypeKind == TypeKind.Interface, IsValue: IsValueType(type),
 			IsStruct: IsCopiedStruct(type))
 		{
 			Arguments = TypeArgumentsOf(type, at),
 		};
-		if (reference.Name == _declaring)
+		if (reference.Name == _declaring || feature is not null)
 			return reference;
 		RefuseUnit(type, at);
 		if (_staticInitializer && reference.Unit == _unit.Name)
@@ -316,6 +322,8 @@ internal sealed partial class Lowerer(
 			return MapDictionary((INamedTypeSymbol)type!, nullable, at);
 		if (IsSet(type))
 			return MapSet((INamedTypeSymbol)type!, nullable, at);
+		if (IsQueue(type))
+			return MapQueue((INamedTypeSymbol)type!, nullable, at);
 		if (type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol or INamedTypeSymbol { IsGenericType: true } } generic && (generic.ElementType is ITypeParameterSymbol || IsSource(generic.ElementType)))
 		{
 			Report(at, "type", $"An array of {Display(generic.ElementType)} has no lowering, because Java makes no array of a type parameter or of a generic type.");
@@ -345,6 +353,7 @@ internal sealed partial class Lowerer(
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
+		|| (IsQueue(type) && QueueClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
@@ -687,8 +696,8 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
-		if (isStatic && (IsList(fieldType) || IsDictionary(fieldType) || IsSet(fieldType)))
-			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : "dictionary")} is global mutable state. A table of constants is an array.");
+		if (isStatic && (IsList(fieldType) || IsDictionary(fieldType) || IsSet(fieldType) || IsQueue(fieldType)))
+			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : IsQueue(fieldType) ? "queue" : "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
@@ -881,18 +890,80 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one. Its element
-	/// is an int, a double, a char, a bool or an object of a class of the sources.
+	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one. An int, a
+	/// long, a double, a char, a bool, a string, and an object of a class, an interface or a struct of the sources that is
+	/// not generic each have an array of their own. Any other type the subset lowers is in a <see cref="IrType.BoxOf"/>. With
+	/// <paramref name="generic"/>, as for a local passed to an out parameter of a type parameter, an int, a long, a double, a
+	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter.
 	/// </summary>
-	private IrType BoxOf(ITypeSymbol type, SyntaxNode at)
+	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
 	{
 		var kind = Primitive(type);
-		if (kind is Kind.Int or Kind.Double or Kind.Char or Kind.Bool)
-			return IrType.ArrayOf(kind);
-		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } named && IsSource(named))
+		if (IsTuple(type) || NullableValue(type) is not null || IsNullable(type) || IsSpan(type) || kind == Kind.UInt)
+		{
+			Report(at, "out", $"An out value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a tuple, a nullable value, a uint and a span.");
+			return IrType.ArrayOf(Kind.Int);
+		}
+
+		if (kind is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
+			return generic ? IrType.BoxOf(new IrType(kind)) : IrType.ArrayOf(kind);
+		if (kind == Kind.String)
+			return IrType.ArrayOf(Kind.String);
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named))
+		{
+			if (IsCopiedStruct(named))
+				ZeroOrRefuse(named, at);
 			return new IrType(Kind.Array, Kind.Object, Owner(named, at));
-		Report(at, "out", $"An out value of {type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString()} has no lowering. It is an int, a double, a char, a bool or a class of the sources.");
-		return IrType.ArrayOf(Kind.Int);
+		}
+
+		return IrType.BoxOf(Map(type, at) with { Nullable = false });
+	}
+
+	/// <summary>
+	/// A new array of one element of an out value. Java makes the array of a type parameter as an array of Object, which a
+	/// type parameter with a constraint is not, so such an array is refused with the rule <c>out</c>.
+	/// </summary>
+	private NewArray NewBox(IrType box, ITypeSymbol type, SyntaxNode at)
+	{
+		if (type is ITypeParameterSymbol { ConstraintTypes.Length: > 0 } parameter)
+			Report(at, "out", $"The array of an out value of {parameter.Name}, which has a constraint, has no lowering, because Java makes it as an array of Object. Pass a value of {parameter.Name} from the caller.");
+		return new NewArray(new Literal(1, IrType.Int), box);
+	}
+
+	/// <summary>The array of a local that a method passes as <c>out</c>, which holds it for its whole life.</summary>
+	private IrType LocalBox(ILocalSymbol local, SyntaxNode at) => BoxOf(local.Type, at, PassesToTypeParameter(local));
+
+	/// <summary>
+	/// Whether the out parameter of a call is a type parameter where its method is declared, as <c>out T</c> of a method of
+	/// the sources or of a feature of C#. Such a parameter's array is a <see cref="IrType.BoxOf"/> of the type parameter.
+	/// </summary>
+	private static bool TakesGenericBox(IParameterSymbol parameter) =>
+		parameter.ContainingSymbol is IMethodSymbol method && IsSource(method) && Declared(method).Parameters[parameter.Ordinal].Type is ITypeParameterSymbol;
+
+	/// <summary>Whether a local is passed as <c>out</c> to a parameter that <see cref="TakesGenericBox"/>.</summary>
+	private bool PassesToTypeParameter(ILocalSymbol local)
+	{
+		if (_genericOutLocals.TryGetValue(local, out var passes))
+			return passes;
+		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
+		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
+		var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+		passes = member.DescendantNodes().OfType<ArgumentSyntax>()
+			.Where(argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
+			.Where(argument => argument.Expression is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }
+				? SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(single), local)
+				: SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, local))
+			.Any(argument => OutParameterOf(argument, model) is { } parameter && TakesGenericBox(parameter));
+		_genericOutLocals[local] = passes;
+		return passes;
+	}
+
+	/// <summary>The parameter an out argument is passed to, of the feature's member where a feature of C# replaces the call's.</summary>
+	private IParameterSymbol? OutParameterOf(ArgumentSyntax argument, SemanticModel model)
+	{
+		if (model.GetOperation(argument) is not IArgumentOperation { Parameter: { } parameter })
+			return null;
+		return parameter.ContainingSymbol is IMethodSymbol method && FeatureMember(method) is IMethodSymbol replaced ? replaced.Parameters[parameter.Ordinal] : parameter;
 	}
 
 	private List<Stmt> Body(BlockSyntax? block, ArrowExpressionClauseSyntax? arrow, bool isVoid)
@@ -1080,8 +1151,8 @@ internal sealed partial class Lowerer(
 		var value = variable.Initializer?.Value;
 		if (IsBoxed(local))
 		{
-			var box = BoxOf(local.Type, variable);
-			into.Add(new Declare(name, box, new NewArray(new Literal(1, IrType.Int), box)));
+			var box = LocalBox(local, variable);
+			into.Add(new Declare(name, box, NewBox(box, local.Type, variable)));
 			if (value is not null)
 				into.Add(new Evaluate(new Assign(new Element(new Name(name, box), Zero, box.ElementType()), LowerValue(value), box.ElementType())));
 			return;
@@ -1268,8 +1339,8 @@ internal sealed partial class Lowerer(
 			if (declaration.Designation is not SingleVariableDesignationSyntax single)
 				continue;
 			var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
-			var box = BoxOf(local.Type, declaration);
-			into.Add(new Declare(Rename(local.Name), box, new NewArray(new Literal(1, IrType.Int), box)));
+			var box = LocalBox(local, declaration);
+			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
 			_hoisted.Add(local);
 		}
 
@@ -1367,9 +1438,15 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (IsQueue(type))
+		{
+			LowerQueueForEach(loop, item, (INamedTypeSymbol)type!, into);
+			return;
+		}
+
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
-			Report(loop, "statement", "foreach runs over a span, an array, a list, a set, or a dictionary, its Keys or its Values.");
+			Report(loop, "statement", "foreach runs over a span, an array, a list, a set, a queue, or a dictionary, its Keys or its Values.");
 			return;
 		}
 

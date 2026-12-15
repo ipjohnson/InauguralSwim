@@ -252,7 +252,10 @@ internal sealed partial class Lowerer
 			return call.Type is { Kind: Kind.Tuple, Elements: { } elements } ? new TupleItem(call, index, elements[index]) : Zero;
 		}
 
-		Report(syntax, "tuple", "An element of a tuple is read from a tuple local or from a call.");
+		if (receiver is MemberAccessExpressionSyntax { Name.Identifier.Text: "Key" } key && PairPart(key, "Key") is { Type: { Kind: Kind.Tuple, Elements: { } keyElements } } pairKey)
+			return new TupleItem(pairKey, index, keyElements[index]);
+
+		Report(syntax, "tuple", "An element of a tuple is read from a tuple local, from a call, or from the key of the pair a foreach over a dictionary gives.");
 		return Zero;
 	}
 

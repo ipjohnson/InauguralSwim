@@ -10,7 +10,10 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 39;
+	public const int Count = 41;
+
+	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
+	public const int HashLine = 40;
 
 	public static int Run(int index) => index switch
 	{
@@ -52,7 +55,9 @@ internal static class TranspileProbe
 		35 => StructCopies(),
 		36 => Dictionaries(),
 		37 => Bools(),
-		_ => OutsAndQueues(),
+		38 => OutsAndQueues(),
+		39 => ValueKeyed(),
+		_ => ValueKeys.Hashes(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1223,6 +1228,19 @@ internal static class TranspileProbe
 		sum = Mix(sum, QueueWork.Ring());
 		sum = MixText(sum, QueueWork.Names());
 		return MixText(sum, QueueWork.Ordered(["the", "cat", "the", "hat", "a", "cat", "the"]));
+	}
+
+	/// <summary>
+	/// A set of (int, int), dictionaries keyed by a record and by tuples, and a set of a readonly record struct, each read
+	/// by an equal new key and enumerated in the order of insertion.
+	/// </summary>
+	private static int ValueKeyed()
+	{
+		var sum = ValueKeys.Pairs([1, 4, 2, 4, 1, 3]);
+		sum = Mix(sum, ValueKeys.Pairs([4, 1, 1, 4]));
+		sum = Mix(sum, ValueKeys.Records());
+		sum = Mix(sum, ValueKeys.Others());
+		return Mix(sum, ValueKeys.Tiles());
 	}
 
 	/// <summary>

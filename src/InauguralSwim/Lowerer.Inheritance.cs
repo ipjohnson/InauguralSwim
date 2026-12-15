@@ -200,11 +200,14 @@ internal sealed partial class Lowerer
 	{
 		var tested = _model.GetTypeInfo(type).Type;
 		var operand = _model.GetTypeInfo(value).Type;
-		if (IsHierarchyType(tested) && IsHierarchyType(operand))
+		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsEqualsParameter(operand)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		Report(at, "expression", "A type test, as and a cast of an object are from a class or an interface of the sources to another.");
+		Report(at, "expression", "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from the object an override of Equals takes.");
 		return null;
 	}
+
+	/// <summary>Whether a value is an <c>object</c> in an override of <c>Equals(object)</c>, which is tested for the class it compares.</summary>
+	private bool IsEqualsParameter(ITypeSymbol? type) => _inEqualsOverride && type?.SpecialType == SpecialType.System_Object;
 
 	private static bool IsHierarchyType(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsStatic: false, IsGenericType: false } named && IsSource(named) && !IsNative(named);

@@ -36,6 +36,9 @@ internal sealed partial class Lowerer(
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
 	private readonly List<OutputName> _names = [];
+
+	/// <summary>Whether the method being lowered overrides <c>Equals(object)</c>, whose parameter is the one <c>object</c> of the subset.</summary>
+	private bool _inEqualsOverride;
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<ILocalSymbol, bool> _genericOutLocals = new(SymbolEqualityComparer.Default);
 
@@ -184,13 +187,15 @@ internal sealed partial class Lowerer(
 		var feature = unit != _unit.Name && _featureUnits.ContainsKey(unit) ? unit : null;
 		var reference = new TypeReference(
 			Joined(type), unit, type.TypeKind == TypeKind.Delegate, IsNative(type), Feature: feature, IsInterface: type.TypeKind == TypeKind.Interface, IsValue: IsValueType(type),
-			IsStruct: IsCopiedStruct(type))
+			IsStruct: IsCopiedStruct(type), IsEquatable: OverridesEquals(type))
 		{
 			Arguments = TypeArgumentsOf(type, at),
 		};
 		if (reference.Name == _declaring || feature is not null)
 			return reference;
 		RefuseUnit(type, at);
+		if (reference.Unit != _unit.Name)
+			RefuseForeignTupleKeys(at);
 		if (_staticInitializer && reference.Unit == _unit.Name)
 			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
@@ -296,6 +301,8 @@ internal sealed partial class Lowerer(
 
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
+		if (type?.SpecialType == SpecialType.System_Object && _inEqualsOverride)
+			return new IrType(Kind.Any, Nullable: type.NullableAnnotation == NullableAnnotation.Annotated);
 		if (NullableValue(type) is { } value)
 			return new IrType(value, Nullable: true);
 		if (IsTuple(type))
@@ -730,13 +737,16 @@ internal sealed partial class Lowerer(
 			RootOf(method);
 		_tupleReturn = IsTuple(method.ReturnType) ? ((INamedTypeSymbol)method.ReturnType, TupleType((INamedTypeSymbol)method.ReturnType, _unit.Name, declaration.ReturnType)) : null;
 		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
+		var overrides = ObjectOverride(method, declaration);
+		_inEqualsOverride = overrides == ObjectMember.Equals;
 		var parameters = Parameters(method, declaration);
-		return new MethodDecl(
-			method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid),
-			Signature: Signature(method), Place: PlaceOf(declaration))
+		var body = Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
+		_inEqualsOverride = false;
+		return new MethodDecl(method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, body, Signature: Signature(method), Place: PlaceOf(declaration))
 		{
 			IsAbstract = method.IsAbstract,
 			IsOverride = OverridesSource(method),
+			Overrides = overrides,
 			TypeParameters = TypeParametersOf(method.TypeParameters, declaration),
 		};
 	}

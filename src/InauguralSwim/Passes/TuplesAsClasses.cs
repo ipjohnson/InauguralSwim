@@ -4,7 +4,9 @@ namespace InauguralSwim;
 /// Makes each shape of tuple that a unit's methods return a class of that unit, for a target without tuples, as Java
 /// has none. The class is the unit's name, <c>Tuple</c> and the element types, such as <c>SamplesTupleIntString</c>, so
 /// two units' classes of one shape have names of their own. Its fields are <c>item1</c> and on, which its constructor
-/// takes in order. A tuple a method returns is a new object of the class, and an element is a field of it.
+/// takes in order. A tuple a method returns, a key of a dictionary and an element of a set are new objects of the class,
+/// and an element is a field of it. The class is a value type, whose <c>equals</c> and <c>hashCode</c> compare and hash
+/// the elements, as C# compares a tuple that keys a dictionary.
 /// </summary>
 internal sealed class TuplesAsClasses : Pass
 {
@@ -33,7 +35,7 @@ internal sealed class TuplesAsClasses : Pass
 		var fields = elements.Select((type, i) => new FieldDecl(Item(i), type, false, true, false, null)).ToList();
 		var parameters = elements.Select((type, i) => new Parameter(Item(i), type)).ToList();
 		var body = elements.Select((type, i) => (Stmt)new Evaluate(new Assign(new FieldRef(self, owner, Item(i), type), new Name(Item(i), type), type))).ToList();
-		return new ClassDecl(owner.Name, false, fields, [new ConstructorDecl(parameters, Signature(elements), body, new Place(owner.Unit, 0))], []);
+		return new ClassDecl(owner.Name, false, fields, [new ConstructorDecl(parameters, Signature(elements), body, new Place(owner.Unit, 0))], []) { IsValue = true };
 	}
 
 	private static string Item(int index) => $"item{index + 1}";
@@ -67,7 +69,7 @@ internal sealed class TuplesAsClasses : Pass
 			if (type.Kind != Kind.Tuple)
 				return type;
 			var shape = type.Reference!;
-			var owner = new TypeReference(Feature.ClassName(shape.Unit) + shape.Name, shape.Unit, false);
+			var owner = new TypeReference(Feature.ClassName(shape.Unit) + shape.Name, shape.Unit, false, IsValue: true);
 			if (!Shapes.TryGetValue(owner.Unit, out var shapes))
 				Shapes[owner.Unit] = shapes = new SortedDictionary<string, IrType>(StringComparer.Ordinal);
 			shapes.TryAdd(owner.Name, type with { Reference = owner });

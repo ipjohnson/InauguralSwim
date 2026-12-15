@@ -92,19 +92,26 @@ features and where each target writes them.
 ## Spans
 
 A span is three values in the output: its array, its offset into the array and its length. No target allocates for
-one. The elements are `char`, `int` or `double`.
+one. Its element is `char`, `int`, `double`, `long`, `bool`, `string`, or a class, an interface or a struct of the
+sources that is not generic, and its array is the array the target writes for that element, as
+[Types, members and statements](#types-members-and-statements) gives arrays.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `ReadOnlySpan<char> s`, `Span<char> s` | `s_a: Uint16Array`, `s_o`, `s_n` | `Uint16List s_a`, `s_o`, `s_n` | `char[] s_a`, `s_o`, `s_n` |
 | `Span<int>`, `Span<double>` | `Int32Array`, `Float64Array` | `Int32List`, `Float64List` | `int[]`, `double[]` |
+| `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
+| `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
 | `s[i]` | `s_a[s_o + i]` | the same | the same |
 | `s.Length`, `s.IsEmpty` | `s_n`, `s_n === 0` | `s_n`, `s_n == 0` | the same |
 | `s.Slice(a)`, `s[a..]` | `s_a`, `s_o + a`, `s_n - a` | the same | the same |
 | `s.Slice(a, n)`, `s[a..b]` | `s_a`, `s_o + a`, `n` or `b - a` | the same | the same |
 | an array as a span | the array, `0`, its length | the same | the same |
+| `Sum(Make())`, an array that is not a name | `let t1_a = make();` before the statement, then `t1_a`, `0`, `t1_a.length` | the same | the same |
 | `a.AsSpan(i)`, `a.AsSpan(i, n)` | `a`, `i`, `a.length - i` or `n` | the same | the same |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
+| `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
+| `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
@@ -112,6 +119,15 @@ one. The elements are `char`, `int` or `double`.
   parameter that a method's body never names, such as the length of a span it only indexes, is written `_s_n`. A local
   that the body never names is not declared, and its value is evaluated as a statement when it may do something.
 - **The argument of a slice has no side effect**, because the output writes it twice.
+- **An array that becomes a span and is not a name is read into a local before its statement**, because the output
+  writes it twice. That is where a binding's values are read, as [Strings](#strings) gives: the statement evaluates
+  the array once, and what it evaluates before the array has no side effect. Elsewhere, as on the right of `&&` or in
+  a loop's condition, it is refused with the rule `span`.
+- **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
+  read is asserted with `!`. `default` of such a span is an empty array that no write may change: frozen in
+  TypeScript and const in Dart. Java makes a new empty array, because it has no array of a class to share.
+- **A span of a struct holds the objects of the array**, as an array of a struct does. A struct that is not readonly
+  is passed as a ref struct is, and a read of its element into a local is a copy, refused with the rule `struct-copy`.
 - **The output does not check an index against the span's length.** An index past the span's end and inside its array
   reads the neighbour, where .NET throws. .NET's tests hold the bounds.
 
@@ -123,7 +139,10 @@ it passed.
 
 - **The returned span is a slice of one span parameter, or of one span field of `this`.** The transpiler finds which
   by following each `return`, and refuses a method that returns one of two.
-- **A call that returns a span is the whole right side of a declaration, an assignment or a return.**
+- **A call that returns a span is the whole right side of a declaration, an assignment or a return, or a statement.**
+  Anywhere else, as `Rest(text).Length` or an argument `Count(Rest(text))`, the output reads it into locals before
+  its statement: `let t1_p = rest(text_a, text_o, text_n);`, its array, `t1_o` and `t1_n`. It is read there under the
+  rule of an array that is not a name, and elsewhere it is refused with the rule `span-return`.
 - **A length stays under 2^26 units and an offset under 2^27**, so the number stays under 2^53, which a double holds.
 
 ### A string as a span
@@ -135,6 +154,7 @@ A parser makes it once for its source.
 ### stackalloc
 
 `Span<char> buffer = stackalloc char[11];` is the initializer of a span local, and it lives to the end of its block.
+Its element is `char`, `int` or `double`, and another is refused with the rule `span`.
 
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `Stack` and `stack`, and give it back in a
   `finally`. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
@@ -147,7 +167,7 @@ A parser makes it once for its source.
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `s.Fill(v)`, `Array.Fill(a, v)`, `Array.Fill(a, v, i, n)` | `a.fill(v, o, o + n)` | `a.fillRange(o, o + n, v)` | `java.util.Arrays.fill(a, o, o + n, v)` |
-| `s.Clear()`, `Array.Clear(a)`, `Array.Clear(a, i, n)` | the same, with `0`, `false` or `null` | the same | the same |
+| `s.Clear()`, `Array.Clear(a)`, `Array.Clear(a, i, n)` | the same, with `0`, `0n`, `false` or `null` | the same, with `0`, `false` or `null` | the same, with `0`, `0L`, `false` or `null` |
 | `s.CopyTo(t)`, `a.CopyTo(b, i)`, `Array.Copy(a, b, n)`, `Array.Copy(a, i, b, j, n)` | `arrayCopy(a, o, b, p, n)` | `b.setRange(p, p + n, a, o)` | `System.arraycopy(a, o, b, p, n)` |
 
 - **None of them allocates in TypeScript.** The runtime's `arrayCopy` copies within one array with `copyWithin` and
@@ -227,8 +247,11 @@ A parser makes it once for its source.
   holds it exactly.
 - **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
   TypeScript's bigint and Dart.
-- **`ulong`, `short`, `byte`, `float` and the other integer types are refused** with the rule `type`, and so are an
-  array and a span of longs, and a `long?`.
+- **`ulong`, `short`, `byte`, `float` and the other integer types are refused** with the rule `type`, and so is a
+  `long?`.
+- **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
+  `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
+  list of boxed ints where the VM may not unbox them. That was not measured.
 - **A constant is folded** by Roslyn and written as a literal. `long.MinValue` is `(-9223372036854775807 - 1)` in Dart,
   which has no literal for it. An infinity and NaN have no literal, so each target
   writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
@@ -358,6 +381,7 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | `null`, `x == null`, `x is null`, `x is not null` | `null`, `x === null`, `x !== null` | `x == null`, `x != null` | `x == null`, `x != null` |
 | a reference C# knows is not null | `x!` | `x!` | `x` |
 | `Foo[]`, `new Foo[n]` | `(Foo \| null)[]`, `new Array<Foo \| null>(n).fill(null)` | `List<Foo?>`, `List<Foo?>.filled(n, null)` | `Foo[]`, `new Foo[n]` |
+| `long[]`, `new long[n]`, `long[] a = [1, x];` | `BigInt64Array`, `new BigInt64Array(n)`, `new BigInt64Array([1n, x])` | `List<int>`, `List<int>.filled(n, 0)`, `List<int>.of([1, x], growable: false)` | `long[]`, `new long[n]`, `new long[] {1L, x}` |
 | `int[] a = [1, x];`, `new[] { 1, x }` | `new Int32Array([1, x])` | `Int32List.fromList([1, x])` | `new int[] {1, x}` |
 | `Foo[] a = [f, g];` | `[f, g]` | `<Foo?>[f, g]` | `new Foo[] {f, g}` |
 | `a == b`, `a != b` of strings | `a === b`, `a !== b` | `a == b`, `a != b` | `java.util.Objects.equals(a, b)` and its negation |
@@ -445,8 +469,9 @@ and the probe's lines 23 and 24 give .NET's results in every target.
   null. [Strings](#strings) gives `?.`, and `??` is written as [Nullable values](#nullable-values) gives it.
 - **An array of objects holds null in every target until it is written**, as .NET's does. Its elements are typed as
   ones that may be null, so a read of `Foo[]` is asserted with `!`.
-- **An array with elements is made in any expression**, of `int`, `double`, `char`, `bool` or a class of the sources.
-  A static readonly field's array holds constants of `int`, `double`, `char` or `bool`, and each target makes it once,
+- **An array with elements is made in any expression**, of `int`, `long`, `double`, `char`, `bool`, `string`, or a
+  class or a struct of the sources. A static readonly field's array holds constants of `int`, `long`, `double`, `char`
+  or `bool`, and each target makes it once,
   when the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
   array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. A spread
   of a collection expression is refused with the rule `expression`.
@@ -467,9 +492,11 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
   over a span, an array or a [list](#lists), `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
-- **Arrays are `int[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes, and arrays of
-  those arrays**, made with `new T[n]` or with their elements. A multidimensional array, `int[,]`, is refused with the rule
-  `type`. An array of arrays is the target's own:
+- **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
+  interfaces and structs that are not generic, and arrays of those arrays**, made with `new T[n]` or with their elements.
+  An array of a struct holds null until it is written, where .NET holds the zero struct, as a field of a struct does in
+  [Records and structs](#records-and-structs). A multidimensional array, `int[,]`, is refused with the rule `type`. An
+  array of arrays is the target's own:
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -923,7 +950,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
 - An out value of a string, a struct or an array.
-- A span of structs, static data as a span, and `ulong` and the other integer types.
+- Static data as a span, a span of `uint` or of a generic type, and `ulong` and the other integer types.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple
   equality, and a tuple as a parameter or a field.
 

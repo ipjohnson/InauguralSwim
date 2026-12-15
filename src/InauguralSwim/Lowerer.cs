@@ -62,6 +62,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The span of an array or of a call that a statement reads into locals, by its expression, with the statements they are
+	// declared in, so a span that is lowered twice is read once.
+	private readonly Dictionary<ExpressionSyntax, (List<Stmt> Before, Triple Span)> _heldSpans = [];
+
 	private enum RootKind
 	{
 		Any,
@@ -300,10 +304,8 @@ internal sealed partial class Lowerer(
 			return new IrType(primitive);
 		if (type is ITypeParameterSymbol parameter)
 			return MapParameter(parameter, nullable);
-		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String)
-			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
-		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element } && IsSource(element))
-			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
+		if (type is IArrayTypeSymbol { Rank: 1 } array && HasArray(array.ElementType))
+			return ArrayType(array.ElementType, at) with { Nullable = nullable };
 		if (type is IArrayTypeSymbol { Rank: 1, ElementType: IArrayTypeSymbol { Rank: 1 } inner })
 			return IrType.ArrayOfArrays(Map(inner, at) with { Nullable = false }, nullable);
 		if (IsList(type))
@@ -335,9 +337,7 @@ internal sealed partial class Lowerer(
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
-			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String
-				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element && IsSource(element))
-				|| (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
+			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
 		|| (IsList(type) && Lowers(((INamedTypeSymbol)type!).TypeArguments[0]))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
@@ -359,14 +359,27 @@ internal sealed partial class Lowerer(
 		return true;
 	}
 
-	private Kind SpanElement(ITypeSymbol type, SyntaxNode at)
+	/// <summary>
+	/// Whether an array or a span of the element has a lowering: an element of a number, a char, a bool or a string, or
+	/// of a class, an interface or a struct of the sources that is not generic.
+	/// </summary>
+	private static bool HasArray(ITypeSymbol element) =>
+		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
+		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named));
+
+	/// <summary>The array of an element that <see cref="HasArray"/> gives.</summary>
+	private IrType ArrayType(ITypeSymbol element, SyntaxNode at) => Primitive(element) is var kind && kind != Kind.Object
+		? IrType.ArrayOf(kind)
+		: new IrType(Kind.Array, Kind.Object, Owner((INamedTypeSymbol)element, at));
+
+	/// <summary>The array that holds the elements of a span.</summary>
+	private IrType SpanArray(ITypeSymbol type, SyntaxNode at)
 	{
 		var element = ((INamedTypeSymbol)type).TypeArguments[0];
-		var kind = Primitive(element);
-		if (kind is Kind.Int or Kind.Double or Kind.Char)
-			return kind;
-		Report(at, "span", $"A span of {element.ToDisplayString()} has no lowering. A span holds int, double or char.");
-		return Kind.Int;
+		if (HasArray(element))
+			return ArrayType(element, at);
+		Report(at, "span", $"A span of {Display(element)} has no lowering. A span holds an int, a long, a double, a char, a bool, a string, or a class, an interface or a struct of the sources that is not generic.");
+		return IrType.ArrayOf(Kind.Int);
 	}
 
 	// Types and members
@@ -647,12 +660,12 @@ internal sealed partial class Lowerer(
 	{
 		if (IsSpan(fieldType))
 		{
-			var element = SpanElement(fieldType, at);
+			var arrayType = SpanArray(fieldType, at);
 			if (initializer is not null)
 				Report(initializer, "span", "A span field is assigned in the constructor.");
 
 			// The array is not private, because a caller reads it to rebuild a span this type returns.
-			fields.Add(new FieldDecl(ArrayField(name), IrType.ArrayOf(element), false, isReadOnly, false, null));
+			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly, false, null));
 			fields.Add(new FieldDecl(name + "_o", IrType.Int, false, isReadOnly, isPrivate, null));
 			fields.Add(new FieldDecl(name + "_n", IrType.Int, false, isReadOnly, isPrivate, null));
 			return;
@@ -827,8 +840,7 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.HasExplicitDefaultValue)
 					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
-				var element = SpanElement(parameter.Type, at);
-				parameters.Add(new Parameter(name + "_a", IrType.ArrayOf(element)));
+				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
 				continue;
@@ -912,7 +924,9 @@ internal sealed partial class Lowerer(
 			if (StackAllocation(statements[i]) is { } allocation)
 			{
 				var (local, creation) = allocation;
-				var element = SpanElement(local.Type, creation);
+				var element = SpanArray(local.Type, creation).Element;
+				if (element is not (Kind.Char or Kind.Int or Kind.Double))
+					Report(creation, "span", "stackalloc makes a span of char, int or double.");
 				var count = creation.Type is ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [{ } size] }] } && creation.Initializer is null ? LowerValue(size) : Zero;
 				if (ReferenceEquals(count, Zero))
 					Report(creation, "span", "stackalloc gives one length and no initializer.");
@@ -1082,8 +1096,7 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		var element = SpanElement(local.Type, variable);
-		var arrayType = IrType.ArrayOf(element);
+		var arrayType = SpanArray(local.Type, variable);
 		if (value is null)
 		{
 			Report(variable, "span", "A span local has an initializer.");

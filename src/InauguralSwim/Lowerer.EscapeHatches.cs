@@ -139,7 +139,7 @@ internal sealed partial class Lowerer
 			if (parameter.RefKind != RefKind.None || parameter.IsParams || parameter.HasExplicitDefaultValue)
 				Report(place, "native", $"{name} has the parameter {parameter.Name}, which is ref, out, in, params or has a default, and has no lowering.");
 			else if (IsSpan(parameter.Type))
-				SpanElement(parameter.Type, parameter.DeclaringSyntaxReferences[0].GetSyntax());
+				SpanArray(parameter.Type, parameter.DeclaringSyntaxReferences[0].GetSyntax());
 			else if (!Lowers(parameter.Type) || DotNetOnly(parameter.Type) is not null)
 				Report(place, "native", $"{name} takes {Display(parameter.Type)}, which has no lowering. The members of a native type that other types call take and give types of the subset.");
 		}

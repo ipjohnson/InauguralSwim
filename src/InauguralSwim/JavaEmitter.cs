@@ -44,7 +44,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	internal static IEnumerable<string> Features(References references) => references.Features(TargetKey, FeatureOf, null);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
-	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function == IntrinsicKind.EmptyArray ? Feature.ArrayEmpty : null;
+	private static string? FeatureOf(Intrinsic intrinsic) =>
+		intrinsic is { Function: IntrinsicKind.EmptyArray, Type.Element: Kind.Char or Kind.Int or Kind.Double or Kind.Long } ? Feature.ArrayEmpty : null;
 
 	protected override string TypeName(IrType type) => type.Kind switch
 	{
@@ -494,7 +495,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
 			IntrinsicKind.StringOf => $"new String({arguments})",
-			IntrinsicKind.EmptyArray => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
+			IntrinsicKind.EmptyArray when FeatureOf(intrinsic) is not null => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
+			IntrinsicKind.EmptyArray => $"new {ElementName(intrinsic.Type)}[0]",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
 			IntrinsicKind.ListToArray => intrinsic.Type.Element switch

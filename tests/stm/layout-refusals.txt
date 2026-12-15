@@ -19,11 +19,11 @@ member 32
 nullable 9
 out 154
 record 73
-span 95
-span-return 46
+span 25
+span-return 20
 statement 69
 static-state 1
 struct-copy 80
 tuple 210
-type 1724
-total 3668
+type 1545
+total 3393

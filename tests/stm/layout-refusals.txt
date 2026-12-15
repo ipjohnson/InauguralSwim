@@ -10,7 +10,7 @@
 binding 2
 call 431
 dictionary 4
-expression 511
+expression 507
 format 3
 initializer 50
 key 7
@@ -28,4 +28,4 @@ static-state 2
 struct 1
 tuple 300
 type 500
-total 2328
+total 2324

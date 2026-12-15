@@ -3,8 +3,9 @@
 #
 # The probe mode transpiles STM's four units of tests/stm/swim.json and runs the probe on every target against .NET. It
 # fails on a refusal of swim, on a target that does not build or run, and on a line of a target that differs from .NET's.
-# A target whose tool is missing is skipped, unless INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it
-# fails.
+# It type-checks the TypeScript with tsc, which npm installs at the version of the package's package.json, under the
+# package's tsconfig.json, and fails on an error of tsc. A target whose tool is missing is skipped, and so is tsc
+# without npm, unless INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
 #
 # The layout mode runs swim check on the unit of tests/stm/layout.swim.json, STM's layout project with its common
 # project, and counts the problems by rule. It fails when a rule's count or the total differs from its line in
@@ -330,6 +331,30 @@ missing() {
 	fi
 }
 
+# Type-checks the TypeScript package with its own typescript and tsconfig.json, writing nothing, and prints each error.
+check_ts() {
+	if ! (cd "$run/ts" && npm install --no-audit --no-fund --loglevel=error) > "$run/npm.txt" 2>&1; then
+		cat "$run/npm.txt" >&2
+		problem "tsc: npm install in $run/ts failed, so tsc did not run."
+		return 1
+	fi
+	if (cd "$run/ts" && npx --no-install tsc --noEmit -p .) > "$run/tsc.txt" 2>&1; then
+		echo "tsc: no error"
+		return 0
+	fi
+	local errors
+	errors="$(grep -c 'error TS' "$run/tsc.txt" || true)"
+	while IFS= read -r line; do
+		problem "tsc: $line"
+	done < "$run/tsc.txt"
+	if [[ $errors -gt 0 ]]; then
+		problem "tsc: $errors errors in the TypeScript."
+	else
+		problem "tsc: tsc failed without an error of the TypeScript."
+	fi
+	return 1
+}
+
 # Each runs in an if, where set -e does not stop at a failed command, so the commands are joined with &&.
 run_ts() {
 	cp "$here/main/main.ts" "$run/ts/main.ts" &&
@@ -353,11 +378,18 @@ run_java() {
 echo "TypeScript"
 if ! node --experimental-strip-types -e 0 > /dev/null 2>&1; then
 	missing ts "This needs a node that strips types, 22.6 or later."
-elif run_ts; then
-	compare ts
 else
-	problem "ts: the probe did not build or run."
-	failed+=(ts)
+	if ! npm --version > /dev/null 2>&1; then
+		missing tsc "This needs npm on the path, which installs the package's typescript."
+	elif ! check_ts; then
+		failed+=(tsc)
+	fi
+	if run_ts; then
+		compare ts
+	else
+		problem "ts: the probe did not build or run."
+		failed+=(ts)
+	fi
 fi
 
 echo "Dart"
@@ -396,5 +428,5 @@ if [[ ${#skipped[@]} -gt 0 ]]; then
 	summary_text="Skipped: ${skipped[*]}."
 else
 	echo "Passed on every target."
-	summary_text="Every target printed .NET's $(wc -l < "$run/dotnet.txt" | tr -d ' ') lines."
+	summary_text="Every target printed .NET's $(wc -l < "$run/dotnet.txt" | tr -d ' ') lines, and tsc found no error in the TypeScript."
 fi

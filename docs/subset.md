@@ -449,6 +449,8 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | `int[] a = [1, x];`, `new[] { 1, x }` | `new Int32Array([1, x])` | `Int32List.fromList([1, x])` | `new int[] {1, x}` |
 | `Foo[] a = [f, g];` | `[f, g]` | `<Foo?>[f, g]` | `new Foo[] {f, g}` |
 | `a == b`, `a != b` of strings | `a === b`, `a !== b` | `a == b`, `a != b` | `java.util.Objects.equals(a, b)` and its negation |
+| `a & b`, `a \| b`, `a ^ b` of bools | `a ? b : (b && false)`, `a ? (b \|\| true) : b`, `a !== b`, and `a && b`, `a \|\| b` of a `b` that may be skipped | `a & b`, `a \| b`, `a ^ b` | `a & b`, `a \| b`, `a ^ b` |
+| `a &= b`, `a \|= b`, `a ^= b` of bools | `a = a ? b : (b && false)`, `a = a ? (b \|\| true) : b`, `a = a !== b` | `a &= b`, `a \|= b`, `a ^= b` | `a &= b`, `a \|= b`, `a ^= b` |
 | `delegate` | a function type | a `typedef` | a functional interface |
 | a static method as a delegate | `Owner.method` | `Owner.method` | `Owner::method` |
 | an instance method as a delegate, `x.M` | `x.m.bind(x)` | `x.m` | `x::m` |
@@ -462,6 +464,16 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](#exceptions) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
 
+- **`&`, `|` and `^` of bools evaluate both sides, the left first, and give a bool**, and so do `&=`, `|=` and `^=`.
+  Dart and Java have them. TypeScript's give a number, and tsc refuses them on bools, so `BoolOperatorsAsLogical`
+  writes them with `&&`, `||`, `!==` and a conditional, which evaluates `b` once on either branch. A `b` that may be
+  skipped does nothing but give its value and cannot throw: a local, a parameter, a constant, a field of `this`, a
+  static field, or `!`, a comparison or another operator of those other than `/` and `%`. A compound assignment is
+  written in full, so its target is read twice. When `ts` is a target, a target whose object or index is not a local, a
+  parameter, `this`, a field or a constant, such as `Make().Done |= b` or `a[Next()] &= b`, is refused with the rule
+  `expression`. A compound assignment of a property with a setter is refused for Java as
+  [Types, members and statements](#types-members-and-statements) gives it, and an element of a list as
+  [Lists](#lists) gives it.
 - **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
   `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
   the rule `call`, because no target keeps the identity of a string or a value as .NET does.

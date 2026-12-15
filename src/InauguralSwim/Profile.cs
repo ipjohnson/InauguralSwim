@@ -62,4 +62,10 @@ internal sealed record Profile
 	/// element.
 	/// </summary>
 	public required bool MutableCaptures { get; init; }
+
+	/// <summary>
+	/// A list's element is read and written with <c>[]</c>, as an array's is, as in TypeScript and Dart. Without it an
+	/// element is read with <c>get</c> and written with <c>set</c>, so an assignment to one is a statement of its own.
+	/// </summary>
+	public required bool ListIndexer { get; init; }
 }

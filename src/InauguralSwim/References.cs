@@ -225,6 +225,8 @@ internal sealed class References : Rewriter
 	public override Expr Rewrite(Intrinsic node)
 	{
 		_intrinsics.Add(node);
+		if (node.Function == IntrinsicKind.ListToArray)
+			Write(node.Type);
 		return base.Rewrite(node);
 	}
 
@@ -267,8 +269,9 @@ internal sealed class References : Rewriter
 	{
 		_written.Add(type);
 
-		// A tuple's shape is a type of its own only in a target without tuples, after the pass that makes it a class.
-		if (type.Kind == Kind.Tuple)
+		// A tuple's shape is a type of its own only in a target without tuples, after the pass that makes it a class. A list and
+		// an array of arrays write the types of their elements.
+		if (type.Kind is Kind.Tuple or Kind.List || type is { Kind: Kind.Array, Element: Kind.Array })
 		{
 			foreach (var element in type.Elements ?? [])
 				Write(element);

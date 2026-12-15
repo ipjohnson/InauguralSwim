@@ -21,7 +21,7 @@ and the transpiler emits it.
   rule, and then writes nothing. No second list has to agree with it. A construct that one target cannot write is
   refused only when that target is listed, as [adding-a-target.md](adding-a-target.md) says.
 - **A construct is refused once.** What is done with a value whose type has no lowering, such as `cents.Count` of a
-  `List<int>`, is refused with the rule `type` at its line, and one line holds one refusal of a type. A `var` local
+  `Queue<int>`, is refused with the rule `type` at its line, and one line holds one refusal of a type. A `var` local
   whose value is refused is not refused for its type too.
 - **The sources compile as in their project.** The transpiler compiles them with the implicit usings of an SDK
   project: `System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Net.Http`, `System.Threading`
@@ -490,12 +490,99 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 - **A switch expression ends with the arm `_` without `when`**, which the output takes when no other arm matches.
   Another arm may have `when`. Its value has no side effect, because each arm's test reads it again.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
-  over a span or an array, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and `unchecked`
-  blocks.
-- **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, and arrays of the sources' classes,
-  interfaces and structs that are not generic**, of one dimension, made with `new T[n]` or with their elements. An
-  array of a struct holds null until it is written, where .NET holds the zero struct, as a field of a struct does in
-  [Records and structs](#records-and-structs).
+  over a span, an array or a [list](#lists), `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  `unchecked` blocks.
+- **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
+  interfaces and structs that are not generic, and arrays of those arrays**, made with `new T[n]` or with their elements.
+  An array of a struct holds null until it is written, where .NET holds the zero struct, as a field of a struct does in
+  [Records and structs](#records-and-structs). A multidimensional array, `int[,]`, is refused with the rule `type`. An
+  array of arrays is the target's own:
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `int[][]`, `string[][]` | `(Int32Array \| null)[]`, `((string \| null)[] \| null)[]` | `List<Int32List?>`, `List<List<String?>?>` | `int[][]`, `String[][]` |
+| `new int[n][]` | `new Array<Int32Array \| null>(n).fill(null)` | `List<Int32List?>.filled(n, null)` | `new int[n][]` |
+| `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
+| `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
+
+- **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
+  where C# knows it is not null. It costs nothing more than the arrays it holds.
+
+## Lists
+
+`List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.ArrayList` in Java.
+`IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` are the same type in the output, because a value of them is a list
+in the subset: C# converts nothing else to them that the transpiler takes. The members are bindings of the built-in
+binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the
+indexer, `foreach`, a collection expression and `ToArray`, which no template can say.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `List<int>`, `IList<Racer>`, `IReadOnlyList<string>`, `IEnumerable<int>` | `number[]`, `Racer[]`, `string[]`, `number[]` | `List<int>`, `List<Racer>`, `List<String>`, `List<int>` | `java.util.ArrayList<Integer>`, `java.util.ArrayList<Racer>` and so on |
+| `List<Racer?>` | `(Racer \| null)[]` | `List<Racer?>` | `java.util.ArrayList<Racer>` |
+| `new List<int>()`, `List<int> l = [];` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>()` |
+| `new List<int>(n)` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>(n)` |
+| `List<int> l = [1, x];` | `[1, x]` | `<int>[1, x]` | `new java.util.ArrayList<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
+| `new List<int>(other)` | `other.slice()` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
+| `l.Count` | `l.length` | `l.length` | `l.size()` |
+| `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
+| `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
+| `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |
+| `l.Insert(i, v)`, `l.RemoveAt(i)`, `l.Clear()` | `l.splice(i, 0, v)`, `l.splice(i, 1)`, `l.length = 0` | `l.insert(i, v)`, `l.removeAt(i)`, `l.clear()` | `l.add(i, v)`, `l.remove(i)`, `l.clear()` |
+| `l.Contains(v)`, `l.IndexOf(v)` | `l.includes(v)`, `l.indexOf(v)` | `l.contains(v)`, `l.indexOf(v)` | `l.contains(v)`, `l.indexOf(v)` |
+| `l.Reverse()` | `l.reverse()` | `listReverse(l)` of the feature `list_reverse` | `java.util.Collections.reverse(l)` |
+| `l.Sort((a, b) => a - b)`, `l.Sort(Compare)` | `l.sort((a: number, b: number): number => a - b)`, `l.sort(Owner.compare)` | `l.sort(...)` | `l.sort(...)`, `l.sort(Owner::compare)` |
+| `l.ToArray()` of ints, doubles | `Int32Array.from(l)`, `Float64Array.from(l)` | `Int32List.fromList(l)`, `Float64List.fromList(l)` | `l.stream().mapToInt(Integer::intValue).toArray()`, `mapToDouble` |
+| `l.ToArray()` of strings, objects | `l.slice()` | `List<Racer?>.of(l, growable: false)` | `l.toArray(new Racer[0])` |
+| `foreach (var x in l)` | a `for` over an index | the same | the same, with `get` |
+
+- **Java holds a list's elements boxed**, as [Generics](#generics) gives for a type argument: `List<int>` is
+  `ArrayList<Integer>`. Java reads an element of an int, a double, a char or a bool as its value, as `(int) l.get(i)`, so
+  two elements compare as numbers. **The cost** is Java's: an allocation for each int outside -128 to 127, each double
+  and each char above 127 that is stored, which was not measured. TypeScript holds numbers in an array of numbers, and
+  Dart's VM holds a `List<int>` unboxed where it can, which was not measured either.
+- **Java writes an element with `set`**, which gives the element it replaced, so an assignment to an element of a list is
+  a statement of its own, or a part of a for statement's header. `ListElementsAsCalls` writes a compound assignment and
+  `++` of one as `set` of `get`, so the list and the index are locals, parameters, fields or constants there, and the
+  element is not a char, whose arithmetic gives an int in Java. When `java` is a target, anything else is refused with
+  the rule `list`.
+- **`foreach` over a list reads the list and its count once**, as a `for` over its indexes, and allocates nothing. The
+  body does not add or remove elements, as in .NET, which throws where it does. The output does not check it.
+- **`Sort` is the target's own sort, and no sort is stable in every target.** .NET's `List.Sort` is an introsort, which is
+  not stable. TypeScript's `sort` and Java's `List.sort`, a TimSort, are stable. Dart's `sort` is an insertion sort up to
+  32 elements and a quicksort above, which is not stable. So elements that the comparison finds equal may end in another
+  order in each target. A comparison that orders every two elements that differ, as by a key and then by a unique
+  number, gives one order everywhere. Code that needs one order of equal elements on every target sorts with a sort
+  written in the subset, as `tests/InauguralSwim.Tests/Helpers/StableSort.cs` is. Java's sort may throw for a comparison
+  that is not consistent, where .NET does not.
+- **`Contains` and `IndexOf` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their characters,
+  and objects of classes by their references. A list of doubles and a list of records or readonly structs are refused
+  with the rule `call`: the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object
+  by its reference. Search those with `==` in a loop.
+- **`AddRange` takes a list**, as every `IEnumerable<T>` of the subset is, the list itself included. TypeScript and Dart
+  write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
+  argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's
+  `addAll` copies its argument first. Dart writes the feature `list_reverse`, because Dart's `reversed` is a view that a copy would allocate.
+- **A capacity is Java's only**, so TypeScript and Dart leave it out, and it has no side effect, or the rule `expression`
+  refuses it. `new List<T>(other)` copies the list.
+- **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
+  `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
+- **A list is compared by its reference** in every target, with `==` and as a field of a record. Java's `ArrayList` compares
+  its elements in `equals`, so a record's equality compares a list field with `==` and hashes it with
+  `System.identityHashCode` there.
+- **What stays refused.** With the rule `type`: an array or a string where C# converts it to a list type, because the
+  output's value would not be a list; a conversion of a list by variance, as of `List<Circle>` to `IEnumerable<Shape>`,
+  because Java's generics have none; `ICollection<T>`, `IReadOnlyCollection<T>` and the other collections of .NET; and
+  an array of lists, which Java cannot make. With the rule `call`: a member without a binding, by its name, such as
+  `Sort()` without a comparison, `Find`, `RemoveAll` and `BinarySearch`, and `ToArray` of a list of chars or bools,
+  because Java has no stream of them. With the rule `initializer`: a collection initializer, `new List<int> { 1 }`,
+  because a list with elements is a collection expression. With the rule `static-state`: a static field of a list type,
+  which is global mutable state. With the rule `expression`: a spread in a collection expression. With the rule `linq`:
+  LINQ over a list, as [Refused](#refused) gives.
+
+`tests/InauguralSwim.Tests/Samples/ListWork.cs` fills, sorts with a comparison, searches and enumerates lists of ints and
+of a class of the sources through `List<T>`, `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>`, with arrays of arrays,
+and the probe's line 32 gives .NET's results in every target.
 
 ## Interfaces and inheritance
 
@@ -859,7 +946,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
 - `??=` and `a?[i]`.
-- `List<T>` and `Dictionary<TKey, TValue>`.
+- `Dictionary<TKey, TValue>` and `HashSet<T>`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
 - An out value of a string, a struct or an array.

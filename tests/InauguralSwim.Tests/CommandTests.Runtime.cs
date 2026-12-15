@@ -183,8 +183,9 @@ public sealed partial class CommandTests
 		var version = Transpiler.Version;
 		folder.Files("*.ts").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
 			[
-				"ts/src/array_copy.ts", "ts/src/array_empty.ts", "ts/src/exceptions.ts", "ts/src/int_parse.ts", "ts/src/math_clamp.ts", "ts/src/stack_arena.ts", "ts/src/string_builder.ts",
-				"ts/src/string_chars.ts", "ts/src/string_from_chars.ts", "ts/src/string_join.ts", "ts/src/string_split.ts", "ts/src/string_trim.ts",
+				"ts/src/array_copy.ts", "ts/src/array_empty.ts", "ts/src/exceptions.ts", "ts/src/int_parse.ts", "ts/src/list_add_range.ts", "ts/src/math_clamp.ts",
+				"ts/src/stack_arena.ts", "ts/src/string_builder.ts", "ts/src/string_chars.ts", "ts/src/string_from_chars.ts", "ts/src/string_join.ts",
+				"ts/src/string_split.ts", "ts/src/string_trim.ts",
 			]);
 		folder.Read("ts/package.json").Should().StartWith($$"""
 			{
@@ -205,8 +206,8 @@ public sealed partial class CommandTests
 		folder.Read("ts/src/array_empty.ts").Should().Be(Feature.BuiltIn["array_empty"].Files["ts"]);
 		folder.Files("*.dart").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
 			[
-				"dart/lib/array_empty.dart", "dart/lib/int_parse.dart", "dart/lib/math_clamp.dart", "dart/lib/stack_arena.dart", "dart/lib/string_chars.dart",
-				"dart/lib/string_join.dart", "dart/lib/string_split.dart", "dart/lib/string_trim.dart",
+				"dart/lib/array_empty.dart", "dart/lib/int_parse.dart", "dart/lib/list_add_range.dart", "dart/lib/list_reverse.dart", "dart/lib/math_clamp.dart", "dart/lib/stack_arena.dart",
+				"dart/lib/string_chars.dart", "dart/lib/string_join.dart", "dart/lib/string_split.dart", "dart/lib/string_trim.dart",
 			]);
 		folder.Read("dart/pubspec.yaml").Should().Contain($"name: inauguralswim_runtime\nversion: {version}\n");
 		folder.Files("*.java").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(

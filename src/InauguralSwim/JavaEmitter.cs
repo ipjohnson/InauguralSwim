@@ -59,6 +59,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.String => "String",
 		Kind.Packed => "long",
 		Kind.Array => ElementName(type) + "[]",
+		Kind.List => ListName(type),
 		Kind.Parameter => type.Reference!.Name,
 		Kind.Function => Function(type.Reference!).Interface + TypeArguments(type.Reference!.Arguments),
 		_ => ReferenceText(type.Reference!),
@@ -99,7 +100,26 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		_ => "Integer",
 	};
 
-	private static string ElementName(IrType array) => array.Element == Kind.Object ? array.Reference!.Name : ElementName(array.Element);
+	private string ElementName(IrType array) => array.Element switch
+	{
+		Kind.Object => array.Reference!.Name,
+		Kind.Array => TypeName(array.ElementType() with { Nullable = false }),
+		_ => ElementName(array.Element),
+	};
+
+	/// <summary>A list, which Java holds as an ArrayList of boxes.</summary>
+	private string ListName(IrType list) => $"java.util.ArrayList<{TypeArgumentName(list.ElementType())}>";
+
+	/// <summary>
+	/// A new array of an array type's elements, of <paramref name="count"/> elements: Java writes the count of an array of
+	/// arrays before the brackets of its elements' type, as <c>new int[n][]</c>.
+	/// </summary>
+	private string NewArrayOf(IrType array, string count)
+	{
+		var element = ElementName(array);
+		var brackets = element.IndexOf('[', StringComparison.Ordinal);
+		return brackets < 0 ? $"new {element}[{count}]" : $"new {element[..brackets]}[{count}]{element[brackets..]}";
+	}
 
 	private static string ElementName(Kind element) => element switch
 	{
@@ -228,6 +248,9 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			{ Kind: Kind.Double } =>
 				$"({mine} == null ? {other} == null : {other} != null && ({mine}.doubleValue() == {other}.doubleValue() || ({mine}.isNaN() && {other}.isNaN())))",
 			{ Kind: Kind.Int or Kind.UInt or Kind.Long or Kind.Char or Kind.Bool, Nullable: false } => $"{mine} == {other}",
+
+			// C# compares a list by its reference, and an ArrayList's equals compares its elements.
+			{ Kind: Kind.List } => $"{mine} == {other}",
 			_ => $"java.util.Objects.equals({mine}, {other})",
 		};
 	}
@@ -243,6 +266,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			{ Kind: Kind.Long, Nullable: false } => $"Long.hashCode({mine})",
 			{ Kind: Kind.Bool, Nullable: false } => $"Boolean.hashCode({mine})",
 			{ Kind: Kind.Int or Kind.UInt or Kind.Char, Nullable: false } => mine,
+			{ Kind: Kind.List } => $"System.identityHashCode({mine})",
 			_ => $"java.util.Objects.hashCode({mine})",
 		};
 	}
@@ -370,7 +394,16 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string NonFiniteText(double value) =>
 		double.IsNaN(value) ? "Double.NaN" : value > 0 ? "Double.POSITIVE_INFINITY" : "Double.NEGATIVE_INFINITY";
 
-	protected override string ArrayLiteralText(ArrayLiteral literal) => $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}";
+	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind != Kind.List
+		? $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}"
+		: literal.Elements.Count == 0
+			? $"new {ListName(literal.Type)}()"
+			: $"new {ListName(literal.Type)}(java.util.Arrays.<{TypeArgumentName(literal.Type.ElementType())}>asList({List(literal.Elements)}))";
+
+	/// <summary>An element of a list, which Java reads with get. <see cref="ListElementsAsCalls"/> makes each write a call of set.</summary>
+	protected override string ElementText(Element element) => element.Array.Type.Kind == Kind.List
+		? $"{Operand(element.Array)}.get({Expression(element.Index)})"
+		: base.ElementText(element);
 
 	// A string's == in C# compares its characters, and Java's compares references. A uint is an int whose division,
 	// remainder, order and right shift Java's unsigned methods and >>> give.
@@ -425,12 +458,18 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		return string.Join(" + ", texts);
 	}
 
-	protected override string LengthText(Length length) =>
-		Operand(length.Operand) + (length.Operand.Type.Kind == Kind.String ? ".length()" : ".length");
+	protected override string LengthText(Length length) => Operand(length.Operand) + length.Operand.Type.Kind switch
+	{
+		Kind.String => ".length()",
+		Kind.List => ".size()",
+		_ => ".length",
+	};
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.charAt({Expression(at.Index)})";
 
-	protected override string NewArrayText(NewArray creation) => $"new {ElementName(creation.Type)}[{Expression(creation.Count)}]";
+	protected override string NewArrayText(NewArray creation) => creation.Type.Kind == Kind.List
+		? $"new {ListName(creation.Type)}({Expression(creation.Count)})"
+		: NewArrayOf(creation.Type, Expression(creation.Count));
 
 	protected override string ConvertText(Convert conversion) => conversion.Conversion switch
 	{
@@ -460,6 +499,13 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.EmptyArray => $"new {ElementName(intrinsic.Type)}[0]",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
+			IntrinsicKind.ListToArray => intrinsic.Type.Element switch
+			{
+				Kind.Int => $"{Operand(intrinsic.Arguments[0])}.stream().mapToInt(Integer::intValue).toArray()",
+				Kind.Double => $"{Operand(intrinsic.Arguments[0])}.stream().mapToDouble(Double::doubleValue).toArray()",
+				_ => $"{Operand(intrinsic.Arguments[0])}.toArray({NewArrayOf(intrinsic.Type, "0")})",
+			},
+			IntrinsicKind.ListSet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",
 		};
 	}

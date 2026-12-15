@@ -10,5 +10,7 @@
   "string_trim": { "needs": [], "sources": ["StringTrim.cs"] },
   "string_split": { "needs": [], "sources": ["StringSplit.cs"] },
   "string_join": { "needs": [], "sources": ["StringJoin.cs"] },
-  "int_parse": { "needs": [], "sources": ["IntParse.cs"] }
+  "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
+  "list_add_range": { "needs": [] },
+  "list_reverse": { "needs": [] }
 }

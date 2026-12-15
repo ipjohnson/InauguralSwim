@@ -39,6 +39,13 @@ internal enum Kind
 	/// names its shape, such as <c>TupleIntString</c>, in the unit of the method that returns it.
 	/// </summary>
 	Tuple,
+
+	/// <summary>
+	/// <c>List&lt;T&gt;</c>, or <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c> or <c>IEnumerable&lt;T&gt;</c>, which only a
+	/// list reaches in the subset: an array in TypeScript, a <c>List</c> in Dart and an <c>ArrayList</c> in Java. Its
+	/// element type is the one of <see cref="IrType.Elements"/>.
+	/// </summary>
+	List,
 }
 
 /// <summary>
@@ -92,17 +99,26 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	public static IrType ArrayOf(Kind element) => new(Kind.Array, element);
 
+	public static IrType ListOf(IrType element, bool nullable = false) => new(Kind.List, Nullable: nullable, Elements: [element]);
+
+	/// <summary>An array of arrays, whose <see cref="Elements"/> holds the type of its elements.</summary>
+	public static IrType ArrayOfArrays(IrType inner, bool nullable = false) => new(Kind.Array, Kind.Array, Nullable: nullable, Elements: [inner]);
+
 	/// <summary>
 	/// Whether the type is a number, a char or a bool that each target holds unboxed and that cannot be null, which Java
 	/// boxes as a type argument.
 	/// </summary>
 	public bool IsPrimitive => !Nullable && Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool;
 
-	/// <summary>What an element of an array holds. An array of objects or of strings holds null until it is written, in every target.</summary>
-	public IrType ElementType() => Element switch
+	/// <summary>
+	/// What an element of an array or a list holds. An array of objects, of strings or of arrays holds null until it is
+	/// written, in every target. A list holds what C# gives as its type argument.
+	/// </summary>
+	public IrType ElementType() => Kind == Kind.List ? Elements![0] : Element switch
 	{
 		Kind.Object => new IrType(Kind.Object, Reference: Reference, Nullable: true),
 		Kind.String => new IrType(Kind.String, Nullable: true),
+		Kind.Array => Elements![0] with { Nullable = true },
 		_ => new IrType(Element),
 	};
 
@@ -179,6 +195,15 @@ internal enum IntrinsicKind
 	Pack,
 	PackedOffset,
 	PackedLength,
+
+	/// <summary>A new array of a list's elements, <c>List&lt;T&gt;.ToArray()</c>, whose type is the array.</summary>
+	ListToArray,
+
+	/// <summary>
+	/// Writes an element of a list, for a target that indexes a list with a method: the list, the index and the value.
+	/// <see cref="ListElementsAsCalls"/> makes each such assignment one.
+	/// </summary>
+	ListSet,
 }
 
 internal abstract record Expr(IrType Type);
@@ -231,8 +256,8 @@ internal sealed record Binary(BinaryOp Op, Expr Left, Expr Right, bool Wrap, IrT
 internal sealed record Unary(UnaryOp Op, Expr Operand, bool Wrap, IrType Type) : Expr(Type);
 
 /// <summary>
-/// <see cref="Place"/> is where a step, an assignment or a compound assignment of a property with a setter is in the C#,
-/// which a pass that refuses it reports. It is null for any other target.
+/// <see cref="Place"/> is where a step, an assignment or a compound assignment of a property with a setter or of an
+/// element of a list is in the C#, which a pass that refuses it reports. It is null for any other target.
 /// </summary>
 internal sealed record Step(Expr Target, bool Increment, bool Prefix, IrType Type, Place? Place = null) : Expr(Type);
 
@@ -297,9 +322,10 @@ internal sealed record NewArray(Expr Count, IrType Type) : Expr(Type);
 /// <summary>An array with its elements.</summary>
 internal sealed record ArrayLiteral(IReadOnlyList<Expr> Elements, IrType Type) : Expr(Type);
 
+/// <summary>An element of an array or of a list, whose <see cref="Array"/> is the list.</summary>
 internal sealed record Element(Expr Array, Expr Index, IrType Type) : Expr(Type);
 
-/// <summary>The length of an array or of a string.</summary>
+/// <summary>The length of an array, of a string or of a list.</summary>
 internal sealed record Length(Expr Operand) : Expr(IrType.Int);
 
 internal sealed record CharAt(Expr Text, Expr Index) : Expr(IrType.Char);

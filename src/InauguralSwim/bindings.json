@@ -489,6 +489,11 @@
     "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
     "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
   },
+  "M:System.Collections.Generic.Dictionary`2.TryAdd(`0,`1)": {
+    "ts": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
   "M:System.Collections.Generic.Dictionary`2.Remove(`0)": {
     "ts": { "template": "{this}.delete({0})" },
     "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
@@ -508,6 +513,11 @@
     "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
     "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
     "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.TryAdd(`0,`1)": {
+    "ts": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
   },
   "M:System.Collections.Generic.OrderedDictionary`2.Remove(`0)": {
     "ts": { "template": "{this}.delete({0})" },

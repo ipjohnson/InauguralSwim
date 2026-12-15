@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 51;
+	public const int Count = 53;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -67,7 +67,9 @@ internal static class TranspileProbe
 		47 => ParsedTexts(ParsedDoubles.Malformed()),
 		48 => ParsedTexts(ParsedDoubles.Grouped()),
 		49 => ParsedHalves(),
-		_ => ParsedWhiteSpace(),
+		50 => ParsedWhiteSpace(),
+		51 => PrimaryConstructors(),
+		_ => LayoutIdioms(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1516,6 +1518,24 @@ internal static class TranspileProbe
 		for (var i = 0; i < halves.Length; i++)
 			sum = Mix(sum, ParsedTexts(ParsedDoubles.Around(halves[i], exponents[i])));
 		return Mix(sum, ParsedTexts(ParsedDoubles.LongTexts()));
+	}
+
+	/// <summary>Primary constructors of classes, of a derived class, of an exception and of a struct, and a record's initializer.</summary>
+	private static int PrimaryConstructors()
+	{
+		var sum = Primaries.Meters();
+		sum = Mix(sum, Primaries.Dials());
+		return Mix(sum, Primaries.Walkers());
+	}
+
+	/// <summary>GetValueOrDefault, TryAdd, the constructors of dictionaries and sets, ??=, ^n and patterns of values with a side effect.</summary>
+	private static int LayoutIdioms()
+	{
+		var sum = Lookups.Defaults();
+		sum = Mix(sum, Lookups.Copies());
+		sum = Mix(sum, Lookups.Coalesced());
+		sum = Mix(sum, Lookups.FromTheEnd());
+		return Mix(sum, Lookups.Tested());
 	}
 
 	/// <summary>

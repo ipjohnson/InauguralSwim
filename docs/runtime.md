@@ -65,7 +65,8 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
 | `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
 | `dictionary_try_get_value` | `Dictionary<TKey, TValue>.TryGetValue` | `dictionary_try_get_value.ts`: `dictionaryTryGetValue` | `dictionary_try_get_value.dart`: `dictionaryTryGetValue` | `DictionaryTryGetValue.java`, an overload for each out array and one that takes the zero of a struct |
-| `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds | `dictionary_add.ts`: `dictionaryAdd` | `dictionary_add.dart`: `dictionaryAdd` | `DictionaryAdd.java` |
+| `dictionary_get_value_or_default` | `GetValueOrDefault` of a dictionary | `dictionary_get_value_or_default.ts`: `dictionaryGetValueOrDefault`, and `dictionaryGetOrNull` of a default of null | `dictionary_get_value_or_default.dart`: `dictionaryGetValueOrDefault`, and none, `d[k]`, of a default of null | none, `getOrDefault` and `get` |
+| `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds, and `TryAdd` | `dictionary_add.ts`: `dictionaryAdd`, `dictionaryTryAdd` | `dictionary_add.dart`: `dictionaryAdd`, `dictionaryTryAdd` | `DictionaryAdd.java` |
 | `dictionary_remove` | `Dictionary<TKey, TValue>.Remove`, which gives whether it removed | none, `delete` | `dictionary_remove.dart`: `dictionaryRemove` | none, `keySet().remove` |
 | `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
 | `span_index_of`, C# | `MemoryExtensions.IndexOf` of a span of `int`, `double` and `char` | `span_index_of.ts`: `SpanIndexOf` | `span_index_of.dart`: `SpanIndexOf` | `SpanIndexOf.java` |

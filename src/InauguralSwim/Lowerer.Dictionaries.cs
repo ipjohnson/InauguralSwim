@@ -7,7 +7,7 @@ namespace InauguralSwim;
 /// <summary>
 /// The front end's part for dictionaries and sets: <c>Dictionary&lt;TKey, TValue&gt;</c>,
 /// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c> and <c>HashSet&lt;T&gt;</c>, the types their keys and elements take, a
-/// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c> and <c>foreach</c> over a set and over a dictionary's keys,
+/// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c> and <c>foreach</c> over a set and over a dictionary's keys,
 /// values and pairs. Their other members are bindings of the built-in binding file. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
@@ -42,6 +42,10 @@ internal sealed partial class Lowerer
 
 	/// <summary>Whether a type is <c>HashSet&lt;T&gt;</c>.</summary>
 	private static bool IsSet(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "HashSet" } named && IsCollectionsGeneric(named);
+
+	/// <summary>A method of <c>CollectionExtensions</c> called on a dictionary, as <c>GetValueOrDefault</c>.</summary>
+	private static bool IsDictionaryExtension(IMethodSymbol method) =>
+		method is { ReducedFrom: not null, ContainingType.Name: "CollectionExtensions" } && IsCollectionsGeneric(method.ContainingType) && IsDictionary(method.ReceiverType);
 
 	private static bool IsKeyValuePair(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "KeyValuePair" } named && IsCollectionsGeneric(named);
 
@@ -192,7 +196,7 @@ internal sealed partial class Lowerer
 		{
 			ArgumentSyntax { Parent: BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax access } } => IsDictionary(_model.GetTypeInfo(access.Expression).Type),
 			ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } } => _model.GetSymbolInfo(call).Symbol is IMethodSymbol method
-				&& (IsDictionary(method.ContainingType) || IsSet(method.ContainingType)),
+				&& (IsDictionary(method.ContainingType) || IsSet(method.ContainingType) || IsDictionaryExtension(method)),
 			ExpressionElementSyntax { Parent: CollectionExpressionSyntax collection } => IsSet(_model.GetTypeInfo(collection).ConvertedType),
 			_ => false,
 		};
@@ -276,6 +280,59 @@ internal sealed partial class Lowerer
 
 		return new ArrayLiteral([], TypeOf(creation) with { Nullable = false });
 	}
+
+	/// <summary>
+	/// A dictionary or a set made with its capacity or with a collection it copies, with or without a comparer that
+	/// compares as the target's own map and set do, or null for another constructor. The targets make it without its
+	/// capacity.
+	/// </summary>
+	private Expr? LowerNewCollectionOf(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
+	{
+		if (creation.ArgumentList?.Arguments is not { } arguments || arguments.Any(argument => argument.NameColon is not null) || arguments.Count != constructor.Parameters.Length)
+			return null;
+		var count = arguments.Count;
+		if (count > 0 && constructor.Parameters[^1].Type is INamedTypeSymbol { Name: "IEqualityComparer" })
+		{
+			if (!IsOwnComparer(arguments[^1].Expression, constructor.ContainingType.TypeArguments[0]))
+				return null;
+			count--;
+		}
+
+		if (count == 0)
+			return LowerNewCollection(creation);
+		if (count != 1)
+			return null;
+		var first = arguments[0].Expression;
+		if (constructor.Parameters[0].Type.SpecialType == SpecialType.System_Int32)
+		{
+			if (!IsPure(first))
+				Report(first, "expression", "The targets make a dictionary or a set without its capacity, so the capacity has no side effect.");
+			return LowerNewCollection(creation);
+		}
+
+		if (creation.Initializer is not null)
+			Report(creation.Initializer, "initializer", "A dictionary or a set that copies a collection has no initializer.");
+		var type = TypeOf(creation) with { Nullable = false };
+		if (IsDictionaryClass(constructor.ContainingType))
+			return IsDictionary(_model.GetTypeInfo(first).Type) ? new Intrinsic(IntrinsicKind.DictionaryCopy, [LowerValue(first)], type) : null;
+		var copy = constructor.ContainingType.InstanceConstructors
+			.FirstOrDefault(other => other.Parameters is [var only] && SymbolEqualityComparer.Default.Equals(only.Type, constructor.Parameters[0].Type));
+		return copy is not null && bindings.Of(copy) is { } bound ? LowerBound(creation, copy, null, [LowerValue(first)], bound, type) : null;
+	}
+
+	/// <summary>
+	/// Whether a comparer compares keys as the target's own map and set do: <c>StringComparer.Ordinal</c> of strings, by
+	/// their UTF-16 units, and <c>ReferenceEqualityComparer.Instance</c> of a class of the sources that keeps object's
+	/// Equals and GetHashCode, by reference.
+	/// </summary>
+	private bool IsOwnComparer(ExpressionSyntax comparer, ITypeSymbol key) => _model.GetSymbolInfo(comparer).Symbol switch
+	{
+		IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } =>
+			key.SpecialType == SpecialType.System_String,
+		IPropertySymbol { Name: "Instance", ContainingType: { Name: "ReferenceEqualityComparer" } owner } when IsCollectionsGeneric(owner) =>
+			key is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named && IsSource(named) && Equality(named) == EqualityKind.Reference,
+		_ => false,
+	};
 
 	/// <summary>A set with its elements, or an empty dictionary, of a collection expression.</summary>
 	private Expr LowerCollectionData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements, ITypeSymbol collection)
@@ -422,6 +479,27 @@ internal sealed partial class Lowerer
 		var found = LowerValue(key);
 		var box = OutArgument(value, method.Parameters[1]);
 		return new Intrinsic(IntrinsicKind.DictionaryTryGetValue, [map, found, box, AbsentOf(method.Parameters[1].Type, invocation)], IrType.Bool);
+	}
+
+	/// <summary>
+	/// <c>dictionary.GetValueOrDefault(key)</c> and <c>dictionary.GetValueOrDefault(key, value)</c>, which give the value
+	/// of the key, or the default when it is not found: the value given, or .NET's default of the value's type.
+	/// </summary>
+	private Expr LowerGetValueOrDefault(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", "GetValueOrDefault takes its key and its default in order, without names.");
+			return Zero;
+		}
+
+		var map = Receiver(invocation.Expression);
+		var key = LowerValue(invocation.ArgumentList.Arguments[0].Expression);
+		var absent = invocation.ArgumentList.Arguments is [_, { Expression: var given }]
+			? LowerCopy(given)
+			: AbsentOf(method.TypeArguments[1], invocation);
+		var type = ValueOf(map);
+		return new Intrinsic(IntrinsicKind.DictionaryGetValueOrDefault, [map, key, absent], absent is NullLiteral || absent.Type.Nullable ? type with { Nullable = true } : type);
 	}
 
 	/// <summary>

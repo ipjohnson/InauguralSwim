@@ -470,8 +470,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   are one conditional, `text == null ? 0 : text.length`. So is a `?.` whose member C# knows is not null, as
   `text?.Trim() ?? ""`. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
   a.M();`. `a?[i]` is refused.
-- **`a ?? b` of a string or an object is written as [Nullable values](#nullable-values) gives `??`.** `??=` is
-  refused.
+- **`a ?? b` and `a ??= b` of a string or an object are written as [Nullable values](#nullable-values) gives them.**
 - **Dart's analyzer is told to ignore** `unnecessary_null_comparison`, `dead_null_aware_expression` and
   `invalid_null_aware_operator` in every file, because a test or a `??` that C# writes of a value it knows is not null is
   dead code in Dart. It ignores `equal_elements_in_set` too, because a set's collection expression may repeat an
@@ -695,6 +694,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `new List<int>(other)` | `other.slice()` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
+| `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
 | `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |
 | `l.Insert(i, v)`, `l.RemoveAt(i)`, `l.Clear()` | `l.splice(i, 0, v)`, `l.splice(i, 1)`, `l.length = 0` | `l.insert(i, v)`, `l.removeAt(i)`, `l.clear()` | `l.add(i, v)`, `l.remove(i)`, `l.clear()` |
@@ -734,6 +734,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `addAll` copies its argument first. Dart writes the feature `list_reverse`, because Dart's `reversed` is a view that a copy would allocate.
 - **A capacity is Java's only**, so TypeScript and Dart leave it out, and it has no side effect, or the rule `expression`
   refuses it. `new List<T>(other)` copies the list.
+- **`^n` of an index is the length less n**, of a list, an array, a string or a span, and of the start or the end of a
+  span's range, as `span[1..^1]`. The output reads the collection twice, so it has no side effect, or the rule
+  `expression` refuses it. As with any index, the output does not check it.
 - **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
   `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
 - **A list is compared by its reference** in every target, with `==` and as a field of a record. Java's `ArrayList` compares
@@ -768,6 +771,9 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 | `new Dictionary<string, int>()`, `Dictionary<string, int> d = [];` | `new Map<string, number>()` | `<String, int>{}` | `new java.util.LinkedHashMap<String, Integer>()` |
 | `new HashSet<int>()`, `HashSet<int> s = [1, x];` | `new Set<number>()`, `new Set<number>([1, x])` | `<int>{}`, `<int>{1, x}` | `new java.util.LinkedHashSet<Integer>()`, `new java.util.LinkedHashSet<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
 | `new HashSet<int>(list)` | `new Set(list)` | `Set.of(list)` | `new java.util.LinkedHashSet<>(list)` |
+| `new Dictionary<string, int>(other)` | `new Map(other)` | `Map<String, int>.of(other)` | `new java.util.LinkedHashMap<String, Integer>(other)` |
+| `new Dictionary<string, int>(n)`, `new HashSet<int>(n)` | `new Map<string, number>()`, `new Set<number>()` | `<String, int>{}`, `<int>{}` | `new java.util.LinkedHashMap<String, Integer>()`, `new java.util.LinkedHashSet<Integer>()` |
+| `new Dictionary<Node, int>(ReferenceEqualityComparer.Instance)` of a class compared by reference | `new Map<Node, number>()` | `<Node, int>{}` | `new java.util.LinkedHashMap<Node, Integer>()` |
 | `new OrderedDictionary<string, int>()`, `new Dictionary<string, int>(StringComparer.Ordinal)`, `new HashSet<string>(StringComparer.Ordinal)` | `new Map<string, number>()`, `new Set<string>()` | `<String, int>{}`, `<String>{}` | `new java.util.LinkedHashMap<String, Integer>()`, `new java.util.LinkedHashSet<String>()` |
 | `d[k]` | `dictionaryGet(d, k)` of the feature `dictionary_get` | `dictionaryGet<String, int>(d, k)`, whose type arguments Dart would otherwise infer from the context | `DictionaryGet.get(d, k)`, as `(int) DictionaryGet.get(d, k)` where it is compared |
 | `d[k] = v;` | `d.set(k, v);` | `d[k] = v;` | `d.put(k, v);` |
@@ -775,6 +781,9 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 | `d.Count`, `s.Count` | `d.size` | `d.length` | `d.size()` |
 | `d.ContainsKey(k)` | `d.has(k)` | `d.containsKey(k)` | `d.containsKey(k)` |
 | `d.Add(k, v)` | `dictionaryAdd(d, k, v)` of the feature `dictionary_add` | `dictionaryAdd(d, k, v)` | `DictionaryAdd.add(d, k, v)` |
+| `d.TryAdd(k, v)` | `dictionaryTryAdd(d, k, v)` of the feature `dictionary_add` | `dictionaryTryAdd(d, k, v)` | `DictionaryAdd.tryAdd(d, k, v)` |
+| `d.GetValueOrDefault(k)` of ints, of lists | `dictionaryGetValueOrDefault(d, k, 0)` of the feature `dictionary_get_value_or_default`, `dictionaryGetOrNull(d, k)` | `dictionaryGetValueOrDefault<String, int>(d, k, 0)`, `d[k]` | `d.getOrDefault(k, 0)`, `d.get(k)` |
+| `d.GetValueOrDefault(k, v)` | `dictionaryGetValueOrDefault(d, k, v)` | `dictionaryGetValueOrDefault<String, int>(d, k, v)` | `d.getOrDefault(k, v)` |
 | `d.Remove(k)` | `d.delete(k)` | `dictionaryRemove(d, k)` of the feature `dictionary_remove` | `d.keySet().remove(k)` |
 | `d.TryGetValue(k, out var v)` of ints | `dictionaryTryGetValue(d, k, v, 0)` of the feature `dictionary_try_get_value` | `dictionaryTryGetValue<String, int>(d, k, v, 0)` | `DictionaryTryGetValue.tryGetValue(d, k, v)` |
 | `d.Clear()`, `s.Clear()` | `d.clear()` | `d.clear()` | `d.clear()` |
@@ -859,7 +868,20 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   target: TypeScript's and Dart's are classes of the feature `exceptions`, and Java's is `NoSuchElementException`. Its
   message is the target's, and `Message` of an exception of .NET is refused, as [Exceptions](#exceptions) gives. **The
   cost** is a call for each read, and a second lookup for a missing key or a value that is null.
-- **`Add` throws `ArgumentException` for a key the dictionary holds**, through the feature `dictionary_add`.
+- **`GetValueOrDefault` gives the default for a missing key only**, and a value of null that the dictionary holds for
+  a key it has, as .NET does. Without a default, it gives .NET's default of the value's type, as `TryGetValue` writes:
+  0, false, `'\0'`, the zero of a struct, or null. Dart and Java read a default of null with their own map's lookup,
+  which gives null for a missing key. Java's `getOrDefault` gives another default for a missing key only, and TypeScript
+  and Dart write the feature `dictionary_get_value_or_default`, which reads the key once. The call is the extension method of a dictionary, as
+  `d.GetValueOrDefault(k)`, with its arguments in order.
+- **A dictionary and a set are made with a capacity, a collection to copy, or neither**, and with or without a
+  comparer that compares keys as the target's own map and set do: `StringComparer.Ordinal` of string keys, and
+  `ReferenceEqualityComparer.Instance` of keys of a class of the sources that keeps object's `Equals` and `GetHashCode`.
+  The targets make it without its capacity, so the capacity has no side effect, or the rule `expression` refuses it. A
+  dictionary copies a dictionary, in its order, and a set copies a list, an array or a set. TypeScript copies a
+  dictionary of keys compared by value into a `ValueMap`.
+- **`Add` throws `ArgumentException` for a key the dictionary holds**, through the feature `dictionary_add`, and `TryAdd`
+  gives false for one and adds nothing.
   `HashSet<T>.Add` gives whether it added, which TypeScript's `add` does not, so TypeScript writes the feature
   `hash_set_add`. Dart's `remove` of a map gives the value, so Dart writes the feature `dictionary_remove`, and Java's
   `keySet().remove` gives whether it removed.
@@ -887,9 +909,9 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   `SortedDictionary<TKey, TValue>` and the other collections of .NET, `Keys` and `Values` outside a `foreach`, a
   `KeyValuePair` other than the pair of a `foreach`, and a dictionary or a set where C# converts it to `IEnumerable<T>`,
   because every target writes that as its list. With the rule `call`: a member without a binding, such as
-  `GetValueOrDefault`, `TryAdd`, `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members
-  of an OrderedDictionary by index, and a constructor other than `new()`, `new(StringComparer.Ordinal)` of string keys
-  and `new HashSet<T>(list)`. With the rule `initializer`: a collection initializer, as
+  `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
+  `GetValueOrDefault` called as a static method or with named arguments, and a constructor with another comparer or of
+  other arguments. With the rule `initializer`: a collection initializer, as
   `new Dictionary<string, int> { ["a"] = 1 }`. With the rule `static-state`: a static field of a dictionary or a set,
   which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
@@ -901,6 +923,12 @@ keyed by a record, by tuples of a string and an enum, of doubles and of a string
 overrides `Equals` and `GetHashCode`, and a set of a readonly record struct with NaN and -0.0. It finds each by an equal
 new key and enumerates each, and the probe's line 39 gives .NET's results in every target. Its `Hashes` calls
 `HashCode.Combine` of each kind of value, and the probe's line 40 gives the feature's results on .NET in every target.
+
+`tests/InauguralSwim.Tests/Samples/Lookups.cs` reads dictionaries with `GetValueOrDefault` with and without a default,
+of ints, of lists, of strings that may be null and of tuple keys, adds with `TryAdd`, makes dictionaries and sets with a
+capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
+element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
+patterns. The probe's line 52 gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
 of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 38 gives
@@ -1097,6 +1125,7 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `var b = a;`, `M(a)`, `return _field;`, `x = items[i];` of such a struct | `let b = a.copy();`, `m(a.copy())`, `return this._field.copy();`, `x = items[i].copy();` | the same | the same |
 | `M(ref a)`, `var b = new S();`, `var b = Make();` | `m(a)`, `let b = new S();`, `let b = make();` | the same | the same |
 | `default(S)`, a local `S s;`, a field `S _s;` | `new S()` | `S()` | `new S()` |
+| `class Meter(string text, int seed) : Gauge(seed)`, with `int _first = seed * 10;` and `Text => text;` | a class with a field `_text`, whose constructor calls `super(seed)` and assigns `this._text = text;` and `this._first = seed * 10;` | the same, with `: super(seed)` | the same |
 | `new S[n]` | `Array.from({ length: n }, (): S => new S())` | `List<S>.generate(n, (_) => S(), growable: false)` | `java.util.stream.Stream.generate(S::new).limit(n).toArray(S[]::new)` |
 
 - **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
@@ -1155,9 +1184,23 @@ type parameter is a type parameter in each, and the output writes each type argu
 return of a field and of an element, into an interface, in `foreach`, out of a tuple local and into a list, changes each
 copy and reads the original. It holds a struct in a struct, structs in a class's fields, in an array and in a list, a readonly field whose struct a call does not
 change, and a generic method constrained to `struct`, and the probe's line 35 gives .NET's results in every target.
-- **A positional record's parameter is its property**, which the record does not declare again. A field initializer
-  that reads the parameter is refused with the rule `record`, because the output runs the initializers before the
-  constructor. A primary constructor of a class or a struct is refused with the rule `type`.
+- **A positional record's parameter is its property**, which the record does not declare again. A field or property
+  initializer that reads the parameter is an assignment in the record's constructor, after the parameters', because the
+  targets run an initializer before the constructor, where its parameters are not.
+- **A primary constructor of a class or a struct is the type's constructor**, `class Meter(string text, int seed)`. It
+  calls the base's constructor with the arguments of the base type, as `: Gauge(scale + 1)` or an exception's
+  `: Exception(message)`. A parameter that a member reads or writes is a private field of its name, which C# keeps
+  too, or of its name with a leading underscore when a member of the type has the name in the output, as a property
+  `Text` has `text`. The constructor assigns those fields, and then the initializers that read a parameter, in their
+  order. Another initializer stays where it is, as the targets run it before the constructor, which changes nothing
+  that C# can see, because an initializer reads no member. A field whose name both choices take is refused with the
+  rule `member`. A struct with a primary constructor has constructors, so `default` of it and a new array of it are
+  refused with the rule `struct`.
+
+`tests/InauguralSwim.Tests/Samples/Primaries.cs` holds a class whose primary constructor's parameters initializers read
+and methods read and write, one whose field is `_text`, a derived class whose primary constructor calls its base's, an
+exception's, a struct's that a copy keeps apart, and a record's initializer that reads its parameters, and the probe's
+line 51 gives .NET's results in every target.
 
 ## Tuples
 
@@ -1199,6 +1242,7 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
 | `x.HasValue`, `x is null` | `x !== null`, `x === null` | `x != null`, `x == null` | `x != null`, `x == null` |
 | `x.Value`, `(int)x` | `x!` | `x!` | `x.intValue()` |
 | `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
+| `x ??= y`, `(list ??= []).Add(v)` | `x = x ?? y`, `(list = list ?? []).push(v)` | the same | `x = (x != null) ? x : y` and so on |
 | `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
 | `Side?` of an enum | `number \| null` | `int?` | `Integer` |
 | `Rect?` of a struct, a record struct or a readonly struct of the sources | `Rect \| null` | `Rect?` | `Rect` |
@@ -1240,7 +1284,12 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
   a length or an element of those, or a `?.` of those. Another left is written once, as
   `java.util.Objects.requireNonNullElse(x, y)`, which evaluates `y` first, so `y` is such a value and is not null, as in
   `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
-  is one conditional with it, as [Strings](#strings) gives. `??=` is refused.
+  is one conditional with it, as [Strings](#strings) gives.
+- **`x ??= y` is `x = x ?? y`**, whose value is the value assigned, as C#'s is. It writes `x` again when `x` is not null,
+  with the value it holds. So `x` is a local, a parameter, a field, an auto-property or an element of an array or a
+  list, and it has no side effect, or the rule `expression` refuses it. A dictionary's entry is refused with the rule
+  `expression`, because its indexer throws for a missing key in .NET before `??=` could add it. Java writes an element of
+  a list with `set`, so `??=` of one is a statement of its own there.
 
 `tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
 readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its
@@ -1287,7 +1336,10 @@ the probe's line 30 gives .NET's results in every target.
 ## Patterns
 
 A pattern of `is`, of a switch statement's case and of a switch expression's arm is a test of the value, which reads it
-once per test it makes, so the value has no side effect. A switch statement holds its value in a local.
+once per test it makes. A switch statement holds its value in a local. A value of `is` with a side effect, as a call, is
+held in a local that the output declares before the statement and that the test's first read assigns, as
+`(t1_p = next()) > 3 && t1_p < 10`. A test that reads the value once, as `Next() is { } x`, reads it in its place. A
+switch expression's value has no side effect.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -1384,7 +1436,7 @@ a using statement whose code throws.
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
-- `??=` and `a?[i]`.
+- `a?[i]`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
 - Static data as a span, a span of `uint` or of a generic type, and `ulong` and the other integer types.

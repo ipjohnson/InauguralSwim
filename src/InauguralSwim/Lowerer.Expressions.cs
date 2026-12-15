@@ -112,21 +112,26 @@ internal sealed partial class Lowerer
 	/// <summary><paramref name="second"/> is a length for <c>Slice</c> and an end for a range.</summary>
 	private Triple Slice(Triple span, ExpressionSyntax? first, ExpressionSyntax? second, bool isEnd)
 	{
-		var start = first is null ? Zero : SliceArgument(first);
+		var start = first is null ? Zero : SliceArgument(first, span, isEnd);
 		Expr count;
 		if (second is null)
 			count = Subtract(span.Count, start);
 		else if (isEnd)
-			count = Subtract(SliceArgument(second), start);
+			count = Subtract(SliceArgument(second, span, isEnd), start);
 		else
-			count = SliceArgument(second);
+			count = SliceArgument(second, span, isEnd);
 		return new Triple(span.Array, Add(span.Offset, start), count);
 	}
 
-	private Expr SliceArgument(ExpressionSyntax syntax)
+	/// <summary>An argument of a slice. <c>^n</c> of a range is the span's length less n.</summary>
+	private Expr SliceArgument(ExpressionSyntax syntax, Triple span, bool isRange)
 	{
-		if (syntax is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })
+		if (syntax is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+		{
+			if (isRange)
+				return Subtract(span.Count, SliceArgument(fromEnd.Operand, span, isRange));
 			Report(syntax, "span", "An index from the end has no lowering.");
+		}
 		else if (!IsPure(syntax))
 			Report(syntax, "span", "The argument of a slice is written twice in the output, so it has no side effect.");
 		return LowerValue(syntax);
@@ -294,7 +299,7 @@ internal sealed partial class Lowerer
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
 			&& info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
-		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet }
+		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
 			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))
 			result = new Unbox(result, result.Type);
 
@@ -426,13 +431,18 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
 				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)) && IsOrdinalComparer(creation, constructor):
 				return LowerNewCollection(creation);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
+				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)) && LowerNewCollectionOf(creation, constructor) is { } collection:
+				return collection;
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
 				return LowerBound(creation, constructor, null, Arguments(creation.ArgumentList, constructor, creation), bound, TypeOf(creation) with { Nullable = false });
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
 				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)):
-				Report(creation, "call", "A dictionary is made with new() or [], and a set with new(), [a, b] or new HashSet<T>(list), and either of string keys with new(StringComparer.Ordinal). Another constructor has no lowering.");
+				Report(
+					creation, "call",
+					"A dictionary is made with new(), [], new(capacity) or new(dictionary), and a set with new(), [a, b], new(capacity) or new(collection), each with or without StringComparer.Ordinal of string keys or ReferenceEqualityComparer.Instance of keys of a class compared by reference. Another constructor has no lowering.");
 				return Zero;
 			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
 				return Zero;
@@ -552,10 +562,8 @@ internal sealed partial class Lowerer
 			case ILocalSymbol local when IsTuple(local.Type):
 				Report(syntax, "tuple", "A tuple local is read by its elements, deconstructed, assigned whole, returned, or passed as a key of a dictionary or an element of a set.");
 				return Zero;
-			case IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } constructor }
-				when constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax):
-				Report(syntax, "record", "A positional record's parameter is read as its property, because the output runs field initializers before the constructor.");
-				return Zero;
+			case IParameterSymbol { Type: var type } when IsPrimaryParameter(symbol) && !InInitializer(syntax):
+				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol local:
@@ -604,20 +612,23 @@ internal sealed partial class Lowerer
 		if (IsSpan(receiver))
 		{
 			var span = SpanOf(element.Expression);
-			return new Element(span.Array, Add(span.Offset, LowerValue(index)), span.Array.Type.ElementType());
+			return new Element(span.Array, Add(span.Offset, IndexOf(element, index, span.Count)), span.Array.Type.ElementType());
 		}
 
 		if (receiver is IArrayTypeSymbol)
 		{
 			var lowered = LowerValue(element.Expression);
-			return new Element(lowered, LowerValue(index), lowered.Type.ElementType());
+			return new Element(lowered, IndexOf(element, index, new Length(lowered)), lowered.Type.ElementType());
 		}
 		if (receiver?.SpecialType == SpecialType.System_String)
-			return new CharAt(LowerValue(element.Expression), LowerValue(index));
+		{
+			var text = LowerValue(element.Expression);
+			return new CharAt(text, IndexOf(element, index, new Length(text)));
+		}
 		if (IsList(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
 		{
 			var list = LowerValue(element.Expression);
-			return new Element(list, LowerValue(index), list.Type.ElementType());
+			return new Element(list, IndexOf(element, index, new Length(list)), list.Type.ElementType());
 		}
 
 		if (IsDictionary(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
@@ -626,6 +637,19 @@ internal sealed partial class Lowerer
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// The index of an element access: its value, or the length less n of <c>^n</c>, which reads the collection twice, so
+	/// it has no side effect.
+	/// </summary>
+	private Expr IndexOf(ElementAccessExpressionSyntax element, ExpressionSyntax index, Expr length)
+	{
+		if (index is not PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+			return LowerValue(index);
+		if (!IsPure(element.Expression))
+			Report(element.Expression, "expression", "The collection of an index from the end is written twice in the output, so it has no side effect.");
+		return Subtract(length, LowerValue(fromEnd.Operand));
 	}
 
 	private Expr LowerInvocation(InvocationExpressionSyntax invocation)
@@ -668,6 +692,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
 			return LowerTryGetValue(invocation, method);
+		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))
+			return LowerGetValueOrDefault(invocation, method);
 		if (IsQueue(method.ContainingType) && LowerQueueCall(invocation, method) is { } queued)
 			return queued;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
@@ -1149,6 +1175,15 @@ internal sealed partial class Lowerer
 		{
 			RefuseRefAssignment(assignment);
 			return new Assign(target, made ?? LowerCopy(assignment.Right), target.Type, place);
+		}
+
+		// x ??= y is x = x ?? y, which writes x again when it is not null, so x is a place without a setter that runs code.
+		if (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression))
+		{
+			if (!IsPure(assignment.Left) || (_model.GetSymbolInfo(assignment.Left).Symbol is IPropertySymbol { IsIndexer: false } property && IsSource(property) && !IsAuto(property)))
+				Report(assignment.Left, "expression", "The target of ??= is read and written in the output, so it has no side effect and is a local, a parameter, a field, an auto-property or an element.");
+			var type = TypeOf(assignment);
+			return new Assign(target, new Coalesce(target, made ?? LowerCopy(assignment.Right), type, PlaceOf(assignment)), type, place);
 		}
 
 		var value = made ?? LowerValue(assignment.Right);

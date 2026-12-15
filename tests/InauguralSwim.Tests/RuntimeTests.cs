@@ -84,6 +84,7 @@ public sealed class RuntimeTests
 				"list_reverse",
 				"dictionary_get",
 				"dictionary_try_get_value",
+				"dictionary_get_value_or_default",
 				"dictionary_add",
 				"dictionary_remove",
 				"hash_set_add",

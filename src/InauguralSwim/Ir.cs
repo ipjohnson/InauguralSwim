@@ -284,6 +284,16 @@ internal enum IntrinsicKind
 	DictionaryTryGetValue,
 
 	/// <summary>
+	/// <c>GetValueOrDefault</c> of a dictionary, which gives the value of a key, or the default when the dictionary has no
+	/// such key: the dictionary, the key and the default, which is null or .NET's default of the value's type when the call
+	/// names none.
+	/// </summary>
+	DictionaryGetValueOrDefault,
+
+	/// <summary>A new dictionary of the keys and values of another, in its order: the dictionary.</summary>
+	DictionaryCopy,
+
+	/// <summary>
 	/// <c>double.Parse</c> with the invariant culture, which throws as .NET's does: the string, or the array, the offset and
 	/// the length of a span of chars, then whether the style takes <c>AllowThousands</c>.
 	/// </summary>

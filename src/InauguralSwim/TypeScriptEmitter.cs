@@ -113,6 +113,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
+		IntrinsicKind.DictionaryGetValueOrDefault => Feature.DictionaryGetValueOrDefault,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		_ => null,
 	};
@@ -122,6 +123,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		IntrinsicKind.DictionaryGet => "dictionaryGet",
 		IntrinsicKind.DictionaryTryGetValue => "dictionaryTryGetValue",
+		IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => "dictionaryGetOrNull",
+		IntrinsicKind.DictionaryGetValueOrDefault => "dictionaryGetValueOrDefault",
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => DoubleParseFunction(intrinsic),
 		IntrinsicKind.Copy => "arrayCopy",
 		IntrinsicKind.Chars => "chars",
@@ -516,6 +519,11 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		_ => $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])",
 	};
 
+	// TypeScript types an empty array by its context, which the left of ?? narrowed to null does not give.
+	protected override string CoalesceText(Coalesce coalesce) => coalesce.Right is ArrayLiteral { Elements.Count: 0, Type.Kind: Kind.List } empty
+		? $"{Operand(coalesce.Left)} ?? ([] as {TypeName(empty.Type with { Nullable = false })})"
+		: base.CoalesceText(coalesce);
+
 	protected override string LengthText(Length length) =>
 		length.Operand.Type.Kind is Kind.Map or Kind.Set ? Operand(length.Operand) + ".size" : base.LengthText(length);
 
@@ -619,7 +627,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
 			IntrinsicKind.ListToArray => $"{Operand(intrinsic.Arguments[0])}.slice()",
 			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),
-			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
+			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.DictionaryCopy => $"new Map({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};

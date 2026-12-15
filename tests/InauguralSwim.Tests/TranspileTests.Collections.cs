@@ -157,7 +157,8 @@ public sealed partial class TranspileTests
 		("private static readonly HashSet<int> Seen = [];", "static-state", 1),
 		("public static bool Any(Dictionary<string, int> counts) => counts.Any();", "linq", 1),
 		("public static bool Any(HashSet<int> values) => values.Any();", "linq", 1),
-		("public static int Get(Dictionary<string, int> counts) => counts.GetValueOrDefault(\"a\");", "call", 1),
+		("public static int Get(Dictionary<string, int> counts) => CollectionExtensions.GetValueOrDefault(counts, \"a\");", "call", 1),
+		("public static int Get(Dictionary<string, int> counts) => counts.GetValueOrDefault(key: \"a\");", "call", 1),
 		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(\"a\", out _);", "call", 1),
 		("public static int Name(Dictionary<int, int?> values) => values.TryGetValue(1, out var value) ? 1 : 0;", "out", 1),
 		("public static int Find(OrderedDictionary<string, int> counts) => counts.IndexOf(\"a\");", "call", 1),
@@ -166,8 +167,10 @@ public sealed partial class TranspileTests
 		("public static Dictionary<string, int> Make() => new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static int Size(KeyValuePair<string, int> pair) => pair.Value;", "type", 1),
 		("public static int Count(Dictionary<string, int> counts) => counts.Keys.Count;", "type", 1),
-		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other);", "call", 1),
-		("public static HashSet<int> Sized() => new HashSet<int>(4);", "call", 1),
+		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other, StringComparer.OrdinalIgnoreCase);", "call", 1),
+		("public static HashSet<Point> Same() => new HashSet<Point>(ReferenceEqualityComparer.Instance);", "call", 1),
+		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
+		("public static HashSet<int> Sized() => new HashSet<int>(4) { 1 };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
 		("""
 			public static int Count(HashSet<string> names)

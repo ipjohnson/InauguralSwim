@@ -65,6 +65,11 @@ internal sealed partial class Lowerer(
 	private int _temporaries;
 	private bool _arrayData;
 
+	// The primary constructor of the type being lowered and its body, to which each initializer that reads its parameters
+	// moves, or null when the type has none.
+	private IMethodSymbol? _primary;
+	private List<Stmt>? _primaryBody;
+
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
@@ -430,6 +435,8 @@ internal sealed partial class Lowerer(
 		var constructors = new List<ConstructorDecl>();
 		var parts = symbol.DeclaringSyntaxReferences.Select(reference => (TypeDeclarationSyntax)reference.GetSyntax()).ToList();
 		var isInterface = symbol.TypeKind == TypeKind.Interface;
+		_primary = PrimaryConstructor(symbol);
+		_primaryBody = _primary is null ? null : [];
 		foreach (var type in parts)
 		{
 			if (_unitOfPath.GetValueOrDefault(type.SyntaxTree.FilePath) != _unit.Name)
@@ -452,7 +459,7 @@ internal sealed partial class Lowerer(
 				if (type is RecordDeclarationSyntax)
 					LowerPositional(symbol, type, positional, fields, constructors);
 				else
-					Report(positional, "type", "A primary constructor of a class or a struct has no lowering. A record's parameters are its properties.");
+					LowerPrimary(symbol, type, positional, fields, constructors);
 			}
 
 			foreach (var member in type.Members)
@@ -524,6 +531,8 @@ internal sealed partial class Lowerer(
 		}
 
 		_model = outer;
+		_primary = null;
+		_primaryBody = null;
 		var (extended, interfaces) = Hierarchy(symbol, parts);
 		if (symbol.IsRecord && extended is not null)
 			Report(parts[0], "record", "A record extends no record, because its equality compares the fields of its own type.");
@@ -554,9 +563,9 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private void LowerPositional(INamedTypeSymbol symbol, TypeDeclarationSyntax type, ParameterListSyntax list, List<FieldDecl> fields, List<ConstructorDecl> constructors)
 	{
-		var primary = symbol.InstanceConstructors.First(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == type));
+		var primary = _primary!;
 		var owner = Owner(symbol, type);
-		var body = new List<Stmt>();
+		var body = _primaryBody!;
 		foreach (var parameter in primary.Parameters)
 		{
 			var at = parameter.DeclaringSyntaxReferences[0].GetSyntax();
@@ -581,6 +590,93 @@ internal sealed partial class Lowerer(
 
 	/// <summary>Whether a property is one that a positional record's parameter declares.</summary>
 	private static bool IsPositional(IPropertySymbol property) => property.DeclaringSyntaxReferences is [var reference] && reference.GetSyntax() is ParameterSyntax;
+
+	/// <summary>The primary constructor of a class, a struct or a record, or null when it has none.</summary>
+	private static IMethodSymbol? PrimaryConstructor(INamedTypeSymbol type) =>
+		type.InstanceConstructors.FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax));
+
+	/// <summary>Whether a parameter is one of the primary constructor of a class, a struct or a record.</summary>
+	private static bool IsPrimaryParameter(ISymbol? symbol) =>
+		symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } constructor }
+		&& constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax);
+
+	/// <summary>
+	/// The primary constructor of a class or a struct, which calls the base's constructor with its arguments, keeps each
+	/// parameter that a member reads in a private field of its name, as C# does, and then runs the initializers that read a
+	/// parameter, which <see cref="LowerField"/> moves to its body.
+	/// </summary>
+	private void LowerPrimary(INamedTypeSymbol symbol, TypeDeclarationSyntax type, ParameterListSyntax list, List<FieldDecl> fields, List<ConstructorDecl> constructors)
+	{
+		var primary = _primary!;
+		var body = _primaryBody!;
+		var baseType = type.BaseList?.Types.FirstOrDefault() as PrimaryConstructorBaseTypeSyntax;
+		var called = baseType is null ? null : _model.GetSymbolInfo(baseType).Symbol as IMethodSymbol;
+		if (IsSystemException(symbol.BaseType))
+		{
+			if (ExceptionCallOf(called, baseType?.ArgumentList, baseType, type) is { } call)
+				body.Add(call);
+		}
+		else if (called is not null && IsSource(called.ContainingType))
+		{
+			body.Add(new BaseCall(Owner(called.ContainingType, baseType!), Signature(called), Arguments(baseType!.ArgumentList, called, baseType)));
+		}
+		else if (baseType is null && symbol.BaseType is { } extended && IsSource(extended)
+			&& extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional)) is { } implicitBase)
+		{
+			body.Add(new BaseCall(Owner(extended, type), Signature(implicitBase), Arguments(null, implicitBase, type)));
+		}
+
+		var owner = Owner(symbol, type);
+		foreach (var parameter in primary.Parameters.Where(IsCaptured))
+		{
+			var at = parameter.DeclaringSyntaxReferences[0].GetSyntax();
+			var name = CaptureName(parameter);
+			if (symbol.GetMembers().Any(member => OutputName(member) == name))
+				Report(at, "member", $"The parameter {parameter.Name} of the primary constructor is the field {name}, which is the name of another member of {symbol.Name}.");
+			var fieldType = Map(parameter.Type, at);
+			fields.Add(new FieldDecl(name, fieldType, false, false, symbol.GetTypeMembers().Length == 0, null, PlaceOf(at)));
+			body.Add(new Evaluate(new Assign(new FieldRef(This(), owner, name, fieldType), new Name(Rename(parameter.Name), fieldType), fieldType)));
+		}
+
+		_returnsSpan = false;
+		_tupleReturn = null;
+		constructors.Add(new ConstructorDecl(Parameters(primary, list), Signature(primary), body, PlaceOf(type)));
+	}
+
+	/// <summary>
+	/// The field of a parameter of the primary constructor that a member reads: the parameter's name, or the name with a
+	/// leading underscore when a member of the type has the name in the output.
+	/// </summary>
+	private string CaptureName(IParameterSymbol parameter)
+	{
+		var name = Rename(parameter.Name);
+		return parameter.ContainingType.GetMembers().Any(member => OutputName(member) == name) ? "_" + name : name;
+	}
+
+	/// <summary>
+	/// Whether a member reads or writes a parameter of the primary constructor outside an initializer and the base's
+	/// arguments, so C# keeps it in a field.
+	/// </summary>
+	private bool IsCaptured(IParameterSymbol parameter) => parameter.ContainingType.DeclaringSyntaxReferences
+		.Select(reference => reference.GetSyntax())
+		.Any(part => part.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.Text == parameter.Name && !InInitializer(name)
+			&& SymbolEqualityComparer.Default.Equals(compilation.GetSemanticModel(part.SyntaxTree).GetSymbolInfo(name).Symbol, parameter)));
+
+	/// <summary>
+	/// Whether a node is in the initializer of an instance field or property or in the base's arguments of a primary
+	/// constructor, which run in the primary constructor.
+	/// </summary>
+	private static bool InInitializer(SyntaxNode node) => node.Ancestors().Any(ancestor => ancestor switch
+	{
+		EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent.Parent: FieldDeclarationSyntax } } => true,
+		EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax } => true,
+		ArgumentListSyntax { Parent: PrimaryConstructorBaseTypeSyntax } => true,
+		_ => false,
+	});
+
+	/// <summary>Whether an initializer reads a parameter of the primary constructor, so it runs in the constructor.</summary>
+	private bool ReadsPrimary(ExpressionSyntax initializer) =>
+		initializer.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name => IsPrimaryParameter(_model.GetSymbolInfo(name).Symbol));
 
 	/// <summary>
 	/// Refuses a member of a value type that has a name the output gives the members it writes for the type, or that
@@ -630,7 +726,8 @@ internal sealed partial class Lowerer(
 		RefuseVirtualCalls(declaration);
 		if (IsSystemException(_type.BaseType) && declaration.Initializer is not { RawKind: (int)SyntaxKind.ThisConstructorInitializer })
 		{
-			if (ExceptionCallOf(declaration.Initializer, declaration) is { } call)
+			var called = declaration.Initializer is null ? null : _model.GetSymbolInfo(declaration.Initializer).Symbol as IMethodSymbol;
+			if (ExceptionCallOf(called, declaration.Initializer?.ArgumentList, declaration.Initializer, declaration) is { } call)
 				body.Add(call);
 		}
 		else if (declaration.Initializer is { } initializer)
@@ -723,6 +820,13 @@ internal sealed partial class Lowerer(
 		_staticInitializer = isStatic;
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
+
+		// An initializer that reads a parameter of the primary constructor is an assignment in that constructor.
+		if (value is not null && !isStatic && _primaryBody is not null && ReadsPrimary(initializer!))
+		{
+			_primaryBody.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
+			value = null;
+		}
 
 		// An instance field of a struct holds the struct's zero until it is assigned, as in .NET. A constructor may assign a
 		// readonly one, which Dart does not let a final field with a value take, so the output does not make it readonly.

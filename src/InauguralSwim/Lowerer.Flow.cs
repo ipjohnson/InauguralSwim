@@ -83,16 +83,14 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>: base(message)</c> of a constructor of a class whose base is <c>Exception</c>, which gives the exception its message.
+	/// <c>: base(message)</c> of a constructor of a class whose base is <c>Exception</c>, or <c>: Exception(message)</c> of
+	/// its primary constructor, which gives the exception its message.
 	/// <c>base()</c>, which .NET's text of the exception's type gives the message, and an inner exception are refused.
 	/// </summary>
-	private ExceptionCall? ExceptionCallOf(ConstructorInitializerSyntax? initializer, SyntaxNode at)
+	private ExceptionCall? ExceptionCallOf(IMethodSymbol? called, BaseArgumentListSyntax? arguments, SyntaxNode? initializer, SyntaxNode at)
 	{
-		if (initializer is not null && _model.GetSymbolInfo(initializer).Symbol is IMethodSymbol
-			{
-				Parameters: [{ Type.SpecialType: SpecialType.System_String }],
-			} called && IsSystemException(called.ContainingType))
-			return new ExceptionCall(Arguments(initializer.ArgumentList, called, initializer)[0]);
+		if (initializer is not null && called is { Parameters: [{ Type.SpecialType: SpecialType.System_String }] } && IsSystemException(called.ContainingType))
+			return new ExceptionCall(Arguments(arguments, called, initializer)[0]);
 		Report(initializer ?? at, "exception", "A constructor of an exception of the sources calls base(message). .NET writes the message of base() from the exception's type, and an inner exception has no lowering.");
 		return null;
 	}

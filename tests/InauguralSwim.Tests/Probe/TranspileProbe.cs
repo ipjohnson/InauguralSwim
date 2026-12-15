@@ -10,10 +10,10 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 39;
+	public const int Count = 40;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
-	public const int HashLine = 38;
+	public const int HashLine = 39;
 
 	public static int Run(int index) => index switch
 	{
@@ -54,7 +54,8 @@ internal static class TranspileProbe
 		34 => Calls(),
 		35 => StructCopies(),
 		36 => Dictionaries(),
-		37 => ValueKeyed(),
+		37 => Bools(),
+		38 => ValueKeyed(),
 		_ => ValueKeys.Hashes(),
 	};
 
@@ -1022,6 +1023,22 @@ internal static class TranspileProbe
 		var best = heaviest.Reset();
 		sum = Mix(sum, (best is null ? 0 : best.Area()) + (heaviest.Best is null ? 7 : 0));
 		return Mix(sum, Generics.Total(new Circle(2), () => 5));
+	}
+
+	/// <summary>Bools combined with &amp;, | and ^ and their compound assignments, whose right side counts its calls.</summary>
+	private static int Bools()
+	{
+		var flags = new Flags();
+		var sum = Mix(0, flags.Combine());
+		sum = Mix(sum, flags.Calls);
+		for (var i = 0; i < 8; i++)
+			sum = Mix(sum, Flags.Plain((i & 1) != 0, (i & 2) != 0, (i & 4) != 0));
+		List<bool> marks = [true, false, true, false];
+		for (var i = 0; i < 8; i++)
+			sum = Mix(sum, flags.Mark(i % 4, i % 3 == 0, marks));
+		foreach (var mark in marks)
+			sum = Mix(sum, mark ? 1 : 0);
+		return Mix(sum, flags.Calls);
 	}
 
 	/// <summary>Structs that are not readonly, each copy changed and the original read after it.</summary>

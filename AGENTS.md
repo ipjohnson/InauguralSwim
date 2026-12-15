@@ -24,7 +24,8 @@ Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -
 packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
 SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit of `tests/stm/commit.txt` into
-`.artifacts/stm`, transpiles its four units, and compares the probe of each target with .NET's.
+`.artifacts/stm`, transpiles its four units, type-checks the TypeScript with tsc, which npm installs at the version of
+the package's package.json, and compares the probe of each target with .NET's.
 `tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
 `tests/stm/run.sh --layout` runs `swim check` on SplashTheMusical's layout project, the unit of
 `tests/stm/layout.swim.json`, and compares its problems by rule with `tests/stm/layout-refusals.txt`.
@@ -32,9 +33,9 @@ SplashTheMusical is the test target. `tests/stm/run.sh` fetches it at the commit
 
 Two runs hold the transpiler to SplashTheMusical, and each writes its result to the job summary:
 
-- The CI job `stm` runs on every pull request at the pin. It holds every target to .NET's lines for the four units. It
-  fails when a rule's count of the layout project, or the total, is not its line in `tests/stm/layout-refusals.txt`,
-  and prints the line to set. A pull request that widens the subset sets those lines in the same change. When the total
+- The CI job `stm` runs on every pull request at the pin. It holds every target to .NET's lines for the four units, and
+  fails on an error of tsc in their TypeScript. It fails when a rule's count of the layout project, or the total, is
+  not its line in `tests/stm/layout-refusals.txt`, and prints the line to set. A pull request that widens the subset sets those lines in the same change. When the total
   reaches 0, the unit moves into `tests/stm/swim.json` and the file is deleted.
 - The workflow `STM main`, `.github/workflows/stm-main.yml`, runs daily and on demand at SplashTheMusical's main. It holds
   the four units to .NET's lines there, and its summary names SplashTheMusical's commit, the first problems and the pin.

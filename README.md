@@ -17,8 +17,8 @@ It is not a general port of C#. It accepts a documented subset and refuses every
 line and a rule, and then writes nothing. It does not carry the .NET base class library over.
 
 It refuses reflection, `dynamic`, regex, async code, LINQ, pointers, `Unsafe`, `MemoryMarshal`, a static field that
-changes, and a `Math` function whose result IEEE 754 does not fix. Generics, interfaces, inheritance, `List<T>`,
-`Dictionary<TKey, TValue>`, `ulong`, string formatting and `?.` are refused until the subset gives them a lowering.
+changes, and a `Math` function whose result IEEE 754 does not fix. `ulong`, string formatting, and the collections of
+.NET other than `List<T>`, `Dictionary<TKey, TValue>` and `HashSet<T>` are refused until the subset gives them a lowering.
 [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset and the lowering
 of each construct to every target.
 

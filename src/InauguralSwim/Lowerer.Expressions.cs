@@ -293,7 +293,8 @@ internal sealed partial class Lowerer
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
 			&& info.Nullability.FlowState == NullableFlowState.NotNull)
 			result = new NonNull(result, result.Type with { Nullable = false });
-		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } && result.Type.IsPrimitive && HoldsTypeParameter(syntax))
+		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet }
+			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
 		RefuseListConversion(info, syntax);
@@ -398,10 +399,17 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [] or [{ Type.SpecialType: SpecialType.System_Int32 }] } constructor
 				&& IsListClass(constructor.ContainingType):
 				return LowerNewList(creation, constructor);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [] } constructor
+				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)):
+				return LowerNewCollection(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
 				return LowerBound(creation, constructor, null, Arguments(creation.ArgumentList, constructor, creation), bound, TypeOf(creation) with { Nullable = false });
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
+				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)):
+				Report(creation, "call", "A dictionary is made with new() or [], and a set with new(), [a, b] or new HashSet<T>(list). Another constructor has no lowering.");
+				return Zero;
 			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
 				return Zero;
 		}
@@ -465,6 +473,10 @@ internal sealed partial class Lowerer
 				return new Length(LowerValue(access.Expression));
 			if (IsNullable(receiver) && member is "HasValue" or "Value")
 				return NullableMember(access, member);
+			if ((IsDictionary(receiver) || IsSet(receiver)) && member == "Count")
+				return new Length(LowerValue(access.Expression));
+			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && PairPart(access, member) is { } part)
+				return part;
 		}
 
 		if (IsThroughTypeParameter(syntax))
@@ -562,6 +574,9 @@ internal sealed partial class Lowerer
 			return new Element(list, LowerValue(index), list.Type.ElementType());
 		}
 
+		if (IsDictionary(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
+			return LowerDictionaryGet(element.Expression, index);
+
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
@@ -605,6 +620,8 @@ internal sealed partial class Lowerer
 			return LowerListToArray(invocation, method);
 		if (RefuseListSearch(invocation, method))
 			return Zero;
+		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
+			return LowerTryGetValue(invocation, method);
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		if (bindings.Of(method) is { } bound)
@@ -864,6 +881,8 @@ internal sealed partial class Lowerer
 		var target = _model.GetTypeInfo(syntax).ConvertedType;
 		if (IsList(target) && syntax is CollectionExpressionSyntax)
 			return LowerListData(syntax, elements, target!);
+		if ((IsDictionary(target) || IsSet(target)) && syntax is CollectionExpressionSyntax)
+			return LowerCollectionData(syntax, elements, target!);
 		if (target is not IArrayTypeSymbol)
 		{
 			Report(syntax, "expression", $"An array with elements is an array. A collection of {target?.ToDisplayString() ?? "?"} has no lowering.");
@@ -995,6 +1014,8 @@ internal sealed partial class Lowerer
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
 				var stepped = LowerTarget(operand);
+				if (stepped is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
+					return LowerEntryStep(unary, operand, entry, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression);
 				return new Step(stepped, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression, isPrefix, type, HasPlace(stepped) ? PlaceOf(unary) : null);
 		}
 
@@ -1008,7 +1029,7 @@ internal sealed partial class Lowerer
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
 		if (target is BoundCall)
 			Report(syntax, "binding", "A property with a binding is read, and an assignment to it has no lowering.");
-		else if (target is not (Name or FieldRef or Element or Call { IsGetter: true }))
+		else if (target is not (Name or FieldRef or Element or Call { IsGetter: true }) && !IsEntry(target))
 			Report(syntax, "expression", "An assignment writes a local, a parameter, a field, a property or an element.");
 		return target;
 	}
@@ -1029,6 +1050,8 @@ internal sealed partial class Lowerer
 		}
 
 		var target = LowerTarget(assignment.Left);
+		if (target is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
+			return LowerEntryAssignment(assignment, entry, made);
 		if (assignment.IsKind(SyntaxKind.AddAssignmentExpression) && target.Type.Kind == Kind.String)
 		{
 			if (!IsPure(assignment.Left))
@@ -1045,21 +1068,7 @@ internal sealed partial class Lowerer
 
 		var value = made ?? LowerValue(assignment.Right);
 
-		BinaryOp? found = assignment.Kind() switch
-		{
-			SyntaxKind.AddAssignmentExpression => BinaryOp.Add,
-			SyntaxKind.SubtractAssignmentExpression => BinaryOp.Subtract,
-			SyntaxKind.MultiplyAssignmentExpression => BinaryOp.Multiply,
-			SyntaxKind.DivideAssignmentExpression => BinaryOp.Divide,
-			SyntaxKind.ModuloAssignmentExpression => BinaryOp.Remainder,
-			SyntaxKind.LeftShiftAssignmentExpression => BinaryOp.ShiftLeft,
-			SyntaxKind.RightShiftAssignmentExpression => BinaryOp.ShiftRight,
-			SyntaxKind.AndAssignmentExpression => BinaryOp.BitAnd,
-			SyntaxKind.OrAssignmentExpression => BinaryOp.BitOr,
-			SyntaxKind.ExclusiveOrAssignmentExpression => BinaryOp.BitXor,
-			_ => null,
-		};
-		if (found is not { } op)
+		if (CompoundOperator(assignment.Kind()) is not { } op)
 		{
 			Report(assignment, "expression", $"{assignment.Kind()} has no lowering.");
 			return Zero;

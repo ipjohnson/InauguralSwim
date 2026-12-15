@@ -50,6 +50,8 @@ internal sealed class TuplesAsClasses : Pass
 			var element => element.ToString(),
 		} + "Array",
 		Kind.List => Word(type.ElementType()) + "List",
+		Kind.Map => Word(type.KeyType()) + Word(type.ValueType()) + "Map",
+		Kind.Set => Word(type.ElementType()) + "Set",
 		Kind.Object or Kind.Delegate => type.Reference!.Name,
 		var kind => kind.ToString(),
 	};

@@ -82,8 +82,9 @@ a getter writes each call as the target's own expression, with its import, and t
 [escape-hatches.md](escape-hatches.md) gives each hatch and the rule `binding`.
 
 `src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
-of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to and
-TypeScript's `StringBuilder`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`, `Math.ScaleB`,
+of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to,
+TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, and the helpers of lists, dictionaries and sets,
+which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`, `Math.ScaleB`,
 `Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
 `string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort` and `Array.IndexOf`, which are C# of the subset that each
 target transpiles. Each target writes the
@@ -653,6 +654,93 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 of a class of the sources through `List<T>`, `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>`, with arrays of arrays,
 and the probe's line 32 gives .NET's results in every target.
 
+## Dictionaries and sets
+
+`Dictionary<TKey, TValue>` and `IReadOnlyDictionary<TKey, TValue>` are each target's own map, and `HashSet<T>` is its own
+set: a `Map` and a `Set` in TypeScript and Dart, and a `java.util.LinkedHashMap` and a `java.util.LinkedHashSet` in
+Java. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
+`src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the indexer, `Count`,
+`TryGetValue`, `foreach` and a collection expression, which no template can say.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Dictionary<string, int>`, `IReadOnlyDictionary<int, Racer>` | `Map<string, number>`, `Map<number, Racer>` | `Map<String, int>`, `Map<int, Racer>` | `java.util.LinkedHashMap<String, Integer>`, `java.util.LinkedHashMap<Integer, Racer>` |
+| `HashSet<int>` | `Set<number>` | `Set<int>` | `java.util.LinkedHashSet<Integer>` |
+| `new Dictionary<string, int>()`, `Dictionary<string, int> d = [];` | `new Map<string, number>()` | `<String, int>{}` | `new java.util.LinkedHashMap<String, Integer>()` |
+| `new HashSet<int>()`, `HashSet<int> s = [1, x];` | `new Set<number>()`, `new Set<number>([1, x])` | `<int>{}`, `<int>{1, x}` | `new java.util.LinkedHashSet<Integer>()`, `new java.util.LinkedHashSet<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
+| `new HashSet<int>(list)` | `new Set(list)` | `Set.of(list)` | `new java.util.LinkedHashSet<>(list)` |
+| `d[k]` | `dictionaryGet(d, k)` of the feature `dictionary_get` | `dictionaryGet<String, int>(d, k)`, whose type arguments Dart would otherwise infer from the context | `DictionaryGet.get(d, k)`, as `(int) DictionaryGet.get(d, k)` where it is compared |
+| `d[k] = v;` | `d.set(k, v);` | `d[k] = v;` | `d.put(k, v);` |
+| `d[k] += v;`, `d[k]++;` | `d.set(k, dictionaryGet(d, k) + v);`, `d.set(k, dictionaryGet(d, k) + 1);` | `d[k] = dictionaryGet<String, int>(d, k) + v;`, and the same for `++` | `d.put(k, DictionaryGet.get(d, k) + v);`, and the same for `++` |
+| `d.Count`, `s.Count` | `d.size` | `d.length` | `d.size()` |
+| `d.ContainsKey(k)` | `d.has(k)` | `d.containsKey(k)` | `d.containsKey(k)` |
+| `d.Add(k, v)` | `dictionaryAdd(d, k, v)` of the feature `dictionary_add` | `dictionaryAdd(d, k, v)` | `DictionaryAdd.add(d, k, v)` |
+| `d.Remove(k)` | `d.delete(k)` | `dictionaryRemove(d, k)` of the feature `dictionary_remove` | `d.keySet().remove(k)` |
+| `d.TryGetValue(k, out var v)` of ints | `dictionaryTryGetValue(d, k, v, 0)` of the feature `dictionary_try_get_value` | `dictionaryTryGetValue<String, int>(d, k, v, 0)` | `DictionaryTryGetValue.tryGetValue(d, k, v)` |
+| `d.Clear()`, `s.Clear()` | `d.clear()` | `d.clear()` | `d.clear()` |
+| `s.Add(x)` | `hashSetAdd(s, x)` of the feature `hash_set_add` | `s.add(x)` | `s.add(x)` |
+| `s.Remove(x)`, `s.Contains(x)` | `s.delete(x)`, `s.has(x)` | `s.remove(x)`, `s.contains(x)` | `s.remove(x)`, `s.contains(x)` |
+| `foreach (var k in d.Keys)`, `d.Values` | `for (const k of d.keys())`, `d.values()` | `for (final String k in d.keys)`, `d.values` | `for (String k : d.keySet())`, `d.values()` |
+| `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
+| `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
+| `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
+
+- **A key is a string, an int, a char, an enum, or an object of a class of the sources that keeps object's `Equals` and
+  `GetHashCode`.** Each target compares those as .NET's default comparer does: a string, an int and a char by their
+  values, an enum as its int, and such an object by its reference. TypeScript's `Map` and `Set` compare an object by its
+  reference, and Dart and Java call `==` and `equals`, which such a class does not override. A struct, a record, a tuple,
+  a class that overrides `Equals` or `GetHashCode` or implements `IEquatable<T>`, or whose base does, an interface, a type
+  parameter, a double and a key that may be null are refused with the rule `key`, once for each type. TypeScript
+  compares a record and a struct by its reference, and the targets compare a double's NaN and -0.0 otherwise. A `long`
+  and a `bool` are refused too, until a change gives them a lowering. An element of a set takes the same types.
+- **Each target enumerates in the order of insertion, and .NET does until a key is removed.** .NET's `Dictionary` and
+  `HashSet` put the next new key in the place of the last key removed. So after `Remove` and then `Add`, .NET enumerates
+  the new key where the removed one was, and each target enumerates it last. The output does not check it. A removal
+  that no add follows gives the same order everywhere. Code that enumerates after it removes and adds sorts what it
+  enumerates.
+- **A missing key throws.** `d[k]` throws .NET's `KeyNotFoundException` in each target, through the feature
+  `dictionary_get`, which reads the value and tests the key when the value is undefined or null. TypeScript's `get`,
+  Dart's `[]` and Java's `get` give undefined or null instead. A catch of `KeyNotFoundException` catches it in each
+  target: TypeScript's and Dart's are classes of the feature `exceptions`, and Java's is `NoSuchElementException`. Its
+  message is the target's, and `Message` of an exception of .NET is refused, as [Exceptions](#exceptions) gives. **The
+  cost** is a call for each read, and a second lookup for a missing key or a value that is null.
+- **`Add` throws `ArgumentException` for a key the dictionary holds**, through the feature `dictionary_add`.
+  `HashSet<T>.Add` gives whether it added, which TypeScript's `add` does not, so TypeScript writes the feature
+  `hash_set_add`. Dart's `remove` of a map gives the value, so Dart writes the feature `dictionary_remove`, and Java's
+  `keySet().remove` gives whether it removed.
+- **An assignment to an entry is a statement of its own**, a part of a for statement's header, or the body of a member
+  that returns nothing, because TypeScript's `set` and Java's `put` do not give the value assigned. A compound assignment
+  and `++` read the entry, which throws when it is missing as in .NET, and write it. So the dictionary and the key have
+  no side effect, and the value is an int, a long or a double, or a string that `+=` appends to. When one of those does
+  not hold, the rule `dictionary` or `expression` refuses it.
+- **`TryGetValue` writes its out value as an out argument of the sources does**, an array of one element, so the value
+  is an int, a double, a char, a bool or an object of a class of the sources, and the rule `out` refuses another. A
+  missing key writes .NET's default of the value's type: 0, false, `'\0'` or null.
+- **`foreach` runs over a set, over a dictionary's `Keys` or `Values`, or over a dictionary's pairs**, as the target's own
+  loop. A pair is read as `pair.Key` and `pair.Value` or deconstructed as `var (key, value)`, and the output declares only
+  what the body reads. Anything else done with a `KeyValuePair` is refused with the rule `type`. The body does not add or
+  remove, as .NET requires of a set and of an add to a dictionary. .NET lets a loop over a dictionary remove, where Dart
+  and Java throw and TypeScript goes on, so the body does not remove either. The output does not check it. **The cost** is
+  TypeScript's array of two for each pair, which was not measured.
+- **Java holds keys and values boxed**, as a list's elements, and reads a value of an int, a double, a char or a bool as
+  its value, as `(int) DictionaryGet.get(d, k)`. The cost is the one [Lists](#lists) gives.
+- **A dictionary and a set are compared by their reference** in every target, with `==` and as a field of a record.
+  Java's maps and sets compare their entries in `equals`, so a record's equality compares such a field with `==` and
+  hashes it with `System.identityHashCode` there.
+- **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, `IReadOnlySet<T>`,
+  `SortedDictionary<TKey, TValue>` and the other collections of .NET, `Keys` and `Values` outside a `foreach`, a
+  `KeyValuePair` other than the pair of a `foreach`, and a dictionary or a set where C# converts it to `IEnumerable<T>`,
+  because every target writes that as its list. With the rule `call`: a member without a binding, such as
+  `GetValueOrDefault`, `TryAdd`, `Remove(key, out value)`, `UnionWith` and the other operations of a set, and a
+  constructor other than `new()` and `new HashSet<T>(list)`. With the rule `initializer`: a collection initializer, as
+  `new Dictionary<string, int> { ["a"] = 1 }`. With the rule `static-state`: a static field of a dictionary or a set,
+  which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
+
+`tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
+an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
+the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 37 gives .NET's
+results in every target.
+
 ## Interfaces and inheritance
 
 A class of the sources may extend a class of the sources and implement interfaces of the sources, and an interface may
@@ -1007,6 +1095,7 @@ type patterns with and without locals, and `when` in switch statements and switc
 | `ArgumentException` | `ArgumentException` of the feature `exceptions` | `ArgumentError` | `IllegalArgumentException` |
 | `InvalidOperationException` | `InvalidOperationException` of the feature `exceptions` | `StateError` | `IllegalStateException` |
 | `IndexOutOfRangeException` | `IndexOutOfRangeException` of the feature `exceptions` | `RangeError` | `IndexOutOfBoundsException` |
+| `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
 | another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
@@ -1020,9 +1109,10 @@ type patterns with and without locals, and `when` in switch statements and switc
   constructor, which the rule `overload` holds, as for a class that extends another. A member whose name in the
   output is one of the target's exception, as `message`, `name`, `stack` or `getMessage`, is refused with the rule
   `exception`. Java writes `serialVersionUID`, because `Throwable` is serializable. It costs nothing.
-- **`ArgumentException`, `InvalidOperationException` and `IndexOutOfRangeException` are each target's own**, bound in
-  the built-in binding file, which writes their type and their constructor of a message. TypeScript has none of its own,
-  so the feature `exceptions` declares a class of each that extends `Error`. A new exception of .NET that derives from
+- **`ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException` and `KeyNotFoundException` are each
+  target's own**, bound in the built-in binding file, which writes their type and their constructor of a message.
+  TypeScript has none of its own, so the feature `exceptions` declares a class of each that extends `Error`. Dart has no
+  `KeyNotFoundException`, so the feature declares one there too. A new exception of .NET that derives from
   one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does. Another
   new exception of .NET is the target's error of throw, with the text of its type and its constant message, which only
   a catch of every exception catches.
@@ -1061,7 +1151,6 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
 - `??=` and `a?[i]`.
-- `Dictionary<TKey, TValue>` and `HashSet<T>`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
 - An out value of a string, a struct or an array.

@@ -28,7 +28,8 @@ internal sealed partial class Lowerer(
 		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async",
 
 		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
-		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse",
+		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
+		"dictionaryRemove", "hashSetAdd",
 	];
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
@@ -311,6 +312,10 @@ internal sealed partial class Lowerer(
 			return IrType.ArrayOfArrays(Map(inner, at) with { Nullable = false }, nullable);
 		if (IsList(type))
 			return MapList((INamedTypeSymbol)type!, nullable, at);
+		if (IsDictionary(type))
+			return MapDictionary((INamedTypeSymbol)type!, nullable, at);
+		if (IsSet(type))
+			return MapSet((INamedTypeSymbol)type!, nullable, at);
 		if (type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol or INamedTypeSymbol { IsGenericType: true } } generic && (generic.ElementType is ITypeParameterSymbol || IsSource(generic.ElementType)))
 		{
 			Report(at, "type", $"An array of {Display(generic.ElementType)} has no lowering, because Java makes no array of a type parameter or of a generic type.");
@@ -339,7 +344,7 @@ internal sealed partial class Lowerer(
 		|| NullableValue(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
-		|| (IsList(type) && Lowers(((INamedTypeSymbol)type!).TypeArguments[0]))
+		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
@@ -682,8 +687,8 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
-		if (isStatic && IsList(fieldType))
-			Report(at, "static-state", "A static field's list is global mutable state. A table of constants is an array.");
+		if (isStatic && (IsList(fieldType) || IsDictionary(fieldType) || IsSet(fieldType)))
+			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
@@ -1019,6 +1024,9 @@ internal sealed partial class Lowerer(
 			case ForEachStatementSyntax loop:
 				LowerForEach(loop, into);
 				break;
+			case ForEachVariableStatementSyntax loop:
+				LowerPairForEach(loop, into);
+				break;
 			case SwitchStatementSyntax switching:
 				LowerSwitch(switching, into);
 				break;
@@ -1351,6 +1359,8 @@ internal sealed partial class Lowerer(
 	{
 		var type = _model.GetTypeInfo(loop.Expression).Type;
 		var item = _model.GetDeclaredSymbol(loop)!;
+		if (LowerCollectionForEach(loop, into))
+			return;
 		if (IsList(type))
 		{
 			LowerListForEach(loop, item, into);
@@ -1359,7 +1369,7 @@ internal sealed partial class Lowerer(
 
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
-			Report(loop, "statement", "foreach runs over a span, an array or a list.");
+			Report(loop, "statement", "foreach runs over a span, an array, a list, a set, or a dictionary, its Keys or its Values.");
 			return;
 		}
 

@@ -1,11 +1,11 @@
 {
   "features": {
-    "math_round": { "needs": [] }
+    "round_digits": { "needs": [] }
   },
   "featureFolder": "Features",
   "M:System.Math.Round(System.Double,System.Int32)": {
-    "ts": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
-    "dart": { "template": "roundDigits({0}, {1})", "feature": "math_round" },
-    "java": { "template": "MathRound.round({0}, {1})", "feature": "math_round" }
+    "ts": { "template": "roundDigits({0}, {1})", "feature": "round_digits" },
+    "dart": { "template": "roundDigits({0}, {1})", "feature": "round_digits" },
+    "java": { "template": "RoundDigits.round({0}, {1})", "feature": "round_digits" }
   }
 }

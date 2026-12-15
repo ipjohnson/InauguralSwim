@@ -106,9 +106,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		foreach (var element in elements)
-			RefuseCopy(element);
-		return new ArrayLiteral([.. elements.Select(LowerValue)], Map(collection, syntax) with { Nullable = false });
+		return new ArrayLiteral([.. elements.Select(LowerCopy)], Map(collection, syntax) with { Nullable = false });
 	}
 
 	/// <summary>The value of a dictionary's key, which throws in every target when the dictionary has no such key, as in .NET.</summary>
@@ -142,8 +140,8 @@ internal sealed partial class Lowerer
 
 		if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
 		{
-			RefuseCopy(assignment.Right);
-			return EntrySet(entry, made ?? LowerValue(assignment.Right));
+			RefuseRefAssignment(assignment);
+			return EntrySet(entry, made ?? LowerCopy(assignment.Right));
 		}
 
 		if (!Rereads(assignment.Left, entry.Type, assignment, assignment.IsKind(SyntaxKind.AddAssignmentExpression)))

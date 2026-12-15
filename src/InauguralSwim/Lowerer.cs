@@ -63,6 +63,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The span of an array or of a call that a statement reads into locals, by its expression, with the statements they are
+	// declared in, so a span that is lowered twice is read once.
+	private readonly Dictionary<ExpressionSyntax, (List<Stmt> Before, Triple Span)> _heldSpans = [];
+
 	private enum RootKind
 	{
 		Any,
@@ -173,7 +177,8 @@ internal sealed partial class Lowerer(
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
 		var reference = new TypeReference(
-			Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface, IsValue: IsValueType(type))
+			Joined(type), UnitOf(type), type.TypeKind == TypeKind.Delegate, IsNative(type), IsInterface: type.TypeKind == TypeKind.Interface, IsValue: IsValueType(type),
+			IsStruct: IsCopiedStruct(type))
 		{
 			Arguments = TypeArgumentsOf(type, at),
 		};
@@ -240,11 +245,11 @@ internal sealed partial class Lowerer(
 	private static bool IsSpan(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", IsGenericType: true, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
-	private static bool IsSourceStruct(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named && IsSource(named);
+	private static bool IsSourceStruct(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsTupleType: false } named && IsSource(named);
 
 	/// <summary>
-	/// A struct of the sources that is not readonly, whose copy C# makes on assignment. The output shares one object, so a
-	/// copy is refused with the rule <c>struct-copy</c>.
+	/// A struct of the sources that is not readonly, whose copy C# makes on assignment. The output holds it as one object,
+	/// so it writes a copy where C# copies it.
 	/// </summary>
 	private static bool IsCopiedStruct(ITypeSymbol? type) => IsSourceStruct(type) && !type!.IsReadOnly;
 
@@ -301,10 +306,8 @@ internal sealed partial class Lowerer(
 			return new IrType(primitive);
 		if (type is ITypeParameterSymbol parameter)
 			return MapParameter(parameter, nullable);
-		if (type is IArrayTypeSymbol { Rank: 1 } array && Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String)
-			return new IrType(Kind.Array, Primitive(array.ElementType), Nullable: nullable);
-		if (type is IArrayTypeSymbol { Rank: 1, ElementType: INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element } && IsSource(element))
-			return new IrType(Kind.Array, Kind.Object, Owner(element, at), nullable);
+		if (type is IArrayTypeSymbol { Rank: 1 } array && HasArray(array.ElementType))
+			return ArrayType(array.ElementType, at) with { Nullable = nullable };
 		if (type is IArrayTypeSymbol { Rank: 1, ElementType: IArrayTypeSymbol { Rank: 1 } inner })
 			return IrType.ArrayOfArrays(Map(inner, at) with { Nullable = false }, nullable);
 		if (IsList(type))
@@ -340,9 +343,7 @@ internal sealed partial class Lowerer(
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
-			&& (Primitive(array.ElementType) is Kind.Int or Kind.Double or Kind.Char or Kind.Bool or Kind.String
-				|| (array.ElementType is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: false } element && IsSource(element))
-				|| (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
+			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
@@ -364,14 +365,27 @@ internal sealed partial class Lowerer(
 		return true;
 	}
 
-	private Kind SpanElement(ITypeSymbol type, SyntaxNode at)
+	/// <summary>
+	/// Whether an array or a span of the element has a lowering: an element of a number, a char, a bool or a string, or
+	/// of a class, an interface or a struct of the sources that is not generic.
+	/// </summary>
+	private static bool HasArray(ITypeSymbol element) =>
+		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
+		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named));
+
+	/// <summary>The array of an element that <see cref="HasArray"/> gives.</summary>
+	private IrType ArrayType(ITypeSymbol element, SyntaxNode at) => Primitive(element) is var kind && kind != Kind.Object
+		? IrType.ArrayOf(kind)
+		: new IrType(Kind.Array, Kind.Object, Owner((INamedTypeSymbol)element, at));
+
+	/// <summary>The array that holds the elements of a span.</summary>
+	private IrType SpanArray(ITypeSymbol type, SyntaxNode at)
 	{
 		var element = ((INamedTypeSymbol)type).TypeArguments[0];
-		var kind = Primitive(element);
-		if (kind is Kind.Int or Kind.Double or Kind.Char)
-			return kind;
-		Report(at, "span", $"A span of {element.ToDisplayString()} has no lowering. A span holds int, double or char.");
-		return Kind.Int;
+		if (HasArray(element))
+			return ArrayType(element, at);
+		Report(at, "span", $"A span of {Display(element)} has no lowering. A span holds an int, a long, a double, a char, a bool, a string, or a class, an interface or a struct of the sources that is not generic.");
+		return IrType.ArrayOf(Kind.Int);
 	}
 
 	// Types and members
@@ -432,7 +446,7 @@ internal sealed partial class Lowerer(
 					continue;
 				}
 
-				if (IsValueType(symbol))
+				if (IsValueType(symbol) || IsCopiedStruct(symbol))
 					RefuseValueMember(member);
 				if (isInterface && !IsAbstractMember(member))
 				{
@@ -499,6 +513,7 @@ internal sealed partial class Lowerer(
 			Place = PlaceOf(parts[0]),
 			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
 			IsValue = IsValueType(symbol),
+			IsStruct = IsCopiedStruct(symbol),
 		};
 	}
 
@@ -549,6 +564,13 @@ internal sealed partial class Lowerer(
 		};
 		if (symbol is null)
 			return;
+		if (!IsValueType(_type))
+		{
+			if (OutputName(symbol) == "copy")
+				Report(member, "member", $"The output gives a struct that is not readonly the member copy, which it calls where C# copies the struct, so the struct declares no {symbol.Name}.");
+			return;
+		}
+
 		if (symbol.Name is "Equals" or "GetHashCode" or "ToString" or "PrintMembers" || OutputName(symbol) is "copy" or "equals" or "hashCode")
 			Report(member, "record", $"A record or a readonly struct is compared by its fields, and the output gives it the members equals, hashCode and copy, so it declares no {symbol.Name}.");
 	}
@@ -652,12 +674,12 @@ internal sealed partial class Lowerer(
 	{
 		if (IsSpan(fieldType))
 		{
-			var element = SpanElement(fieldType, at);
+			var arrayType = SpanArray(fieldType, at);
 			if (initializer is not null)
 				Report(initializer, "span", "A span field is assigned in the constructor.");
 
 			// The array is not private, because a caller reads it to rebuild a span this type returns.
-			fields.Add(new FieldDecl(ArrayField(name), IrType.ArrayOf(element), false, isReadOnly, false, null));
+			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly, false, null));
 			fields.Add(new FieldDecl(name + "_o", IrType.Int, false, isReadOnly, isPrivate, null));
 			fields.Add(new FieldDecl(name + "_n", IrType.Int, false, isReadOnly, isPrivate, null));
 			return;
@@ -668,10 +690,16 @@ internal sealed partial class Lowerer(
 		if (isStatic && (IsList(fieldType) || IsDictionary(fieldType) || IsSet(fieldType)))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
-		if (initializer is not null)
-			RefuseCopy(initializer);
-		var value = initializer is null ? null : LowerValue(initializer);
+		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
+
+		// An instance field of a struct holds the struct's zero until it is assigned, as in .NET. A constructor may assign a
+		// readonly one, which Dart does not let a final field with a value take, so the output does not make it readonly.
+		if (value is null && !isStatic && IsCopiedStruct(fieldType) && ZeroOf(fieldType, at) is { } zero)
+		{
+			value = zero;
+			isReadOnly = false;
+		}
 
 		// A constant is folded where it is read, so no target reads a private one.
 		if (!(isConst && isPrivate))
@@ -832,8 +860,7 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.HasExplicitDefaultValue)
 					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
-				var element = SpanElement(parameter.Type, at);
-				parameters.Add(new Parameter(name + "_a", IrType.ArrayOf(element)));
+				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
 				continue;
@@ -845,9 +872,7 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			if (IsCopiedStruct(parameter.Type) && parameter.RefKind == RefKind.None)
-				Report(at, "struct-copy", $"The parameter {parameter.Name} copies a struct, and the targets share one object. Pass it by ref.");
-			else if (parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && IsSourceStruct(parameter.Type)))
+			if (parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && IsSourceStruct(parameter.Type)))
 				Report(at, "member", $"The parameter {parameter.Name} is {parameter.RefKind.ToString().ToLowerInvariant()}, which has no lowering. A ref parameter is of a ref struct.");
 			parameters.Add(new Parameter(name, Map(parameter.Type, at)));
 		}
@@ -917,7 +942,9 @@ internal sealed partial class Lowerer(
 			if (StackAllocation(statements[i]) is { } allocation)
 			{
 				var (local, creation) = allocation;
-				var element = SpanElement(local.Type, creation);
+				var element = SpanArray(local.Type, creation).Element;
+				if (element is not (Kind.Char or Kind.Int or Kind.Double))
+					Report(creation, "span", "stackalloc makes a span of char, int or double.");
 				var count = creation.Type is ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [{ } size] }] } && creation.Initializer is null ? LowerValue(size) : Zero;
 				if (ReferenceEquals(count, Zero))
 					Report(creation, "span", "stackalloc gives one length and no initializer.");
@@ -1068,10 +1095,9 @@ internal sealed partial class Lowerer(
 
 		if (!IsSpan(local.Type))
 		{
-			if (value is not null)
-				RefuseCopy(value);
-			else if (IsSourceStruct(local.Type))
-				Report(variable, "struct", "A local of a struct is made where it is declared, because the output has no form of .NET's zero struct.");
+			Expr? zero = null;
+			if (value is null && IsSourceStruct(local.Type) && (zero = ZeroOf(local.Type, variable)) is null)
+				Report(variable, "struct", "A local of a struct with constructors is made where it is declared, because the output makes .NET's zero struct only of a struct without constructors.");
 			if (value is not null && Initialized(value) is { } creation)
 			{
 				var type = LocalType(local, variable);
@@ -1083,15 +1109,14 @@ internal sealed partial class Lowerer(
 
 			// The type of a var local follows from its value, so a value that is refused stands for both.
 			var reported = problems.Count;
-			var lowered = value is null ? null : LowerValue(value);
+			var lowered = value is null ? zero : LowerCopy(value);
 			if (variable.Parent is VariableDeclarationSyntax { Type.IsVar: true } && !Lowers(local.Type) && problems.Count > reported)
 				return;
 			into.Add(new Declare(name, LocalType(local, variable), lowered) { Held = IsHeld(local) ? PlaceOf(variable) : null });
 			return;
 		}
 
-		var element = SpanElement(local.Type, variable);
-		var arrayType = IrType.ArrayOf(element);
+		var arrayType = SpanArray(local.Type, variable);
 		if (value is null)
 		{
 			Report(variable, "span", "A span local has an initializer.");
@@ -1125,6 +1150,8 @@ internal sealed partial class Lowerer(
 	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>
 	private void LowerEffect(ExpressionSyntax expression, List<Stmt> into)
 	{
+		if (expression is InvocationExpressionSyntax invocation && LowerFrameworkStatement(invocation, into))
+			return;
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
 			if (!IsFixed(assignment.Left))
@@ -1157,8 +1184,7 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		RefuseCopy(value);
-		into.Add(new ReturnValue(Initialized(value) is { } creation ? Made(creation, into) : LowerValue(value)));
+		into.Add(new ReturnValue(Initialized(value) is { } creation ? Made(creation, into) : IsOwned(value) ? LowerValue(value) : LowerCopy(value)));
 	}
 
 	/// <summary>An object with an initializer or a with expression, made into a local of its own before the statement that uses it.</summary>
@@ -1206,8 +1232,7 @@ internal sealed partial class Lowerer(
 			}
 
 			var target = Member(holder, symbol, member);
-			RefuseCopy(assignment.Right);
-			into.Add(new Evaluate(new Assign(target, LowerValue(assignment.Right), target.Type, target is Call ? PlaceOf(assignment) : null)));
+			into.Add(new Evaluate(new Assign(target, LowerCopy(assignment.Right), target.Type, target is Call ? PlaceOf(assignment) : null)));
 		}
 	}
 
@@ -1376,6 +1401,8 @@ internal sealed partial class Lowerer(
 		Expr element = new Element(array, Add(offset, index), elementType);
 		if (elementType.Nullable && !itemType.Nullable)
 			element = new NonNull(element, itemType);
+		if (IsCopiedStruct(item.Type))
+			element = CopyCall(element);
 		var body = new List<Stmt> { new Declare(Rename(item.Name), itemType, element) };
 		LowerStatement(loop.Statement, body);
 		into.Add(new ForLoop(
@@ -1557,10 +1584,4 @@ internal sealed partial class Lowerer(
 	private static Binary Equal(Expr left, Expr right) => new(BinaryOp.Equal, left, right, false, IrType.Bool);
 
 	private static Expr Or(Expr? left, Expr right) => left is null ? right : new Binary(BinaryOp.Or, left, right, false, IrType.Bool);
-
-	private void RefuseCopy(ExpressionSyntax value)
-	{
-		if (IsCopiedStruct(_model.GetTypeInfo(value).Type) && Unwrap(value) is not (ObjectCreationExpressionSyntax or ImplicitObjectCreationExpressionSyntax or WithExpressionSyntax))
-			Report(value, "struct-copy", "This copies a struct that is not readonly, and the targets share one object.");
-	}
 }

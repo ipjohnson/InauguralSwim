@@ -55,9 +55,7 @@ internal sealed partial class Lowerer
 	/// <summary>A list with its elements, of a collection expression whose type is a list.</summary>
 	private ArrayLiteral LowerListData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements, ITypeSymbol list)
 	{
-		foreach (var element in elements)
-			RefuseCopy(element);
-		return new ArrayLiteral([.. elements.Select(LowerValue)], Map(list, syntax) with { Nullable = false });
+		return new ArrayLiteral([.. elements.Select(LowerCopy)], Map(list, syntax) with { Nullable = false });
 	}
 
 	/// <summary>
@@ -70,6 +68,12 @@ internal sealed partial class Lowerer
 		if (Primitive(element) is Kind.Char or Kind.Bool)
 		{
 			Report(invocation, "call", $"ToArray of a List<{Display(element)}> has no lowering, because Java has no stream of chars or bools. Copy the list into an array in a loop.");
+			return Zero;
+		}
+
+		if (IsCopiedStruct(element))
+		{
+			Report(invocation, "struct-copy", $"ToArray of a List<{Display(element)}> shares its structs with the list in the output, where C# copies them. Copy the list into an array in a loop.");
 			return Zero;
 		}
 

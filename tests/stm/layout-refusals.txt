@@ -7,25 +7,25 @@
 # them from a run at the pin and keeps these comments.
 #
 # When the total reaches 0, the unit moves into tests/stm/swim.json and this file is deleted.
-binding 1
-call 565
+binding 2
+call 431
 dictionary 4
-expression 522
+expression 511
 format 3
 initializer 50
 key 7
 linq 128
 load 3
 local-function 10
-member 32
+member 31
 nullable 9
-out 159
-record 73
-span 95
-span-return 46
+out 160
+record 75
+span 25
+span-return 20
 statement 56
 static-state 2
-struct-copy 87
-tuple 298
-type 681
-total 2831
+struct 1
+tuple 300
+type 500
+total 2328

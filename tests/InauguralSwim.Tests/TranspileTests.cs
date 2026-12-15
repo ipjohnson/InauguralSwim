@@ -134,36 +134,90 @@ public sealed partial class TranspileTests
 		result.Files["java"].Keys.Should().Contain($"{java}/samples/SpanText.java");
 		result.Files["java"].Keys.Should().Contain($"{java}/probe/TranspileProbe.java");
 		result.Files["java"][$"{java}/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
-		result.Files["java"][$"{java}/runtime/MathRound.java"].Should().Contain("package example.swim.runtime;");
-		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathRound;");
+		result.Files["java"][$"{java}/runtime/RoundDigits.java"].Should().Contain("package example.swim.runtime;");
+		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.RoundDigits;");
 		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				$"{java}/runtime/DictionaryAdd.java", $"{java}/runtime/DictionaryGet.java", $"{java}/runtime/DictionaryTryGetValue.java", $"{java}/runtime/IntParse.java",
-				$"{java}/runtime/MathClamp.java", $"{java}/runtime/MathRound.java", $"{java}/runtime/StringJoin.java", $"{java}/runtime/StringSplit.java", $"{java}/runtime/StringTrim.java",
+				$"{java}/runtime/ArrayEmpty.java",
+				$"{java}/runtime/ArrayIndexOf.java",
+				$"{java}/runtime/ArraySort.java",
+				$"{java}/runtime/CharIsAscii.java",
+				$"{java}/runtime/DictionaryAdd.java",
+				$"{java}/runtime/DictionaryGet.java",
+				$"{java}/runtime/DictionaryTryGetValue.java",
+				$"{java}/runtime/IntParse.java",
+				$"{java}/runtime/MathClamp.java",
+				$"{java}/runtime/MathTruncate.java",
+				$"{java}/runtime/NumberCompare.java",
+				$"{java}/runtime/RoundDigits.java",
+				$"{java}/runtime/StringCompareOrdinal.java",
+				$"{java}/runtime/StringJoin.java",
+				$"{java}/runtime/StringSplit.java",
+				$"{java}/runtime/StringTrim.java",
 			]);
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
 		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"src/runtime/array_copy.ts", "src/runtime/dictionary_add.ts", "src/runtime/dictionary_get.ts", "src/runtime/dictionary_try_get_value.ts", "src/runtime/exceptions.ts",
-				"src/runtime/hash_set_add.ts", "src/runtime/int_parse.ts", "src/runtime/list_add_range.ts", "src/runtime/math_clamp.ts", "src/runtime/math_round.ts",
-				"src/runtime/stack_arena.ts", "src/runtime/string_builder.ts", "src/runtime/string_chars.ts", "src/runtime/string_from_chars.ts", "src/runtime/string_join.ts",
+				"src/runtime/array_copy.ts",
+				"src/runtime/array_empty.ts",
+				"src/runtime/array_index_of.ts",
+				"src/runtime/array_sort.ts",
+				"src/runtime/char_is_ascii.ts",
+				"src/runtime/dictionary_add.ts",
+				"src/runtime/dictionary_get.ts",
+				"src/runtime/dictionary_try_get_value.ts",
+				"src/runtime/exceptions.ts",
+				"src/runtime/hash_set_add.ts",
+				"src/runtime/int_parse.ts",
+				"src/runtime/list_add_range.ts",
+				"src/runtime/math_clamp.ts",
+				"src/runtime/math_fused_multiply_add.ts",
+				"src/runtime/math_round.ts",
+				"src/runtime/math_scale_b.ts",
+				"src/runtime/number_compare.ts",
+				"src/runtime/round_digits.ts",
+				"src/runtime/stack_arena.ts",
+				"src/runtime/string_builder.ts",
+				"src/runtime/string_chars.ts",
+				"src/runtime/string_compare_ordinal.ts",
+				"src/runtime/string_from_chars.ts",
+				"src/runtime/string_join.ts",
 				"src/runtime/string_trim.ts",
 			]);
-		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/math_round.ts';");
+		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/round_digits.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/math_round.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
 			[
-				"lib/src/runtime/dictionary_add.dart", "lib/src/runtime/dictionary_get.dart", "lib/src/runtime/dictionary_remove.dart", "lib/src/runtime/dictionary_try_get_value.dart",
-				"lib/src/runtime/exceptions.dart", "lib/src/runtime/int_parse.dart", "lib/src/runtime/list_add_range.dart", "lib/src/runtime/list_reverse.dart",
-				"lib/src/runtime/math_clamp.dart", "lib/src/runtime/math_round.dart", "lib/src/runtime/stack_arena.dart", "lib/src/runtime/string_chars.dart",
-				"lib/src/runtime/string_join.dart", "lib/src/runtime/string_trim.dart",
+				"lib/src/runtime/array_empty.dart",
+				"lib/src/runtime/array_index_of.dart",
+				"lib/src/runtime/array_sort.dart",
+				"lib/src/runtime/char_is_ascii.dart",
+				"lib/src/runtime/dictionary_add.dart",
+				"lib/src/runtime/dictionary_get.dart",
+				"lib/src/runtime/dictionary_remove.dart",
+				"lib/src/runtime/dictionary_try_get_value.dart",
+				"lib/src/runtime/exceptions.dart",
+				"lib/src/runtime/int_parse.dart",
+				"lib/src/runtime/list_add_range.dart",
+				"lib/src/runtime/list_reverse.dart",
+				"lib/src/runtime/math_clamp.dart",
+				"lib/src/runtime/math_fused_multiply_add.dart",
+				"lib/src/runtime/math_round.dart",
+				"lib/src/runtime/math_scale_b.dart",
+				"lib/src/runtime/number_compare.dart",
+				"lib/src/runtime/round_digits.dart",
+				"lib/src/runtime/stack_arena.dart",
+				"lib/src/runtime/string_chars.dart",
+				"lib/src/runtime/string_compare_ordinal.dart",
+				"lib/src/runtime/string_join.dart",
+				"lib/src/runtime/string_trim.dart",
 			]);
 		result.Files["dart"]["lib/src/samples/framework.dart"].Should().Contain("return value.clamp(-3, 7);");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
@@ -460,7 +514,7 @@ public sealed partial class TranspileTests
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
 		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
-		("public static bool Infinite(double value) => double.IsInfinity(value);", "call", 3),
+		("public static bool Normal(double value) => double.IsNormal(value);", "call", 3),
 		("public static int Broken() => missing;", "csharp", 3),
 		("""
 			public static int Count(ReadOnlySpan<char> text) => text.Length;
@@ -473,7 +527,22 @@ public sealed partial class TranspileTests
 				return rest.Length;
 			}
 			""", "span", 5),
-		("public static int Sum(ReadOnlySpan<long> values) => values.Length;", "span", 3),
+		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
+		("""
+			public static int Count(ReadOnlySpan<int> values) => values.Length;
+			public static int[] Make() => new int[2];
+			public static bool Use(bool given) => given && Count(Make()) > 0;
+			""", "span", 5),
+		("""
+			public static int Count(ReadOnlySpan<int> values) => values.Length;
+			public static int Use(int[] values)
+			{
+				var count = 0;
+				while (Count(values.Length > 0 ? values : new int[1]) > count)
+					count++;
+				return count;
+			}
+			""", "span", 7),
 		("""
 			public static ReadOnlySpan<char> Pick(ReadOnlySpan<char> left, ReadOnlySpan<char> right, bool first)
 			{
@@ -484,8 +553,25 @@ public sealed partial class TranspileTests
 			""", "span-return", 3),
 		("""
 			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
-			public static int Use(ReadOnlySpan<char> text) => Rest(text).Length;
+			public static bool Use(ReadOnlySpan<char> text, bool given) => given && Rest(text).Length > 0;
 			""", "span-return", 4),
+		("""
+			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
+			public static int Use(ReadOnlySpan<char> text)
+			{
+				var count = 0;
+				while (Rest(text).Length > count)
+					count++;
+				return count;
+			}
+			""", "span-return", 7),
+		("""
+			public static int Use(Span<long> values)
+			{
+				Span<long> scratch = stackalloc long[4];
+				return scratch.Length + values.Length;
+			}
+			""", "span", 5),
 	];
 
 	[VerifyTest]
@@ -501,6 +587,16 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
+		("""
+			internal sealed class Box<T>
+			{
+			}
+
+			internal static class Sample
+			{
+				public static int Count(ReadOnlySpan<Box<int>> values) => values.Length;
+			}
+			""", "span", 7),
 		("""
 			internal delegate int Step(int value);
 
@@ -667,14 +763,14 @@ public sealed partial class TranspileTests
 			}
 			""", "member", 3),
 		("""
-			internal ref struct Cursor
+			internal struct Counter
 			{
-				public int At;
+				public int Count;
 			}
 
 			internal static class Sample
 			{
-				public static int Read(Cursor cursor) => cursor.At;
+				public static void Reset(ref Counter counter) => counter = new Counter();
 			}
 			""", "struct-copy", 8),
 		("""
@@ -686,8 +782,13 @@ public sealed partial class TranspileTests
 				public static double Scale(double value) => value;
 			}
 			""", "target-name", 3),
-		("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal static class Sample\n{\n\tpublic static int Copy()\n\t{\n\t\tvar first = new Counter();\n\t\tvar second = first;\n\t\treturn second.Count;\n\t}\n}\n", "struct-copy", 11),
-		("internal struct Counter\n{\n\tpublic int Count;\n}\n\ninternal sealed class Sample\n{\n\tprivate readonly Counter _counter = new Counter();\n\n\tpublic Counter Read() => _counter;\n}\n", "struct-copy", 10),
+		(StructSample("public static T Keep<T>(T value)\n\t\twhere T : struct\n\t{\n\t\tvar kept = value;\n\t\treturn kept;\n\t}"), "struct-copy", 11),
+		(StructSample("public static T Same<T>(T value) => value;\n\n\tpublic static int Count() => Same(new Counter()).Count;"), "struct-copy", 10),
+		(StructSample("public static void Fill(Counter[] counters) => Array.Fill(counters, new Counter());"), "struct-copy", 8),
+		(StructSample("public static Counter[] Listed(List<Counter> counters) => counters.ToArray();"), "struct-copy", 8),
+		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter(int count) => Count = count;"), "struct", 10),
+		(StructSample("public static Counter Zero() => default;", "\n\n\tpublic Counter(int count) => Count = count;"), "struct", 10),
+		(StructSample("public static int Count() => 1;", "\n\n\tpublic Counter Copy() => this;"), "member", 5),
 		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair(1);\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15),
 		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13),
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
@@ -702,6 +803,10 @@ public sealed partial class TranspileTests
 		("internal class Shape\n{\n}\n\ninternal sealed class Circle : Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Count(IEnumerable<Shape> shapes) => 0;\n\n\tpublic static int Circles(List<Circle> circles) => Count(circles);\n}\n", "type", 13),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Has(List<Point> points) => points.Contains(new Point(1));\n}\n", "call", 5),
 	];
+
+	/// <summary>A struct Counter that is not readonly, with <paramref name="counter"/> as its last members, and a class Sample of <paramref name="members"/>.</summary>
+	private static string StructSample(string members, string counter = "") =>
+		"internal struct Counter\n{\n\tpublic int Count;" + counter + "\n}\n\ninternal static class Sample\n{\n\t" + members + "\n}\n";
 
 	[VerifyTest]
 	[Row("public static int Top()\n\t{\n\t\tvar cents = new List<int> { 199, 250 };\n\t\treturn cents.Max();\n\t}", 6)]
@@ -902,6 +1007,46 @@ public sealed partial class TranspileTests
 		javaProbe.Should().Contain("Account[] accounts = new Account[] {savings, checking, new Account(\"spare\", 0)};");
 	}
 
+	/// <summary>
+	/// Spans of a record struct and of long, and the locals of an array that is not a name and of a call that returns a span,
+	/// as docs/subset.md gives them to each target.
+	/// </summary>
+	[VerifyTest]
+	public void SpansOfAnyElementAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var tsProbe = result.Files["ts"]["src/probe/TranspileProbe.ts"];
+		var dartProbe = result.Files["dart"]["lib/src/probe/transpile_probe.dart"];
+		var javaProbe = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
+
+		// A span of a record struct is the array of its objects, and an element read is asserted.
+		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("\tstatic total(readings_a: (Reading | null)[], readings_o: number, readings_n: number): bigint {");
+		result.Files["dart"]["lib/src/samples/span_values.dart"].Should().Contain("\tstatic int total(List<Reading?> readings_a, int readings_o, int readings_n) {");
+		result.Files["java"]["src/main/java/example/swim/samples/SpanValues.java"].Should().Contain("\tpublic static long total(Reading[] readings_a, int readings_o, int readings_n) {");
+		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("if (readings_a[readings_o + i]!.equals(wanted)) {");
+
+		// A span of long is a BigInt64Array, a List<int> and a long[], and Clear writes the long's zero.
+		tsProbe.Should().Contain("values_a.fill(0n, values_o, values_o + 2);");
+		dartProbe.Should().Contain("values_a.fillRange(values_o, values_o + 2, 0);");
+		javaProbe.Should().Contain("java.util.Arrays.fill(values_a, values_o, values_o + 2, 0L);");
+		tsProbe.Should().Contain("let copies: BigInt64Array = new BigInt64Array(4);");
+		dartProbe.Should().Contain("List<int> copies = List<int>.filled(4, 0);");
+
+		// default of a span of objects or of longs.
+		tsProbe.Should().Contain("SpanValues.total(emptyList, 0, 0)");
+		dartProbe.Should().Contain("SpanValues.total(const <Reading?>[], 0, 0)");
+		javaProbe.Should().Contain("SpanValues.total(new Reading[0], 0, 0)");
+		javaProbe.Should().Contain("long[] none_a = ArrayEmpty.EMPTY_I64;");
+
+		// An array that is not a name, and a call that returns a span inside an expression, are read into locals first.
+		Regex.IsMatch(tsProbe, @"let (t\d+_a): \(Reading \| null\)\[\] = SpanValues\.make\(6\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\1, 0, \1\.length\)\)\);")
+			.Should().BeTrue();
+		Regex.IsMatch(javaProbe, @"long (t\d+_p) = SpanValues\.from\(readings, 0, readings\.length, 20\);\n\t\tReading\[\] (t\d+_a) = readings;\n\t\tint (t\d+_o) = \(int\) \(\1 / 67108864L\);\n\t\tint (t\d+_n) = \(int\) \(\1 % 67108864L\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\2, \3, \4\)\)\);")
+			.Should().BeTrue();
+	}
+
 	/// <summary>long, uint, records, readonly structs, tuples and nullable values as docs/subset.md gives their lowering to each target.</summary>
 	[VerifyTest]
 	public void ValuesAreWrittenAsTheSubsetGivesThem()
@@ -970,6 +1115,29 @@ public sealed partial class TranspileTests
 			tuples.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
 			coalescing.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
 		}
+	}
+
+	/// <summary>Java unboxes an int a generic method gives, and reads an element of a tuple local from a local of its own type.</summary>
+	[VerifyTest]
+	public void JavaUnboxesATypeParametersValueAndNotATuplesElement()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal static class Sample
+			{
+				public static T Same<T>(T value) => value;
+
+				public static int Sum(int count)
+				{
+					var pair = (count, 2);
+					return pair.Item2 + Same(count);
+				}
+			}
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("\t\treturn pair_2 + ((int) Sample.<Integer>same(count));\n");
 	}
 
 	/// <summary>A construct that one target cannot write is refused only when that target is listed.</summary>
@@ -1290,17 +1458,85 @@ public sealed partial class TranspileTests
 		Imports(result.Files["java"]["swim/code/Angles.java"]).Should().BeEmpty();
 	}
 
-	/// <summary>A struct that is not readonly is one object in the output, as a ref struct is, so it is passed by ref and never copied.</summary>
+	/// <summary>
+	/// A struct that is not readonly is a class with the member copy, which the output calls where C# copies the struct, and
+	/// not where it passes it by ref, makes it or takes it from a call.
+	/// </summary>
 	[VerifyTest]
-	public void AMutableStructIsWrittenWhenNoCodeCopiesIt()
+	public void AMutableStructIsCopiedWhereCSharpCopiesIt()
 	{
 		var result = Transpile([new SourceFile(
 			"Counter.cs",
-			"internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic void Add(int by) => Count += by;\n}\n\ninternal static class Sample\n{\n\tpublic static int Twice(ref Counter counter)\n\t{\n\t\tcounter.Add(2);\n\t\treturn counter.Count;\n\t}\n}\n")]);
+			"""
+			internal struct Inner
+			{
+				public int Count;
+			}
+
+			internal struct Counter
+			{
+				public Inner Held;
+
+				public void Add(int by) => Held.Count += by;
+			}
+
+			internal static class Sample
+			{
+				public static int Twice(ref Counter counter)
+				{
+					counter.Add(2);
+					var copy = counter;
+					copy.Add(1);
+					var made = Make();
+					return counter.Held.Count + made.Held.Count;
+				}
+
+				public static Counter Make() => new Counter();
+
+				public static void Bump(List<Counter> counters) => counters[0].Add(1);
+
+				public static int First(Span<Counter> counters)
+				{
+					var first = counters[0];
+					first.Add(1);
+					return counters[0].Held.Count;
+				}
+
+				public static T Keep<T>(T value)
+					where T : struct => value;
+
+				public static bool Marks()
+				{
+					var mark = new Mark(1);
+					var other = mark;
+					other.X = 2;
+					return mark == other;
+				}
+			}
+
+			internal record struct Mark(int X);
+			""")]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts"]["code/Counter.ts"].Should().Contain("export class Counter {");
-		result.Files["java"]["swim/code/Counter.java"].Should().NotContain("Cloneable");
+		var ts = result.Files["ts"];
+		ts["code/Counter.ts"].Should().Contain("\tHeld: Inner = new Inner();\n");
+		ts["code/Counter.ts"].Should().Contain("\tcopy(): Counter {\n\t\treturn Object.assign(Object.create(Counter.prototype) as Counter, this, { Held: this.Held.copy() });\n\t}");
+		ts["code/Inner.ts"].Should().Contain("\tcopy(): Inner {\n\t\treturn Object.assign(Object.create(Inner.prototype) as Inner, this);\n\t}");
+		ts["code/Inner.ts"].Should().NotContain("equals");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet copy: Counter = counter.copy();\n");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet made: Counter = Sample.make();\n");
+		ts["code/Sample.ts"].Should().Contain("\t\tcounters[0].copy().add(1);\n");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet first: Counter = counters_a[counters_o].copy();\n");
+		ts["code/Sample.ts"].Should().Contain("\t\treturn value;\n");
+		ts["code/Sample.ts"].Should().Contain("\t\tlet other: Mark = mark.copy();\n");
+		ts["code/Mark.ts"].Should().Contain("\tequals(other: Mark): boolean {");
+		var dart = result.Files["dart"];
+		dart["code/counter.dart"].Should().Contain("\tCounter._copy(Counter other) {\n\t\tthis.Held = other.Held.copy();\n\t}");
+		dart["code/counter.dart"].Should().NotContain("operator ==");
+		var java = result.Files["java"]["swim/code/Counter.java"];
+		java.Should().Contain("public final class Counter implements Cloneable {");
+		java.Should().Contain("\t\t\tCounter copied = (Counter) super.clone();\n\t\t\tcopied.Held = this.Held.copy();\n\t\t\treturn copied;\n");
+		java.Should().NotContain("hashCode");
 	}
 
 	/// <summary>

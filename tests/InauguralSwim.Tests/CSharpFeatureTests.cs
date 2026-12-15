@@ -9,7 +9,7 @@ namespace InauguralSwim.Tests;
 /// calls its member per target, and it may use other features through their bindings. Each is held to the member of
 /// .NET it replaces, and a source outside the subset is refused with its file, line and rule.
 /// </summary>
-public sealed class CSharpFeatureTests
+public sealed partial class CSharpFeatureTests
 {
 	private const string Clamped = "internal static class Sample\n{\n\tpublic static int Of(int value) => Math.Clamp(value, 0, 9);\n}\n";
 
@@ -272,7 +272,11 @@ public sealed class CSharpFeatureTests
 	{
 		var csharp = Feature.BuiltIn.Values.Where(feature => feature.IsCSharp).ToList();
 
-		csharp.Select(feature => feature.Name).Should().Equal([Feature.MathClamp, "string_trim", "string_split", "string_join", "int_parse"]);
+		csharp.Select(feature => feature.Name).Should().Equal(
+		[
+			Feature.MathClamp, "string_trim", "string_split", "string_join", "int_parse", "math_round", "math_truncate", "math_scale_b", "math_fused_multiply_add",
+			"number_compare", "string_compare_ordinal", "char_is_ascii", "array_sort", "array_index_of",
+		]);
 		foreach (var target in Target.All)
 		{
 			var result = Transpiler.Runtime(target);

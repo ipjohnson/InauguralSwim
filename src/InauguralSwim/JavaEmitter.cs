@@ -46,7 +46,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
-		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
+		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		_ => null,
@@ -154,7 +154,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override void Class(ClassDecl declaration)
 	{
-		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText).Concat(declaration.IsValue ? ["Cloneable"] : []));
+		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText).Concat(declaration.IsValue || declaration.IsStruct ? ["Cloneable"] : []));
 		if (declaration.Kind == ClassKind.Interface)
 		{
 			Interface(declaration, implemented);
@@ -214,7 +214,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			Close();
 		}
 
-		if (declaration.IsValue)
+		if (declaration.IsValue || declaration.IsStruct)
 			ValueMembers(declaration);
 		Close();
 	}
@@ -222,20 +222,35 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	/// <summary>
 	/// The members of a value type: <c>equals</c> and <c>hashCode</c>, which compare and hash the instance fields as C#
 	/// compares a record's, and <c>copy</c>, which a with expression calls, and which clones the object without running a
-	/// constructor.
+	/// constructor. A struct that is not readonly has <c>copy</c> only, which the output calls where C# copies it. A field
+	/// that holds such a struct is copied too.
 	/// </summary>
 	private void ValueMembers(ClassDecl declaration)
 	{
 		var name = declaration.Identifier;
 		var fields = ValueFields(declaration);
+		var structs = fields.Where(HoldsStruct).ToList();
 		Line();
 		Open($"public {name} copy()");
 		Open("try");
-		Line($"return ({name}) super.clone();");
+		if (structs.Count == 0)
+		{
+			Line($"return ({name}) super.clone();");
+		}
+		else
+		{
+			Line($"{name} copied = ({name}) super.clone();");
+			foreach (var field in structs)
+				Line($"copied.{field.Identifier} = this.{field.Identifier}.copy();");
+			Line("return copied;");
+		}
+
 		Close(" catch (CloneNotSupportedException e) {");
 		Line("\tthrow new IllegalStateException(e);");
 		Line("}");
 		Close();
+		if (!declaration.IsValue)
+			return;
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");
@@ -503,9 +518,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.charAt({Expression(at.Index)})";
 
-	protected override string NewArrayText(NewArray creation) => creation.Type.Kind == Kind.List
-		? $"new {ListName(creation.Type)}({Expression(creation.Count)})"
-		: NewArrayOf(creation.Type, Expression(creation.Count));
+	protected override string NewArrayText(NewArray creation) => creation.Type switch
+	{
+		{ Kind: Kind.List } => $"new {ListName(creation.Type)}({Expression(creation.Count)})",
+		{ Reference.IsStruct: true } => $"java.util.stream.Stream.generate({ReferenceText(creation.Type.Reference)}::new).limit({Expression(creation.Count)}).toArray({ReferenceText(creation.Type.Reference)}[]::new)",
+		_ => NewArrayOf(creation.Type, Expression(creation.Count)),
+	};
 
 	protected override string ConvertText(Convert conversion) => conversion.Conversion switch
 	{
@@ -531,7 +549,10 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
 			IntrinsicKind.StringOf => $"new String({arguments})",
-			IntrinsicKind.EmptyArray => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
+			IntrinsicKind.EmptyArray when FeatureOf(intrinsic) is not null => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
+			IntrinsicKind.EmptyArray => $"new {ElementName(intrinsic.Type)}[0]",
+			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.clone()",
+			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} == {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",
 			IntrinsicKind.ListToArray => intrinsic.Type.Element switch

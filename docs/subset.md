@@ -84,8 +84,10 @@ a getter writes each call as the target's own expression, with its import, and t
 `src/InauguralSwim/Runtime` is the part of each target beside the units, in features: the empty arrays, the copy of a run
 of an array, the copy of a string's UTF-16 units, a string of a run of chars, the arena that `stackalloc` lowers to,
 TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, and the helpers of lists, dictionaries and sets,
-which are written by hand, and `Math.Clamp`, `Trim`, `Split`, `string.Join`, `int.Parse`
-and `int.TryParse`, which are C# of the subset that each target transpiles. Each target writes the
+which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`, `Math.ScaleB`,
+`Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
+`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort` and `Array.IndexOf`, which are C# of the subset that each
+target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
 features and where each target writes them.
@@ -93,19 +95,26 @@ features and where each target writes them.
 ## Spans
 
 A span is three values in the output: its array, its offset into the array and its length. No target allocates for
-one. The elements are `char`, `int` or `double`.
+one. Its element is `char`, `int`, `double`, `long`, `bool`, `string`, or a class, an interface or a struct of the
+sources that is not generic, and its array is the array the target writes for that element, as
+[Types, members and statements](#types-members-and-statements) gives arrays.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `ReadOnlySpan<char> s`, `Span<char> s` | `s_a: Uint16Array`, `s_o`, `s_n` | `Uint16List s_a`, `s_o`, `s_n` | `char[] s_a`, `s_o`, `s_n` |
 | `Span<int>`, `Span<double>` | `Int32Array`, `Float64Array` | `Int32List`, `Float64List` | `int[]`, `double[]` |
+| `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
+| `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
 | `s[i]` | `s_a[s_o + i]` | the same | the same |
 | `s.Length`, `s.IsEmpty` | `s_n`, `s_n === 0` | `s_n`, `s_n == 0` | the same |
 | `s.Slice(a)`, `s[a..]` | `s_a`, `s_o + a`, `s_n - a` | the same | the same |
 | `s.Slice(a, n)`, `s[a..b]` | `s_a`, `s_o + a`, `n` or `b - a` | the same | the same |
 | an array as a span | the array, `0`, its length | the same | the same |
+| `Sum(Make())`, an array that is not a name | `let t1_a = make();` before the statement, then `t1_a`, `0`, `t1_a.length` | the same | the same |
 | `a.AsSpan(i)`, `a.AsSpan(i, n)` | `a`, `i`, `a.length - i` or `n` | the same | the same |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
+| `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
+| `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
@@ -113,6 +122,15 @@ one. The elements are `char`, `int` or `double`.
   parameter that a method's body never names, such as the length of a span it only indexes, is written `_s_n`. A local
   that the body never names is not declared, and its value is evaluated as a statement when it may do something.
 - **The argument of a slice has no side effect**, because the output writes it twice.
+- **An array that becomes a span and is not a name is read into a local before its statement**, because the output
+  writes it twice. That is where a binding's values are read, as [Strings](#strings) gives: the statement evaluates
+  the array once, and what it evaluates before the array has no side effect. Elsewhere, as on the right of `&&` or in
+  a loop's condition, it is refused with the rule `span`.
+- **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
+  read is asserted with `!`. `default` of such a span is an empty array that no write may change: frozen in
+  TypeScript and const in Dart. Java makes a new empty array, because it has no array of a class to share.
+- **A span of a struct holds the objects of the array**, as an array of a struct does. An element of a struct that is
+  not readonly is copied where C# copies it, as [Records and structs](#records-and-structs) gives.
 - **The output does not check an index against the span's length.** An index past the span's end and inside its array
   reads the neighbour, where .NET throws. .NET's tests hold the bounds.
 
@@ -124,7 +142,10 @@ it passed.
 
 - **The returned span is a slice of one span parameter, or of one span field of `this`.** The transpiler finds which
   by following each `return`, and refuses a method that returns one of two.
-- **A call that returns a span is the whole right side of a declaration, an assignment or a return.**
+- **A call that returns a span is the whole right side of a declaration, an assignment or a return, or a statement.**
+  Anywhere else, as `Rest(text).Length` or an argument `Count(Rest(text))`, the output reads it into locals before
+  its statement: `let t1_p = rest(text_a, text_o, text_n);`, its array, `t1_o` and `t1_n`. It is read there under the
+  rule of an array that is not a name, and elsewhere it is refused with the rule `span-return`.
 - **A length stays under 2^26 units and an offset under 2^27**, so the number stays under 2^53, which a double holds.
 
 ### A string as a span
@@ -136,6 +157,7 @@ A parser makes it once for its source.
 ### stackalloc
 
 `Span<char> buffer = stackalloc char[11];` is the initializer of a span local, and it lives to the end of its block.
+Its element is `char`, `int` or `double`, and another is refused with the rule `span`.
 
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `Stack` and `stack`, and give it back in a
   `finally`. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
@@ -148,7 +170,7 @@ A parser makes it once for its source.
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `s.Fill(v)`, `Array.Fill(a, v)`, `Array.Fill(a, v, i, n)` | `a.fill(v, o, o + n)` | `a.fillRange(o, o + n, v)` | `java.util.Arrays.fill(a, o, o + n, v)` |
-| `s.Clear()`, `Array.Clear(a)`, `Array.Clear(a, i, n)` | the same, with `0`, `false` or `null` | the same | the same |
+| `s.Clear()`, `Array.Clear(a)`, `Array.Clear(a, i, n)` | the same, with `0`, `0n`, `false` or `null` | the same, with `0`, `false` or `null` | the same, with `0`, `0L`, `false` or `null` |
 | `s.CopyTo(t)`, `a.CopyTo(b, i)`, `Array.Copy(a, b, n)`, `Array.Copy(a, i, b, j, n)` | `arrayCopy(a, o, b, p, n)` | `b.setRange(p, p + n, a, o)` | `System.arraycopy(a, o, b, p, n)` |
 
 - **None of them allocates in TypeScript.** The runtime's `arrayCopy` copies within one array with `copyWithin` and
@@ -159,6 +181,35 @@ A parser makes it once for its source.
   it.
 - **A start or a length given to `Array.Fill`, `Array.Clear` or `Array.Copy` has no side effect**, because the output
   writes it twice, as a slice's argument.
+
+### Sort, IndexOf, Resize, Clone and Empty
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
+| `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
+| `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
+
+- **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
+  Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's
+  own sort gives. It sorts ints and doubles by their order. A comparer, a `Comparison`, a second array of items and an
+  array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+- **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+  A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
+  refused with the rule `call`, because .NET calls an object's `Equals`.
+- **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
+  parameter**, which the output reads more than once. It throws `ArgumentOutOfRangeException` for a negative size, makes a new array of null when C#'s
+  flow says the array may be null, and makes a new array and copies the first elements only when the length differs, so
+  an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first.
+- **`Clone` of an array is the operand of a cast to the array's own type**, as `(int[])a.Clone()`, and copies the
+  elements once. Another use is refused with the rule `call`.
+- **`Array.Empty` of an int, a double or a char is the runtime's one empty array**, so two of them are one object, as
+  in .NET. Of another type it is a new array of no elements.
+
+`Samples/FrameworkCalls.cs` calls each row of these tables, and the members of `Math`, `double`, `char` and
+`string.CompareOrdinal` above. The probe's line 34 holds every target to .NET's bits of each.
 
 ## Numbers
 
@@ -177,6 +228,15 @@ A parser makes it once for its source.
 | `Math.Clamp(i, lo, hi)`, `Math.Clamp(d, lo, hi)` | `MathClamp.clampIntIntInt`, `MathClamp.clampDoubleDoubleDouble` of the feature `math_clamp` | `i.clamp(lo, hi)`, `MathClamp.clampDoubleDoubleDouble` | `MathClamp.clamp` of the feature `math_clamp` |
 | `double.PositiveInfinity`, `NegativeInfinity`, `NaN` | `Infinity`, `-Infinity`, `NaN` | `double.infinity`, `double.negativeInfinity`, `double.nan` | `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Double.NaN` |
 | `double.IsNaN(d)` | `Number.isNaN(d)` | `d.isNaN` | `Double.isNaN(d)` |
+| `double.IsFinite(d)`, `IsInfinity(d)` | `Number.isFinite(d)`, `Math.abs(d) === Infinity` | `d.isFinite`, `d.isInfinite` | `Double.isFinite(d)`, `Double.isInfinite(d)` |
+| `double.IsPositiveInfinity(d)`, `IsNegativeInfinity(d)` | `d === Infinity`, `d === -Infinity` | `d == double.infinity`, `d == double.negativeInfinity` | `d == Double.POSITIVE_INFINITY`, `d == Double.NEGATIVE_INFINITY` |
+| `Math.Round(d)` | `MathRound.round` of the feature `math_round`, C# | the same | `Math.rint(d)` |
+| `Math.Truncate(d)` | `Math.trunc(d)` | `d.truncateToDouble()` | `MathTruncate.truncate` of the feature `math_truncate`, C# |
+| `Math.ScaleB(d, n)` | `MathScaleB.scaleB` of the feature `math_scale_b`, C# | the same | `Math.scalb(d, n)` |
+| `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
+| `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
+| `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
+| `char.IsAsciiDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
 | `long`, `5L` | `bigint`, `5n` | `int`, `5` | `long`, `5L` |
 | `uint`, `5u` | `number`, `5` | `int`, `5` | `int` of the same bits, `5` |
 | `unchecked(a * b)` of longs | `BigInt.asIntN(64, a * b)` | `a * b` | `a * b` |
@@ -194,9 +254,28 @@ A parser makes it once for its source.
   outside Release, so an overflow outside `unchecked` throws in its tests. `++` and `--` are not wrapped and stay
   outside `unchecked`.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
-- **`Math` is the seven functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
-  `Sign`, of `int` and `double`, and `Clamp`, which only compares. Sine, cosine and powers differ between engines, so
-  they come from transpiled code.
+- **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
+  `Sign`, of `int` and `double`, `Clamp`, which only compares, and `Round`, `Truncate`, `ScaleB` and
+  `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, their
+  hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that differ between engines. They are
+  refused with the rule `call` and a text that points to a port of the function written in the subset, as
+  SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
+- **`Math.Round` of a double rounds a tie to even** and keeps the sign of a zero, as .NET does. TypeScript's
+  `Math.round` and Dart's `roundToDouble` round a tie away from even, so they write the feature `math_round` of C#. Java's
+  `Math.rint` is .NET's. `Math.Round` with a number of digits or a `MidpointRounding` has no binding.
+- **`Math.Truncate` is each target's own**, and Java, which has none, writes the feature `math_truncate`.
+- **`Math.ScaleB` multiplies by 2^n and rounds once**, also below the least normal double. The feature `math_scale_b` is a
+  port of musl's `scalbn`, which .NET's is, and Java's `Math.scalb` is specified to give the same.
+- **`Math.FusedMultiplyAdd` rounds x times y plus z once.** Java has `Math.fma`. TypeScript and Dart have none, so the
+  feature `math_fused_multiply_add` computes the sum exactly in longs, after musl's `fma`, and rounds it once.
+  **The cost:** a call does about fifty operations on longs, which are bigints in TypeScript, as a long costs there. It
+  was not timed. `CSharpFeatureTests` holds it to .NET's bits over 500,000 triples.
+- **`CompareTo` of an int or a double gives -1, 0 or 1**, as .NET does. Of a double it orders NaN first, equal to NaN,
+  and -0.0 equal to 0.0, where Java's and Dart's compares of doubles put NaN last and -0.0 before 0.0, so every target
+  writes the feature `number_compare`. Of an int, Dart's and Java's own give -1, 0 or 1.
+- **`double.IsFinite`, `IsInfinity`, `IsPositiveInfinity` and `IsNegativeInfinity` are each target's own.** The
+  ASCII tests of a char are the feature `char_is_ascii` in every target, whose own tests take a string or more than
+  ASCII.
 - **`Math.Clamp` of `int` and `double` is the feature `math_clamp` of C#**, `src/InauguralSwim/Runtime/csharp/MathClamp.cs`,
   which keeps .NET's results: a NaN value gives NaN, a NaN bound clamps nothing on its side, -0.0 stays -0.0 against a
   bound of 0.0, and a least past the most throws. Dart writes its own `clamp` of `int`, which throws `ArgumentError`
@@ -204,8 +283,8 @@ A parser makes it once for its source.
   writes the feature for `double`. The throw is `ArgumentException` as [Exceptions](#exceptions) gives it, Dart's
   `ArgumentError` included, so a catch of `ArgumentException` catches it in every target, as the probe holds.
   `CSharpFeatureTests` holds the feature's throw to .NET's.
-- **The seven, `Math.Clamp` and `double.IsNaN` are bindings of the built-in binding file**, `src/InauguralSwim/bindings.json`, which
-  ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
+- **These members of `Math`, `double` and `char`, and `CompareTo`, are bindings of the built-in binding file**,
+  `src/InauguralSwim/bindings.json`, which ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
   brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
   is. An author's binding file replaces the entry of an id, and binds other members of `Math`, as
   [escape-hatches.md](escape-hatches.md#binding-files) gives it.
@@ -228,8 +307,11 @@ A parser makes it once for its source.
   holds it exactly.
 - **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
   TypeScript's bigint and Dart.
-- **`ulong`, `short`, `byte`, `float` and the other integer types are refused** with the rule `type`, and so are an
-  array and a span of longs, and a `long?`.
+- **`ulong`, `short`, `byte`, `float` and the other integer types are refused** with the rule `type`, and so is a
+  `long?`.
+- **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
+  `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
+  list of boxed ints where the VM may not unbox them. That was not measured.
 - **A constant is folded** by Roslyn and written as a literal. `long.MinValue` is `(-9223372036854775807 - 1)` in Dart,
   which has no literal for it. An infinity and NaN have no literal, so each target
   writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
@@ -259,6 +341,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `s.Trim()` | `StringTrim` of the feature `string_trim`, C# | the same | the same |
 | `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
 | `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
 | `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
@@ -298,6 +381,9 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 - **`Trim` takes .NET's white space**, the chars of Unicode's White_Space, which no target's own trim takes: TypeScript's
   and Dart's take U+FEFF, TypeScript's leaves U+0085, and Java's takes each char up to U+0020. So every target writes the
   feature `string_trim`.
+- **`string.CompareOrdinal` gives .NET's number**, not only its sign: null before every string, the difference of the
+  first UTF-16 units that differ, and otherwise the difference of the lengths. .NET compares the units in pairs, reading
+  0 past the shorter string's end, so `""` against `"\0a"` gives -97, and the feature does the same.
 - **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
   joins do not all do, so every target writes the feature `string_join`. Its array is passed whole. Elements given one by
   one are refused with the rule `call`.
@@ -337,7 +423,7 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 |---|---|---|---|
 | `sealed class`, `static class` | `export class` | `final class`, `abstract final class` | `final class` |
 | `class`, `abstract class`, `interface` | as [Interfaces and inheritance](#interfaces-and-inheritance) gives them | the same | the same |
-| `ref struct`, `struct` | a class | a class | a class |
+| `ref struct`, `struct` | a class with `copy`, as [Records and structs](#records-and-structs) gives it | the same | the same |
 | `record`, `record struct`, `readonly struct` | a class with `equals` and `copy` | a class with `==`, `hashCode` and `copy` | a class with `equals`, `hashCode` and `copy` |
 | `partial class` | one class | one class | one class |
 | `enum E { A, B = 7 }` | a class of `static readonly` numbers | an `abstract final class` of `static const int` | a `final class` of `static final int` |
@@ -359,6 +445,7 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | `null`, `x == null`, `x is null`, `x is not null` | `null`, `x === null`, `x !== null` | `x == null`, `x != null` | `x == null`, `x != null` |
 | a reference C# knows is not null | `x!` | `x!` | `x` |
 | `Foo[]`, `new Foo[n]` | `(Foo \| null)[]`, `new Array<Foo \| null>(n).fill(null)` | `List<Foo?>`, `List<Foo?>.filled(n, null)` | `Foo[]`, `new Foo[n]` |
+| `long[]`, `new long[n]`, `long[] a = [1, x];` | `BigInt64Array`, `new BigInt64Array(n)`, `new BigInt64Array([1n, x])` | `List<int>`, `List<int>.filled(n, 0)`, `List<int>.of([1, x], growable: false)` | `long[]`, `new long[n]`, `new long[] {1L, x}` |
 | `int[] a = [1, x];`, `new[] { 1, x }` | `new Int32Array([1, x])` | `Int32List.fromList([1, x])` | `new int[] {1, x}` |
 | `Foo[] a = [f, g];` | `[f, g]` | `<Foo?>[f, g]` | `new Foo[] {f, g}` |
 | `a == b`, `a != b` of strings | `a === b`, `a !== b` | `a == b`, `a != b` | `java.util.Objects.equals(a, b)` and its negation |
@@ -373,9 +460,14 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 | a method `Name` | `name` | `name` | `name` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](#exceptions) gives them | the same | the same |
+| `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
 
-- **A `ref struct` is one object in the output**, where .NET has none. A copy of it would share that object, so the
-  transpiler refuses a copy. Pass it by `ref`.
+- **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
+  `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
+  the rule `call`, because no target keeps the identity of a string or a value as .NET does.
+- **A `ref struct` is one object in the output**, where .NET has none. It is a struct that is not readonly, which the
+  output copies where C# copies it, as [Records and structs](#records-and-structs) gives. Pass it by `ref` to copy
+  nothing.
 - **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
   one unit. A partial method is refused.
 - **An enum is of `int`**, and every target holds its values as ints. Its class names the values for code written by
@@ -446,8 +538,9 @@ and the probe's lines 23 and 24 give .NET's results in every target.
   null. [Strings](#strings) gives `?.`, and `??` is written as [Nullable values](#nullable-values) gives it.
 - **An array of objects holds null in every target until it is written**, as .NET's does. Its elements are typed as
   ones that may be null, so a read of `Foo[]` is asserted with `!`.
-- **An array with elements is made in any expression**, of `int`, `double`, `char`, `bool` or a class of the sources.
-  A static readonly field's array holds constants of `int`, `double`, `char` or `bool`, and each target makes it once,
+- **An array with elements is made in any expression**, of `int`, `long`, `double`, `char`, `bool`, `string`, or a
+  class or a struct of the sources. A static readonly field's array holds constants of `int`, `long`, `double`, `char`
+  or `bool`, and each target makes it once,
   when the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
   array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. A spread
   of a collection expression is refused with the rule `expression`.
@@ -468,9 +561,12 @@ and the probe's lines 23 and 24 give .NET's results in every target.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
   over a span, an array or a [list](#lists), `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
-- **Arrays are `int[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes, and arrays of
-  those arrays**, made with `new T[n]` or with their elements. A multidimensional array, `int[,]`, is refused with the rule
-  `type`. An array of arrays is the target's own:
+- **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
+  interfaces and structs that are not generic, and arrays of those arrays**, made with `new T[n]` or with their elements.
+  An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
+  does in [Records and structs](#records-and-structs). An array of a struct that is not readonly holds a new zero struct
+  in each element, as that section gives. A multidimensional array, `int[,]`, is refused with the rule `type`. An array
+  of arrays is the target's own:
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -642,7 +738,7 @@ Java. Each of them enumerates in the order of insertion. The members are binding
 
 `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
-the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 34 gives .NET's
+the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 37 gives .NET's
 results in every target.
 
 ## Interfaces and inheritance
@@ -704,8 +800,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **What stays refused**, with the rule `member`: a default body or a static member of an interface, `static abstract`
   included; an explicit interface implementation, because a type has one member of a name in the output; and an
   `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
-  `IComparable<T>`, a native one, a generic one of a type argument that Java boxes, as [Generics](#generics) gives,
-  and an interface of a struct. `Exception` as a base and `IDisposable` of a class are as [Exceptions](#exceptions)
+  `IComparable<T>`, a native one, and a generic one of a type argument that Java boxes, as [Generics](#generics)
+  gives. A struct implements interfaces of the sources as a class does. `Exception` as a base and `IDisposable` of a class are as [Exceptions](#exceptions)
   gives them. A member that a call through its
   base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
   rule `dotnet-only`, and has no binding, with the rule `binding`. [Patterns](#patterns) gives the patterns of
@@ -724,7 +820,7 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `delegate R Mapper<T, R>(T value)` | `export type Mapper<T, R> = (value: T) => R;` | `typedef Mapper<T, R> = R Function(T value);` | `public interface Mapper<T, R> { R invoke(T value); }` |
 | `T Pick<T>(T a, T b)` | `pick<T>(a: T, b: T): T` | `T pick<T>(T a, T b)` | `public <T> T pick(T a, T b)` |
 | `where T : IShape` | `<T extends IShape>` | the same | the same |
-| `where T : class`, `where T : notnull` | nothing | nothing | nothing |
+| `where T : class`, `where T : notnull`, `where T : struct` | nothing | nothing | nothing |
 | `new Box<int>(1)`, `Box<Shape>` | `new Box<number>(1)`, `Box<Shape>` | `Box<int>(1)`, `Box<Shape>` | `new Box<Integer>(1)`, `Box<Shape>` |
 | `Generics.Pick(true, 1, 2)` | `Generics.pick<number>(true, 1, 2)` | `Generics.pick<int>(true, 1, 2)` | `Generics.<Integer>pick(true, 1, 2)` |
 | `default` of a `T : class` | `null` | the same | the same |
@@ -752,11 +848,18 @@ type parameter is a type parameter in each, and the output writes each type argu
   once, as Java's arithmetic on the box would. A value that no statement reads takes no cast.
 - **Each type argument is written**, on each created object and each call of a generic method, as C# gives or infers
   it, so no target infers another. It costs nothing.
-- **A constraint is `class`, `notnull` or one interface of the sources**, alone or with each other. The interface is the
-  bound in every target. `class` and `notnull` write nothing. `class` lets `default` be null and `T?` hold null. Dart
-  gives a type parameter one bound, so two interfaces are refused. `struct`, `unmanaged`, `new()`,
+- **A constraint is `class`, `notnull`, `struct` or one interface of the sources**, alone or with each other. The
+  interface is the bound in every target. `class`, `notnull` and `struct` write nothing. `class` lets `default` be null
+  and `T?` hold null. Dart gives a type parameter one bound, so two interfaces are refused. `unmanaged`, `new()`,
   `allows ref struct`, a class, a type parameter and an interface of .NET as a constraint are refused with the rule
   `type`.
+- **A struct that is not readonly is the type argument of a type parameter constrained to `struct` only**, as
+  `Run<TCurve>(TCurve curve) where TCurve : struct, ICurve` takes one. Generic code does not know the struct's type, so
+  it has no `copy` to call, and a copy of a value of such a type parameter is refused with the rule `struct-copy`:
+  the value of a local, an assignment, an argument passed by value, an element and a member's return. A call of the
+  value's members, a return of a parameter and a pass by `ref` copy nothing. A struct that is not readonly as the type
+  argument of another type parameter of the sources is refused with the rule `struct-copy`, because its generic code
+  would share the object where C# copies it.
 - **A base class or an interface of the sources may be generic**, with type arguments that are not int, long, uint,
   double, char, bool or an enum. Java would box those, and a member that implements or overrides one would take an `Integer` where C#
   takes an `int`. So `class ShapeBox : Box<Shape>` and `class Reader<T> : IReader<T>` are in the subset, and
@@ -788,6 +891,11 @@ type parameter is a type parameter in each, and the output writes each type argu
 | a positional parameter `X` | a field `x`, which the constructor assigns | the same | the same |
 | `a == b`, `a != b`, `a.Equals(b)` | `a.equals(b)`, `!(a.equals(b))` | `a == b`, `!(a == b)` | `a.equals(b)`, `!(a.equals(b))` |
 | `var c = a with { X = 1 };` | `let c = a.copy(); c.x = 1;` | the same | the same |
+| `struct S`, `ref struct S`, `record struct S` that is not readonly | a class with `copy()` | a class with `copy()` and the constructor `S._copy` | a `final class` that `implements Cloneable`, with `copy()` |
+| `var b = a;`, `M(a)`, `return _field;`, `x = items[i];` of such a struct | `let b = a.copy();`, `m(a.copy())`, `return this._field.copy();`, `x = items[i].copy();` | the same | the same |
+| `M(ref a)`, `var b = new S();`, `var b = Make();` | `m(a)`, `let b = new S();`, `let b = make();` | the same | the same |
+| `default(S)`, a local `S s;`, a field `S _s;` | `new S()` | `S()` | `new S()` |
+| `new S[n]` | `Array.from({ length: n }, (): S => new S())` | `List<S>.generate(n, (_) => S(), growable: false)` | `java.util.stream.Stream.generate(S::new).limit(n).toArray(S[]::new)` |
 
 - **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
@@ -808,13 +916,43 @@ type parameter is a type parameter in each, and the output writes each type argu
 - **A readonly struct is one object in the output**, as a class is, and is shared where .NET copies it, which no code
   can tell apart, because it does not change. **The cost** is an allocation for each struct made, where .NET allocates
   none.
-- **A struct that is not readonly is written as a ref struct is**: one object, which is passed by ref. Its copy is
-  refused with the rule `struct-copy`: the value of a local's declaration, an assignment, an argument, an element, a
-  field's initializer and a return. It has no equality and no with expression.
-- **A struct is made by a constructor.** The output has no form of .NET's zero struct, so a local of a struct without a
-  value and `new P()` of a struct with constructors are refused with the rule `struct`, and `default` with the rule
-  `expression`. A field of a struct holds no value until it is assigned, where .NET holds the zero struct. As with an
-  index, .NET's tests hold it.
+- **A struct that is not readonly is copied where C# copies it.** The owner decided on 2026-12-14 that the output
+  writes an explicit copy at each place C# copies such a struct, a positional one, a ref struct and one that implements
+  an interface included. A readonly struct and a readonly record struct stay one shared object, because they do not
+  change. The output holds the struct as one object, and its member `copy` makes another with the same fields, a field
+  that holds such a struct copied too. The places are the value of a local, an assignment, an argument passed by value,
+  an element of an array with elements, a member of an object initializer, a field's initializer, a value converted to
+  an interface, the local of `foreach`, an element of a tuple local that a deconstruction, another tuple local or a return
+  reads, and a return. The value is copied unless no other place holds it: a new object
+  and what a call gives, which the callee copied where it returned it. A return of a local or of a parameter passed by
+  value copies nothing, because the struct ends with it, unless a lambda or a local function captures it. A `ref`
+  argument copies nothing, and `ref` is how code that changes a caller's struct writes it.
+- **A member that is not readonly is called on a copy of a struct that C# does not change in place**, as C# calls it:
+  a readonly field outside its type's constructors, the local of `foreach`, `this` in a readonly member, an
+  auto-property's value, which the output holds as a field, and an element of a [list](#lists). So no element of a list
+  changes in place, and lists that share elements give .NET's results. Mark a member that changes nothing `readonly`, and it is
+  called on the struct itself.
+- **The cost** is one allocation for each copy, where .NET copies the fields in place, and a copy of each field that
+  holds such a struct. Dart's copy also makes a field's own value first, so a struct that holds a struct allocates twice
+  for it. A JIT may remove a copy that does not escape. None of it was measured.
+- **What stays refused**, with the rule `struct-copy`: an assignment of a whole struct to a `ref` parameter, which the
+  output's parameter cannot pass back to the caller, so assign its fields; `Fill`, `Clear`, `Copy` and `CopyTo` of an
+  array of such structs, which would put one object in several elements, so write a loop; `ToArray` of a list of them,
+  which would share each struct with the array, so copy the list into an array in a loop; and a copy of a type
+  parameter's value, as [Generics](#generics) gives. A member whose name in the output is `copy` is refused with the
+  rule `member`. Such a struct has no equality and no with expression.
+- **A struct without constructors has a zero, `new S()`**, whose fields hold their zeros, as .NET's zero struct does. So
+  `default`, a local of it without a value, an element of `new S[n]` and an instance field of it without a value hold a
+  new zero of their own. A struct with constructors has no zero in the output, so a local of it without a value,
+  `default` and `new S()` of it, and `new S[n]` of a struct that is not readonly are refused with the rule `struct`. An
+  instance field of such a struct holds no value until it is assigned, where .NET holds the zero struct, and a copy of
+  the object that holds it before then fails. As with an index, .NET's tests hold it. A readonly field that holds a zero
+  is not readonly in the output, so a constructor may assign it in Dart.
+
+`tests/InauguralSwim.Tests/Samples/Structs.cs` copies a struct that is not readonly by assignment, by an argument, by a
+return of a field and of an element, into an interface, in `foreach`, out of a tuple local and into a list, changes each
+copy and reads the original. It holds a struct in a struct, structs in a class's fields, in an array and in a list, a readonly field whose struct a call does not
+change, and a generic method constrained to `struct`, and the probe's line 35 gives .NET's results in every target.
 - **A positional record's parameter is its property**, which the record does not declare again. A field initializer
   that reads the parameter is refused with the rule `record`, because the output runs the initializers before the
   constructor. A primary constructor of a class or a struct is refused with the rule `type`.
@@ -961,6 +1099,7 @@ type patterns with and without locals, and `when` in switch statements and switc
 | another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
+| `ArgumentNullException.ThrowIfNull(x)` | `if (x === null) { throw new ArgumentException("ArgumentNullException: x"); }` | the same, with `ArgumentError` | the same, with `IllegalArgumentException` |
 | `using (var r = new R()) { }`, `using var r = new R();` | `let r: R = new R(); try { } finally { r.dispose(); }` | the same | the same |
 
 - **An exception of the sources is a class that derives from `Exception`**, directly or through another of the
@@ -977,6 +1116,9 @@ type patterns with and without locals, and `when` in switch statements and switc
   one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does. Another
   new exception of .NET is the target's error of throw, with the text of its type and its constant message, which only
   a catch of every exception catches.
+- **`ArgumentNullException.ThrowIfNull(x)` is a statement of its own**, which throws `ArgumentNullException` as a new
+  exception of .NET is thrown, so a catch of `ArgumentException` catches it. It tests a reference: a value is refused
+  with the rule `call`.
 - **`Message` is read of an exception of the sources.** .NET writes its own text for its exceptions, which the targets
   do not, so `Message` of one of .NET is refused with the rule `exception`.
 - **A catch clause catches an exception of the sources, a bound exception of .NET, or every exception**, as `catch` and
@@ -1012,7 +1154,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
 - An out value of a string, a struct or an array.
-- A span of structs, static data as a span, and `ulong` and the other integer types.
+- Static data as a span, a span of `uint` or of a generic type, and `ulong` and the other integer types.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple
   equality, and a tuple as a parameter or a field.
 
@@ -1025,8 +1167,9 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - Reflection, `dynamic` and regex.
 - The text of a double, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](#strings) gives.
-- A `Math` function outside the seven and `Clamp`. A binding file may bind one to each target's own, and a member with a binding
-  may call one on .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
+- A `Math` function whose results differ between engines, as [Numbers](#numbers) lists them, with a text that points to
+  a port in the subset. A binding file may bind one to each target's own, and a member with a binding may call one on
+  .NET and the target's own in each target, as [escape-hatches.md](escape-hatches.md) gives it.
 - LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
   it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query
   expression with the rule `linq`.
@@ -1044,7 +1187,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
   `arrayCopy` on typed arrays and arrays of objects, within one array and between two, ran without a scavenge.
 - **Not measured:** times, which need a quiet machine and a budget per target. Allocation in Java. Dart compiled for
   the web, where an int is a double and `toSigned(32)` does not hold for a product. The cost of a bigint's arithmetic,
-  of a tuple a method returns, of a copy that a with expression makes, and of Java's boxed nullable values.
+  of a tuple a method returns, of a copy that a with expression makes, of the copy of a struct that is not readonly,
+  and of Java's boxed nullable values.
 
 ## Running it
 

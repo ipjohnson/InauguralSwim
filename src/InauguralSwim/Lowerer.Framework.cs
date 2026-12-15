@@ -1,0 +1,269 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace InauguralSwim;
+
+internal sealed partial class Lowerer
+{
+	private const string ArraySortFeature = "array_sort";
+	private const string ArrayIndexOfFeature = "array_index_of";
+
+	// The functions of Math whose results IEEE 754 does not fix, which each engine computes its own way.
+	private static readonly HashSet<string> EngineMath =
+	[
+		"Sin", "Cos", "Tan", "Asin", "Acos", "Atan", "Atan2", "Sinh", "Cosh", "Tanh", "Asinh", "Acosh", "Atanh", "SinCos",
+		"Exp", "Log", "Log2", "Log10", "Pow", "Cbrt",
+	];
+
+	private static bool IsSystemType(INamedTypeSymbol? type, string name) =>
+		type is { ContainingType: null } && type.Name == name && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true };
+
+	/// <summary>
+	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
+	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.Sort</c> and <c>MemoryExtensions.Sort</c>, which are generic
+	/// and call a method of a feature of C#. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
+	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast. Null for
+	/// any other member.
+	/// </summary>
+	private Expr? LowerFramework(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var owner = method.ContainingType;
+		var isArray = IsSystemType(owner, "Array");
+		switch (method.Name)
+		{
+			case "ReferenceEquals" when owner.SpecialType == SpecialType.System_Object:
+				return ReferenceEquality(invocation);
+			case "Empty" when isArray && method.IsGenericMethod:
+				var type = Map(method.ReturnType, invocation);
+				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
+			case "IndexOf" when isArray:
+				return IndexOf(invocation, method);
+			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
+				return Sort(invocation, method);
+			case "Resize" when isArray:
+				Report(invocation, "call", "Array.Resize is a statement of its own.");
+				return Zero;
+			case "ThrowIfNull" when IsSystemType(owner, "ArgumentNullException"):
+				Report(invocation, "call", "ArgumentNullException.ThrowIfNull is a statement of its own.");
+				return Zero;
+			case "Clone" when isArray:
+				Report(invocation, "call", "Array.Clone gives an object, so it is the operand of a cast to the array's type, as (int[])values.Clone().");
+				return Zero;
+			case var name when IsSystemType(owner, "Math") && EngineMath.Contains(name):
+				Report(
+					invocation, "call",
+					$"Math.{name} gives results that differ between the engines of the targets, so it has no lowering. Call a port of it written in the subset, as SplashTheMusical's JsMath is.");
+				return Zero;
+		}
+
+		return null;
+	}
+
+	/// <summary>
+	/// A statement that is a call of <c>Array.Resize</c> or <c>ArgumentNullException.ThrowIfNull</c>, which each lowers to
+	/// statements. False for any other statement.
+	/// </summary>
+	private bool LowerFrameworkStatement(InvocationExpressionSyntax invocation, List<Stmt> into)
+	{
+		if (_model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method || bindings.Of(method) is not null)
+			return false;
+		if (method.Name == "Resize" && IsSystemType(method.ContainingType, "Array"))
+		{
+			Resize(invocation, into);
+			return true;
+		}
+
+		if (method.Name == "ThrowIfNull" && IsSystemType(method.ContainingType, "ArgumentNullException") && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }, ..])
+		{
+			ThrowIfNull(invocation, method, into);
+			return true;
+		}
+
+		return false;
+	}
+
+	/// <summary>
+	/// <c>(T[])a.Clone()</c>, a new array of the same elements, or null when the cast is not of the clone of an array to its
+	/// own type.
+	/// </summary>
+	private Expr? LowerClone(CastExpressionSyntax cast)
+	{
+		if (Unwrap(cast.Expression) is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var source }, ArgumentList.Arguments.Count: 0 } call
+			|| _model.GetSymbolInfo(call).Symbol is not IMethodSymbol { Name: "Clone" } clone || !IsSystemType(clone.ContainingType, "Array"))
+			return null;
+		var type = _model.GetTypeInfo(source).Type;
+		if (type is not IArrayTypeSymbol || !SymbolEqualityComparer.Default.Equals(type, _model.GetTypeInfo(cast).Type))
+		{
+			Report(cast, "call", "The clone of an array is cast to the array's own type.");
+			return Zero;
+		}
+
+		var array = LowerValue(source);
+		return new Intrinsic(IntrinsicKind.Clone, [array], array.Type with { Nullable = false });
+	}
+
+	/// <summary>Whether two references are of one object: of a class, an interface, a delegate or an array, or null.</summary>
+	private Expr ReferenceEquality(InvocationExpressionSyntax invocation)
+	{
+		var operands = new List<Expr>();
+		foreach (var argument in invocation.ArgumentList.Arguments)
+		{
+			var type = _model.GetTypeInfo(argument.Expression).Type;
+			if (type is not null && (type.IsValueType || type.SpecialType is SpecialType.System_String or SpecialType.System_Object || type is ITypeParameterSymbol))
+			{
+				Report(
+					argument, "call",
+					$"object.ReferenceEquals compares objects of classes, interfaces, delegates and arrays. A {type.ToDisplayString()} has no identity that every target keeps.");
+				return Zero;
+			}
+
+			operands.Add(LowerValue(argument.Expression));
+		}
+
+		return new Intrinsic(IntrinsicKind.Same, operands, IrType.Bool);
+	}
+
+	/// <summary><c>Array.IndexOf</c> of an array of int, double, char or string, which calls the feature array_index_of.</summary>
+	private Expr IndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { IsGenericMethod: true, TypeArguments: [var element] } || !(Primitive(element) is Kind.Int or Kind.Double or Kind.Char || element.SpecialType == SpecialType.System_String))
+		{
+			Report(invocation, "call", "Array.IndexOf takes an array of int, double, char or string, whose Equals every target has.");
+			return Zero;
+		}
+
+		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
+	}
+
+	/// <summary>
+	/// <c>Array.Sort</c> of an array of int or double, whole or a run of it, and <c>Sort</c> of a span of int or double,
+	/// which call the feature array_sort with a span.
+	/// </summary>
+	private Expr Sort(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var reduced = method.ReducedFrom is not null;
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (reduced && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element] } || Primitive(element) is not (Kind.Int or Kind.Double)
+			|| !(plain.Parameters.Length == 1 || (plain.Parameters.Length == 3 && plain.Parameters[0].Type is IArrayTypeSymbol && plain.Parameters[1].Type.SpecialType == SpecialType.System_Int32)))
+		{
+			Report(invocation, "call", "Sort sorts an array or a span of int or double, or a run of an array, by the order of its elements. A comparer and a second array have no lowering.");
+			return Zero;
+		}
+
+		var keys = plain.Parameters.Length == 3 ? Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false) : SpanOf(arguments[0]);
+		var span = compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
+		return FeatureMethod(ArraySortFeature, plain, [span], [keys.Array, keys.Offset, keys.Count], invocation);
+	}
+
+	/// <summary>
+	/// A call of the static method of a feature of C# of the name of <paramref name="method"/>, of the parameter types given
+	/// and its return. A feature without one is refused with the rule <c>call</c>.
+	/// </summary>
+	private Expr FeatureMethod(string feature, IMethodSymbol method, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at)
+	{
+		var name = Feature.ClassName(feature);
+		var type = compilation.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
+			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
+		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
+			candidate is { IsStatic: true, IsGenericMethod: false }
+			&& SymbolEqualityComparer.Default.Equals(candidate.ReturnType, method.ReturnType)
+			&& candidate.Parameters.Length == parameters.Count
+			&& candidate.Parameters.Zip(parameters).All(pair => SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second)));
+		if (type is null || found is null)
+		{
+			Report(at, "call", $"{method.ContainingType.Name}.{method.Name} of these parameters has no method in the feature {feature}.");
+			return Zero;
+		}
+
+		return new Call(null, new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, arguments, false, Map(method.ReturnType, at), Signature(found));
+	}
+
+	/// <summary>
+	/// <c>Array.Resize(ref a, n)</c> of an array that is a local, a parameter or a field: a negative size throws as .NET's
+	/// does, a null array becomes a new one, and an array of another length becomes a new one that holds the first of its
+	/// elements. An array of the size stays the same object, as in .NET.
+	/// </summary>
+	private void Resize(InvocationExpressionSyntax invocation, List<Stmt> into)
+	{
+		if (invocation.ArgumentList.Arguments is not [{ Expression: var target }, { Expression: var size }])
+		{
+			Report(invocation, "call", "Array.Resize takes the array by ref and the new size.");
+			return;
+		}
+
+		var array = LowerTarget(target);
+		if (array is not (Name or FieldRef { Target: null or ThisRef or Name }))
+		{
+			Report(target, "call", "Array.Resize resizes a local, a parameter, or a field of this, of a type, of a local or of a parameter, which the output reads more than once.");
+			return;
+		}
+
+		var count = LowerValue(size);
+		if (!IsName(count))
+			count = Held(count);
+		var type = array.Type with { Nullable = false };
+		var read = array.Type.Nullable ? new NonNull(array, type) : array;
+		if (count is not Literal { Value: int known } || known < 0)
+		{
+			var outOfRange = compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
+			into.Add(new IfElse(new Binary(BinaryOp.Less, count, Zero, false, IrType.Bool), new Throw("ArgumentOutOfRangeException: newSize", BoundError(outOfRange)), null));
+		}
+
+		var length = new Length(read);
+		var resized = new Name(Fresh("resized"), type);
+		Stmt resize = new IfElse(
+			new Binary(BinaryOp.NotEqual, length, count, false, IrType.Bool),
+			new Block(
+			[
+				new Declare(resized.Identifier, type, new NewArray(count, type)),
+				new Evaluate(new Intrinsic(IntrinsicKind.Copy, [read, Zero, resized, Zero, new Conditional(new Binary(BinaryOp.Less, count, length, false, IrType.Bool), count, length, IrType.Int)], IrType.Void)),
+				new Evaluate(new Assign(array, resized, array.Type)),
+			]),
+			null);
+		if (_model.GetTypeInfo(target).Nullability.FlowState == NullableFlowState.MaybeNull)
+			resize = new IfElse(new Binary(BinaryOp.Equal, array, new NullLiteral(array.Type with { Nullable = true }), false, IrType.Bool), new Evaluate(new Assign(array, new NewArray(count, type), array.Type)), resize);
+		into.Add(resize);
+	}
+
+	/// <summary>
+	/// <c>ArgumentNullException.ThrowIfNull(x)</c>, which throws ArgumentNullException as <see cref="LowerThrow"/> throws a
+	/// new exception of .NET, with the text of the argument that C# gives as the parameter's name.
+	/// </summary>
+	private void ThrowIfNull(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		var argument = arguments.FirstOrDefault(given => given.NameColon is null || given.NameColon.Name.Identifier.Text == method.Parameters[0].Name)?.Expression;
+		if (argument is null)
+		{
+			Report(invocation, "call", "ArgumentNullException.ThrowIfNull takes the argument it tests.");
+			return;
+		}
+
+		var type = _model.GetTypeInfo(argument).Type;
+		if (type is null || type.IsValueType || type is ITypeParameterSymbol)
+		{
+			Report(argument, "call", $"ArgumentNullException.ThrowIfNull tests a reference, which may be null. A {type?.ToDisplayString() ?? "value"} has no lowering.");
+			return;
+		}
+
+		var named = arguments.FirstOrDefault(given => given != arguments.First(first => first.Expression == argument))?.Expression;
+		var name = named is null ? argument.ToString() : _model.GetConstantValue(named) is { HasValue: true, Value: string text } ? text : null;
+		if (name is null)
+		{
+			Report(named!, "call", "The name that ArgumentNullException.ThrowIfNull gives is a constant.");
+			return;
+		}
+
+		var value = LowerValue(argument);
+		if (!IsName(value))
+			value = Held(value);
+		var thrown = compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
+		into.Add(new IfElse(
+			new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool),
+			new Throw("ArgumentNullException: " + name, BoundError(thrown)),
+			null));
+	}
+}

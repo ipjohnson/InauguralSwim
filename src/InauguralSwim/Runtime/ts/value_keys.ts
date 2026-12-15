@@ -14,6 +14,15 @@ interface Equatable {
 export class ValueMap<K, V> extends Map<K, V> {
 	private readonly buckets = new Map<number, K[]>();
 
+	constructor(entries?: Iterable<readonly [K, V]>) {
+		super();
+		if (entries !== undefined) {
+			for (const [key, value] of entries) {
+				this.set(key, value);
+			}
+		}
+	}
+
 	override get(key: K): V | undefined {
 		const held = find(this.buckets, key);
 		return held === undefined ? undefined : super.get(held);

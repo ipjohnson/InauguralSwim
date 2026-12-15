@@ -39,6 +39,15 @@ internal sealed class ValueKeysAsFeature : Pass
 				: rewritten;
 		}
 
+		/// <summary>A copy of a dictionary, which TypeScript's own Map makes.</summary>
+		public override Expr Rewrite(Intrinsic node)
+		{
+			var rewritten = base.Rewrite(node);
+			return rewritten is Intrinsic { Function: IntrinsicKind.DictionaryCopy, Arguments: [var map] } copy && Made(copy.Type) is { } owner
+				? new New(owner, [], [map], copy.Type)
+				: rewritten;
+		}
+
 		/// <summary>The class of value_keys that makes a map or a set of the type, or null when the target's own makes it.</summary>
 		private static TypeReference? Made(IrType type) => type switch
 		{

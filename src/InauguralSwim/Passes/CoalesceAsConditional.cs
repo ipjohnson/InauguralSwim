@@ -3,7 +3,8 @@ namespace InauguralSwim;
 /// <summary>
 /// Writes <c>a ?? b</c> as <c>a != null ? a : b</c>, for a target without <c>??</c>, as Java has none. The conditional
 /// reads the left twice, so the left has no side effect and its value does not change between the reads: a local, a
-/// parameter, <c>this</c>, a constant, a field, a property, a length or an element of those, or a <c>?.</c> of those. A
+/// parameter, <c>this</c>, a constant, a field, a property, a length or an element of those, a dictionary's
+/// <c>GetValueOrDefault</c> of those, or a <c>?.</c> of those. A
 /// left that is not is kept, and the emitter writes it once, as Java's <c>Objects.requireNonNullElse(a, b)</c>, which
 /// evaluates the right first, so the right is such a value too and is not null. Anything else is refused with the rule
 /// <c>coalesce</c>. When the result is not nullable, the left is read as its value, which Java unboxes.
@@ -34,6 +35,8 @@ internal sealed class CoalesceAsConditional : Pass
 		Unary unary => IsPure(unary.Operand),
 		Convert conversion => IsPure(conversion.Operand),
 		Conditional conditional => IsPure(conditional.Test) && IsPure(conditional.WhenTrue) && IsPure(conditional.WhenFalse),
+		Intrinsic { Function: IntrinsicKind.DictionaryGetValueOrDefault } lookup => lookup.Arguments.All(IsPure),
+		TupleNew tuple => tuple.Elements.All(IsPure),
 		_ => false,
 	};
 

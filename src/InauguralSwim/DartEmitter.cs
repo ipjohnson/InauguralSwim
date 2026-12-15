@@ -108,6 +108,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
+		IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is not NullLiteral => Feature.DictionaryGetValueOrDefault,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		_ => null,
 	};
@@ -594,7 +595,10 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.ListSet => throw new InvalidOperationException("Dart writes an element of a list with []."),
 			// Dart would infer the type arguments from the context, as num where the value is an operand of +.
 			IntrinsicKind.DictionaryGet => $"dictionaryGet<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
+			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}]",
+			IntrinsicKind.DictionaryGetValueOrDefault => $"dictionaryGetValueOrDefault<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryTryGetValue => $"dictionaryTryGetValue<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
+			IntrinsicKind.DictionaryCopy => $"{TypeName(intrinsic.Type)}.of({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}] = {Expression(intrinsic.Arguments[2])}",
 			IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => $"{DoubleParseFunction(intrinsic)}({arguments})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",

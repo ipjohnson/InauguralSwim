@@ -288,9 +288,10 @@ internal sealed partial class Lowerer(
 		return syntax;
 	}
 
+	/// <summary>The kind of a type's values. An <c>sbyte</c> is an int, which every conversion to sbyte wraps to 8 bits.</summary>
 	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : type?.SpecialType switch
 	{
-		SpecialType.System_Int32 => Kind.Int,
+		SpecialType.System_Int32 or SpecialType.System_SByte => Kind.Int,
 		SpecialType.System_Int64 => Kind.Long,
 		SpecialType.System_UInt32 => Kind.UInt,
 		SpecialType.System_Double => Kind.Double,
@@ -524,6 +525,9 @@ internal sealed partial class Lowerer(
 						break;
 					case PropertyDeclarationSyntax declaration:
 						LowerProperty(declaration, fields, methods);
+						break;
+					case IndexerDeclarationSyntax declaration:
+						LowerIndexer(declaration, methods);
 						break;
 					default:
 						Report(member, "member", $"{member.Kind()} has no lowering.");
@@ -1022,6 +1026,46 @@ internal sealed partial class Lowerer(
 		if (property.SetMethod is not null)
 			methods.Add(new MethodDecl(property.Name, [new Parameter("value", type)], IrType.Void, false, false, false, [], IsSetter: true, Place: PlaceOf(declaration)) { IsAbstract = true });
 	}
+
+	/// <summary>The method of an indexer's getter, and of its setter, which the output writes in camel case.</summary>
+	private const string GetItem = "GetItem";
+
+	private const string SetItem = "SetItem";
+
+	/// <summary>
+	/// An indexer, which is the method <c>GetItem</c> of its parameters, and the method <c>SetItem</c> of its parameters
+	/// and the value when it has a <c>set</c> accessor. Each accessor has a body.
+	/// </summary>
+	private void LowerIndexer(IndexerDeclarationSyntax declaration, List<MethodDecl> methods)
+	{
+		var indexer = _model.GetDeclaredSymbol(declaration)!;
+		var getter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration));
+		var setter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.Kind() is SyntaxKind.SetAccessorDeclaration or SyntaxKind.InitAccessorDeclaration);
+		var arrow = declaration.ExpressionBody ?? getter?.ExpressionBody;
+		if (!IsLoweredIndexer(indexer) || (arrow is null && getter?.Body is null) || (setter is not null && setter.Body is null && setter.ExpressionBody is null))
+		{
+			Report(declaration, "member", "An indexer has a getter with a body, and a setter with a body or none. It is not abstract, virtual or an override, is not of a struct that is not readonly, and takes and gives no span and no ref.");
+			return;
+		}
+
+		if (indexer.ContainingType.GetMembers().Any(member => OutputName(member) is "getItem" or "setItem"))
+			Report(declaration, "member", $"The indexer of {indexer.ContainingType.Name} is the methods getItem and setItem in the output, which another member of it names.");
+		_returnsSpan = false;
+		_tupleReturn = null;
+		var type = Map(indexer.Type, declaration.Type);
+		var get = indexer.GetMethod!;
+		methods.Add(new MethodDecl(GetItem, Parameters(get, declaration), type, false, IsPrivate(indexer), false, Body(getter?.Body, arrow, isVoid: false), Signature: Signature(get), Place: PlaceOf(declaration)));
+		if (setter is null)
+			return;
+		var set = indexer.SetMethod!;
+		methods.Add(new MethodDecl(SetItem, Parameters(set, declaration), IrType.Void, false, IsPrivate(indexer), false, Body(setter.Body, setter.ExpressionBody, isVoid: true), Signature: Signature(set), Place: PlaceOf(setter)));
+	}
+
+	/// <summary>Whether an indexer of the sources is one that <see cref="LowerIndexer"/> writes as methods.</summary>
+	private static bool IsLoweredIndexer(IPropertySymbol indexer) =>
+		indexer is { IsAbstract: false, IsVirtual: false, IsOverride: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null }
+		&& !IsNative(indexer.ContainingType) && !IsCopiedStruct(indexer.ContainingType) && !IsSpan(indexer.Type)
+		&& indexer.Parameters.All(parameter => parameter.RefKind == RefKind.None && !IsSpan(parameter.Type));
 
 	/// <summary>
 	/// Whether a property of the sources is an auto-property, whose accessors have no bodies, which the output writes as a

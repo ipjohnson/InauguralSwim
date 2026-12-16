@@ -315,6 +315,74 @@ internal sealed partial class Lowerer
 			: value is NonNull ? value : new NonNull(value, value.Type with { Nullable = false });
 	}
 
+	private static bool IsLiftable(BinaryOp op) =>
+		op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.Divide or BinaryOp.Remainder
+			or BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual;
+
+	/// <summary>Whether an operand is an int? or a double? where C# lifts the operator around it.</summary>
+	private bool IsLifted(ExpressionSyntax operand) =>
+		NullableValue(_model.GetTypeInfo(operand).ConvertedType) is Kind.Int or Kind.Double && !IsNullConstant(operand);
+
+	/// <summary>
+	/// An arithmetic operator or an ordering of an int? or a double?, which C# lifts: arithmetic gives null when an operand
+	/// is null, and an ordering gives false. The output tests each nullable operand against null, then computes with their
+	/// values, so each such operand is read twice and has no side effect. An operand that is itself lifted arithmetic is
+	/// tested by its own operands, as <c>(a * w + b) / n</c> tests <c>a</c> and <c>b</c> once.
+	/// </summary>
+	private Expr LowerLifted(BinaryExpressionSyntax binary, BinaryOp op)
+	{
+		var tested = new List<Expr>();
+		var value = LiftedValue(binary, op, tested);
+		var none = new NullLiteral(new IrType(Kind.Object, Nullable: true));
+		if (value.Type.Kind == Kind.Bool)
+		{
+			for (var i = tested.Count - 1; i >= 0; i--)
+				value = new Binary(BinaryOp.And, new Binary(BinaryOp.NotEqual, tested[i], none, false, IrType.Bool), value, false, IrType.Bool);
+			return value;
+		}
+
+		var type = value.Type with { Nullable = true };
+		Expr? anyNull = null;
+		foreach (var operand in tested)
+			anyNull = Or(anyNull, Equal(operand, none));
+		return anyNull is null ? value : new Conditional(anyNull, new NullLiteral(type), value, type);
+	}
+
+	/// <summary>The value of lifted arithmetic or an ordering, from the values of its operands, each of which it adds to <paramref name="tested"/> when it may be null.</summary>
+	private Expr LiftedValue(BinaryExpressionSyntax binary, BinaryOp op, List<Expr> tested)
+	{
+		var left = LiftedOperand(binary.Left, tested);
+		var right = LiftedOperand(binary.Right, tested);
+		var type = op is BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual
+			? IrType.Bool
+			: new IrType(NullableValue(_model.GetTypeInfo(binary).Type) ?? left.Type.Kind);
+		return new Binary(op, left, right, Wraps(op, type), type);
+	}
+
+	private Expr LiftedOperand(ExpressionSyntax operand, List<Expr> tested)
+	{
+		var inner = Unwrap(operand);
+		if (inner is BinaryExpressionSyntax nested && NullableValue(_model.GetTypeInfo(nested).Type) is not null && LiftedOp(nested) is { } op)
+			return LiftedValue(nested, op, tested);
+		var value = LowerValue(operand);
+		if (!value.Type.IsNullableValue)
+			return value;
+		if (!IsPure(operand))
+			Report(operand, "nullable", "An operand of a lifted operator is tested against null and read, so it is written twice in the output and has no side effect.");
+		tested.Add(value);
+		return new NonNull(value, value.Type with { Nullable = false });
+	}
+
+	private static BinaryOp? LiftedOp(BinaryExpressionSyntax binary) => binary.Kind() switch
+	{
+		SyntaxKind.AddExpression => BinaryOp.Add,
+		SyntaxKind.SubtractExpression => BinaryOp.Subtract,
+		SyntaxKind.MultiplyExpression => BinaryOp.Multiply,
+		SyntaxKind.DivideExpression => BinaryOp.Divide,
+		SyntaxKind.ModuloExpression => BinaryOp.Remainder,
+		_ => null,
+	};
+
 	/// <summary><c>x.GetValueOrDefault()</c> and <c>x.GetValueOrDefault(d)</c>, which are <c>x ?? 0</c> and <c>x ?? d</c>.</summary>
 	private Expr ValueOrDefault(InvocationExpressionSyntax invocation, ExpressionSyntax nullable)
 	{
@@ -577,6 +645,23 @@ internal sealed partial class Lowerer
 		};
 	}
 
+	private bool IsSByte(ExpressionSyntax syntax) => _model.GetTypeInfo(syntax).Type?.SpecialType == SpecialType.System_SByte;
+
+	/// <summary>
+	/// <c>++</c>, <c>--</c> or a compound assignment of an sbyte, which C# computes as an int and wraps to 8 bits: an
+	/// assignment of the wrapped value, which reads the target again, so it has no side effect. Its value is the value
+	/// assigned, so a postfix step is a statement of its own.
+	/// </summary>
+	private Expr Narrowed(ExpressionSyntax syntax, ExpressionSyntax targetSyntax, Expr target, BinaryOp op, Expr value, bool isPrefix)
+	{
+		if (!isPrefix && !IsEffect(syntax))
+			Report(syntax, "expression", "x++ and x-- of an sbyte are a statement of their own, or ++x and --x, because the output assigns the wrapped value.");
+		if (!IsPure(targetSyntax))
+			Report(targetSyntax, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
+		var wrapped = new Convert(Conversion.IntToSByte, new Binary(op, target, value, false, IrType.Int), IrType.Int);
+		return new Assign(target, wrapped, IrType.Int, HasPlace(target) ? PlaceOf(syntax) : null);
+	}
+
 	/// <summary>An explicit cast between the numbers of the subset, or of a nullable value to its value.</summary>
 	private Expr LowerCast(CastExpressionSyntax cast)
 	{
@@ -595,6 +680,18 @@ internal sealed partial class Lowerer
 		if (operand.Type.IsNullableValue)
 			operand = new NonNull(operand, operand.Type with { Nullable = false });
 		var target = Primitive(castType);
+		if (castType?.SpecialType == SpecialType.System_SByte)
+		{
+			if (_model.GetTypeInfo(cast.Expression).Type?.SpecialType == SpecialType.System_SByte)
+				return operand;
+			return operand.Type.Kind switch
+			{
+				Kind.Int or Kind.Char => new Convert(Conversion.IntToSByte, operand, IrType.Int),
+				Kind.Long => new Convert(Conversion.IntToSByte, new Convert(Conversion.LongToInt, operand, IrType.Int), IrType.Int),
+				_ => Refused(),
+			};
+		}
+
 		if ((operand.Type.Kind, target) is (Kind.Int, Kind.Int) or (Kind.Long, Kind.Long) or (Kind.UInt, Kind.UInt) or (Kind.Double, Kind.Double) or (Kind.Char, Kind.Char)
 			or (Kind.Char, Kind.Int))
 			return operand;

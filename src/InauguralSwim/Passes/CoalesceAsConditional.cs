@@ -6,8 +6,9 @@ namespace InauguralSwim;
 /// parameter, <c>this</c>, a constant, a field, a property, a length or an element of those, a dictionary's
 /// <c>GetValueOrDefault</c> of those, or a <c>?.</c> of those. A
 /// left that is not is kept, and the emitter writes it once, as Java's <c>Objects.requireNonNullElse(a, b)</c>, which
-/// evaluates the right first, so the right is such a value too and is not null. Anything else is refused with the rule
-/// <c>coalesce</c>. When the result is not nullable, the left is read as its value, which Java unboxes.
+/// evaluates the right first, so the right is such a value too and is not null. A right that throws a new exception made
+/// of constants is kept too, and the emitter writes <c>Objects.requireNonNullElseGet</c> with a lambda that throws it,
+/// which reads no local. Anything else is refused with the rule <c>coalesce</c>. When the result is not nullable, the left is read as its value, which Java unboxes.
 /// </summary>
 internal sealed class CoalesceAsConditional : Pass
 {
@@ -40,6 +41,15 @@ internal sealed class CoalesceAsConditional : Pass
 		_ => false,
 	};
 
+	/// <summary>Whether the expression throws a new exception made of constants, which a lambda of Java holds without a local.</summary>
+	private static bool ThrowsConstant(Expr expression) => expression is ThrowExpr { Thrown: var thrown } && thrown switch
+	{
+		Throw => true,
+		ThrowValue { Value: New made } => made.Arguments.All(argument => argument is Literal or NullLiteral),
+		ThrowValue { Value: BoundCall { Target: null } made } => made.Arguments.All(argument => argument is Literal or NullLiteral),
+		_ => false,
+	};
+
 	private sealed class Conditionals(List<Problem> problems) : Rewriter
 	{
 		public override Expr Rewrite(Coalesce node)
@@ -48,7 +58,7 @@ internal sealed class CoalesceAsConditional : Pass
 			var right = Expression(node.Right);
 			if (!IsPure(left))
 			{
-				if (!IsPure(right) || right.Type.Nullable)
+				if (!ThrowsConstant(right) && (!IsPure(right) || right.Type.Nullable))
 					problems.Add(Refuse(node.Place, "coalesce", "Java has no ??, so the output writes its left twice or evaluates its right first. The left or the right is a local, a parameter, a field or a constant, and such a right is not null."));
 				return node with { Left = left, Right = right };
 			}

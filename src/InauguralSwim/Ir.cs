@@ -233,6 +233,9 @@ internal enum Conversion
 	LongToUInt,
 	UIntToDouble,
 	DoubleToUInt,
+
+	/// <summary>An int to C#'s <c>sbyte</c>, which keeps its low 8 bits as a signed number, held as an int.</summary>
+	IntToSByte,
 }
 
 internal enum IntrinsicKind
@@ -461,6 +464,13 @@ internal sealed record LocalCall(string Function, IReadOnlyList<Expr> Arguments,
 
 /// <summary>The <c>Message</c> of an exception of a class of the sources.</summary>
 internal sealed record MessageOf(Expr Exception) : Expr(IrType.String);
+
+/// <summary>
+/// A throw expression, as the right of <c>??</c>, a branch of a conditional or an arm of a switch expression, which
+/// throws <see cref="Thrown"/>, a <see cref="Throw"/> or a <see cref="ThrowValue"/>, and gives no value. Its type is the
+/// one the expression around it gives.
+/// </summary>
+internal sealed record ThrowExpr(Stmt Thrown, IrType Type) : Expr(Type);
 
 internal abstract record Stmt;
 

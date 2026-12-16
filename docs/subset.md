@@ -549,7 +549,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
 | `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.ArrayList<Integer>[] l`, `int[][] a`, `T[] v` |
-| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `OutBox.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 1)` of the feature `out_box`, `OutBox.<T>of(Object.class, 1)` |
+| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
 | `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
 | `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
 | `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
@@ -663,7 +663,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
   generic are in the array of their type. Any other value, as a list, a dictionary, a set, an array, a delegate, a
   generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. Java makes no
-  array of a generic type, so it makes such an array with `OutBox.of` of the feature `out_box`, whose unchecked cast is
+  array of a generic type, so it makes such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is
   inside the runtime. A struct that is not readonly is out only when it has a zero, as an array of it does.
 - **An out parameter of a type parameter**, as `bool TryGet(out T value)`, takes `T[]` in Java and `(T | null)[]` in
   TypeScript, which an array of ints is not. So a local of an int, a long, a double, a char or a bool that a method
@@ -719,7 +719,9 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   `Current` are members of the sources. An enumerator with a `Dispose`, an extension `GetEnumerator` and one with
   parameters are refused with the rule `statement`, as is `IEnumerable<T>` of .NET on a type of the sources.
 - **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
-  interfaces and structs that are not generic, and arrays of those arrays**, made with `new T[n]` or with their elements.
+  interfaces and structs that are not generic, arrays of lists, dictionaries and sets, of a type parameter, of a generic
+  class or interface of the sources and of tuples, and arrays of those arrays**, made with `new T[n]`, with their
+  elements, with `Array.Empty`, with `ToArray` of a list or by `Array.Resize`.
   An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
   does in [Records and structs](#records-and-structs). An array of a struct that is not readonly holds a new zero struct
   in each element, as that section gives. A multidimensional array, `int[,]`, is refused with the rule `type`. An array
@@ -731,9 +733,32 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 | `new int[n][]` | `new Array<Int32Array \| null>(n).fill(null)` | `List<Int32List?>.filled(n, null)` | `new int[n][]` |
 | `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
 | `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
+| `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.ArrayList<Integer>[]`, `T[]` |
+| `new List<int>[n]`, `new T[n]` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
+| `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, new Object[] {...})` |
+| `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 0))` |
+| `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
   where C# knows it is not null. It costs nothing more than the arrays it holds.
+- **An array of lists, of a type parameter or of a generic type holds null until it is written**, as .NET's does. Java's
+  `new` makes no array of a generic type, so the pass `GenericArraysAsFeature`, which a target without
+  `Profile.GenericArrays` takes, makes each such array with `GenericArray.of` of the feature `generic_array`. The array is
+  of the erased class of its elements, as `ArrayList[]` or `Object[]` for a type parameter, and its unchecked cast is
+  inside the runtime. **The cost** in Java is a reflective `Array.newInstance` per array and, for an array with its
+  elements, a copy of them from an `Object[]`, which was not measured.
+- **An array of a type parameter is read where its type is the type parameter's.** A field, a property or a method's
+  return of a type of the sources whose type is `T[]`, read where `T` is another type, as `box.Make(2)` of a `Box<string>`,
+  is refused with the rule `type`, because Java's array is an `Object[]`, which a cast to `String[]` fails. An array of a
+  type parameter constrained to an interface is refused with the rule `type` too, because Java erases it to an array of
+  the interface.
+- **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
+  readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
+  of the unit's class of the tuple's shape, which is not generic, so it takes no feature.
+
+`tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
+of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe's line 58 gives
+.NET's results in every target.
 
 ## Lists
 
@@ -838,8 +863,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `System.identityHashCode` there.
 - **What stays refused.** With the rule `type`: an array or a string where C# converts it to a list type, because the
   output's value would not be a list; a conversion of a list by variance, as of `List<Circle>` to `IEnumerable<Shape>`,
-  because Java's generics have none; `ICollection<T>`, `IReadOnlyCollection<T>` and the other collections of .NET; and
-  an array of lists, which Java cannot make. With the rule `call`: a member without a binding, by its name, such as
+  because Java's generics have none; and `ICollection<T>`, `IReadOnlyCollection<T>` and the other collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a collection initializer, `new List<int> { 1 }`,
   because a list with elements is a collection expression. With the rule `static-state`: a static field of a list type,
@@ -1234,8 +1258,9 @@ type parameter is a type parameter in each, and the output writes each type argu
   characters in TypeScript and Dart, so a value of a type parameter is compared with null only; a generic method as a
   delegate, where a lambda that calls it is in the subset; and a type test, `as` or a cast of a type parameter or of a
   generic type. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
-  of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter or of a generic
-  type, which Java cannot make; and a generic struct or record. With the rule `member`: a static member reached through a type
+  of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter read as an array
+  of its type argument or constrained to an interface, as [Types, members and statements](#types-members-and-statements) gives; and a generic struct or
+  record. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
 
 ## Records and structs
@@ -1384,7 +1409,8 @@ line 52 gives .NET's results in every target.
   [Nullable values](#nullable-values) gives. A nested tuple or deconstruction, an out value of a tuple, the Deconstruct
   of a record outside a `foreach`, a tuple field of a record or a readonly struct, whose equality TypeScript would write
   by the tuple's reference, and a tuple assigned to a tuple of other element types unless it is a literal are refused
-  with the rule `tuple`. An array of tuples is refused with the rule `type`.
+  with the rule `tuple`. An array of tuples is in the subset, as
+  [Types, members and statements](#types-members-and-statements) gives.
 - **A tuple is one value as a key of a dictionary or an element of a set**, as [Dictionaries and sets](#dictionaries-and-sets)
   gives. Java's class of a tuple has `equals` and `hashCode`, which compare and hash its elements.
 
@@ -1630,8 +1656,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, and `Message` of an exception of .NET.
 - A span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte`.
-- Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, an array of
-  tuples, and an out value of a tuple.
+- Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, and an out
+  value of a tuple.
 
 ## Refused
 

@@ -147,6 +147,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/DictionaryGet.java",
 				$"{java}/runtime/DictionaryTryGetValue.java",
 				$"{java}/runtime/DoubleParse.java",
+				$"{java}/runtime/GenericArray.java",
 				$"{java}/runtime/HashCodeCombine.java",
 				$"{java}/runtime/IntParse.java",
 				$"{java}/runtime/InvariantCase.java",
@@ -154,7 +155,6 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/MathClamp.java",
 				$"{java}/runtime/MathTruncate.java",
 				$"{java}/runtime/NumberCompare.java",
-				$"{java}/runtime/OutBox.java",
 				$"{java}/runtime/Queue.java",
 				$"{java}/runtime/RoundDigits.java",
 				$"{java}/runtime/SpanIndexOf.java",
@@ -559,7 +559,7 @@ public sealed partial class TranspileTests
 		("public static List<int> Make(int size) => new List<int>(size++);", "expression", 3),
 		("private static readonly List<int> Shared = [1];", "static-state", 3),
 		("public static List<int> Join(List<int> a, List<int> b) => [.. a, .. b];", "expression", 3),
-		("public static List<int>[] Rows() => new List<int>[2];", "type", 3),
+		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
 		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
 			public static bool Name(out int? value)

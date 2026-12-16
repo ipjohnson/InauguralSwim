@@ -73,6 +73,38 @@ public sealed partial class TranspileTests
 		tsProbe.Should().Contain("ints.pick((a: number, b: number): number => (a > b) ? a : b)");
 	}
 
+	/// <summary>An array of lists, of a type parameter or of a generic class is the feature generic_array's only in Java.</summary>
+	[VerifyTest]
+	public void JavaMakesAGenericArrayWithTheFeatureAndTheOtherTargetsWithTheirOwn()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		var dart = result.Files["dart"];
+		var java = result.Files["java"];
+		var javaSamples = "src/main/java/example/swim/samples";
+
+		ts["src/samples/GenericArrays.ts"].Should().Contain("let result: (number[] | null)[] = new Array<number[] | null>(maxRank + 1).fill(null);");
+		ts["src/samples/Bins.ts"].Should().Contain("this._items = new Array<T | null>(capacity).fill(null);");
+		ts["src/samples/GenericArrays.ts"].Should().Contain(": [number, number] = centers[ends[i]![0]]!;");
+		dart["lib/src/samples/generic_arrays.dart"].Should().Contain("List<List<int>?> result = List<List<int>?>.filled(maxRank + 1, null);");
+		dart["lib/src/samples/bins.dart"].Should().Contain("this._items = List<T?>.filled(capacity, null);");
+		ts.Keys.Where(key => key.Contains("runtime/generic_array", StringComparison.Ordinal)).Should().BeEmpty();
+		dart.Keys.Where(key => key.Contains("runtime/generic_array", StringComparison.Ordinal)).Should().BeEmpty();
+
+		var arrays = java[$"{javaSamples}/GenericArrays.java"];
+		arrays.Should().Contain("java.util.ArrayList<Integer>[] result = GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, maxRank + 1);");
+		arrays.Should().Contain("java.util.LinkedHashMap<Integer, Integer>[] byLength = GenericArray.<java.util.LinkedHashMap<Integer, Integer>>of(java.util.LinkedHashMap.class, 2);");
+		arrays.Should().Contain("GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, new Object[] {new java.util.ArrayList<Integer>(");
+		arrays.Should().Contain("rows.toArray(GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 0))");
+		arrays.Should().Contain("Bins<String>[] shelves = GenericArray.<Bins<String>>of(Bins.class, new Object[] {slots, new Bins<String>(2)});");
+		arrays.Should().Contain("SamplesTupleDoubleDouble[] centers = new SamplesTupleDoubleDouble[count];");
+		java[$"{javaSamples}/Bins.java"].Should().Contain("this._items = GenericArray.<T>of(Object.class, capacity);");
+		java[$"{javaSamples}/Bins.java"].Should().Contain("_resized = GenericArray.<T>of(Object.class, t");
+		java[$"{javaSamples}/Bins.java"].Should().Contain("import example.swim.runtime.GenericArray;");
+	}
+
 	[VerifyTest]
 	[RowSource(nameof(RefusedGenerics))]
 	public void AConstructOfGenericsOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
@@ -147,7 +179,29 @@ public sealed partial class TranspileTests
 			}
 			""", "type", 11),
 		(Make("public static bool Same<T>(T a, T b)\n\twhere T : class => a == b;"), "expression", 4),
-		(Make("public static int Count<T>(T[] items) => items.Length;"), "type", 3),
+		("""
+			internal sealed class Box<T>
+			{
+				public T[] Make(int count) => new T[count];
+			}
+
+			internal static class Use
+			{
+				public static int Count(Box<string> box) => box.Make(2).Length;
+			}
+			""", "type", 8),
+		("""
+			internal interface IShape
+			{
+			}
+
+			internal static class Make
+			{
+				public static int Count<T>(T[] items)
+					where T : IShape => items.Length;
+			}
+			""", "type", 7),
+		(Make("public static T[] Fresh<T>(int count) => new T[count];\npublic static string[] Strings() => Fresh<string>(2);"), "type", 4),
 		("""
 			internal sealed class Box<T>
 			{

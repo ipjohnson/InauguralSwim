@@ -69,6 +69,10 @@ compound assignment whose target's object or index has a side effect.
 new map or set whose keys C# compares by value, a tuple, a record, a readonly struct or an object of a class that
 overrides `Equals` and `GetHashCode`, a `ValueMap` or a `ValueSet` of the feature `value_keys`.
 
+`GenericArrays`, which TypeScript and Dart have and Java does not, selects `GenericArraysAsFeature` without it, which
+makes each new array of a type parameter or of a generic type, with a count, with its elements or by `ToArray`, an
+intrinsic that the emitter writes with `GenericArray.of` of the feature `generic_array`.
+
 ## What a target supplies
 
 | What | Where | Example |

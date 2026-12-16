@@ -9,7 +9,7 @@ internal abstract class Pass
 	/// <summary>Every pass, in the order a target takes the units through those its profile selects.</summary>
 	public static IReadOnlyList<Pass> All { get; } =
 	[
-		new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new CheckOverloads(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(),
+		new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new CheckOverloads(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(), new GenericArraysAsFeature(),
 		new SplitConstructorCalls(), new CheckInterfaceTests(), new CheckBaseImports(),
 	];
 

@@ -46,7 +46,6 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them. A stack allocation is a new array.</summary>
 	internal static IEnumerable<string> Features(References references) =>
 		references.Features(TargetKey, FeatureOf, null)
-			.Concat(references.Written.Any(type => type.IsGenericBox) ? [Feature.OutBox] : [])
 			.Concat(references.ThrowsInExpressions ? [Feature.ThrowExpression] : [])
 			.Distinct(StringComparer.Ordinal);
 
@@ -54,6 +53,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
+		IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => Feature.GenericArray,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
@@ -143,9 +143,17 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		return brackets < 0 ? $"new {element}[{count}]" : $"new {element[..brackets]}[{count}]{element[brackets..]}";
 	}
 
-	/// <summary>The class of a generic type without its type arguments, and Object for a type parameter, as Java erases them.</summary>
+	/// <summary>The call of the feature generic_array that makes an array of the type, without its arguments.</summary>
+	private string GenericArray(IrType array) => $"{JavaTarget.FeatureClass(Feature.GenericArray)}.<{ElementName(array)}>of";
+
+	/// <summary>
+	/// The class of a generic type without its type arguments, and Object for a type parameter, as Java erases them, and
+	/// an array of those.
+	/// </summary>
 	private string Erased(IrType type) => type.Kind switch
 	{
+		Kind.Array when type.IsGenericArray => Erased(type.Elements![0]) + "[]",
+		Kind.Array => TypeName(type),
 		Kind.List => "java.util.ArrayList",
 		Kind.Map => "java.util.LinkedHashMap",
 		Kind.Set => "java.util.LinkedHashSet",
@@ -560,7 +568,6 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		{ Kind: Kind.List } => $"new {ListName(creation.Type)}({Expression(creation.Count)})",
 		{ Reference.IsStruct: true } => $"java.util.stream.Stream.generate({ReferenceText(creation.Type.Reference)}::new).limit({Expression(creation.Count)}).toArray({ReferenceText(creation.Type.Reference)}[]::new)",
-		{ IsGenericBox: true } => $"{JavaTarget.FeatureClass(Feature.OutBox)}.<{ElementName(creation.Type)}>of({Erased(creation.Type.Elements![0])}.class, {Expression(creation.Count)})",
 		_ => NewArrayOf(creation.Type, Expression(creation.Count)),
 	};
 
@@ -599,8 +606,11 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			{
 				Kind.Int => $"{Operand(intrinsic.Arguments[0])}.stream().mapToInt(Integer::intValue).toArray()",
 				Kind.Double => $"{Operand(intrinsic.Arguments[0])}.stream().mapToDouble(Double::doubleValue).toArray()",
+				_ when intrinsic.Arguments.Count == 2 => $"{Operand(intrinsic.Arguments[0])}.toArray({Expression(intrinsic.Arguments[1])})",
 				_ => $"{Operand(intrinsic.Arguments[0])}.toArray({NewArrayOf(intrinsic.Type, "0")})",
 			},
+			IntrinsicKind.NewGenericArray => $"{GenericArray(intrinsic.Type)}({Erased(intrinsic.Type.Elements![0])}.class, {arguments})",
+			IntrinsicKind.GenericArrayOf => $"{GenericArray(intrinsic.Type)}({Erased(intrinsic.Type.Elements![0])}.class, new Object[] {{{arguments}}})",
 			IntrinsicKind.ListSet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryGet => $"{JavaTarget.FeatureClass(Feature.DictionaryGet)}.get({arguments})",
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",

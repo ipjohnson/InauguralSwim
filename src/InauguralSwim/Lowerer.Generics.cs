@@ -151,6 +151,24 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// Refuses a read of a field, a property or a method's return that a type of the sources declares as an array of a type
+	/// parameter, where the read's type is an array of another type. Java makes the array as an array of Object, which a cast to the
+	/// array of the type argument fails.
+	/// </summary>
+	private void RefuseErasedArray(TypeInfo info, ExpressionSyntax syntax)
+	{
+		var declared = _model.GetSymbolInfo(syntax).Symbol switch
+		{
+			IFieldSymbol field => field.OriginalDefinition.Type,
+			IPropertySymbol property => property.OriginalDefinition.Type,
+			IMethodSymbol method when syntax is InvocationExpressionSyntax => method.OriginalDefinition.ReturnType,
+			_ => null,
+		};
+		if (declared is IArrayTypeSymbol { ElementType: ITypeParameterSymbol parameter } && IsSource(parameter) && info.Type is IArrayTypeSymbol { ElementType: var element and not ITypeParameterSymbol })
+			Report(syntax, "type", $"An array of the type parameter {parameter.Name} is read as an array of {Display(element)}, which Java makes as an array of Object. Read it where its type is the type parameter's.");
+	}
+
+	/// <summary>
 	/// <c>default</c> of a type parameter, which is null when the parameter is constrained to <c>class</c>. Any other is
 	/// refused: its value is the zero of a type argument that TypeScript and Java erase.
 	/// </summary>

@@ -517,6 +517,8 @@ public sealed partial class TranspileTests
 		("public static int Last(int[] values) => Same(values)[^1];\n\tpublic static int[] Same(int[] values) => values;", "expression", 3),
 		("private static readonly bool Big = Next() is > 3 and < 9;\n\tpublic static int Next() => 4;", "expression", 3),
 		("public static bool Has(List<(int, int)> pairs) => pairs.Contains((1, 2));", "call", 3),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Bump((Cell C, int N) p)\n\t{\n\t\tp.C.X = 5;\n\t\treturn p.C.X;\n\t}", "tuple", 8),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Count(List<(Cell C, int N)> cells) => cells.Count;", "tuple", 8),
 		("public static List<(T, int)> Pair<T>(T value) => [(value, 1)];", "tuple", 3),
 		("public static bool Same((int, int) a) => a == Next();\n\tpublic static (int, int) Next() => (1, 2);", "tuple", 3),
 		("public static void Swap(int[] v, int i)\n\t{\n\t\t(v[i], v[0]) = (v[0], i++);\n\t}", "tuple", 5),

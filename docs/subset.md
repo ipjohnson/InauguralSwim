@@ -1242,6 +1242,9 @@ line 52 gives .NET's results in every target.
   of tuples is the object of its branch. **The output writes no element of a tuple object**, so a copy of one is the
   object itself, and C#'s copy on assignment holds without a copy. An element of a tuple object is read, and the tuple is
   assigned whole, so writing an element of a parameter, a field or an element of a list is refused with the rule `tuple`.
+  A struct that is not readonly is written through its fields, as `p.C.X = 5`, so a tuple object has no element of one,
+  and such a tuple outside a local is refused with the rule `tuple`. A tuple local of one copies the struct, as
+  [Records and structs](#records-and-structs) gives.
   **The cost** is one allocation for each tuple made, where .NET holds the tuple in place. A JIT may remove the
   allocation of a tuple that does not leave its method. That was not measured. Dart's VM may hold a record without
   allocating, and that was not measured either.

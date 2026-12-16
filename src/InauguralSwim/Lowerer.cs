@@ -332,7 +332,12 @@ internal sealed partial class Lowerer(
 		if (NullableTuple(type) is { } tuple)
 			return TupleType(tuple, _unit.Name, at) with { Nullable = true };
 		if (IsTuple(type))
+		{
+			// The output shares a tuple object where C# copies the tuple, which keeps C#'s copy only while no element is written.
+			if (((INamedTypeSymbol)type!).TupleElements.Any(element => IsCopiedStruct(element.Type)))
+				Report(at, "tuple", "A tuple held outside a local has no element of a struct that is not readonly, because the output shares the tuple where C# copies it.");
 			return TupleType((INamedTypeSymbol)type!, _unit.Name, at);
+		}
 
 		var primitive = Primitive(type);
 		var nullable = type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };

@@ -158,7 +158,10 @@ internal sealed partial class Lowerer
 		var type = TupleType(tuple, _unit.Name, syntax);
 		var values = new List<Stmt>();
 		var elements = TupleValues(syntax, tuple, values);
-		return values.Count == 0 ? new TupleNew(elements, type) : Zero;
+		if (values.Count == 0)
+			return new TupleNew(elements, type);
+		Report(syntax, "tuple", "A tuple read as one value here is a tuple literal or a tuple local.");
+		return Zero;
 	}
 
 	/// <summary>

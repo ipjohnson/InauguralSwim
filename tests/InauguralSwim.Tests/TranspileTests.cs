@@ -150,6 +150,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/HashCodeCombine.java",
 				$"{java}/runtime/IntParse.java",
 				$"{java}/runtime/InvariantCase.java",
+				$"{java}/runtime/ListMembers.java",
 				$"{java}/runtime/MathClamp.java",
 				$"{java}/runtime/MathTruncate.java",
 				$"{java}/runtime/NumberCompare.java",
@@ -158,6 +159,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/RoundDigits.java",
 				$"{java}/runtime/SpanIndexOf.java",
 				$"{java}/runtime/SpanTryCopyTo.java",
+				$"{java}/runtime/Stack.java",
 				$"{java}/runtime/StringCompareOrdinal.java",
 				$"{java}/runtime/StringJoin.java",
 				$"{java}/runtime/StringSplit.java",
@@ -187,6 +189,7 @@ public sealed partial class TranspileTests
 				"src/runtime/int_parse.ts",
 				"src/runtime/invariant_case.ts",
 				"src/runtime/list_add_range.ts",
+				"src/runtime/list_members.ts",
 				"src/runtime/math_clamp.ts",
 				"src/runtime/math_fused_multiply_add.ts",
 				"src/runtime/math_round.ts",
@@ -196,6 +199,7 @@ public sealed partial class TranspileTests
 				"src/runtime/round_digits.ts",
 				"src/runtime/span_index_of.ts",
 				"src/runtime/span_try_copy_to.ts",
+				"src/runtime/stack.ts",
 				"src/runtime/stack_arena.ts",
 				"src/runtime/string_builder.ts",
 				"src/runtime/string_chars.ts",
@@ -209,7 +213,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\nimport 'src/runtime/span_try_copy_to.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_chars.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\nimport 'src/runtime/span_try_copy_to.dart';\nimport 'src/runtime/stack.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_chars.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
 		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
@@ -231,6 +235,7 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/int_parse.dart",
 				"lib/src/runtime/invariant_case.dart",
 				"lib/src/runtime/list_add_range.dart",
+				"lib/src/runtime/list_members.dart",
 				"lib/src/runtime/list_reverse.dart",
 				"lib/src/runtime/math_clamp.dart",
 				"lib/src/runtime/math_fused_multiply_add.dart",
@@ -241,6 +246,7 @@ public sealed partial class TranspileTests
 				"lib/src/runtime/round_digits.dart",
 				"lib/src/runtime/span_index_of.dart",
 				"lib/src/runtime/span_try_copy_to.dart",
+				"lib/src/runtime/stack.dart",
 				"lib/src/runtime/stack_arena.dart",
 				"lib/src/runtime/string_chars.dart",
 				"lib/src/runtime/string_compare_ordinal.dart",
@@ -356,7 +362,7 @@ public sealed partial class TranspileTests
 		alone.Problems.Should().BeEmpty($"{string.Join('\n', alone.Problems)}");
 		var ts = result.Files["ts"];
 		Imports(ts["code/Copier.ts"]).Should().Equal(["import { arrayCopy } from '../runtime/array_copy.ts';"]);
-		Imports(ts["code/Counter.ts"]).Should().Equal(["import { emptyF64 } from '../runtime/array_empty.ts';", "import { Stack } from '../runtime/stack_arena.ts';"]);
+		Imports(ts["code/Counter.ts"]).Should().Equal(["import { emptyF64 } from '../runtime/array_empty.ts';", "import { stackArena } from '../runtime/stack_arena.ts';"]);
 		Imports(ts["code/Maker.ts"]).Should().Equal(["import { Box } from './Box.ts';"]);
 		Imports(ts["code/User.ts"]).Should().Equal(["import { Maker } from './Maker.ts';"]);
 		Imports(ts["code/Box.ts"]).Should().BeEmpty();
@@ -496,7 +502,9 @@ public sealed partial class TranspileTests
 		("public static int Count(params int[] values) => values.Length;", "member", 3),
 		("public static int Sum(int[] values) => Total(values);\n\tpublic static int Total(IEnumerable<int> items) => 0;", "type", 3),
 		("public static int Text(string text) => Count(text);\n\tpublic static int Count(IEnumerable<char> items) => 0;", "type", 3),
-		("public static void Order(List<int> values) => values.Sort();", "call", 3),
+		("public static void Order(List<double> values) => values.Sort();", "call", 3),
+		("public static void Order(List<string> values) => values.Sort();", "call", 3),
+		("public static bool Drop(List<double> values) => values.Remove(0.5);", "call", 3),
 		("public static int First(List<int> values) => values.Find(value => value > 0);", "call", 3),
 		("public static bool Has(List<double> values) => values.Contains(0.5);", "call", 3),
 		("public static int Where(IList<double> values) => values.IndexOf(0.5);", "call", 3),
@@ -717,6 +725,49 @@ public sealed partial class TranspileTests
 				public static string? Next() => null;
 			}
 			""", "coalesce", 5),
+		("""
+			internal sealed class Tree
+			{
+				private readonly int[] _values = new int[4];
+
+				public Span<int> Low => _values.AsSpan(1, 2);
+
+				public int Use()
+				{
+					var count = 0;
+					while (Low[^1] > count)
+						count++;
+					return count;
+				}
+			}
+			""", "span-return", 10),
+		("""
+			internal sealed class Tree
+			{
+				private readonly int[] _values = new int[4];
+				private int _start;
+
+				public Span<int> Low => _values.AsSpan(Next(), 2);
+
+				public int Next() => _start++;
+
+				public int Use()
+				{
+					var count = 0;
+					while (Low[0] > count)
+						count++;
+					return count;
+				}
+			}
+			""", "span-return", 13),
+		("""
+			internal static class Sample
+			{
+				private static readonly int Start = 3;
+
+				private static ReadOnlySpan<int> Table => new int[] { Start, 2 };
+			}
+			""", "span-return", 5),
 		("""
 			internal sealed class Box<T>
 			{
@@ -1843,7 +1894,7 @@ public sealed partial class TranspileTests
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]
 	[Row("public int Read(ref int at) => at;", 6)]
-	[Row("public Stack<int> Ticks = new();", 6)]
+	[Row("public LinkedList<int> Ticks = new();", 6)]
 	[Row("public int this[int at] => at;", 6)]
 	[Row("public T Echo<T>(T value) => value;", 6)]
 	public void AMemberOfANativeTypeThatOtherTypesCallIsRefusedOutsideTheSubset(string member, int line)

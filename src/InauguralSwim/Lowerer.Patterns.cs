@@ -262,11 +262,15 @@ internal sealed partial class Lowerer
 			Expr read;
 			if (symbol is IPropertySymbol { Name: "Length" } && (receiverType is IArrayTypeSymbol || receiverType?.SpecialType == SpecialType.System_String))
 				read = new Length(receiver);
+			else if (symbol is IPropertySymbol { Name: "Count" } && (IsDictionary(receiverType) || IsSet(receiverType)))
+				read = new Length(receiver);
+			else if (symbol is IPropertySymbol bound && bindings.Of(bound) is { } binding)
+				read = LowerBound(member, bound, receiver, [], binding, Map(bound.Type, member));
 			else if (symbol is IFieldSymbol or IPropertySymbol && IsSource(symbol!))
 				read = Member(receiver, symbol!, member);
 			else
 			{
-				Report(member, "expression", $"{symbol?.Name ?? member.Identifier.Text} has no lowering in a property pattern. It is a field or a property of the sources, or the Length of a string or an array.");
+				Report(member, "expression", $"{symbol?.Name ?? member.Identifier.Text} has no lowering in a property pattern. It is a field or a property of the sources, a property with a binding, as the Count of a list, or the Count of a dictionary or a set, or the Length of a string or an array.");
 				continue;
 			}
 

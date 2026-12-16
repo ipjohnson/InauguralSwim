@@ -251,7 +251,12 @@ internal abstract class Rewriter
 
 	public virtual Expr Rewrite(Unbox node) => node with { Operand = Expression(node.Operand) };
 
-	public virtual Expr Rewrite(BoundCall node) => node with { Target = Optional(node.Target), Arguments = Expressions(node.Arguments) };
+	public virtual Expr Rewrite(BoundCall node) => node with
+	{
+		Target = Optional(node.Target),
+		Arguments = Expressions(node.Arguments),
+		TypeArguments = [.. node.TypeArguments.Select(Rewrite)],
+	};
 
 	public virtual Expr Rewrite(Invoke node) => node with { Delegate = Expression(node.Delegate), Arguments = Expressions(node.Arguments) };
 

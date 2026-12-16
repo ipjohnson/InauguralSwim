@@ -187,19 +187,30 @@ internal sealed partial class Lowerer
 		];
 		var type = compilations.Features.GetSymbolsWithName(name, SymbolFilter.Type).OfType<INamedTypeSymbol>()
 			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
-		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
-			candidate is { MethodKind: MethodKind.Ordinary, IsStatic: true, IsGenericMethod: false }
-			&& SymbolEqualityComparer.Default.Equals(candidate.ReturnType, method.ReturnType)
-			&& candidate.Parameters.Length == expected.Count
-			&& candidate.Parameters.Zip(expected).All(pair => pair.First.RefKind == pair.Second.RefKind && SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+		// A member of a generic type, as List<T>.Exists, is replaced by a method with a type parameter for each of the type's.
+		ImmutableArray<ITypeSymbol> typeParameters = method.IsGenericMethod ? [] : method.ContainingType.TypeArguments;
+		IMethodSymbol? Matched(IMethodSymbol candidate)
+		{
+			if (candidate is not { MethodKind: MethodKind.Ordinary, IsStatic: true } || candidate.TypeParameters.Length != typeParameters.Length)
+				return null;
+			var constructed = candidate.IsGenericMethod ? candidate.Construct([.. typeParameters]) : candidate;
+			return SymbolEqualityComparer.Default.Equals(constructed.ReturnType, method.ReturnType)
+				&& constructed.Parameters.Length == expected.Count
+				&& constructed.Parameters.Zip(expected).All(pair => pair.First.RefKind == pair.Second.RefKind && SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type))
+				? candidate
+				: null;
+		}
+
+		var found = type?.GetMembers(method.Name).OfType<IMethodSymbol>().Select(Matched).FirstOrDefault(matched => matched is not null);
 		if (type is null || found is null)
 		{
 			var receiver = method.IsStatic ? "" : ", its receiver first,";
-			Refuse($"The binding of {id} for {given.Target} calls {name}.{method.Name} of the feature {feature}, which has no static method of that name with the parameters{receiver} and the return of {id}.");
+			var generic = typeParameters.Length == 0 ? "" : $", generic in the {typeParameters.Length} type parameters of {method.ContainingType.Name},";
+			Refuse($"The binding of {id} for {given.Target} calls {name}.{method.Name} of the feature {feature}, which has no static method of that name{generic} with the parameters{receiver} and the return of {id}.");
 			return null;
 		}
 
-		return new FeatureCall(new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, Signature(found));
+		return new FeatureCall(new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, Signature(found), found.IsGenericMethod);
 	}
 
 	/// <summary>
@@ -221,8 +232,11 @@ internal sealed partial class Lowerer
 		var isSealed = !IsSource(member) && (member.IsSealed || member.ContainingType.IsSealed);
 		if (member is IPropertySymbol { SetMethod: not null } && IsSource(member))
 			refuse($"The property {name} has a binding, so it has a getter and no setter.");
-		if (member is IMethodSymbol { IsGenericMethod: true } or IMethodSymbol { IsExtensionMethod: true })
-			refuse($"The method {name} has a binding, so it is not generic and not an extension method.");
+		// A generic method of .NET that returns no type parameter of its own, as List<T>.ConvertAll, is taken: each target infers its type arguments from the arguments.
+		var takesGeneric = member is IMethodSymbol { IsGenericMethod: true } generic && !IsSource(generic)
+			&& generic.ReturnType is not ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Method };
+		if (member is IMethodSymbol { IsExtensionMethod: true } || (member is IMethodSymbol { IsGenericMethod: true } && !takesGeneric))
+			refuse($"The method {name} has a binding, so it is not an extension method, and not generic unless it is a method of .NET that returns no type parameter of its own.");
 		// A type of the sources implements no interface of .NET, so each call of a member of one reaches .NET's.
 		var isInterfaceOfDotNet = !IsSource(member) && member.ContainingType.TypeKind == TypeKind.Interface;
 		if ((member.IsVirtual || member.IsAbstract || (member.IsOverride && !isSealed)) && !isInterfaceOfDotNet)
@@ -349,9 +363,12 @@ internal sealed partial class Lowerer
 			}
 		}
 
-		return receiver is null
+		var call = receiver is null
 			? new BoundCall(name, null, values, bound, type)
 			: new BoundCall(name, values[0], [.. values.Skip(1)], bound, type);
+		return bound.Values.Any(binding => binding.Call is { IsGeneric: true })
+			? call with { TypeArguments = [.. member.ContainingType.TypeArguments.Select(argument => Map(argument, syntax))] }
+			: call;
 	}
 
 	/// <summary>A value read into a local before the statement, unless it is a name or a constant.</summary>

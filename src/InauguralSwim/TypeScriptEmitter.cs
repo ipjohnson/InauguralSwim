@@ -12,7 +12,7 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feature>? features = null, string? runtime = null, bool feature = false) : Emitter
 {
-	private const string StackName = "Stack";
+	private const string StackName = "stackArena";
 
 	private const string TargetKey = "ts";
 

@@ -1,21 +1,31 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for lists: <c>List&lt;T&gt;</c> and the interfaces of it that the subset takes, their creation,
-/// their indexer, <c>foreach</c> over them and <c>ToArray</c>, and the refusals of what makes a list of another value.
-/// The other members of a list are bindings of the built-in binding file. docs/subset.md gives the lowering of each.
+/// their indexer, <c>foreach</c> over them and <c>ToArray</c>, and the refusals of what makes a list of another value or
+/// of a member whose binding its element type does not suit. The other members of a list are bindings of the built-in
+/// binding file. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
 	/// <summary>
-	/// Whether a type is <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c> or
-	/// <c>IEnumerable&lt;T&gt;</c>, which the output writes as the target's list.
+	/// Whether a type is <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c>,
+	/// <c>IEnumerable&lt;T&gt;</c> or <c>ImmutableArray&lt;T&gt;</c>, which the output writes as the target's list.
 	/// </summary>
 	private static bool IsList(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named);
+		(type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named)) || IsImmutableArray(type);
+
+	/// <summary>
+	/// Whether a type is <c>ImmutableArray&lt;T&gt;</c>, a list that no member changes, so a static field may hold one. C#
+	/// compares two by their arrays' references, as the output compares two lists.
+	/// </summary>
+	private static bool IsImmutableArray(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Arity: 1, Name: "ImmutableArray" } named
+		&& named.ContainingNamespace is { Name: "Immutable", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>Whether a type is <c>List&lt;T&gt;</c> itself.</summary>
 	private static bool IsListClass(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "List" } named && IsCollectionsGeneric(named);
@@ -28,7 +38,8 @@ internal sealed partial class Lowerer
 	/// is the type's argument.
 	/// </summary>
 	private static bool IsListMember(ISymbol member) =>
-		member.ContainingType is { Arity: 1, Name: "List" or "IList" or "ICollection" or "IReadOnlyList" or "IReadOnlyCollection" } owner && IsCollectionsGeneric(owner);
+		(member.ContainingType is { Arity: 1, Name: "List" or "IList" or "ICollection" or "IReadOnlyList" or "IReadOnlyCollection" } owner && IsCollectionsGeneric(owner))
+		|| IsImmutableArray(member.ContainingType);
 
 	private IrType MapList(INamedTypeSymbol list, bool nullable, SyntaxNode at) => IrType.ListOf(Map(list.TypeArguments[0], at), nullable);
 
@@ -81,13 +92,13 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses Contains and IndexOf of a list of doubles, of a value type of the sources or of a class that overrides
-	/// Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and TypeScript
-	/// compares a record and such an object by its reference.
+	/// Refuses Contains, IndexOf and Remove of a list of doubles, of a value type of the sources or of a class that
+	/// overrides Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and
+	/// TypeScript compares a record and such an object by its reference.
 	/// </summary>
 	private bool RefuseListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
-		if (method.Name is not ("Contains" or "IndexOf") || !IsListMember(method))
+		if (method.Name is not ("Contains" or "IndexOf" or "Remove") || !IsListMember(method))
 			return false;
 		var element = method.ContainingType.TypeArguments[0];
 		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element))
@@ -96,6 +107,39 @@ internal sealed partial class Lowerer
 			invocation, "call",
 			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0 or for a record. Search with == in a loop.");
 		return true;
+	}
+
+	/// <summary>
+	/// Refuses the members of a list whose binding the element type does not suit: <c>Sort()</c> of elements other than
+	/// ints, which .NET orders by its default comparer and no target's own sort orders a double's NaN, a string or a record
+	/// as it does; <c>Find</c> of elements that are not objects, whose default .NET gives where nothing matches; and
+	/// <c>Find</c>, <c>FindAll</c>, <c>GetRange</c>, <c>InsertRange</c> and <c>ConvertAll</c> of structs that are not
+	/// readonly, which C# copies into what they give and the output shares.
+	/// </summary>
+	private bool RefuseListCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (!IsListClass(method.ContainingType))
+			return false;
+		var element = method.ContainingType.TypeArguments[0];
+		if (method is { Name: "Sort", Parameters: [] } && Primitive(element) != Kind.Int)
+		{
+			Report(invocation, "call", $"Sort() of a List<{Display(element)}> has no lowering, because each target orders it by another comparer. Pass a comparison, as Sort((a, b) => a.CompareTo(b)).");
+			return true;
+		}
+
+		if (method.Name == "Find" && !element.IsReferenceType)
+		{
+			Report(invocation, "call", $"Find of a List<{Display(element)}> gives its default where nothing matches, which only a list of objects gives in the output, as null. Search with FindIndex.");
+			return true;
+		}
+
+		if (method.Name is "Find" or "FindAll" or "GetRange" or "InsertRange" or "ConvertAll" && IsCopiedStruct(element))
+		{
+			Report(invocation, "struct-copy", $"{method.Name} of a List<{Display(element)}> shares its structs with the list in the output, where C# copies them. Copy the elements in a loop.");
+			return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>
@@ -115,19 +159,108 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private void LowerListForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into)
 	{
-		var read = LowerValue(loop.Expression);
-		var list = new Name(Fresh("l"), read.Type with { Nullable = false });
-		into.Add(new Declare(list.Identifier, list.Type, read));
+		var itemType = LocalType(item, loop);
+		IndexedForEach(loop.Expression, (list, index) =>
+		{
+			var elementType = list.Type.ElementType();
+			Expr element = new Element(list, index, elementType);
+			if (elementType.Nullable && !itemType.Nullable)
+				element = new NonNull(element, itemType);
+			return [new Declare(Rename(item.Name), itemType, element)];
+		}, loop.Statement, into);
+	}
+
+	private const string Deconstructs = "foreach deconstructs the pairs of a dictionary, the tuples of a set, a list or an array, or the positional records of a list or an array.";
+
+	/// <summary><c>foreach</c> over a string, as a <c>for</c> over its indexes, of each char.</summary>
+	private void LowerStringForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into) =>
+		IndexedForEach(loop.Expression, (text, index) => [new Declare(Rename(item.Name), IrType.Char, new CharAt(text, index))], loop.Statement, into);
+
+	/// <summary>
+	/// <c>foreach (var (a, b) in list)</c> over a list or an array of tuples or of positional records, as a <c>for</c>
+	/// over its indexes that deconstructs each element at the start of its body. A local the body does not read, or a
+	/// discard, is not written.
+	/// </summary>
+	private void LowerDeconstructedForEach(ForEachVariableStatementSyntax loop, ITypeSymbol element, List<Stmt> into)
+	{
+		if (!IsTuple(element) && DeconstructedRecord(loop) is null)
+		{
+			Report(loop, "statement", Deconstructs);
+			return;
+		}
+
+		IndexedForEach(loop.Expression, (collection, index) =>
+		{
+			var elementType = collection.Type.ElementType();
+			var held = new Name(Fresh("e"), elementType with { Nullable = false });
+			Expr value = new Element(collection, index, elementType);
+			if (elementType.Nullable)
+				value = new NonNull(value, held.Type);
+			List<Stmt> start = [new Declare(held.Identifier, held.Type, value)];
+			if (IsTuple(element))
+			{
+				if (held.Type.Kind == Kind.Tuple)
+					DeconstructItem(loop.Variable, held, start);
+			}
+			else
+			{
+				DeconstructRecord(loop.Variable, held, DeconstructedRecord(loop)!, start);
+			}
+
+			return start;
+		}, loop.Statement, into);
+	}
+
+	/// <summary>The Deconstruct that C# writes for a positional record of the sources, which a foreach calls, or null for another.</summary>
+	private IMethodSymbol? DeconstructedRecord(ForEachVariableStatementSyntax loop) =>
+		_model.GetDeconstructionInfo(loop).Method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true } deconstruct && IsSource(deconstruct.ContainingType)
+			? deconstruct
+			: null;
+
+	/// <summary>
+	/// The locals of a deconstruction of a positional record, each read from the property of its parameter of the
+	/// record's Deconstruct, as C# writes it. The deconstruction is not nested.
+	/// </summary>
+	private void DeconstructRecord(SyntaxNode variables, Expr record, IMethodSymbol deconstruct, List<Stmt> body)
+	{
+		var parts = DeconstructedParts(variables);
+		if (parts is null || parts.Count != deconstruct.Parameters.Length)
+		{
+			Report(variables, "statement", "A deconstruction of a record that a foreach gives declares a local or a discard for each of its positional parameters.");
+			return;
+		}
+
+		for (var i = 0; i < parts.Count; i++)
+		{
+			var part = parts[i] is DeclarationExpressionSyntax declaration ? declaration.Designation : parts[i];
+			if (part is DiscardDesignationSyntax || (part is ExpressionSyntax discard && _model.GetSymbolInfo(discard).Symbol is IDiscardSymbol))
+				continue;
+			if (part is not SingleVariableDesignationSyntax single || _model.GetDeclaredSymbol(single) is not ILocalSymbol local)
+			{
+				Report(part, "statement", "A deconstruction of a record is not nested.");
+				continue;
+			}
+
+			var property = deconstruct.ContainingType.GetMembers(deconstruct.Parameters[i].Name).OfType<IPropertySymbol>().First();
+			if (IsRead(local))
+				body.Add(new Declare(Rename(local.Name), Map(local.Type, single), Copied(property.Type, Member(record, property, single), single)));
+		}
+	}
+
+	/// <summary>
+	/// A <c>for</c> over the indexes of a list, an array or a string, which is read into a local once, as C# reads it, and
+	/// so is its count. Its body starts with what <paramref name="start"/> makes of the local and the index.
+	/// </summary>
+	private void IndexedForEach(ExpressionSyntax collection, Func<Name, Name, List<Stmt>> start, StatementSyntax statement, List<Stmt> into)
+	{
+		var read = LowerValue(collection);
+		var held = new Name(Fresh("l"), read.Type with { Nullable = false });
+		into.Add(new Declare(held.Identifier, held.Type, read));
 		var count = new Name(Fresh("n"), IrType.Int);
 		var index = new Name(Fresh("i"), IrType.Int);
-		into.Add(new Declare(count.Identifier, IrType.Int, new Length(list)));
-		var elementType = list.Type.ElementType();
-		var itemType = LocalType(item, loop);
-		Expr element = new Element(list, index, elementType);
-		if (elementType.Nullable && !itemType.Nullable)
-			element = new NonNull(element, itemType);
-		var body = new List<Stmt> { new Declare(Rename(item.Name), itemType, element) };
-		LowerStatement(loop.Statement, body);
+		into.Add(new Declare(count.Identifier, IrType.Int, new Length(held)));
+		var body = start(held, index);
+		LowerStatement(statement, body);
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
 			[new Step(index, true, false, IrType.Int)], new Block(body)));

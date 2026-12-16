@@ -12,6 +12,6 @@
 #
 # When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
 call 4
-expression 3
-type 53
-total 60
+expression 2
+type 52
+total 58

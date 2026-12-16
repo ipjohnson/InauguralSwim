@@ -7,23 +7,23 @@
 # at the pin and keeps these comments.
 #
 # When the total reaches 0, tests/stm/run.sh can build the layout with swim build, and this file is deleted.
-binding 2
-call 81
+binding 3
+call 59
 culture 1
-dictionary 4
 exception 2
-expression 180
-initializer 34
+expression 194
+initializer 36
 key 1
-load 3
-local-function 13
+lambda 1
+load 76
+local-function 1
 member 22
+nullable 4
 out 5
-span 34
-span-return 25
-statement 47
+span 24
+statement 2
 static-state 2
 struct 4
-tuple 251
-type 192
-total 903
+tuple 277
+type 165
+total 879

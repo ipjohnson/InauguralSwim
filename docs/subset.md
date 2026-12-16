@@ -98,7 +98,7 @@ of an array, the copy of a string's UTF-16 units, a string of a run of chars, th
 TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, the helpers of lists, dictionaries and sets, and
 `double.Parse` and `double.TryParse`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`,
 `Math.ScaleB`, `Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
-`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort` and `Array.IndexOf`, which are C# of the subset that each
+`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort`, `Array.IndexOf` and the members of `List<T>` of `list_members`, which are C# of the subset that each
 target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
@@ -152,13 +152,29 @@ A method or a getter that returns a span returns one number: the offset times 2^
 in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from what
 it passed.
 
-- **The returned span is a slice of one span parameter, or of one span field of `this`.** The transpiler finds which
-  by following each `return`, and refuses a method that returns one of two.
+- **The returned span is a slice of one span parameter, of one span field of `this`, or of one array field of `this`**,
+  as `public Span<int> Low => _values.AsSpan(_size, _size);`. The transpiler finds which by following each `return`,
+  and refuses a method that returns one of two. The caller reads the array field after the call, so a method that
+  assigns the field a new array first, as one that grows it, returns a slice of the new one.
 - **A call that returns a span is the whole right side of a declaration, an assignment or a return, or a statement.**
   Anywhere else, as `Rest(text).Length` or an argument `Count(Rest(text))`, the output reads it into locals before
   its statement: `let t1_p = rest(text_a, text_o, text_n);`, its array, `t1_o` and `t1_n`. It is read there under the
-  rule of an array that is not a name, and elsewhere it is refused with the rule `span-return`.
+  rule of an array that is not a name.
+- **An element of a span that a call returns, where no local can be read before the statement**, as in a loop's condition
+  or step, `t.Lim[i]`, is the field's array at the call's offset plus the index: `t._values[Math.floor(t.lim / 2^26) + i]`.
+  The output reads the field before the call, so the call returns a slice of a field of `this`, it is a getter or a
+  method that assigns nothing and calls nothing but `AsSpan` and `Slice`, and its object has no side effect. Elsewhere,
+  and for `^n`, the call is refused with the rule `span-return`.
 - **A length stays under 2^26 units and an offset under 2^27**, so the number stays under 2^53, which a double holds.
+
+### Static data as a span
+
+`private static ReadOnlySpan<double> Table => [0.5, -0.25];` is the C# idiom for a table of constants in the assembly.
+A static property that returns a `ReadOnlySpan` of ints, longs, doubles, chars or bools, whose body is a collection
+expression of constants, is a static readonly array of its name in the output, which each target makes once, when the
+class is loaded, as a static readonly field's array. `Table[i]`, `Table.Length` and `foreach` read the array, so a
+read of the table may be anywhere a span may be. Another static property that returns a span is a getter, as above,
+and a method that returns a slice of such a table is refused with the rule `span-return`.
 
 ### A string as a span
 
@@ -171,7 +187,7 @@ A parser makes it once for its source.
 `Span<char> buffer = stackalloc char[11];` is the initializer of a span local, and it lives to the end of its block.
 Its element is `char`, `int` or `double`, and another is refused with the rule `span`.
 
-- **TypeScript and Dart** take a zeroed run from an arena of the runtime, `Stack` and `stack`, and give it back in a
+- **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
   `finally`. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
   safe. A run that does not fit starts a longer array, and the runs handed out before stay in the old one.
 - **Java** writes `new char[n]`. The arena would be shared between threads there, and the JVM allocates a short-lived
@@ -550,6 +566,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 | `delegate` | a function type | a `typedef` | a functional interface |
 | a static method as a delegate | `Owner.method` | `Owner.method` | `Owner::method` |
 | an instance method as a delegate, `x.M` | `x.m.bind(x)` | `x.m` | `x::m` |
+| a local function or a static method with a binding as a delegate, `l.Sort(ByLength)`, `l.Sort(string.CompareOrdinal)` | `(t1_v: string, t2_v: string): number => byLength(t1_v, t2_v)` | `(String t1_v, String t2_v) => byLength(t1_v, t2_v)` | `(String t1_v, String t2_v) -> Owner.member_byLength(t1_v, t2_v)` |
 | a lambda | an arrow function | a function literal | a lambda |
 | a local function | an arrow function in a constant | a local function | a private method of the class |
 | `switch` | an `if` chain | an `if` chain | an `if` chain |
@@ -690,8 +707,17 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 - **A switch expression ends with the arm `_` without `when`**, which the output takes when no other arm matches.
   Another arm may have `when`. Its value has no side effect, because each arm's test reads it again.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
-  over a span, an array or a [list](#lists), `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  over a span, an array, a string, a [list](#lists) or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
+- **`foreach` over a string is a `for` over its indexes**, of `charCodeAt`, `codeUnitAt` and `charAt`, which reads the
+  string and its length once.
+- **`foreach` over a value whose `GetEnumerator` is a method of the sources is the loop C# compiles**: a local of what
+  `GetEnumerator()` gives, and a `while` over its `MoveNext()` whose body starts with the local of its `Current`, as
+  `let t1_e: Walker = g.walk().getEnumerator(); while (t1_e.moveNext()) { let x: number = t1_e.current; ... }`. A struct
+  enumerator that is not readonly is copied where C# copies it, as
+  [Records and structs](#records-and-structs) gives, so a `GetEnumerator` that returns `this` walks a copy. `MoveNext` and
+  `Current` are members of the sources. An enumerator with a `Dispose`, an extension `GetEnumerator` and one with
+  parameters are refused with the rule `statement`, as is `IEnumerable<T>` of .NET on a type of the sources.
 - **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
   interfaces and structs that are not generic, and arrays of those arrays**, made with `new T[n]` or with their elements.
   An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
@@ -713,7 +739,8 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 
 `List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.ArrayList` in Java.
 `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` are the same type in the output, because a value of them is a list
-in the subset: C# converts nothing else to them that the transpiler takes. The members are bindings of the built-in
+in the subset: C# converts nothing else to them that the transpiler takes. `ImmutableArray<T>` is the same type too: a
+list that no member of the subset changes. The members are bindings of the built-in
 binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the
 indexer, `foreach`, a collection expression and `ToArray`, which no template can say.
 
@@ -726,6 +753,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `List<int> l = [1, x];` | `[1, x]` | `<int>[1, x]` | `new java.util.ArrayList<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
 | `new List<int>(other)` | `other.slice()` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
+| `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
 | `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
@@ -734,9 +762,18 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l.Contains(v)`, `l.IndexOf(v)` | `l.includes(v)`, `l.indexOf(v)` | `l.contains(v)`, `l.indexOf(v)` | `l.contains(v)`, `l.indexOf(v)` |
 | `l.Reverse()` | `l.reverse()` | `listReverse(l)` of the feature `list_reverse` | `java.util.Collections.reverse(l)` |
 | `l.Sort((a, b) => a - b)`, `l.Sort(Compare)` | `l.sort((a: number, b: number): number => a - b)`, `l.sort(Owner.compare)` | `l.sort(...)` | `l.sort(...)`, `l.sort(Owner::compare)` |
+| `l.Sort()` of ints | `l.sort((a, b) => a - b)` | `l.sort()` | `l.sort(null)` |
+| `l.Exists(p)`, `l.TrueForAll(p)` | `l.some(p)`, `l.every(p)` | `l.any(p)`, `l.every(p)` | `l.stream().anyMatch(p)`, `l.stream().allMatch(p)` |
+| `l.FindIndex(p)` | `l.findIndex(p)` | `l.indexWhere(p)` | `ListMembers.<Integer>findIndex(l, p)` of the feature `list_members` |
+| `l.FindAll(p)` | `l.filter(p)` | `l.where(p).toList()` | `l.stream().filter(p).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))` |
+| `l.ConvertAll(c)` | `l.map(c)` | `l.map(c).toList()` | `l.stream().map(c).collect(...)`, as `FindAll` |
+| `l.Remove(v)` | `ListMembers.remove<number>(l, v)` | `l.remove(v)` | `ListMembers.<Integer>remove(l, v)` |
+| `l.Find(p)`, `l.RemoveAll(p)`, `l.GetRange(i, n)`, `l.RemoveRange(i, n)`, `l.InsertRange(i, m)`, `l.Reverse(i, n)` | `ListMembers.find<Racer>(l, p)` and so on | the same | `ListMembers.<Racer>find(l, p)` and so on |
 | `l.ToArray()` of ints, doubles | `Int32Array.from(l)`, `Float64Array.from(l)` | `Int32List.fromList(l)`, `Float64List.fromList(l)` | `l.stream().mapToInt(Integer::intValue).toArray()`, `mapToDouble` |
 | `l.ToArray()` of strings, objects | `l.slice()` | `List<Racer?>.of(l, growable: false)` | `l.toArray(new Racer[0])` |
 | `foreach (var x in l)` | a `for` over an index | the same | the same, with `get` |
+| `foreach (var (name, length) in legs)` of positional records | a `for` over an index, then `let name: string = t4_e.name;` | the same | the same, with `get` |
+| `l is { Count: > 2 }` | `l !== null && l!.length > 2` | the same, with `!=` | `l != null && l.size() > 2` |
 
 - **Java holds a list's elements boxed**, as [Generics](#generics) gives for a type argument: `List<int>` is
   `ArrayList<Integer>`. Java reads an element of an int, a double, a char or a bool as its value, as `(int) l.get(i)`, so
@@ -757,14 +794,33 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   number, gives one order everywhere. Code that needs one order of equal elements on every target sorts with a sort
   written in the subset, as `tests/InauguralSwim.Tests/Helpers/StableSort.cs` is. Java's sort may throw for a comparison
   that is not consistent, where .NET does not.
-- **`Contains` and `IndexOf` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their characters,
-  and objects of classes by their references. A list of doubles and a list of records or readonly structs are refused
+- **`Contains`, `IndexOf` and `Remove` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their
+  characters, and objects of classes by their references. A list of doubles and a list of records or readonly structs are refused
   with the rule `call`: the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object
   by its reference. Search those with `==` in a loop.
 - **`AddRange` takes a list**, as every `IEnumerable<T>` of the subset is, the list itself included. TypeScript and Dart
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
   argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's
   `addAll` copies its argument first. Dart writes the feature `list_reverse`, because Dart's `reversed` is a view that a copy would allocate.
+- **A predicate is called as .NET calls it**: `Exists`, `TrueForAll`, `Find` and `FindIndex` call it on each element
+  from the first until one decides, and `FindAll`, `ConvertAll` and `RemoveAll` once on each element in order. The
+  feature `list_members` is C# of the subset, generic in the list's element type, which `CSharpFeatureTests` holds to
+  `List<T>`: `RemoveAll` keeps the elements that do not match in their order and gives how many it removed, and
+  `GetRange`, `RemoveRange` and `Reverse` throw `ArgumentOutOfRangeException` or `ArgumentException` where .NET does.
+  `InsertRange` copies what it inserts first, so a list may insert itself. **The cost** in Java is a stream for each
+  `Exists`, `TrueForAll`, `FindAll` and `ConvertAll`, which was not measured.
+- **`Sort()` without a comparison takes a list of ints**, which every target orders as .NET does. Another element type
+  is refused with the rule `call`, because each target orders doubles, strings and objects by another comparer.
+- **`Find` takes a list of objects**, whose default where nothing matches is null. `Find` of a list of values is refused
+  with the rule `call`. `Find`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
+  readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
+  would share them.
+- **`Count` is read in a property pattern**, as `points is not { Count: >= 2 } pts`, by its binding. A property pattern
+  reads any property with a binding so, and the `Count` of a dictionary or a set as its size.
+- **`foreach` deconstructs the elements of a list or an array** of positional records, each local read from the
+  property of its parameter, as `foreach (var (name, length) in legs)`, and of tuples, as a set's are. A list or an array
+  of tuples is refused with the rule `tuple` for now, so only the records' loop runs. A deconstruction is not nested, and
+  a record's own `Deconstruct` that C# did not write is refused with the rule `statement`.
 - **A capacity is Java's only**, so TypeScript and Dart leave it out, and it has no side effect, or the rule `expression`
   refuses it. `new List<T>(other)` copies the list.
 - **`^n` of an index is the length less n**, of a list, an array, a string or a span, and of the start or the end of a
@@ -772,14 +828,19 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `expression` refuses it. As with any index, the output does not check it.
 - **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
   `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
-- **A list is compared by its reference** in every target, with `==` and as a field of a record. Java's `ArrayList` compares
+- **`ImmutableArray<T>` is made by a collection expression**, and read with `Length`, `IsEmpty`, the indexer, `Contains`,
+  `IndexOf` and `foreach`, as a list's are. A static field or property may hold one, because no member of the subset
+  changes it. Its `default`, whose array is null in .NET, is null in the output. A member that makes a new one, as `Add`,
+  and `ImmutableArray.Create` are refused with the rule `call`, by their names.
+- **A list is compared by its reference** in every target, with `==` and as a field of a record. C# compares two
+  ImmutableArrays by their arrays' references, so a record that holds one compares it as it compares a list. Java's `ArrayList` compares
   its elements in `equals`, so a record's equality compares a list field with `==` and hashes it with
   `System.identityHashCode` there.
 - **What stays refused.** With the rule `type`: an array or a string where C# converts it to a list type, because the
   output's value would not be a list; a conversion of a list by variance, as of `List<Circle>` to `IEnumerable<Shape>`,
   because Java's generics have none; `ICollection<T>`, `IReadOnlyCollection<T>` and the other collections of .NET; and
   an array of lists, which Java cannot make. With the rule `call`: a member without a binding, by its name, such as
-  `Sort()` without a comparison, `Find`, `RemoveAll` and `BinarySearch`, and `ToArray` of a list of chars or bools,
+  `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a collection initializer, `new List<int> { 1 }`,
   because a list with elements is a collection expression. With the rule `static-state`: a static field of a list type,
   which is global mutable state. With the rule `expression`: a spread in a collection expression. With the rule `linq`:
@@ -787,7 +848,12 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 
 `tests/InauguralSwim.Tests/Samples/ListWork.cs` fills, sorts with a comparison, searches and enumerates lists of ints and
 of a class of the sources through `List<T>`, `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>`, with arrays of arrays,
-and the probe's line 32 gives .NET's results in every target.
+and the probe's line 32 gives .NET's results in every target. `Samples/ListCalls.cs` calls each member above that takes
+a predicate, a converter or a range, reads `Count` in property patterns, and runs `foreach` over struct and class
+enumerators of the sources, strings and the deconstructed records of a list and an array, and the probe's line 54 gives
+.NET's results in every target.
+`Samples/StackWork.cs` reads a static ImmutableArray, ones
+of a switch expression and records that hold one, and the probe's line 55 gives .NET's results in every target.
 
 ## Dictionaries and sets
 
@@ -919,7 +985,10 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   `hash_set_add`. Dart's `remove` of a map gives the value, so Dart writes the feature `dictionary_remove`, and Java's
   `keySet().remove` gives whether it removed.
 - **An assignment to an entry is a statement of its own**, a part of a for statement's header, or the body of a member
-  that returns nothing, because TypeScript's `set` and Java's `put` do not give the value assigned. A compound assignment
+  that returns nothing, because TypeScript's `set` and Java's `put` do not give the value assigned. A simple assignment
+  whose value is used, as `return seen[key] = true;`, writes the entry before its statement, where a call of a binding
+  reads its values, and gives the value: a name or a constant as it is, and another value read into a local first. That
+  local is read before the dictionary and the key, so they have no side effect then. A compound assignment
   and `++` read the entry, which throws when it is missing as in .NET, and write it. So the dictionary and the key have
   no side effect, and the value is an int, a long or a double, or a string that `+=` appends to. When one of those does
   not hold, the rule `dictionary` or `expression` refuses it.
@@ -967,7 +1036,7 @@ patterns. The probe's line 53 gives .NET's results in every target.
 of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 38 gives
 .NET's results in every target.
 
-## Queues
+## Queues and stacks
 
 `Queue<T>` is the class `Queue<T>` of the feature `queue`, C# of the subset in `src/InauguralSwim/Runtime/csharp/Queue.cs`,
 which every target transpiles as it transpiles the sources and writes as `queue.ts`, `queue.dart` and `Queue.java` in its
@@ -997,11 +1066,34 @@ target, as `CSharpFeatureTests` holds it to .NET's `Queue<T>`. Each member is th
   nothing. The body does not enqueue or dequeue, as in .NET, which throws where it does. The output does not check it.
 - **What stays refused.** With the rule `call`: `TryPeek`, `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a
   constructor other than `new()`. With the rule `static-state`: a static field of a queue. With the rule `linq`: LINQ over
-  a queue. `Stack<T>` and the other collections of .NET are refused with the rule `type`.
+  a queue. The other collections of .NET but `Stack<T>` are refused with the rule `type`.
+
+`Stack<T>` is the class `Stack<T>` of the feature `stack`, C# of the subset in `src/InauguralSwim/Runtime/csharp/Stack.cs`,
+which every target writes as `stack.ts`, `stack.dart` and `Stack.java` in its runtime, as `CSharpFeatureTests` holds it
+to .NET's `Stack<T>`. Each member is the class's member of its name. TypeScript's arena of `stackalloc` is `stackArena`,
+so the two do not share a name.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Stack<int>`, `new Stack<int>()` | `Stack<number>`, `new Stack<number>()` | `Stack<int>`, `Stack<int>()` | `Stack<Integer>`, `new Stack<Integer>()` |
+| `s.Push(x)`, `s.Pop()`, `s.Peek()`, `s.Clear()` | `s.push(x)`, `s.pop()`, `s.peek()`, `s.clear()` | the same | the same |
+| `s.Count` | `s.count` | `s.count` | `s.count()` |
+| `s.TryPop(out var x)`, `s.TryPeek(out var x)` of ints | `s.tryPop(x, 0)`, `s.tryPeek(x, 0)` | the same | the same |
+| `foreach (var x in s)` | a `for` from the top over an index, of `s.at(i)` | the same | the same |
+
+- **The stack is a list whose end is the top**, as .NET's is an array: `Push` and `Pop` take constant time but when the
+  list grows. A slot above the top holds the element a `Pop` left, until a `Push` writes over it, as a queue's slot does.
+- **`Pop` and `Peek` of an empty stack throw `InvalidOperationException`**, and `TryPop` and `TryPeek` write .NET's
+  default of the element type, which the transpiler passes after the out value, as `TryDequeue` takes it.
+- **`foreach` reads the stack and its count once**, from the top, as .NET enumerates it.
+- **What stays refused.** With the rule `call`: `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a constructor
+  other than `new()`. With the rule `static-state`: a static field of a stack.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` walks links breadth first, grows a ring with its head in the middle,
 enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empty queue, and holds null in a queue of
-strings, and the probe's line 38 gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
+strings, and the probe's line 38 gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
+enumerates and empties stacks of ints, of strings that may be null and of lists, walks a tree in pre-order with one,
+and throws from `Pop` of an empty stack, and the probe's line 55 gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
 type, and the same line gives them.
 
 ## Interfaces and inheritance
@@ -1074,7 +1166,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 
 A class, an interface, a method and a delegate of the sources may be generic. Every target has generics of its own, so a
 type parameter is a type parameter in each, and the output writes each type argument that C# gives or infers.
-`Func`, `Action`, `Predicate` and `Comparison` of .NET are each target's own function types.
+`Func`, `Action`, `Predicate`, `Comparison` and `Converter` of .NET are each target's own function types.
+`Converter<TInput, TOutput>` is the `Func<TInput, TOutput>` of each target.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -1261,7 +1354,7 @@ line 52 gives .NET's results in every target.
   its own.
 - **A tuple has 2 to 7 elements, none a tuple or a span.** A nullable tuple is one object, as
   [Nullable values](#nullable-values) gives. A tuple parameter, field, array, property or lambda's return,
-  a nested tuple or deconstruction, a tuple local without a value, the Deconstruct of a record, and a tuple assigned to
+  a nested tuple or deconstruction, a tuple local without a value, the Deconstruct of a record outside a `foreach`, and a tuple assigned to
   a tuple of other element types unless it is a literal are refused with the rule `tuple`.
 - **A tuple is one value as a key of a dictionary or an element of a set**, an array in TypeScript, a record in Dart and
   an object of its unit's class in Java, as [Dictionaries and sets](#dictionaries-and-sets) gives. Java's class of a
@@ -1349,7 +1442,11 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe's line 41 g
   after the locals it reads are assigned, so a statement that calls the function before that, or two local functions
   that call each other, are refused with the rule `local-function`. A function that captures nothing is declared at the
   top of its block, so a call before its declaration in C# is one after it in the output. Its name is in camel case, as
-  a method's is, so it does not hide a type, and a local or a parameter of its member of that name is refused.
+  a method's is, so it does not hide a type. When a local or a parameter of its member has that name, the function is
+  that name with `Fn` after it, as `positionFn`, and when one has that name too, it is refused.
+- **A local function as a delegate**, as `sorted.Sort(ByLength)`, is a lambda of fresh parameters that calls it, so Java
+  passes the captures of its method there. A static method with a binding, as `string.CompareOrdinal`, is made a
+  delegate the same way, with the binding's template in the lambda.
 - **Java has no local functions**, so `LocalFunctionsAsMethods` makes each a private method of its class, named after its
   member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
   lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
@@ -1367,12 +1464,16 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe's line 41 g
   cannot hold, so copy it to a local; a capture of a span or a tuple local; a capture of a `for` statement's local by a
   lambda, which C# shares between the loop's rounds and TypeScript and Dart make anew for each; a capture of a catch
   clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
-  one that returns a span or a tuple, a local function as a delegate, which a lambda writes, and two local functions of
-  one name in a member.
+  one that returns a span or a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate,
+  and two local functions of one name in a member. With the rule `binding`: an instance method with a binding as a
+  delegate.
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
 one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and
-the probe's line 30 gives .NET's results in every target.
+the probe's line 30 gives .NET's results in every target. `Samples/SpanTables.cs` names a local function as a local is
+named, passes a static one and a capturing one as delegates, and passes `string.CompareOrdinal` to `Sort`, and the
+probe's line 55 gives .NET's results in every target. It also reads the spans that getters return as slices of an array
+field in loops' conditions and steps, and static tables as spans.
 
 ## Patterns
 
@@ -1395,8 +1496,8 @@ switch expression's value has no side effect.
 
 - **A pattern is** a constant, a relational pattern of a constant, `and`, `or`, `not`, a type with or without a local,
   `var`, `_`, and a property pattern of one level, with or without a type and a local. A member of a property pattern
-  is a field or a property of the sources, or the `Length` of a string or an array, and its pattern has no members of
-  its own. A positional pattern, a list pattern and a property pattern of more than one level are refused with the
+  is a field or a property of the sources, a property with a binding, as the `Count` of a list, the `Count` of a
+  dictionary or a set, or the `Length` of a string or an array, and its pattern has no members of its own. A positional pattern, a list pattern and a property pattern of more than one level are refused with the
   rule `expression`.
 - **A local of a pattern of an object is declared before the statement**, null until the test assigns it, as the local
   of `out var` is. Two arms or sections that each declare a local of one name have a name each in the output, the
@@ -1483,7 +1584,7 @@ a using statement whose code throws.
 `Indexers.cs` holds an indexer of a key read, assigned, compound-assigned and stepped, a generic one, one of two
 indexes of a readonly struct, and one whose switch arm throws, throw expressions after `??` with a left with and
 without a side effect, in a conditional and in a switch arm, lifted arithmetic and orderings of `int?` and `double?`,
-sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invoke` of delegates. The probe's line 54
+sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invoke` of delegates. The probe's line 56
 gives .NET's results in every target.
 
 ## Allowed by the rule and not emitted yet
@@ -1494,7 +1595,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - `a?[i]`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, and `Message` of an exception of .NET.
-- Static data as a span, a span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte`.
+- A span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte`.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple
   equality, and a tuple as a parameter or a field.
 

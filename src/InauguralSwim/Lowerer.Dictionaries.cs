@@ -395,11 +395,25 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// An assignment to an entry of a dictionary, which writes it with the target's set: a statement of its own, because
-	/// TypeScript's <c>set</c> and Java's <c>put</c> do not give the value assigned. A compound assignment reads the entry,
-	/// which throws when it is missing, as in .NET.
+	/// TypeScript's <c>set</c> and Java's <c>put</c> do not give the value assigned. A simple assignment whose value is used,
+	/// as <c>return d[k] = v;</c>, writes the entry before its statement, with its value read into a local unless it is a
+	/// name or a constant, and gives that value. That local is read before the dictionary and the key, so they have no side
+	/// effect. A compound assignment reads the entry, which throws when it is missing, as in .NET.
 	/// </summary>
 	private Expr LowerEntryAssignment(AssignmentExpressionSyntax assignment, Intrinsic entry, Expr? made)
 	{
+		if (!IsEffect(assignment) && made is null && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && _before is not null && Hoists(assignment))
+		{
+			RefuseRefAssignment(assignment);
+			var value = LowerCopy(assignment.Right);
+			if (IsName(value) || IsPure(assignment.Left))
+			{
+				value = Held(value);
+				_before.Add(new Evaluate(EntrySet(entry, value)));
+				return value;
+			}
+		}
+
 		if (!IsEffect(assignment))
 		{
 			Report(assignment, "dictionary", "An assignment to an entry of a dictionary is a statement of its own, because TypeScript's set and Java's put do not give the value assigned.");

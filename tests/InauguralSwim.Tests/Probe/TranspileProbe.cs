@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 56;
+	public const int Count = 57;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -72,6 +72,7 @@ internal static class TranspileProbe
 		52 => PrimaryConstructors(),
 		53 => LayoutIdioms(),
 		54 => ListMembers(),
+		55 => StacksAndSpans(),
 		_ => Gatherings(),
 	};
 
@@ -1552,6 +1553,23 @@ internal static class TranspileProbe
 		sum = Mix(sum, ListCalls.Ranges());
 		sum = Mix(sum, ListCalls.Patterns());
 		return Mix(sum, ListCalls.Walks());
+	}
+
+	/// <summary>
+	/// Stack&lt;T&gt;, ImmutableArray&lt;T&gt;, an assignment to an entry of a dictionary whose value is returned, spans that
+	/// getters return as slices of an array field, static tables as spans, and local functions as delegates.
+	/// </summary>
+	private static int StacksAndSpans()
+	{
+		var sum = StackWork.Piles();
+		sum = Mix(sum, StackWork.Walks([[1, 4], [2, 3], [], [], [5], []]));
+		sum = Mix(sum, StackWork.Immutables(false));
+		sum = Mix(sum, StackWork.Immutables(true));
+		sum = Mix(sum, StackWork.Marks());
+		sum = Mix(sum, SpanTables.Slices());
+		sum = Mix(sum, SpanTables.Tables(0.75));
+		sum = Mix(sum, SpanTables.Tables(1.5));
+		return Mix(sum, SpanTables.Locals(["delta", "a", "bb", "ccc", "eeeeee"]));
 	}
 
 	/// <summary>

@@ -23,6 +23,7 @@ internal sealed partial class Lowerer
 
 	// The local functions written so far, which a block writes once where its plan puts them.
 	private readonly HashSet<LocalFunctionStatementSyntax> _written = [];
+	private readonly Dictionary<IMethodSymbol, string> _localFunctionNames = new(SymbolEqualityComparer.Default);
 
 	private readonly Dictionary<ILocalSymbol, bool> _heldLocals = new(SymbolEqualityComparer.Default);
 
@@ -393,10 +394,8 @@ internal sealed partial class Lowerer
 			Report(function, "local-function", "An async, extern or unsafe local function has no lowering.");
 		if (IsSpan(symbol.ReturnType) || IsTuple(symbol.ReturnType))
 			Report(function.ReturnType, "local-function", "A local function returns no span and no tuple.");
-		var member = function.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? function;
 		var name = LocalFunctionName(symbol);
-		if (member.DescendantNodes().Where(node => node is VariableDeclaratorSyntax or SingleVariableDesignationSyntax or ParameterSyntax or ForEachStatementSyntax or CatchDeclarationSyntax)
-			.Select(node => _model.GetDeclaredSymbol(node)).Any(declared => declared is ILocalSymbol or IParameterSymbol && Rename(declared.Name) == name))
+		if (VariableNames(symbol).Contains(name))
 			Report(function, "local-function", $"The local function {symbol.Name} is {name} in the output, which is the name of a local or a parameter of its member.");
 		var captures = CheckCaptures(function, "local-function")
 			.Select(captured => captured switch
@@ -433,8 +432,47 @@ internal sealed partial class Lowerer
 		return new LocalFunction(LocalFunctionName(symbol), parameters, returnType, body, captures, isStatic, PlaceOf(function));
 	}
 
-	/// <summary>A local function's name in the output, in camel case as a method's is, so it does not hide a type.</summary>
-	private static string LocalFunctionName(IMethodSymbol function) => Rename(Emitter.Camel(function.Name));
+	/// <summary>
+	/// A local function's name in the output, in camel case as a method's is, so it does not hide a type. When a local or a
+	/// parameter of its member has that name, it is the name with Fn after it, as <c>positionFn</c>.
+	/// </summary>
+	private string LocalFunctionName(IMethodSymbol function)
+	{
+		if (_localFunctionNames.TryGetValue(function, out var known))
+			return known;
+		var name = Rename(Emitter.Camel(function.Name));
+		if (VariableNames(function).Contains(name))
+			name = Rename(Emitter.Camel(function.Name) + "Fn");
+		_localFunctionNames[function] = name;
+		return name;
+	}
+
+	/// <summary>The names in the output of the locals and the parameters of the member around a local function.</summary>
+	private HashSet<string> VariableNames(IMethodSymbol function)
+	{
+		var syntax = function.DeclaringSyntaxReferences[0].GetSyntax();
+		var member = syntax.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? syntax;
+		var model = Model(syntax.SyntaxTree);
+		return [.. member.DescendantNodes().Where(node => node is VariableDeclaratorSyntax or SingleVariableDesignationSyntax or ParameterSyntax or ForEachStatementSyntax or CatchDeclarationSyntax)
+			.Select(node => model.GetDeclaredSymbol(node)).Where(declared => declared is ILocalSymbol or IParameterSymbol).Select(declared => Rename(declared!.Name))];
+	}
+
+	/// <summary>
+	/// A local function or a static method with a binding as a delegate: a lambda of fresh parameters that calls it, which
+	/// every target writes as it writes a lambda, so Java's method of a local function takes its captures there. Null for a
+	/// generic method and one of a ref, out, span or tuple value.
+	/// </summary>
+	private Lambda? DelegateOf(ExpressionSyntax syntax, IMethodSymbol method, Func<List<Expr>, Expr> call)
+	{
+		if (method.IsGenericMethod || IsSpan(method.ReturnType) || IsTuple(method.ReturnType)
+			|| method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || IsSpan(parameter.Type) || IsTuple(parameter.Type))
+			|| _model.GetTypeInfo(syntax).ConvertedType is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } converted)
+			return null;
+		var parameters = invoke.Parameters.Select(parameter => new Parameter(Fresh("v"), Map(parameter.Type, syntax))).ToList();
+		var value = call([.. parameters.Select(parameter => (Expr)new Name(parameter.Identifier, parameter.Type))]);
+		Stmt body = invoke.ReturnsVoid ? new Evaluate(value) : new ReturnValue(value);
+		return new Lambda(parameters, Map(invoke.ReturnType, syntax), [body], Map(converted, syntax));
+	}
 
 	/// <summary>The member a symbol of a body is in: the method around its lambdas and local functions.</summary>
 	private static ISymbol EnclosingMember(ISymbol symbol)

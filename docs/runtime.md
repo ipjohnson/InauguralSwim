@@ -42,7 +42,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `string_chars` | a string as a `ReadOnlySpan<char>` | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
-| `stack_arena` | `stackalloc` | `stack_arena.ts`: `Stack` | `stack_arena.dart`: `stack` | none, a new array |
+| `stack_arena` | `stackalloc` | `stack_arena.ts`: `stackArena` | `stack_arena.dart`: `stack` | none, a new array |
 | `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
 | `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException` | `exceptions.ts`: a class of each that extends `Error` | `exceptions.dart`: `KeyNotFoundException`, and `ArgumentError`, `StateError`, `RangeError` for the others | none, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` |
@@ -77,6 +77,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `out_box` | the array of one element of an out value of a generic type | none, `new Array` | none, `List.filled` | `OutBox.java`: `OutBox.of`, whose unchecked cast Java's `new` cannot make |
 | `list_spread` | a collection expression with a spread, as `[a, .. items]` | none, `[a, ...items]` | none, `[a, ...items]` | `ListSpread.java`: `ListSpread`, whose calls add each element and copy each collection or array in order, because Java has no spread |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
+| `stack`, C# | `Stack<T>`, a list whose end is the top | `stack.ts`: `Stack` | `stack.dart`: `Stack` | `Stack.java` |
 | `hash_code_combine`, C# | `HashCode.Combine`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
@@ -135,8 +136,8 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 `CSharpFeatureTests` calls each feature of C# and the member of .NET it replaces with the same arguments and compares
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
-`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, and `Samples/QueueWork.cs` uses a
-`Queue<T>`. Every target runs them and gives .NET's results.
+`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
+`Queue<T>`, and `Samples/StackWork.cs` a `Stack<T>`. Every target runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)

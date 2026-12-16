@@ -37,6 +37,7 @@
   "out_box": { "needs": [] },
   "list_spread": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },
+  "stack": { "needs": [], "sources": ["Stack.cs"] },
   "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
   "value_keys": { "needs": [] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] }

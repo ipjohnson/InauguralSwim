@@ -66,9 +66,6 @@ internal sealed partial class Lowerer
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
-			case IPropertySymbol table when TableOf(table) is not null:
-				var data = new FieldRef(null, Owner(table.ContainingType, syntax), table.Name, arrayType);
-				return new Triple(data, Zero, new Length(data));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
@@ -88,6 +85,9 @@ internal sealed partial class Lowerer
 				ArgumentList.Arguments: { Count: 1 or 2 } arguments, Expression: MemberAccessExpressionSyntax access,
 			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
+			case IPropertySymbol property when StaticData(property) is not null:
+				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
+				return new Triple(data, Zero, new Length(data));
 			case IMethodSymbol or IPropertySymbol when IsSource(symbol):
 				if (_before is null || !Hoists(syntax) || SpanCall(syntax) is not { } call)
 				{
@@ -141,23 +141,6 @@ internal sealed partial class Lowerer
 
 		var elements = collection.Elements.Cast<ExpressionElementSyntax>().Select(element => LowerCopy(element.Expression)).ToList();
 		return new Triple(new ArrayLiteral(elements, arrayType), Zero, new Literal(elements.Count, IrType.Int));
-	}
-
-	/// <summary>
-	/// The collection expression of a static property of a <c>ReadOnlySpan</c> of ints, longs, doubles, chars or bools
-	/// whose value is constants, as <c>static ReadOnlySpan&lt;double&gt; Table =&gt; [1.0, 2.0];</c>, or null for another
-	/// member. .NET reads it from the assembly's data, and the output makes it a static readonly array of the property's
-	/// name, which each target makes once, when the class is loaded.
-	/// </summary>
-	private CollectionExpressionSyntax? TableOf(IPropertySymbol property)
-	{
-		if (property is not { IsStatic: true, SetMethod: null, Type: INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments: [var element] } } || !IsSource(property)
-			|| Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool) || element.TypeKind == TypeKind.Enum
-			|| property.DeclaringSyntaxReferences is not [var reference]
-			|| reference.GetSyntax() is not PropertyDeclarationSyntax { ExpressionBody.Expression: CollectionExpressionSyntax collection } declaration)
-			return null;
-		var model = Model(declaration.SyntaxTree);
-		return collection.Elements.All(item => item is ExpressionElementSyntax { Expression: var value } && model.GetConstantValue(value).HasValue) ? collection : null;
 	}
 
 	private static Triple Empty(IrType arrayType) =>
@@ -244,19 +227,19 @@ internal sealed partial class Lowerer
 			Expr array = root.Kind switch
 			{
 				RootKind.Parameter => SpanOf(invocation.ArgumentList.Arguments[root.Index].Expression).Array,
-				RootKind.Field => new FieldRef(Receiver(invocation.Expression), Owner(method.ContainingType, syntax), ArrayField(root.Field!), arrayType),
+				RootKind.Field or RootKind.ArrayField => RootArray(Receiver(invocation.Expression), Owner(method.ContainingType, syntax), root, arrayType),
 				_ => new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType),
 			};
 			return (CallOf(invocation, method, IrType.Packed), array);
 		}
 
-		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type) && TableOf(property) is null)
+		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type) && StaticData(property) is null)
 		{
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
 			var target = property.IsStatic ? null : Receiver(syntax);
-			Expr array = root.Kind == RootKind.Field
-				? new FieldRef(target, Owner(property.ContainingType, syntax), ArrayField(root.Field!), arrayType)
+			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField
+				? RootArray(target, Owner(property.ContainingType, syntax), root, arrayType)
 				: new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
 			return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, IrType.Packed), array);
 		}
@@ -264,10 +247,67 @@ internal sealed partial class Lowerer
 		return null;
 	}
 
+	/// <summary>
+	/// The collection expression of a static property that returns a <c>ReadOnlySpan</c> of constant ints, longs, doubles,
+	/// chars or bools, as <c>static ReadOnlySpan&lt;double&gt; Table =&gt; [1.0, 0.5];</c>, or null for another property. C#
+	/// reads such a span from the assembly's data, and the output holds it as a static readonly array of the property's name.
+	/// </summary>
+	private CollectionExpressionSyntax? StaticData(ISymbol member)
+	{
+		if (member is not IPropertySymbol { IsStatic: true, Type: INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments: [var element] } type } || !IsSpan(type)
+			|| Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
+			|| member.DeclaringSyntaxReferences is not [var reference] || reference.GetSyntax() is not PropertyDeclarationSyntax declaration)
+			return null;
+		var arrow = declaration.ExpressionBody
+			?? (declaration.AccessorList?.Accessors is [{ RawKind: (int)SyntaxKind.GetAccessorDeclaration, ExpressionBody: { } getter }] ? getter : null);
+		var model = Model(declaration.SyntaxTree);
+		return arrow?.Expression is CollectionExpressionSyntax collection
+			&& collection.Elements.All(item => item is ExpressionElementSyntax { Expression: var value } && model.GetConstantValue(value).HasValue)
+				? collection
+				: null;
+	}
+
+	/// <summary>
+	/// An element of a span that a call returns, where the call cannot be read into locals before its statement, as in a
+	/// loop's condition: <c>t.Low[i]</c> is the array field it views, at the call's offset plus i. The output reads the field
+	/// before the call, so the call is a getter or a method that assigns nothing and calls nothing but AsSpan and Slice,
+	/// and its object has no side effect. Null when the element is read otherwise.
+	/// </summary>
+	private Expr? SpanCallElement(ExpressionSyntax span, ExpressionSyntax index)
+	{
+		span = Unwrap(span);
+		if ((_before is not null && Hoists(span)) || index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })
+			return null;
+		var symbol = _model.GetSymbolInfo(span).Symbol;
+		var receiver = span switch
+		{
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression,
+			MemberAccessExpressionSyntax access => access.Expression,
+			_ => null,
+		};
+		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
+			|| RootOf(symbol).Kind is not (RootKind.Field or RootKind.ArrayField) || !ReadsOnly(symbol) || SpanCall(span) is not { } call)
+			return null;
+		return new Element(call.Array, Add(new Intrinsic(IntrinsicKind.PackedOffset, [call.Packed], IrType.Int), LowerValue(index)), call.Array.Type.ElementType());
+	}
+
+	/// <summary>Whether a member's body assigns nothing and calls nothing but AsSpan and Slice.</summary>
+	private static bool ReadsOnly(ISymbol member) =>
+		member.DeclaringSyntaxReferences is [var reference]
+		&& !reference.GetSyntax().DescendantNodes().Any(node => node is AssignmentExpressionSyntax
+			|| node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression
+			|| node is InvocationExpressionSyntax { Expression: not MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" or "Slice" } });
+
+	/// <summary>The array of a span field of an object, or the array field itself.</summary>
+	private static FieldRef RootArray(Expr? target, TypeReference owner, Root root, IrType arrayType) =>
+		new(target, owner, root.Kind == RootKind.Field ? ArrayField(root.Field!) : root.Field!, arrayType);
+
 	private Root RootOf(ISymbol member)
 	{
 		if (_roots.TryGetValue(member, out var known))
 			return known;
+		if (StaticData(member) is not null)
+			return new Root(RootKind.Unknown);
 		_roots[member] = new Root(RootKind.Any);
 		var syntax = member.DeclaringSyntaxReferences[0].GetSyntax();
 		var model = Model(syntax.SyntaxTree);
@@ -296,6 +336,11 @@ internal sealed partial class Lowerer
 				return new Root(RootKind.Parameter, parameter.Ordinal);
 			case IFieldSymbol { IsStatic: false } field when IsSpan(field.Type) && IsOnThis(syntax):
 				return new Root(RootKind.Field, Field: field.Name);
+			case IFieldSymbol { IsStatic: false, Type: IArrayTypeSymbol } field when IsOnThis(syntax):
+				return new Root(RootKind.ArrayField, Field: field.Name);
+			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
+				&& model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
+				return RootOfExpression(access.Expression, model, member, visiting);
 			case ILocalSymbol local when IsSpan(local.Type):
 				if (!visiting.Add(local))
 					return new Root(RootKind.Any);
@@ -318,13 +363,13 @@ internal sealed partial class Lowerer
 				return callee.Kind switch
 				{
 					RootKind.Parameter => RootOfExpression(call.ArgumentList.Arguments[callee.Index].Expression, model, member, visiting),
-					RootKind.Field when IsOnThis(call.Expression) => callee,
+					RootKind.Field or RootKind.ArrayField when IsOnThis(call.Expression) => callee,
 					RootKind.Any => callee,
 					_ => new Root(RootKind.Unknown),
 				};
 			case IPropertySymbol property when IsSource(property) && IsSpan(property.Type):
 				var getter = RootOf(property);
-				return getter.Kind == RootKind.Any || (getter.Kind == RootKind.Field && IsOnThis(syntax)) ? getter : new Root(RootKind.Unknown);
+				return getter.Kind == RootKind.Any || (getter.Kind is RootKind.Field or RootKind.ArrayField && IsOnThis(syntax)) ? getter : new Root(RootKind.Unknown);
 		}
 
 		return new Root(RootKind.Unknown);
@@ -640,13 +685,18 @@ internal sealed partial class Lowerer
 		{
 			case IPropertySymbol { Name: "Message" } message when IsSystemException(message.ContainingType):
 				return LowerMessage(syntax);
-			case IMethodSymbol { MethodKind: MethodKind.LocalFunction }:
-				Report(syntax, "local-function", "A local function is called, and a delegate of one has no lowering. Write a lambda.");
+			case IMethodSymbol { MethodKind: MethodKind.LocalFunction } function:
+				if (DelegateOf(syntax, function, arguments => new LocalCall(LocalFunctionName(function), arguments, Map(function.ReturnType, syntax))) is { } wrapped)
+					return wrapped;
+				Report(syntax, "local-function", "A local function of a generic parameter or a ref, out, span or tuple value is called, and a delegate of one has no lowering. Write a lambda.");
 				return Zero;
 			case IPropertySymbol property when bindings.Of(property) is { } bound:
 				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
+			case IMethodSymbol { IsStatic: true } method when bindings.Of(method) is { } bound
+				&& DelegateOf(syntax, method, arguments => LowerBound(syntax, method, null, arguments, bound, Map(method.ReturnType, syntax))) is { } made:
+				return made;
 			case IMethodSymbol method when bindings.Of(method) is not null:
-				Report(syntax, "binding", $"{method.Name} has a binding, so it is called and not made a delegate.");
+				Report(syntax, "binding", $"{method.Name} has a binding, so it is called, or made a delegate when it is static.");
 				return Zero;
 			case ILocalSymbol local when _aliases.TryGetValue(local, out var alias):
 				return alias;
@@ -706,6 +756,8 @@ internal sealed partial class Lowerer
 
 		if (IsSpan(receiver))
 		{
+			if (SpanCallElement(element.Expression, index) is { } read)
+				return read;
 			var span = SpanOf(element.Expression);
 			return new Element(span.Array, Add(span.Offset, IndexOf(element, index, span.Count)), span.Array.Type.ElementType());
 		}
@@ -789,7 +841,7 @@ internal sealed partial class Lowerer
 			return LowerTryGetValue(invocation, method);
 		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))
 			return LowerGetValueOrDefault(invocation, method);
-		if (IsQueue(method.ContainingType) && LowerQueueCall(invocation, method) is { } queued)
+		if (IsReplaced(method.ContainingType) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));

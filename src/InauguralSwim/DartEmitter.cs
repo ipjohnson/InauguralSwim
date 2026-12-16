@@ -593,6 +593,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.fromList({arguments})",
 			IntrinsicKind.ListToArray => $"{TypeName(intrinsic.Type with { Nullable = false })}.of({arguments}, growable: false)",
+			IntrinsicKind.Spread => "..." + Operand(intrinsic.Arguments[0]),
 			IntrinsicKind.ListSet => throw new InvalidOperationException("Dart writes an element of a list with []."),
 			IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => throw new InvalidOperationException("Dart makes a list of a generic type with filled."),
 			// Dart would infer the type arguments from the context, as num where the value is an operand of +.

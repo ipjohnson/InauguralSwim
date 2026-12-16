@@ -91,6 +91,7 @@ public sealed class RuntimeTests
 				"hash_set_add",
 				"bit_converter",
 				"generic_array",
+				"list_spread",
 				"throw_expression",
 				"queue",
 				"stack",

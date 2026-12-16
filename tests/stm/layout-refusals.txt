@@ -11,8 +11,8 @@ binding 3
 call 59
 culture 1
 exception 2
-expression 129
-initializer 36
+expression 81
+initializer 3
 key 1
 lambda 1
 load 76
@@ -20,10 +20,10 @@ local-function 1
 member 22
 nullable 4
 out 5
-span 24
+span 9
 statement 2
 static-state 2
 struct 4
 tuple 3
 type 27
-total 402
+total 306

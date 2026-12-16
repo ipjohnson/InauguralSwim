@@ -634,6 +634,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
 			IntrinsicKind.ListToArray => $"{Operand(intrinsic.Arguments[0])}.slice()",
+			IntrinsicKind.Spread => "..." + Operand(intrinsic.Arguments[0]),
 			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),
 			IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => throw new InvalidOperationException("TypeScript makes an array of a generic type with new."),
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",

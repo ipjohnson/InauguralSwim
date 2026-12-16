@@ -285,6 +285,12 @@ internal enum IntrinsicKind
 	GenericArrayOf,
 
 	/// <summary>
+	/// The elements of a list, a set or an array, in their order, as an element of a list's or a set's
+	/// <see cref="ArrayLiteral"/>, which a collection expression's spread <c>.. items</c> is: the collection.
+	/// </summary>
+	Spread,
+
+	/// <summary>
 	/// Writes an element of a list, for a target that indexes a list with a method: the list, the index and the value.
 	/// <see cref="ListElementsAsCalls"/> makes each such assignment one.
 	/// </summary>

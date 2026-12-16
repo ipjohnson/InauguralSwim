@@ -11,23 +11,23 @@
 #
 # When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
 binding 5
-call 2836
+call 2862
 culture 11
 exception 31
-expression 2900
+expression 2701
 format 80
 hash 2
-initializer 252
+initializer 115
 key 4
 lambda 7
-linq 487
+linq 612
 load 438
 local-function 13
-member 1090
+member 1093
 nullable 72
-out 337
+out 339
 record 63
-span 1776
+span 1599
 span-return 151
 statement 140
 static-state 13
@@ -35,5 +35,5 @@ struct 203
 struct-copy 15
 switch 37
 tuple 69
-type 2950
-total 13982
+type 2971
+total 13646

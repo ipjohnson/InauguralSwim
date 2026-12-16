@@ -128,12 +128,21 @@ sources that is not generic, and its array is the array the target writes for th
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
+| `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
+| `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
+| `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 
+- **A collection expression of a span is a new array of its elements**, as C# makes a new run of them. Its length is
+  the number of elements, so the output writes the array once. A spread in it is refused with the rule `span`.
+- **A span local without an initializer is the empty span** until it is assigned, which C# does before any read.
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
 - **TypeScript writes no value it never reads**, as `tsc` with `noUnusedParameters` and `noUnusedLocals` asks. A
   parameter that a method's body never names, such as the length of a span it only indexes, is written `_s_n`. A local
   that the body never names is not declared, and its value is evaluated as a statement when it may do something.
-- **The argument of a slice has no side effect**, because the output writes it twice.
+- **The argument of a slice with a side effect is read into a local before its statement**, as
+  `int t1_s = write(buffer_a, buffer_o, buffer_n, 42);` for `buffer[..Write(buffer, 42)]`, because the output writes it
+  twice. That is where a binding's values are read, as below for an array that is not a name. Elsewhere it is refused
+  with the rule `span`.
 - **An array that becomes a span and is not a name is read into a local before its statement**, because the output
   writes it twice. That is where a binding's values are read, as [Strings](#strings) gives: the statement evaluates
   the array once, and what it evaluates before the array has no side effect. Elsewhere, as on the right of `&&` or in
@@ -180,7 +189,9 @@ and a method that returns a slice of such a table is refused with the rule `span
 
 `ReadOnlySpan<char> s = text;` copies the string's UTF-16 units once, with `chars(text)` or `toCharArray()`. This is
 the one place a target allocates where .NET does not. It is written in a local's declaration, so the copy is seen.
-A parser makes it once for its source.
+A parser makes it once for its source. A constant string is a span anywhere, as the argument `Count("abc")`, and its
+copy is made where the span is. Another string as a span outside a local's declaration is refused with the rule
+`span`.
 
 ### stackalloc
 
@@ -642,12 +653,18 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an
   assignment's target before the object, and the output makes the object first, so the target is a place no code can
-  move: a local, a parameter, or a field or a property of `this` or of a type. Another target, as `items[Next()]` or
-  `box.Inner`, is refused with the rule `initializer`. Inside another expression, the statement evaluates the object
-  once and nothing with a side effect before it, as a binding's values held in locals do in
-  [escape-hatches.md](escape-hatches.md#each-value-once-and-in-cs-order): so an object on the right of `&&`, `||`, `??` or a conditional's branch, after
-  a call in the same expression, or in a loop's condition is refused with that rule. A nested object initializer and a
-  collection initializer are refused with it too. It costs nothing.
+  move: a local, a parameter, a field or a property of `this` or of a type, or an element of a local or a parameter at
+  a local, a parameter or a constant that the object's creation does not assign, as `items[i]`. Another target, as
+  `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. Inside another expression, the statement
+  evaluates the object once and nothing with a side effect before it, as a binding's values held in locals do in
+  [escape-hatches.md](escape-hatches.md#each-value-once-and-in-cs-order): so an object on the right of `&&`, `||` or `??`, after
+  a call in the same expression, or in a loop's condition is refused with that rule. An element of a collection
+  expression or of a collection initializer is such an object when the elements before it have no side effect. A
+  nested object initializer is refused with it too. It costs nothing.
+- **A conditional whose branch is an object with an initializer or a with expression** is a local declared before the
+  statement, `Waypoint t1_c;`, which an `if` assigns from the branch C# takes, and which the statement then reads. The
+  branch's object is made inside the `if`. It is lowered where an object with an initializer is read into a local
+  before its statement, and refused with the rule `initializer` elsewhere.
 - **`new(...)` takes its type from C#**, and is written as `new Foo(...)` is. An object of a class of the sources is
   made in any expression, an argument, a member's target and an instance field's initializer included. A static
   field's value still names no other type of its unit, as the rule `load` holds.
@@ -690,8 +707,8 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   class or a struct of the sources. A static readonly field's array holds constants of `int`, `long`, `double`, `char`
   or `bool`, and each target makes it once,
   when the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
-  array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. A spread
-  of a collection expression is refused with the rule `expression`.
+  array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. An array
+  made with a spread is made as a list and copied, as [Lists](#lists) gives.
 - **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.
 - **A delegate of an instance method reads its object once**, where C# makes the delegate. TypeScript writes the object
   twice, in `x.m.bind(x)`, so the object has no side effect.
@@ -761,7 +778,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   of the unit's class of the tuple's shape, which is not generic, so it takes no feature.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
-of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe's line 58 gives
+of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe's line 59 gives
 .NET's results in every target.
 
 ## Lists
@@ -780,6 +797,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `new List<int>()`, `List<int> l = [];` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>()` |
 | `new List<int>(n)` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>(n)` |
 | `List<int> l = [1, x];` | `[1, x]` | `<int>[1, x]` | `new java.util.ArrayList<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
+| `new List<int> { 1, x }`, `new List<int>(n) { 1, x }` | `[1, x]` | `<int>[1, x]` | as `[1, x]` |
+| `List<int> l = [0, .. a, 4, .. b];` of a list, a set or an array | `[0, ...a, 4, ...b]` | `<int>[0, ...a, 4, ...b]` | `new ListSpread<Integer>().add(0).addAll(a).add(4).addAll(b).toList()` of the feature `list_spread` |
+| `int[] c = [.. l, 1];`, `Racer[] r = [.. l];` | `Int32Array.from([...l, 1])`, `[...l].slice()` | `Int32List.fromList(<int>[...l, 1])`, `List<Racer?>.of(<Racer?>[...l], growable: false)` | as `ToArray` of the `ListSpread`'s list |
 | `new List<int>(other)` | `other.slice()` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
@@ -831,6 +851,19 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
   argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's
   `addAll` copies its argument first. Dart writes the feature `list_reverse`, because Dart's `reversed` is a view that a copy would allocate.
+- **A collection initializer is a collection expression**: `new List<int> { a, b }` adds its values in order, as
+  `[a, b]` does, so it is written as `[a, b]` is. An element that is itself an initializer, as `{ { a } }`, is refused
+  with the rule `initializer`.
+- **A spread adds the elements of a list, a set or an array in order**, of the collection's element type, or of a list
+  type of it, as `List<T>` in `IReadOnlyList<T>`. TypeScript and Dart write their own spread. Java has none, so the
+  feature `list_spread` adds each element and copies each collection where Java evaluates it, and boxes the elements
+  of an array of ints, longs, doubles, chars or bools. C# leaves it open whether a spread is read before or after
+  the elements after it are evaluated, and the output reads it in its place. An array of strings or objects holds null
+  in the output, so its spread makes a collection whose elements may be null, or the rule `expression` refuses it. A
+  struct that is not readonly is copied in C#, so a spread of one is refused with the rule `struct-copy`. An array of
+  longs, chars or bools made with a spread is refused with the rule `expression`, because Java has no stream of them.
+  **The cost**: Java's `ListSpread` holds a list that a set or an array then copies, and an array is made as a list in
+  every target, then copied, which was not measured.
 - **A predicate is called as .NET calls it**: `Exists`, `TrueForAll`, `Find` and `FindIndex` call it on each element
   from the first until one decides, and `FindAll`, `ConvertAll` and `RemoveAll` once on each element in order. The
   feature `list_members` is C# of the subset, generic in the list's element type, which `CSharpFeatureTests` holds to
@@ -869,10 +902,11 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   output's value would not be a list; a conversion of a list by variance, as of `List<Circle>` to `IEnumerable<Shape>`,
   because Java's generics have none; and `ICollection<T>`, `IReadOnlyCollection<T>` and the other collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
-  because Java has no stream of them. With the rule `initializer`: a collection initializer, `new List<int> { 1 }`,
-  because a list with elements is a collection expression. With the rule `static-state`: a static field of a list type,
-  which is global mutable state. With the rule `expression`: a spread in a collection expression. With the rule `linq`:
-  LINQ over a list, as [Refused](#refused) gives.
+  because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
+  `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type, which is global mutable
+  state. With the rule `expression`: a spread of another type, as of a dictionary or of a list of another element type,
+  and a collection expression with a spread of another collection than a list, a set or an array. With the rule
+  `linq`: LINQ over a list, as [Refused](#refused) gives.
 
 `tests/InauguralSwim.Tests/Samples/ListWork.cs` fills, sorts with a comparison, searches and enumerates lists of ints and
 of a class of the sources through `List<T>`, `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>`, with arrays of arrays,
@@ -881,7 +915,11 @@ a predicate, a converter or a range, reads `Count` in property patterns, and run
 enumerators of the sources, strings and the deconstructed records of a list and an array, and the probe's line 54 gives
 .NET's results in every target.
 `Samples/StackWork.cs` reads a static ImmutableArray, ones
-of a switch expression and records that hold one, and the probe's line 55 gives .NET's results in every target.
+of a switch expression and records that hold one, and the probe's line 55 gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/Gathered.cs` makes
+lists, sets and arrays with spreads of lists, sets and arrays, with collection initializers of lists, sets and
+dictionaries, assigns objects with initializers to elements of an array, a list and a dictionary and from a
+conditional's branches, and makes spans of collection expressions, constant strings and static tables, and the
+probe's line 58 gives .NET's results in every target.
 
 ## Dictionaries and sets
 
@@ -897,6 +935,8 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 | `HashSet<int>` | `Set<number>` | `Set<int>` | `java.util.LinkedHashSet<Integer>` |
 | `new Dictionary<string, int>()`, `Dictionary<string, int> d = [];` | `new Map<string, number>()` | `<String, int>{}` | `new java.util.LinkedHashMap<String, Integer>()` |
 | `new HashSet<int>()`, `HashSet<int> s = [1, x];` | `new Set<number>()`, `new Set<number>([1, x])` | `<int>{}`, `<int>{1, x}` | `new java.util.LinkedHashSet<Integer>()`, `new java.util.LinkedHashSet<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
+| `new HashSet<int> { 1, x }`, `HashSet<int> s = [1, .. list];` | `new Set<number>([1, x])`, `new Set<number>([1, ...list])` | `<int>{1, x}`, `<int>{1, ...list}` | as `[1, x]`, `new java.util.LinkedHashSet<Integer>(new ListSpread<Integer>().add(1).addAll(list).toList())` |
+| `var d = new Dictionary<string, int> { ["a"] = 1, [k] = v };` | `let d = new Map<string, number>(); d.set("a", 1); d.set(k, v);` | `d["a"] = 1;` and so on | `d.put("a", 1);` and so on |
 | `new HashSet<int>(list)` | `new Set(list)` | `Set.of(list)` | `new java.util.LinkedHashSet<>(list)` |
 | `new Dictionary<string, int>(other)` | `new Map(other)` | `Map<String, int>.of(other)` | `new java.util.LinkedHashMap<String, Integer>(other)` |
 | `new Dictionary<string, int>(n)`, `new HashSet<int>(n)` | `new Map<string, number>()`, `new Set<number>()` | `<String, int>{}`, `<int>{}` | `new java.util.LinkedHashMap<String, Integer>()`, `new java.util.LinkedHashSet<Integer>()` |
@@ -1019,6 +1059,10 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   and `++` read the entry, which throws when it is missing as in .NET, and write it. So the dictionary and the key have
   no side effect, and the value is an int, a long or a double, or a string that `+=` appends to. When one of those does
   not hold, the rule `dictionary` or `expression` refuses it.
+- **A dictionary's initializer sets each key in order after the dictionary is made**, as statements, as an object
+  initializer assigns members: `[k] = v` is the indexer, which keeps the last value of a key. The dictionary is made
+  into a local before its statement, where an object with an initializer is, and refused with the rule `initializer`
+  elsewhere. A set's collection initializer is its collection expression, as a list's is.
 - **`TryGetValue` writes its out value as an out argument of the sources does**, an array of one element of any type
   that [an out parameter](#types-members-and-statements) takes. A missing key writes .NET's default of the value's type:
   0, false, `'\0'`, the zero of a struct, or null. A struct with constructors has no zero in the output, so a dictionary
@@ -1040,8 +1084,8 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   because every target writes that as its list. With the rule `call`: a member without a binding, such as
   `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
   `GetValueOrDefault` called as a static method or with named arguments, and a constructor with another comparer or of
-  other arguments. With the rule `initializer`: a collection initializer, as
-  `new Dictionary<string, int> { ["a"] = 1 }`. With the rule `static-state`: a static field of a dictionary or a set,
+  other arguments. With the rule `initializer`: a dictionary's initializer of Add, as
+  `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set,
   which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
 `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,

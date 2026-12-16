@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 59;
+	public const int Count = 60;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -75,6 +75,7 @@ internal static class TranspileProbe
 		55 => StacksAndSpans(),
 		56 => IndexersAndThrows(),
 		57 => Placed.Run(),
+		58 => Gatherings(),
 		_ => GenericArrays.Run(),
 	};
 
@@ -1583,6 +1584,18 @@ internal static class TranspileProbe
 		sum = Mix(sum, SpanTables.Tables(0.75));
 		sum = Mix(sum, SpanTables.Tables(1.5));
 		return Mix(sum, SpanTables.Locals(["delta", "a", "bb", "ccc", "eeeeee"]));
+	}
+
+	/// <summary>
+	/// Collection expressions with spreads, collection initializers, object initializers of elements and of a conditional's
+	/// branches, and spans of collection expressions, constant strings and static tables.
+	/// </summary>
+	private static int Gatherings()
+	{
+		var sum = Gathered.Spreads();
+		sum = Mix(sum, Gathered.Initializers());
+		sum = Mix(sum, Gathered.Placed());
+		return Mix(sum, Gathered.Spans());
 	}
 
 	/// <summary>

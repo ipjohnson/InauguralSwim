@@ -246,20 +246,48 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>new Dictionary&lt;TKey, TValue&gt;()</c> and <c>new HashSet&lt;T&gt;()</c>, which are empty, with or without the
-	/// ordinal comparer of string keys. A collection
-	/// initializer is refused: a dictionary is filled with its indexer or Add, and a set with elements is a collection
-	/// expression.
+	/// ordinal comparer of string keys. A set's collection initializer adds its values in order, as the collection
+	/// expression <c>[a, b]</c> does. A dictionary's is <see cref="Initialized"/>'s, which sets each key after the
+	/// dictionary is made.
 	/// </summary>
 	private ArrayLiteral LowerNewCollection(BaseObjectCreationExpressionSyntax creation)
 	{
-		if (creation.Initializer is not null)
-		{
-			Report(
-				creation.Initializer, "initializer",
-				"A collection initializer has no lowering. A dictionary is made empty and filled with its indexer or Add, and a set with elements is a collection expression, as [a, b].");
-		}
+		var type = TypeOf(creation) with { Nullable = false };
+		if (creation.Initializer is not { } initializer)
+			return new ArrayLiteral([], type);
+		if (type.Kind == Kind.Set)
+			return new ArrayLiteral([.. Added(initializer).Select(LowerCopy)], type);
+		if (creation != _madeBeforeInitializer)
+			Report(initializer, "initializer", "A dictionary's initializer has no lowering here.");
+		return new ArrayLiteral([], type);
+	}
 
-		return new ArrayLiteral([], TypeOf(creation) with { Nullable = false });
+	/// <summary>
+	/// Whether this makes a dictionary with an initializer, as <c>new Dictionary&lt;K, V&gt; { [k] = v }</c>, which C#
+	/// parses as an object initializer of the indexer, or <c>{ { k, v } }</c>, a collection initializer of Add.
+	/// </summary>
+	private bool IsDictionaryInitializer(BaseObjectCreationExpressionSyntax creation) =>
+		creation.Initializer is not null && _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsDictionaryClass(constructor.ContainingType);
+
+	/// <summary>
+	/// Sets each key of a dictionary's initializer, <c>[key] = value</c>, in order, as statements after the
+	/// dictionary is made. Add, as <c>{ key, value }</c>, is refused.
+	/// </summary>
+	private void InitializeDictionary(Name holder, InitializerExpressionSyntax initializer, List<Stmt> into)
+	{
+		foreach (var expression in initializer.Expressions)
+		{
+			if (expression is not AssignmentExpressionSyntax
+				{
+					RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: ImplicitElementAccessSyntax { ArgumentList.Arguments: [{ Expression: var key }] },
+				} assignment)
+			{
+				Report(expression, "initializer", "A dictionary's initializer sets each key with [key] = value. Add, as { key, value }, has no lowering.");
+				continue;
+			}
+
+			into.Add(new Evaluate(new Intrinsic(IntrinsicKind.DictionarySet, [holder, LowerValue(key), LowerCopy(assignment.Right)], IrType.Void)));
+		}
 	}
 
 	/// <summary>
@@ -291,8 +319,8 @@ internal sealed partial class Lowerer
 			return LowerNewCollection(creation);
 		}
 
-		if (creation.Initializer is not null)
-			Report(creation.Initializer, "initializer", "A dictionary or a set that copies a collection has no initializer.");
+		if (creation.Initializer is not null && !IsDictionaryClass(constructor.ContainingType))
+			Report(creation.Initializer, "initializer", "A set that copies a collection has no initializer.");
 		var type = TypeOf(creation) with { Nullable = false };
 		if (IsDictionaryClass(constructor.ContainingType))
 			return IsDictionary(_model.GetTypeInfo(first).Type) ? new Intrinsic(IntrinsicKind.DictionaryCopy, [LowerValue(first)], type) : null;

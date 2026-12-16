@@ -294,6 +294,7 @@ public sealed partial class CommandTests
 				"java/src/main/java/swim/runtime/IntParse.java",
 				"java/src/main/java/swim/runtime/InvariantCase.java",
 				"java/src/main/java/swim/runtime/ListMembers.java",
+				"java/src/main/java/swim/runtime/ListSpread.java",
 				"java/src/main/java/swim/runtime/MathClamp.java",
 				"java/src/main/java/swim/runtime/MathFusedMultiplyAdd.java",
 				"java/src/main/java/swim/runtime/MathRound.java",

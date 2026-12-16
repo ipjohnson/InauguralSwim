@@ -455,6 +455,7 @@ public sealed partial class TranspileTests
 		("public static int Wrap(double value) => (sbyte)value;", "expression", 3),
 		("public static int Step(sbyte value) => value++;", "expression", 3),
 		("public static int Step(byte value) => value++;", "expression", 3),
+		("public enum Tone : byte\n\t{\n\t\tA,\n\t}\n\n\tpublic static Tone Step(Tone value) => value++;", "expression", 8),
 		("public enum Wide : long\n\t{\n\t\tA,\n\t}", "type", 3),
 		("public static int Negate(int? a) => -a ?? 0;", "nullable", 3),
 		("public static double? Widen(int? a) => a;", "nullable", 3),

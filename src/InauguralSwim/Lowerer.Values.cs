@@ -764,8 +764,11 @@ internal sealed partial class Lowerer
 		_ => null,
 	};
 
-	/// <summary>The conversion that wraps an int to the type of the value, an <c>sbyte</c> or a <c>byte</c>, or null.</summary>
-	private Conversion? Narrowing(ExpressionSyntax syntax) => Narrowing(_model.GetTypeInfo(syntax).Type);
+	/// <summary>
+	/// The conversion that wraps an int to the type of the value, an <c>sbyte</c>, a <c>byte</c> or an enum of byte, or
+	/// null.
+	/// </summary>
+	private Conversion? Narrowing(ExpressionSyntax syntax) => Narrowing(Underlying(_model.GetTypeInfo(syntax).Type));
 
 	/// <summary>The type of an enum's values, or the type itself.</summary>
 	private static ITypeSymbol? Underlying(ITypeSymbol? type) => type is INamedTypeSymbol { EnumUnderlyingType: { } underlying } ? underlying : type;

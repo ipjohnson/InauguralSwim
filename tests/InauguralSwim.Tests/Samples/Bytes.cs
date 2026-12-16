@@ -169,7 +169,32 @@ internal static class Bytes
 			Shade.Light => 2,
 			_ => 3,
 		};
-		return Mix(sum, name);
+		sum = Mix(sum, name);
+		return Mix(sum, ShadeSteps());
+	}
+
+	/// <summary>Steps and compound assignments of an enum of byte past 255 and below 0, which wrap as a byte's do.</summary>
+	public static int ShadeSteps()
+	{
+		unchecked
+		{
+			var step = Shade.Dark;
+			step += 10;
+			var sum = Mix(0, (byte)step);
+			step -= 6;
+			sum = Mix(sum, (byte)step);
+			++step;
+			sum = Mix(sum, (byte)step);
+			step++;
+			sum = Mix(sum, (byte)step);
+			--step;
+			sum = Mix(sum, (byte)step);
+			step = Shade.None;
+			step--;
+			sum = Mix(sum, (byte)step);
+			step |= Shade.Light;
+			return Mix(sum, (byte)step);
+		}
 	}
 
 	/// <summary>Spans of bytes: a table of constants, a span written, sliced and searched, and an array as a span.</summary>

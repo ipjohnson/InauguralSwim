@@ -852,7 +852,7 @@ internal sealed partial class Lowerer
 			value = right is not null && compound == BinaryOp.Add && type.Kind == Kind.String
 				? new Concat([read, Part(right)])
 				: new Binary(compound, read, right is null ? one : LowerValue(right), Wraps(compound, type), type);
-			if (Narrowing(indexer.Type) is { } narrowing)
+			if (Narrowing(Underlying(indexer.Type)) is { } narrowing)
 				value = new Convert(narrowing, value, IrType.Int);
 		}
 

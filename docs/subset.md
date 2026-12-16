@@ -306,6 +306,7 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | `(byte)i`, `(byte)l`, `(byte)u`, `(byte)c` | `i & 0xFF` | `i & 0xFF` | `i & 0xFF` |
 | `(byte)d` of a double from 0 to 255 | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `b++`, `b += i` of a byte | `b = (b + 1) & 0xFF` | the same | the same |
+| `e++`, `e += i` of an enum of byte | `e = (e + 1) & 0xFF` | the same | the same |
 | a long as a double, `(long)d` | `Number(l)`, `BigInt(Math.trunc(d))` | `l.toDouble()`, `d.toInt()` | `(double) l`, `(long) d` |
 
 - **Int arithmetic wraps to 32 bits only inside `unchecked`.** Outside it the C# does not overflow, and the output is
@@ -402,9 +403,9 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 
 `Samples/Bytes.cs` steps and compound-assigns byte locals, fields and elements past 255 and below 0, casts an int, a
 negative int, a long, a uint, a char, an sbyte and a double to byte and a byte to sbyte, computes with bytes as ints,
-holds an enum of byte in a record with a default byte, and reads a table of constant bytes, an array of bytes as a span,
-a slice and a UTF-8 string literal, with a list and a dictionary of bytes. The probe `Bytes.Probe` gives .NET's results
-in every target.
+steps an enum of byte past 255 and below 0, holds one in a record with a default byte, and reads a table of constant
+bytes, an array of bytes as a span, a slice and a UTF-8 string literal, with a list and a dictionary of bytes. The probe
+`Bytes.Probe` gives .NET's results in every target.
 
 ## Strings
 
@@ -637,7 +638,8 @@ after a number and around `NaN`.
 - **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
   one unit, because each unit compiles on its own, as a project does. A partial method is refused.
 - **An enum is of `int` or `byte`**, and every target holds its values as ints. A cast of an int to an enum of byte
-  wraps to 0 to 255, as a cast to byte does. Its class names the values for code written by
+  wraps to 0 to 255, as a cast to byte does, and so do `++`, `--` and a compound assignment of an enum of byte, under
+  the rules of a byte's. Its class names the values for code written by
   hand, and code written in C# reads them as folded constants. A cast between an enum and an int writes nothing.
 - **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
   name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters

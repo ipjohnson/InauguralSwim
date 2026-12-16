@@ -82,4 +82,10 @@ internal sealed record Profile
 	/// reference, a map or a set whose keys C# compares by value is a type of the feature value_keys.
 	/// </summary>
 	public required bool KeyEquality { get; init; }
+
+	/// <summary>
+	/// The language makes an array of a type parameter or of a generic type, as TypeScript and Dart do. Without it, as in
+	/// Java, whose <c>new</c> makes no such array, each is made through the feature generic_array.
+	/// </summary>
+	public required bool GenericArrays { get; init; }
 }

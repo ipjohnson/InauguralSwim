@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 59;
+	public const int Count = 60;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -75,7 +75,8 @@ internal static class TranspileProbe
 		55 => StacksAndSpans(),
 		56 => IndexersAndThrows(),
 		57 => Placed.Run(),
-		_ => Gatherings(),
+		58 => Gatherings(),
+		_ => GenericArrays.Run(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the

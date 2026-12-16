@@ -358,8 +358,12 @@ internal sealed partial class Lowerer(
 			return MapParameter(parameter, nullable);
 		if (type is IArrayTypeSymbol { Rank: 1 } array && HasArray(array.ElementType))
 			return ArrayType(array.ElementType, at) with { Nullable = nullable };
-		if (type is IArrayTypeSymbol { Rank: 1, ElementType: IArrayTypeSymbol { Rank: 1 } inner })
-			return IrType.ArrayOfArrays(Map(inner, at) with { Nullable = false }, nullable);
+		if (type is IArrayTypeSymbol { Rank: 1 } held && (held.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(held.ElementType)))
+		{
+			if (held.ElementType is ITypeParameterSymbol { ConstraintTypes.Length: > 0 } constrained)
+				Report(at, "type", $"An array of {constrained.Name}, which is constrained to an interface, has no lowering, because Java erases it to an array of the interface and makes it as an array of Object.");
+			return IrType.ArrayOfType(Map(held.ElementType, at) with { Nullable = false }, nullable);
+		}
 		if (IsList(type))
 			return MapList((INamedTypeSymbol)type!, nullable, at);
 		if (IsDictionary(type))
@@ -368,12 +372,6 @@ internal sealed partial class Lowerer(
 			return MapSet((INamedTypeSymbol)type!, nullable, at);
 		if (IsReplaced(type))
 			return MapReplaced((INamedTypeSymbol)type!, nullable, at);
-		if (type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol or INamedTypeSymbol { IsGenericType: true } } generic && (generic.ElementType is ITypeParameterSymbol || IsSource(generic.ElementType)))
-		{
-			Report(at, "type", $"An array of {Display(generic.ElementType)} has no lowering, because Java makes no array of a type parameter or of a generic type.");
-			return IrType.Int;
-		}
-
 		if (FunctionName(type) is not null)
 			return MapFunction((INamedTypeSymbol)type!, nullable, at);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } function && IsSource(function))
@@ -395,10 +393,11 @@ internal sealed partial class Lowerer(
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
 		|| NullableStruct(type) is not null
+		|| (NullableTuple(type) is { } nullableTuple && Lowers(nullableTuple))
 		|| (IsTuple(type) && ((INamedTypeSymbol)type!).TupleElements is { Length: <= 7 } elements
 			&& elements.All(element => !IsTuple(element.Type) && !IsSpan(element.Type) && element.Type is not ITypeParameterSymbol && Lowers(element.Type)))
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
-			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
+			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
@@ -428,6 +427,14 @@ internal sealed partial class Lowerer(
 	private static bool HasArray(ITypeSymbol element) =>
 		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
 		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named));
+
+	/// <summary>
+	/// Whether an array of the element is an <see cref="IrType.ArrayOfType"/>: a list, a dictionary, a set, a type parameter,
+	/// a generic class or interface of the sources, or a tuple, which may be nullable.
+	/// </summary>
+	private static bool IsHeldInArray(ITypeSymbol element) =>
+		IsList(element) || IsDictionary(element) || IsSet(element) || element is ITypeParameterSymbol || IsTuple(element) || NullableTuple(element) is not null
+		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: true } named && IsSource(named));
 
 	/// <summary>The array of an element that <see cref="HasArray"/> gives.</summary>
 	private IrType ArrayType(ITypeSymbol element, SyntaxNode at) => Primitive(element) is var kind && kind != Kind.Object

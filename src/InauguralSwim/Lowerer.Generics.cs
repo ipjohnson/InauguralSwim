@@ -151,6 +151,35 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// Refuses a read of a field, a property or a method's return that a type of the sources declares as an array of a type
+	/// parameter, where the read's type is an array of another type. Java makes the array as an array of Object, which a cast to the
+	/// array of the type argument fails.
+	/// </summary>
+	private void RefuseErasedArray(TypeInfo info, ExpressionSyntax syntax)
+	{
+		var declared = _model.GetSymbolInfo(syntax).Symbol switch
+		{
+			IFieldSymbol field => field.OriginalDefinition.Type,
+			IPropertySymbol property => property.OriginalDefinition.Type,
+			IMethodSymbol method when syntax is InvocationExpressionSyntax => method.OriginalDefinition.ReturnType,
+			_ => null,
+		};
+		if (declared is IArrayTypeSymbol { ElementType: ITypeParameterSymbol parameter } && IsSource(parameter) && info.Type is IArrayTypeSymbol { ElementType: var element and not ITypeParameterSymbol })
+			Report(syntax, "type", $"An array of the type parameter {parameter.Name} is read as an array of {Display(element)}, which Java makes as an array of Object. Read it where its type is the type parameter's.");
+	}
+
+	/// <summary>
+	/// Refuses a new array of a count, <c>Array.Resize</c> and <c>Array.Clear</c> of an array of a type parameter that is not
+	/// constrained to <c>class</c>, each of which gives elements .NET holds as <c>default</c> of the type parameter, the zero
+	/// of a type argument that TypeScript and Java erase, where the output holds null.
+	/// </summary>
+	private void RefuseArrayOfZeros(ITypeSymbol? array, SyntaxNode at, string? what = null)
+	{
+		if (array is IArrayTypeSymbol { ElementType: ITypeParameterSymbol { IsReferenceType: false } parameter })
+			Report(at, "expression", $"{what ?? $"new {parameter.Name}[n]"} writes default of the type parameter {parameter.Name} to elements of its array, the zero of its type argument, which TypeScript and Java erase, where the output writes null. An array of a type parameter is made with a count, resized or cleared when the parameter is constrained to class, which makes those elements null.");
+	}
+
+	/// <summary>
 	/// <c>default</c> of a type parameter, which is null when the parameter is constrained to <c>class</c>. Any other is
 	/// refused: its value is the zero of a type argument that TypeScript and Java erase.
 	/// </summary>

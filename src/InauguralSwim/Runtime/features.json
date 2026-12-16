@@ -34,7 +34,7 @@
   "dictionary_remove": { "needs": [] },
   "hash_set_add": { "needs": [] },
   "bit_converter": { "needs": [] },
-  "out_box": { "needs": [] },
+  "generic_array": { "needs": [] },
   "list_spread": { "needs": [] },
   "throw_expression": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },

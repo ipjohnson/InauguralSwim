@@ -426,6 +426,7 @@ internal sealed partial class Lowerer
 			return;
 		}
 
+		RefuseArrayOfZeros(_model.GetTypeInfo(target).Type, invocation, "Array.Resize");
 		var array = LowerTarget(target);
 		if (array is not (Name or FieldRef { Target: null or ThisRef or Name }))
 		{

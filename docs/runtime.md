@@ -74,7 +74,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `span_try_copy_to`, C# | `TryCopyTo` of a span of `int`, `double` and `char` | `span_try_copy_to.ts`: `SpanTryCopyTo` | `span_try_copy_to.dart`: `SpanTryCopyTo` | `SpanTryCopyTo.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
-| `out_box` | the array of one element of an out value of a generic type | none, `new Array` | none, `List.filled` | `OutBox.java`: `OutBox.of`, whose unchecked cast Java's `new` cannot make |
+| `generic_array` | an array of a type parameter or of a generic type, as of lists, and the array of one element of an out value of one | none, `new Array` | none, `List.filled` | `GenericArray.java`: `GenericArray.of`, whose unchecked cast Java's `new` cannot make |
 | `list_spread` | a collection expression with a spread, as `[a, .. items]` | none, `[a, ...items]` | none, `[a, ...items]` | `ListSpread.java`: `ListSpread`, whose calls add each element and copy each collection or array in order, because Java has no spread |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |

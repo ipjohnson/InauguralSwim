@@ -408,7 +408,7 @@ internal sealed partial class Lowerer
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
-			&& info.Nullability.FlowState == NullableFlowState.NotNull)
+			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))))
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
 			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))
@@ -424,6 +424,7 @@ internal sealed partial class Lowerer
 		if (result is Element { Array.Type: { Kind: Kind.Array, Element: Kind.Array } } && result.Type.IsPrimitive)
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
+		RefuseErasedArray(info, syntax);
 		RefuseListConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
 	}
@@ -487,6 +488,7 @@ internal sealed partial class Lowerer
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
 				if (_model.GetTypeInfo(creation).Type is IArrayTypeSymbol { ElementType: var made } && IsCopiedStruct(made))
 					ZeroOrRefuse(made, creation);
+				RefuseArrayOfZeros(_model.GetTypeInfo(creation).Type, creation);
 				return new NewArray(LowerValue(size), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: { } initializer }:
 				return LowerArrayData(syntax, initializer.Expressions);
@@ -1144,8 +1146,10 @@ internal sealed partial class Lowerer
 			case ("Fill", 4):
 				return Fill(Slice(SpanOf(arguments[0]), arguments[2], arguments[3], isEnd: false), arguments[1]);
 			case ("Clear", 1):
+				RefuseArrayOfZeros(_model.GetTypeInfo(arguments[0]).Type, invocation, "Array.Clear");
 				return Fill(SpanOf(arguments[0]), null);
 			case ("Clear", 3):
+				RefuseArrayOfZeros(_model.GetTypeInfo(arguments[0]).Type, invocation, "Array.Clear");
 				return Fill(Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false), null);
 			case ("Copy", 3):
 				return Copy(Slice(SpanOf(arguments[0]), null, arguments[2], isEnd: false), SpanOf(arguments[1]));

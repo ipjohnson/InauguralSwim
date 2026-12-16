@@ -127,8 +127,11 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	public static IrType SetOf(IrType element, bool nullable = false) => new(Kind.Set, Nullable: nullable, Elements: [element]);
 
-	/// <summary>An array of arrays, whose <see cref="Elements"/> holds the type of its elements.</summary>
-	public static IrType ArrayOfArrays(IrType inner, bool nullable = false) => new(Kind.Array, Kind.Array, Nullable: nullable, Elements: [inner]);
+	/// <summary>
+	/// An array whose <see cref="Elements"/> holds the type of its elements: an array of arrays, of lists, maps or sets, of
+	/// a type parameter, of a generic class or of tuples.
+	/// </summary>
+	public static IrType ArrayOfType(IrType element, bool nullable = false) => new(Kind.Array, Kind.Array, Nullable: nullable, Elements: [element]);
 
 	/// <summary>
 	/// The array of one element that holds an out value of a type that has no array of <see cref="ArrayOf"/>, such as a
@@ -138,12 +141,13 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static IrType BoxOf(IrType element) => new(Kind.Array, Kind.Array, Elements: [element]);
 
 	/// <summary>
-	/// Whether the type is an array of <see cref="BoxOf"/> whose element type Java writes with type arguments or as a type
-	/// parameter, so Java makes it through the feature <c>out_box</c>, because Java makes no array of a generic type.
+	/// Whether the type is an array of <see cref="ArrayOfType"/> or <see cref="BoxOf"/> whose element type Java writes with
+	/// type arguments or as a type parameter, or an array of such arrays, which Java's <c>new</c> does not make.
 	/// </summary>
-	public bool IsGenericBox => Kind == Kind.Array && Element == Kind.Array && Elements![0] is var element
+	public bool IsGenericArray => Kind == Kind.Array && Element == Kind.Array && Elements![0] is var element
 		&& (element.Kind is Kind.List or Kind.Map or Kind.Set or Kind.Function or Kind.Parameter
-			|| (element.Kind is Kind.Object or Kind.Delegate && element.Reference!.Arguments.Count > 0));
+			|| (element.Kind is Kind.Object or Kind.Delegate && element.Reference!.Arguments.Count > 0)
+			|| element.IsGenericArray);
 
 	/// <summary>
 	/// Whether the type is a number, a char or a bool that each target holds unboxed and that cannot be null, which Java
@@ -262,8 +266,23 @@ internal enum IntrinsicKind
 	PackedOffset,
 	PackedLength,
 
-	/// <summary>A new array of a list's elements, <c>List&lt;T&gt;.ToArray()</c>, whose type is the array.</summary>
+	/// <summary>
+	/// A new array of a list's elements, <c>List&lt;T&gt;.ToArray()</c>, whose type is the array: the list, and for a target
+	/// without generic arrays, the <see cref="NewGenericArray"/> of no elements that Java's <c>toArray</c> takes.
+	/// </summary>
 	ListToArray,
+
+	/// <summary>
+	/// A new array of an <see cref="IrType.IsGenericArray"/> type, for a target without generic arrays: the count.
+	/// <see cref="GenericArraysAsFeature"/> makes each.
+	/// </summary>
+	NewGenericArray,
+
+	/// <summary>
+	/// An array with its elements of an <see cref="IrType.IsGenericArray"/> type, for a target without generic arrays: the
+	/// elements. <see cref="GenericArraysAsFeature"/> makes each.
+	/// </summary>
+	GenericArrayOf,
 
 	/// <summary>
 	/// The elements of a list, a set or an array, in their order, as an element of a list's or a set's

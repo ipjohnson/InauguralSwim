@@ -90,7 +90,7 @@ public sealed class RuntimeTests
 				"dictionary_remove",
 				"hash_set_add",
 				"bit_converter",
-				"out_box",
+				"generic_array",
 				"list_spread",
 				"throw_expression",
 				"queue",

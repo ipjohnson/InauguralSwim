@@ -402,13 +402,19 @@ internal sealed record Unbox(Expr Operand, IrType Type) : Expr(Type);
 /// A call of a member with a binding, which each target writes as its <see cref="Binding"/> of <see cref="Bindings"/>.
 /// <see cref="Target"/> is the receiver of an instance member. Each argument is one value.
 /// </summary>
-internal sealed record BoundCall(string Member, Expr? Target, IReadOnlyList<Expr> Arguments, IReadOnlyDictionary<string, Binding> Bindings, IrType Type) : Expr(Type);
+internal sealed record BoundCall(string Member, Expr? Target, IReadOnlyList<Expr> Arguments, IReadOnlyDictionary<string, Binding> Bindings, IrType Type) : Expr(Type)
+{
+	/// <summary>The type arguments of the member's generic type, as of <c>List&lt;int&gt;</c>, which a generic method of a feature of C# takes.</summary>
+	public IReadOnlyList<IrType> TypeArguments { get; init; } = [];
+}
 
 /// <summary>
 /// The static method of the class of a feature of C# that a binding calls in place of a member of .NET, with the
 /// <see cref="Call.Signature"/> of a call of it. <see cref="FeatureCalls"/> makes each call a <see cref="Call"/> of it.
+/// <see cref="IsGeneric"/> is a method with a type parameter for each of the generic type that declares the member, which
+/// a call gives the <see cref="BoundCall.TypeArguments"/> of.
 /// </summary>
-internal sealed record FeatureCall(TypeReference Owner, string Method, IReadOnlyList<string> Signature);
+internal sealed record FeatureCall(TypeReference Owner, string Method, IReadOnlyList<string> Signature, bool IsGeneric = false);
 
 internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 

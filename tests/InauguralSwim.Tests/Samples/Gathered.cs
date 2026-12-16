@@ -9,7 +9,7 @@ internal sealed class Pin
 }
 
 /// <summary>A stop that with expressions copy.</summary>
-internal sealed record Stop(int X, int Y);
+internal sealed record Waypoint(int X, int Y);
 
 /// <summary>
 /// Collection expressions with spreads, collection initializers of lists, sets and dictionaries, object initializers
@@ -94,7 +94,7 @@ internal sealed class Gathered
 		var byName = new Dictionary<string, Pin>(StringComparer.Ordinal);
 		var name = "q";
 		byName[name] = new Pin { Id = name, Weight = 5 };
-		var stops = new List<Stop> { new(1, 2), new(3, 4) };
+		var stops = new List<Waypoint> { new(1, 2), new(3, 4) };
 		var at = 1;
 		stops[at] = stops[0] with { Y = 9 };
 		var sum = 0;
@@ -108,7 +108,7 @@ internal sealed class Gathered
 			var far = i == 1;
 			var moved = far ? stops[0] with { X = 7 } : stops[1];
 			sum = Mix(sum, moved.X * 10 + moved.Y);
-			stops.Add(far ? moved with { Y = 0 } : new Stop(5, 5));
+			stops.Add(far ? moved with { Y = 0 } : new Waypoint(5, 5));
 			moved = far ? moved with { X = 8 } : moved with { X = 6 };
 			sum = Mix(sum, moved.X * 10 + stops[^1].Y);
 		}

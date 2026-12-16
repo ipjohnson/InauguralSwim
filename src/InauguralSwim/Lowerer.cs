@@ -1675,9 +1675,18 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (type?.SpecialType == SpecialType.System_String)
+		{
+			LowerStringForEach(loop, item, into);
+			return;
+		}
+
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
-			Report(loop, "statement", "foreach runs over a span, an array, a list, a set, a queue, or a dictionary, its Keys or its Values.");
+			if (_model.GetForEachStatementInfo(loop) is { GetEnumeratorMethod: { } getEnumerator } info && IsSource(getEnumerator))
+				LowerEnumeratorForEach(loop, item, info, into);
+			else
+				Report(loop, "statement", "foreach runs over a span, an array, a string, a list, a set, a queue, a dictionary, its Keys or its Values, or a value whose GetEnumerator is a method of the sources.");
 			return;
 		}
 
@@ -1716,6 +1725,31 @@ internal sealed partial class Lowerer(
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
 			[new Step(index, true, false, IrType.Int)], new Block(body)));
+	}
+
+	/// <summary>
+	/// <c>foreach</c> over a value whose GetEnumerator is a method of the sources, as C# compiles it: a local of what
+	/// GetEnumerator gives, and a <c>while</c> over its MoveNext whose body starts with the local of its Current. The
+	/// enumerator's MoveNext and Current are members of the sources, and it has no Dispose, which C# would call.
+	/// </summary>
+	private void LowerEnumeratorForEach(ForEachStatementSyntax loop, ILocalSymbol item, ForEachStatementInfo info, List<Stmt> into)
+	{
+		var getEnumerator = info.GetEnumeratorMethod!;
+		if (info is not { MoveNextMethod: { } moveNext, CurrentProperty: { } current, DisposeMethod: null }
+			|| getEnumerator.IsExtensionMethod || getEnumerator.Parameters.Length > 0 || !IsSource(moveNext) || !IsSource(current))
+		{
+			Report(loop, "statement", "foreach over a value of the sources calls its GetEnumerator without arguments, whose MoveNext and Current are members of the sources, and which has no Dispose.");
+			return;
+		}
+
+		var enumeratorType = Map(getEnumerator.ReturnType, loop) with { Nullable = false };
+		var enumerator = new Name(Fresh("e"), enumeratorType);
+		var made = new Call(LowerValue(loop.Expression), Owner(getEnumerator.ContainingType, loop), getEnumerator.Name, [], false, enumeratorType, Signature(getEnumerator));
+		into.Add(new Declare(enumerator.Identifier, enumeratorType, made));
+		var body = new List<Stmt> { new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)) };
+		LowerStatement(loop.Statement, body);
+		var next = new Call(enumerator, Owner(moveNext.ContainingType, loop), moveNext.Name, [], false, IrType.Bool, Signature(moveNext));
+		into.Add(new WhileLoop(next, new Block(body)));
 	}
 
 	/// <summary>

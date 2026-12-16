@@ -242,6 +242,11 @@ public sealed class BindingFileTests
 			""", 2, "T:System.Collections.Generic.List`1 has a binding, so it is a class that is not generic or static."),
 		("""
 			{
+			  "M:System.Activator.CreateInstance``1": {}
+			}
+			""", 2, "The method M:System.Activator.CreateInstance``1 has a binding, so it is not an extension method, and not generic unless it is a method of .NET that returns no type parameter of its own."),
+		("""
+			{
 			  "T:System.Text.StringBuilder": {
 			    "ts": { "template": "string[]" }
 			  }

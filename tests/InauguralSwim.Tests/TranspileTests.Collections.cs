@@ -172,6 +172,10 @@ public sealed partial class TranspileTests
 		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
 		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
+		("public static List<Mutable> Part(List<Mutable> values) => values.GetRange(0, 1);", "struct-copy", 1),
+		("public static List<Mutable> Big(List<Mutable> values) => values.FindAll(value => value.X > 1);", "struct-copy", 1),
+		("public static bool Drop(List<Point> values, Point point) => values.Remove(point);", "call", 1),
+		("public static Mutable? First(List<Mutable> values) => values.Find(value => value.X > 1);", "call", 1),
 		("""
 			public static int Count(HashSet<string> names)
 				{
@@ -182,6 +186,112 @@ public sealed partial class TranspileTests
 				}
 			""", "statement", 4),
 	];
+
+	[VerifyTest]
+	[RowSource(nameof(RefusedLoops))]
+	public void AForeachOutsideTheSubsetIsRefusedWithItsLineAndRule(string source, string rule, int line)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.Rule == rule && problem.Line == line && problem.File == "Sample.cs")
+			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	public static readonly (string Source, string Rule, int Line)[] RefusedLoops =
+	[
+		("""
+			internal sealed class Walker : IDisposable
+			{
+				public int Current => 1;
+
+				public bool MoveNext() => false;
+
+				public void Dispose()
+				{
+				}
+			}
+
+			internal sealed class Walked
+			{
+				public Walker GetEnumerator() => new();
+			}
+
+			internal static class Sample
+			{
+				public static int Sum()
+				{
+					var sum = 0;
+					foreach (var value in new Walked())
+						sum += value;
+					return sum;
+				}
+			}
+			""", "statement", 22),
+		("""
+			internal sealed class Pair
+			{
+				public int A;
+
+				public void Deconstruct(out int a, out int b)
+				{
+					a = A;
+					b = A;
+				}
+			}
+
+			internal static class Sample
+			{
+				public static int Sum(List<Pair> pairs)
+				{
+					var sum = 0;
+					foreach (var (a, b) in pairs)
+						sum += a + b;
+					return sum;
+				}
+			}
+			""", "statement", 17),
+		("""
+			internal sealed record Leg(string Name, (int, int) Ends);
+
+			internal static class Sample
+			{
+				public static int Sum(List<Leg> legs)
+				{
+					var sum = 0;
+					foreach (var (name, (a, b)) in legs)
+						sum += a;
+					return sum;
+				}
+			}
+			""", "statement", 8),
+	];
+
+	/// <summary>
+	/// The deconstruction of the tuples of a list is lowered, and the list of tuples is what the rule <c>tuple</c> refuses
+	/// until a tuple is an element of a list.
+	/// </summary>
+	[VerifyTest]
+	public void AForeachDeconstructsTheTuplesOfAList()
+	{
+		var source = """
+			internal static class Sample
+			{
+				public static int Sum(List<(int A, int B)> pairs)
+				{
+					var sum = 0;
+					foreach (var (a, _) in pairs)
+						sum += a;
+					return sum;
+				}
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().NotBeEmpty();
+		result.Problems.Select(problem => problem.Rule).Distinct().Should().Equal(["tuple"]);
+	}
 
 	/// <summary>
 	/// A class of the sources with the members of a row, after the types the rows name: a record, a class that overrides

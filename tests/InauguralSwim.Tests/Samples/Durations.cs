@@ -63,6 +63,9 @@ internal sealed class Durations
 		sum = Mix(sum, (int)(a - b).Ticks);
 		sum = Mix(sum, (int)(-a).Ticks);
 		sum = Mix(sum, (int)(b - a).Duration().Ticks);
+		sum = Mix(sum, (int)(a + (b - a) / 2).Ticks);
+		sum = Mix(sum, (int)(TimeSpan.FromTicks(5) / 2).Ticks);
+		sum = Mix(sum, (int)(TimeSpan.FromTicks(7) / -2.0).Ticks);
 		sum = Mix(sum, a < b ? 1 : 2);
 		sum = Mix(sum, a <= TimeSpan.FromTicks(a.Ticks) ? 1 : 2);
 		sum = Mix(sum, a > b ? 1 : 2);
@@ -134,6 +137,8 @@ internal sealed class Durations
 		sum = Mix(sum, Ending(() => (-TimeSpan.MaxValue - TimeSpan.FromTicks(1)).Duration()));
 		sum = Mix(sum, Ending(() => TimeSpan.FromSeconds(1e300)));
 		sum = Mix(sum, Ending(() => TimeSpan.FromSeconds(double.NaN)));
+		sum = Mix(sum, Ending(() => Step / double.NaN));
+		sum = Mix(sum, Ending(() => TimeSpan.MaxValue / 0.5));
 		sum = Mix(sum, Ending(() => TimeSpan.FromHours(int.MaxValue)));
 		return Mix(sum, Ending(() => TimeSpan.MaxValue - Step));
 	}

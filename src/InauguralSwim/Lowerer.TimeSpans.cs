@@ -80,7 +80,8 @@ internal sealed partial class Lowerer
 
 		if (operands.Any(operand => IsNullable(_model.GetTypeInfo(operand).Type)))
 			Report(at, "nullable", "An operator of a nullable TimeSpan has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
-		return new Call(null, Owner(feature, at), method.Name, [.. operands.Select(LowerValue)], false, Map(method.ReturnType, at), Signature(method));
+		var arguments = operands.Select((operand, index) => Widen(LowerValue(operand), op.Parameters[index].Type, operand));
+		return new Call(null, Owner(feature, at), method.Name, [.. arguments], false, Map(method.ReturnType, at), Signature(method));
 	}
 
 	/// <summary>The user-defined operator of TimeSpan that an expression calls, or null for any other.</summary>

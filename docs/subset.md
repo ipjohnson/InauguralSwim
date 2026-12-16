@@ -1184,7 +1184,7 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
 | `TimeSpan.Zero`, `TimeSpan.MaxValue` | `TimeSpan.zero`, `TimeSpan.maxValue` | the same | `TimeSpan.zero()`, `TimeSpan.maxValue()` |
 | `TimeSpan.FromTicks(t)`, `FromSeconds(1.5)`, `FromMilliseconds(250)`, `FromHours(1)` | `TimeSpan.fromTicks(t)`, `fromSecondsDouble(1.5)`, `fromMillisecondsLong(250n)`, `fromHoursInt(1)` | the same, with `250` | `TimeSpan.fromTicks(t)`, `fromSeconds(1.5)`, `fromMilliseconds(250L)`, `fromHours(1)` |
 | `t.Ticks`, `t.TotalSeconds`, `t.TotalMilliseconds` | `t.ticks`, `t.totalSeconds`, `t.totalMilliseconds` | the same | `t.ticks()`, `t.totalSeconds()`, `t.totalMilliseconds()` |
-| `a + b`, `a - b`, `-a`, `a += b` | `TimeSpan.addition(a, b)`, `TimeSpan.subtraction(a, b)`, `TimeSpan.unaryNegation(a)`, `a = TimeSpan.addition(a, b)` | the same | the same |
+| `a + b`, `a - b`, `-a`, `a / 2`, `a += b` | `TimeSpan.addition(a, b)`, `TimeSpan.subtraction(a, b)`, `TimeSpan.unaryNegation(a)`, `TimeSpan.division(a, 2.0)`, `a = TimeSpan.addition(a, b)` | the same | the same |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | `TimeSpan.lessThan(a, b)` and so on | the same | the same |
 | `a == b`, `a != b`, `a.Equals(b)`, `a.CompareTo(b)`, `a.Duration()` | `a.equals(b)`, `!(a.equals(b))`, `a.equals(b)`, `a.compareTo(b)`, `a.duration()` | `a == b`, `!(a == b)` and so on | `a.equals(b)` and so on |
 | `default`, a field `TimeSpan _t;`, `TimeSpan t = default` of a parameter | `new TimeSpan(0n)` | `TimeSpan(0)` | `new TimeSpan(0L)` |
@@ -1198,8 +1198,9 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
   one there too.
 - **Each result and each exception is .NET's.** `FromSeconds`, `FromMilliseconds` and `FromHours` of a double truncate
   the ticks, throw `ArgumentException` for NaN and `OverflowException` past a long's ticks. Of an integer they throw
-  `ArgumentOutOfRangeException` past it, which is thrown as `ArgumentException`. `+`, `-`, unary `-` and `Duration`
-  throw `OverflowException` where .NET's do, which the target's error of throw is, as
+  `ArgumentOutOfRangeException` past it, which is thrown as `ArgumentException`. `/` of a double rounds the ticks to
+  even with `Math.Round` and throws `ArgumentException` for NaN. `+`, `-`, unary `-`, `/` and `Duration` throw
+  `OverflowException` where .NET's do, which the target's error of throw is, as
   [Exceptions](#exceptions) gives. `TotalMilliseconds` is held to a long's milliseconds as .NET's is.
 - **Its zero is a TimeSpan of no ticks**, which `default`, a field without a value, an auto-property without one, a
   parameter whose default is `default`, the out value of a `TryGetValue` that finds nothing and each element of
@@ -1208,13 +1209,13 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
 - **The constants of TimeSpan**, as `TimeSpan.TicksPerSecond`, are folded by Roslyn and written as literals.
 - **What stays refused.** With the rule `member`: a property or a field the struct does not declare, as `TotalDays` or
   `MinValue`. With the rule `call`: a method it does not declare, as `Parse`, `ToString` or `FromMinutes`. With the rule
-  `expression`: `*` and `/`, and a constructor of .NET, as `new TimeSpan(1, 0, 0)`. With the rule `nullable`: an
+  `expression`: `*`, `/` of two TimeSpans, and a constructor of .NET, as `new TimeSpan(1, 0, 0)`. With the rule `nullable`: an
   operator other than `==` and `!=` of a nullable TimeSpan. On Dart compiled for the web, `MaxValue` does not compile, as
   a long past 2^53 does not.
 
 `tests/InauguralSwim.Tests/Samples/Durations.cs` makes TimeSpans from seconds, milliseconds, hours and ticks, adds,
 subtracts, negates and compares them, reads their ticks and seconds, holds them nullable, in fields, lists, tuples,
-arrays, records, record structs, a dictionary and a set, and throws from each overflow, and the probe `Durations.Probe`
+arrays, records, record structs, a dictionary and a set, halves them, and throws from each overflow, and the probe `Durations.Probe`
 gives .NET's results in every target.
 
 ## Interfaces and inheritance

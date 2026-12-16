@@ -50,6 +50,8 @@ public sealed partial class CSharpFeatureTests
 			CompareTimeSpan(differ, $"{a}.TotalSeconds", () => expected.TotalSeconds, () => actual.TotalSeconds);
 			CompareTimeSpan(differ, $"{a}.TotalMilliseconds", () => expected.TotalMilliseconds, () => actual.TotalMilliseconds);
 			CompareTimeSpan(differ, $"{a}.Duration()", () => expected.Duration().Ticks, () => actual.Duration().Ticks);
+			foreach (var divisor in new[] { 2.0, -2.0, 3.0, 0.5, 1e-300, 0.0, -0.0, double.NaN, double.PositiveInfinity, 1e300 })
+				CompareTimeSpan(differ, $"{a} / {divisor}", () => (expected / divisor).Ticks, () => Ticked.Division(actual, divisor).Ticks);
 			CompareTimeSpan(differ, $"-{a}", () => (-expected).Ticks, () => Ticked.UnaryNegation(actual).Ticks);
 			foreach (var b in longs)
 			{

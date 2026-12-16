@@ -91,6 +91,13 @@ internal readonly struct TimeSpan
 		return new(-t._ticks);
 	}
 
+	public static TimeSpan Division(TimeSpan timeSpan, double divisor)
+	{
+		if (double.IsNaN(divisor))
+			throw new ArgumentException("TimeSpan does not accept floating point Not-a-Number values.");
+		return IntervalFromDoubleTicks(Math.Round(timeSpan._ticks / divisor));
+	}
+
 	public static bool LessThan(TimeSpan t1, TimeSpan t2) => t1._ticks < t2._ticks;
 
 	public static bool LessThanOrEqual(TimeSpan t1, TimeSpan t2) => t1._ticks <= t2._ticks;
@@ -120,7 +127,11 @@ internal readonly struct TimeSpan
 	{
 		if (double.IsNaN(value))
 			throw new ArgumentException("TimeSpan does not accept floating point Not-a-Number values.");
-		var ticks = value * scale;
+		return IntervalFromDoubleTicks(value * scale);
+	}
+
+	private static TimeSpan IntervalFromDoubleTicks(double ticks)
+	{
 		if (ticks > long.MaxValue || ticks < long.MinValue || double.IsNaN(ticks))
 			throw new OverflowException("TimeSpan overflowed because the duration is too long.");
 		if (ticks == long.MaxValue)

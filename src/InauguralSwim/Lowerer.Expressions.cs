@@ -18,6 +18,10 @@ internal sealed partial class Lowerer
 		syntax = Unwrap(syntax);
 		if (_before is not null && _heldSpans.TryGetValue(syntax, out var held) && ReferenceEquals(held.Before, _before))
 			return held.Span;
+		if (syntax is CastExpressionSyntax { Expression: var cast } && Unwrap(cast) is CollectionExpressionSyntax castCollection && IsSpan(_model.GetTypeInfo(syntax).Type))
+			return SpanData(castCollection, _model.GetTypeInfo(syntax).Type);
+		if (syntax is CollectionExpressionSyntax collection)
+			return SpanData(collection, _model.GetTypeInfo(collection).ConvertedType);
 		var type = _model.GetTypeInfo(syntax).Type;
 		if (type is IArrayTypeSymbol)
 		{
@@ -39,6 +43,8 @@ internal sealed partial class Lowerer
 			return Hold(syntax, new Triple(array, Zero, new Length(array)));
 		}
 
+		if (type?.SpecialType == SpecialType.System_String && _model.GetConstantValue(syntax) is { HasValue: true, Value: string constant })
+			return new Triple(new Intrinsic(IntrinsicKind.Chars, [LowerValue(syntax)], IrType.ArrayOf(Kind.Char)), Zero, new Literal(constant.Length, IrType.Int));
 		if (type?.SpecialType == SpecialType.System_String)
 		{
 			Report(syntax, "span", "A string becomes a span in a local's declaration, where the one copy is made.");
@@ -54,8 +60,9 @@ internal sealed partial class Lowerer
 		var arrayType = SpanArray(type!, syntax);
 		if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax is DefaultExpressionSyntax)
 			return Empty(arrayType);
+		var hoisted = _before?.Count;
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
-			return Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true);
+			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
@@ -70,14 +77,14 @@ internal sealed partial class Lowerer
 					new FieldRef(target, owner, field.Name + "_n", IrType.Int));
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
-				return Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false);
+				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax access }:
 				return SpanOf(access.Expression);
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax
 			{
 				ArgumentList.Arguments: { Count: 1 or 2 } arguments, Expression: MemberAccessExpressionSyntax access,
 			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
-				return Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false);
+				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
@@ -109,6 +116,33 @@ internal sealed partial class Lowerer
 		return span;
 	}
 
+	/// <summary>Holds a slice whose argument was read into a local before the statement, so a second read of it reads the local.</summary>
+	private Triple HoldHoisted(ExpressionSyntax syntax, int? before, Triple span) =>
+		_before is not null && _before.Count != before ? Hold(syntax, span) : span;
+
+	/// <summary>
+	/// A span of a collection expression's elements, a new array of them. A cast names its type, as
+	/// <c>(ReadOnlySpan&lt;int&gt;)[a, b]</c>. Its length is the number of elements, so the output writes the array once.
+	/// </summary>
+	private Triple SpanData(CollectionExpressionSyntax collection, ITypeSymbol? type)
+	{
+		if (!IsSpan(type))
+		{
+			Report(collection, "span", $"A collection expression of {type?.ToDisplayString() ?? "?"} is not a span.");
+			return Empty(IrType.ArrayOf(Kind.Int));
+		}
+
+		var arrayType = SpanArray(type!, collection);
+		if (collection.Elements.Any(element => element is not ExpressionElementSyntax))
+		{
+			Report(collection, "span", "A span's collection expression has no spread.");
+			return Empty(arrayType);
+		}
+
+		var elements = collection.Elements.Cast<ExpressionElementSyntax>().Select(element => LowerCopy(element.Expression)).ToList();
+		return new Triple(new ArrayLiteral(elements, arrayType), Zero, new Literal(elements.Count, IrType.Int));
+	}
+
 	private static Triple Empty(IrType arrayType) =>
 		new(new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType), Zero, Zero);
 
@@ -136,13 +170,24 @@ internal sealed partial class Lowerer
 			Report(syntax, "span", "An index from the end has no lowering.");
 		}
 		else if (!IsPure(syntax))
-			Report(syntax, "span", "The argument of a slice is written twice in the output, so it has no side effect.");
+		{
+			if (_before is null || !Hoists(syntax))
+			{
+				Report(syntax, "span", "The argument of a slice with a side effect is read into a local before its statement, and here that would change what runs first.");
+				return LowerValue(syntax);
+			}
+
+			var held = new Name(Fresh("s"), IrType.Int);
+			_before.Add(new Declare(held.Identifier, IrType.Int, LowerValue(syntax)));
+			return held;
+		}
+
 		return LowerValue(syntax);
 	}
 
 	private static bool IsPure(ExpressionSyntax syntax) => syntax switch
 	{
-		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax => true,
+		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax => true,
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
 		MemberBindingExpressionSyntax => true,
@@ -188,7 +233,7 @@ internal sealed partial class Lowerer
 			return (CallOf(invocation, method, IrType.Packed), array);
 		}
 
-		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type))
+		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type) && StaticData(property) is null)
 		{
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
@@ -431,6 +476,8 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is null)
 					return LowerNew(creation);
 				return HoistedInitializer(creation);
+			case BaseObjectCreationExpressionSyntax creation when creation != _madeBeforeInitializer && IsDictionaryInitializer(creation):
+				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
@@ -449,6 +496,8 @@ internal sealed partial class Lowerer
 				return LowerArrayData(syntax, initializer.Expressions);
 			case CollectionExpressionSyntax collection when collection.Elements.All(element => element is ExpressionElementSyntax):
 				return LowerArrayData(syntax, [.. collection.Elements.Cast<ExpressionElementSyntax>().Select(element => element.Expression)]);
+			case CollectionExpressionSyntax collection:
+				return LowerSpreadData(collection);
 			case SwitchExpressionSyntax switching:
 				return LowerSwitchExpression(switching);
 			case WithExpressionSyntax:
@@ -480,6 +529,8 @@ internal sealed partial class Lowerer
 				return TupleOf(tuple);
 			case ConditionalExpressionSyntax conditional when _model.GetTypeInfo(conditional).ConvertedType is INamedTypeSymbol { IsTupleType: true } tuple:
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TupleType(tuple, _unit.Name, conditional));
+			case ConditionalExpressionSyntax conditional when (Initialized(conditional.WhenTrue) ?? Initialized(conditional.WhenFalse)) is not null && _before is not null && Hoists(conditional):
+				return HoistedConditional(conditional, _before);
 			case ConditionalExpressionSyntax conditional when !IsSpan(_model.GetTypeInfo(conditional).Type):
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TypeOf(conditional));
 			case CastExpressionSyntax cast:
@@ -532,7 +583,31 @@ internal sealed partial class Lowerer
 		Report(
 			creation, "initializer",
 			"An object with an initializer is made into a local before its statement, which here would change what runs first, or the statement is a loop's condition. Make the object into a local first.");
-		return creation is WithExpressionSyntax ? Zero : LowerNew((BaseObjectCreationExpressionSyntax)creation);
+		return creation is BaseObjectCreationExpressionSyntax made && IsSourceCreation(made) ? LowerNew(made) : Zero;
+	}
+
+	/// <summary>
+	/// A conditional whose branch is an object with an initializer or a with expression, as <c>c ? a with { X = 1 } : b</c>,
+	/// inside another expression: a local declared before the statement, which an if statement assigns from the branch C#
+	/// takes, and which the statement then reads. The branch's object is made into a local of its own inside the if.
+	/// </summary>
+	private Name HoistedConditional(ConditionalExpressionSyntax conditional, List<Stmt> before)
+	{
+		var type = TypeOf(conditional);
+		var holder = new Name(Fresh("c"), type);
+		before.Add(new Declare(holder.Identifier, type, null));
+		var test = LowerValue(conditional.Condition);
+		var branches = new[] { conditional.WhenTrue, conditional.WhenFalse }.Select(branch =>
+		{
+			var statements = new List<Stmt>();
+			_before = statements;
+			var value = Initialized(branch) is { } creation ? Made(creation, statements) : LowerCopy(branch);
+			statements.Add(new Evaluate(new Assign(holder, value, type)));
+			return new Block(statements);
+		}).ToList();
+		_before = before;
+		before.Add(new IfElse(test, branches[0], branches[1]));
+		return holder;
 	}
 
 	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>

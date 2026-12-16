@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 58;
+	public const int Count = 59;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -74,7 +74,8 @@ internal static class TranspileProbe
 		54 => ListMembers(),
 		55 => StacksAndSpans(),
 		56 => IndexersAndThrows(),
-		_ => Placed.Run(),
+		57 => Placed.Run(),
+		_ => Gatherings(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1582,6 +1583,18 @@ internal static class TranspileProbe
 		sum = Mix(sum, SpanTables.Tables(0.75));
 		sum = Mix(sum, SpanTables.Tables(1.5));
 		return Mix(sum, SpanTables.Locals(["delta", "a", "bb", "ccc", "eeeeee"]));
+	}
+
+	/// <summary>
+	/// Collection expressions with spreads, collection initializers, object initializers of elements and of a conditional's
+	/// branches, and spans of collection expressions, constant strings and static tables.
+	/// </summary>
+	private static int Gatherings()
+	{
+		var sum = Gathered.Spreads();
+		sum = Mix(sum, Gathered.Initializers());
+		sum = Mix(sum, Gathered.Placed());
+		return Mix(sum, Gathered.Spans());
 	}
 
 	/// <summary>

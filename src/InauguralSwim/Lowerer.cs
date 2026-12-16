@@ -62,6 +62,9 @@ internal sealed partial class Lowerer(
 
 	private string _declaring = null!;
 	private bool _staticInitializer;
+
+	// The dictionary whose collection initializer runs after it is made, while it is made.
+	private BaseObjectCreationExpressionSyntax? _madeBeforeInitializer;
 	private SemanticModel _model = null!;
 	private INamedTypeSymbol _type = null!;
 	private bool _returnsSpan;
@@ -1438,7 +1441,9 @@ internal sealed partial class Lowerer(
 		var arrayType = SpanArray(local.Type, variable);
 		if (value is null)
 		{
-			Report(variable, "span", "A span local has an initializer.");
+			into.Add(new Declare(name + "_a", arrayType, Empty(arrayType).Array));
+			into.Add(new Declare(name + "_o", IrType.Int, Zero));
+			into.Add(new Declare(name + "_n", IrType.Int, Zero));
 			return;
 		}
 
@@ -1473,8 +1478,8 @@ internal sealed partial class Lowerer(
 			return;
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
-			if (!IsFixed(assignment.Left))
-				Report(assignment.Left, "initializer", "C# evaluates this target before the object and its initializer, and the output makes the object first. The target is a local, a parameter, or a field or a property of this or of a type.");
+			if (!IsFixed(assignment.Left) && !IsFixedElement(assignment.Left, creation))
+				Report(assignment.Left, "initializer", "C# evaluates this target before the object and its initializer, and the output makes the object first. The target is a local, a parameter, a field or a property of this or of a type, or an element of a local or a parameter at a local, a parameter or a constant that the object's creation does not assign.");
 			into.Add(new Evaluate(LowerAssignment(assignment, Made(creation, into))));
 		}
 		else
@@ -1494,6 +1499,38 @@ internal sealed partial class Lowerer(
 		MemberAccessExpressionSyntax access => _model.GetSymbolInfo(access.Expression).Symbol is ITypeSymbol or ILocalSymbol { Type.IsTupleType: true },
 		_ => false,
 	};
+
+	/// <summary>
+	/// Whether an assignment's target is an element of a local or a parameter at a local, a parameter or a constant, as
+	/// <c>items[i]</c>, that the creation of the object assigned to it does not assign, so the creation does not move it.
+	/// </summary>
+	private bool IsFixedElement(ExpressionSyntax target, ExpressionSyntax creation)
+	{
+		if (Unwrap(target) is not ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var index }] } element)
+			return false;
+		var read = new List<ISymbol>();
+		foreach (var part in new[] { Unwrap(element.Expression), Unwrap(index) })
+		{
+			if (part is LiteralExpressionSyntax && part != element.Expression)
+				continue;
+			var symbol = part is IdentifierNameSyntax ? _model.GetSymbolInfo(part).Symbol : null;
+			if (symbol is not (ILocalSymbol or IParameterSymbol))
+				return false;
+			read.Add(symbol);
+		}
+
+		return !creation.DescendantNodes().Any(node => node switch
+		{
+			AssignmentExpressionSyntax assignment => Names(assignment.Left, read),
+			PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax when node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression
+				or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression => Names(node.ChildNodes().OfType<ExpressionSyntax>().First(), read),
+			ArgumentSyntax argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) && Names(argument.Expression, read),
+			_ => false,
+		});
+	}
+
+	private bool Names(ExpressionSyntax syntax, List<ISymbol> symbols) =>
+		_model.GetSymbolInfo(Unwrap(syntax)).Symbol is { } symbol && symbols.Contains(symbol, SymbolEqualityComparer.Default);
 
 	private void LowerReturn(ExpressionSyntax value, List<Stmt> into)
 	{
@@ -1516,8 +1553,19 @@ internal sealed partial class Lowerer(
 		return holder;
 	}
 
-	/// <summary>The object before its initializer: a new object, or the copy of a value that a with expression makes.</summary>
-	private Expr MadeValue(ExpressionSyntax creation) => creation is WithExpressionSyntax with ? CopyOf(with) : LowerNew((BaseObjectCreationExpressionSyntax)creation);
+	/// <summary>The object before its initializer: a new object or dictionary, or the copy of a value that a with expression makes.</summary>
+	private Expr MadeValue(ExpressionSyntax creation)
+	{
+		if (creation is WithExpressionSyntax with)
+			return CopyOf(with);
+		var made = (BaseObjectCreationExpressionSyntax)creation;
+		if (IsSourceCreation(made))
+			return LowerNew(made);
+		_madeBeforeInitializer = made;
+		var dictionary = LowerValue(made);
+		_madeBeforeInitializer = null;
+		return dictionary;
+	}
 
 	/// <summary>
 	/// The creation of an object of the sources with an object initializer, or a with expression, which the output writes
@@ -1526,7 +1574,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private ExpressionSyntax? Initialized(ExpressionSyntax value) => Unwrap(value) switch
 	{
-		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) => creation,
+		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) || IsDictionaryInitializer(creation) => creation,
 		WithExpressionSyntax with => with,
 		_ => null,
 	};
@@ -1534,6 +1582,12 @@ internal sealed partial class Lowerer(
 	private void Initialize(Name holder, ExpressionSyntax creation, List<Stmt> into)
 	{
 		var initializer = creation is WithExpressionSyntax with ? with.Initializer : ((BaseObjectCreationExpressionSyntax)creation).Initializer!;
+		if (creation is BaseObjectCreationExpressionSyntax made && IsDictionaryInitializer(made))
+		{
+			InitializeDictionary(holder, initializer, into);
+			return;
+		}
+
 		if (!initializer.IsKind(SyntaxKind.ObjectInitializerExpression) && !initializer.IsKind(SyntaxKind.WithInitializerExpression))
 		{
 			Report(initializer, "initializer", "A collection initializer has no lowering.");

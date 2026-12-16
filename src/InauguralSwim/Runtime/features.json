@@ -35,6 +35,7 @@
   "hash_set_add": { "needs": [] },
   "bit_converter": { "needs": [] },
   "out_box": { "needs": [] },
+  "list_spread": { "needs": [] },
   "throw_expression": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },
   "stack": { "needs": [], "sources": ["Stack.cs"] },

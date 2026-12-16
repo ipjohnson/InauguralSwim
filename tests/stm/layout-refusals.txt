@@ -24,6 +24,6 @@ span 24
 statement 2
 static-state 2
 struct 4
-tuple 4
-type 174
-total 550
+tuple 3
+type 27
+total 402

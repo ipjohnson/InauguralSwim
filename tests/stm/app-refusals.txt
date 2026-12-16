@@ -34,6 +34,6 @@ static-state 13
 struct 203
 struct-copy 15
 switch 37
-tuple 72
-type 3080
-total 14115
+tuple 69
+type 2950
+total 13982

@@ -271,10 +271,7 @@ public sealed partial class TranspileTests
 			""", "statement", 8),
 	];
 
-	/// <summary>
-	/// The deconstruction of the tuples of a list is lowered, and the list of tuples is what the rule <c>tuple</c> refuses
-	/// until a tuple is an element of a list.
-	/// </summary>
+	/// <summary>The deconstruction of the tuples of a list, which reads only the elements it does not discard.</summary>
 	[VerifyTest]
 	public void AForeachDeconstructsTheTuplesOfAList()
 	{
@@ -293,8 +290,8 @@ public sealed partial class TranspileTests
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
-		result.Problems.Should().NotBeEmpty();
-		result.Problems.Select(problem => problem.Rule).Distinct().Should().Equal(["tuple"]);
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files.Should().NotBeEmpty();
 	}
 
 	/// <summary>

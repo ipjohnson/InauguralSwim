@@ -416,6 +416,45 @@ public sealed partial class TranspileTests
 		Single(result.Problems).Should().Be(new Problem("Above.cs", 3, "tuple", "Pair returns a nullable tuple, which is read in its own unit, below."));
 	}
 
+	/// <summary>
+	/// A tuple is the class of its unit in Java, so a member of another unit whose type holds a tuple is refused, and so is
+	/// a tuple of another unit's method read as one value. It is deconstructed, read by element or held in a tuple local.
+	/// </summary>
+	[VerifyTest]
+	public void ATupleOfAnotherUnitIsReadByItsElements()
+	{
+		var below = new SourceFile("Below.cs", """
+			internal static class Below
+			{
+				public static (int, int) Pair() => (1, 2);
+
+				public static int Count(List<(int, int)> pairs) => pairs.Count;
+
+				public static int First((int A, int B) pair) => pair.A;
+			}
+
+			""");
+		var above = new SourceFile("Above.cs", """
+			internal static class Above
+			{
+				public static int Use()
+				{
+					var (x, y) = Below.Pair();
+					var pair = Below.Pair();
+					var pairs = new List<(int, int)>();
+					pairs.Add(Below.Pair());
+					pairs.Add(pair);
+					return x + y + Below.Pair().Item2 + Below.Count(pairs) + Below.First(pair);
+				}
+			}
+
+			""");
+
+		var result = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
+
+		result.Problems.Where(problem => problem.Rule == "tuple").Select(problem => (problem.File, problem.Line)).Should().Equal([("Above.cs", 8), ("Above.cs", 10)]);
+	}
+
 	/// <summary>Each unit is a module of its own, so two units may each declare a type of one name, and one unit may not.</summary>
 	[VerifyTest]
 	public void ATypeNameIsItsOwnWithinItsUnit()
@@ -480,14 +519,21 @@ public sealed partial class TranspileTests
 	[
 		("public static ulong Twice(ulong value) => value * 2;", "type", 3),
 		("public static long? Maybe() => null;", "type", 3),
-		("public static int Sum((int, int) pair) => pair.Item1;", "tuple", 3),
+		("public static int Bump((int A, int B) pair)\n\t{\n\t\tpair.A = 2;\n\t\treturn pair.A;\n\t}", "tuple", 5),
 		("public static void Fill(string?[] names, int i) => names[i++] ??= \"a\";", "expression", 3),
 		("public static int Last(int[] values) => Same(values)[^1];\n\tpublic static int[] Same(int[] values) => values;", "expression", 3),
 		("private static readonly bool Big = Next() is > 3 and < 9;\n\tpublic static int Next() => 4;", "expression", 3),
-		("private static readonly (int, int) Pair = (1, 2);", "tuple", 3),
+		("public static bool Has(List<(int, int)> pairs) => pairs.Contains((1, 2));", "call", 3),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Bump((Cell C, int N) p)\n\t{\n\t\tp.C.X = 5;\n\t\treturn p.C.X;\n\t}", "tuple", 8),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Count(List<(Cell C, int N)> cells) => cells.Count;", "tuple", 8),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic sealed class Holder\n\t{\n\t\tprivate (Cell C, int N)? _a;\n\n\t\tpublic int Read() => _a.HasValue ? _a.Value.N : 0;\n\t}", "tuple", 10),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Read((Cell? C, int N) p) => p.C.HasValue ? p.C.Value.X : 0;", "tuple", 8),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Read((Cell C, int N)? p) => p.HasValue ? p.Value.C.X : 0;", "tuple", 8),
+		("public static List<(T, int)> Pair<T>(T value) => [(value, 1)];", "tuple", 3),
+		("public static bool Same((int, int) a) => a == Next();\n\tpublic static (int, int) Next() => (1, 2);", "tuple", 3),
+		("public static void Swap(int[] v, int i)\n\t{\n\t\t(v[i], v[0]) = (v[0], i++);\n\t}", "tuple", 5),
 		("public static (int, int) Pair() => (1, 2);\n\tpublic static (long, long) Wide() => Pair();", "tuple", 4),
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
-		("public static int Unset()\n\t{\n\t\t(int, int) pair;\n\t\tpair = (1, 2);\n\t\treturn pair.Item1;\n\t}", "tuple", 5),
 		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
 		("public static bool Same(int? a) => a == 3;", "nullable", 3),
 		("public static int? Add() => Next() + 1;\n\tpublic static int? Next() => 1;", "nullable", 3),
@@ -985,6 +1031,8 @@ public sealed partial class TranspileTests
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given) => given && (p with { X = 1 }).X > 0;\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
+		("internal sealed record Ends((int, int) Pair);\n", "tuple", 1),
+		("internal readonly struct Ends\n{\n\tpublic (int, int) Pair { get; }\n}\n", "tuple", 3),
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
@@ -1284,6 +1332,15 @@ public sealed partial class TranspileTests
 		Regex.IsMatch(java["src/main/java/example/swim/probe/TranspileProbe.java"], @"SamplesTupleIntInt (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.item1;").Should().BeTrue();
 		ts["src/samples/Pairs.ts"].Should().Contain("let pair_1: string = name;");
 		ts.Keys.Should().NotContain("src/samples/SamplesTupleIntInt.ts");
+
+		// A tuple held outside a local is one object: a field holds its zero, and a whole assignment makes a new one.
+		ts["src/samples/Placed.ts"].Should().Contain("private _bounds: [number, number] = [0, 0];");
+		ts["src/samples/Placed.ts"].Should().Contain("this._bounds = [value, this._bounds[1]];");
+		ts["src/samples/Placed.ts"].Should().Contain("let same: number = ((this._named[0] === name) && (this._named[1] === 1)) ? 1 : 0;");
+		dart["lib/src/samples/placed.dart"].Should().Contain("static (double, double) shift((double, double) point, double by) {\n\t\treturn (point.$1 + by, point.$2 * 2.0);");
+		dart["lib/src/samples/placed.dart"].Should().Contain("(int, int) Function(int) around = (int v) => (v - 1, v + 1);");
+		java[Samples + "Placed.java"].Should().Contain("this._edges.set(e, new SamplesTupleIntIntDouble(from, to, Math.max(weight, this._edges.get(e).item3)));");
+		java[Samples + "Placed.java"].Should().Contain("int same = ((java.util.Objects.equals(this._named.item1, name)) && (this._named.item2 == 1)) ? 1 : 0;");
 
 		// A nullable value is a number or null in TypeScript, int? in Dart and a boxed Integer in Java, where ?? is a conditional.
 		ts["src/samples/Gauge.ts"].Should().Contain("return this._last ?? fallback;");

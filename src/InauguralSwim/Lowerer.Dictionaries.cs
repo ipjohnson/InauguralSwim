@@ -183,38 +183,18 @@ internal sealed partial class Lowerer
 		method is { Name: "Equals", IsOverride: true, Parameters: [{ Type.SpecialType: SpecialType.System_Object }] };
 
 	/// <summary>
-	/// Whether a tuple is a key of a dictionary or an element of a set, as one value: an argument of a member of a
-	/// dictionary or a set, the index of a dictionary, or an element of a set's collection expression, or a branch of a
-	/// conditional that is one.
+	/// Refuses a member of another unit whose type, parameters or return hold a tuple, other than a method that returns
+	/// one, and a tuple that a method of another unit returns where it is read as one value, with the rule <c>tuple</c>.
+	/// Java makes each unit's tuple a class of its own, so the two units' types would differ.
 	/// </summary>
-	private bool IsKeyPosition(ExpressionSyntax syntax)
-	{
-		var at = syntax;
-		while (at.Parent is ParenthesizedExpressionSyntax || (at.Parent is ConditionalExpressionSyntax conditional && conditional.Condition != at))
-			at = (ExpressionSyntax)at.Parent;
-		return at.Parent switch
-		{
-			ArgumentSyntax { Parent: BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax access } } => IsDictionary(_model.GetTypeInfo(access.Expression).Type),
-			ArgumentSyntax { Parent: ArgumentListSyntax { Parent: { } call } } => _model.GetSymbolInfo(call).Symbol is IMethodSymbol method
-				&& (IsDictionary(method.ContainingType) || IsSet(method.ContainingType) || IsDictionaryExtension(method)),
-			ExpressionElementSyntax { Parent: CollectionExpressionSyntax collection } => IsSet(_model.GetTypeInfo(collection).ConvertedType),
-			_ => false,
-		};
-	}
-
-	/// <summary>
-	/// Refuses a member of another unit whose type, parameters or return hold a dictionary or a set of tuple keys, and a
-	/// tuple that a method of another unit returns as a key, with the rule <c>tuple</c>. Java makes each unit's tuple a
-	/// class of its own, so the two units' types would differ.
-	/// </summary>
-	private void RefuseForeignTupleKeys(SyntaxNode at)
+	private void RefuseForeignTuples(SyntaxNode at)
 	{
 		if (at is not ExpressionSyntax expression || at.SyntaxTree != _model.SyntaxTree)
 			return;
 		var symbol = _model.GetSymbolInfo(expression).Symbol;
-		if (symbol is IMethodSymbol { ReturnType.IsTupleType: true } && IsKeyPosition(expression))
+		if (symbol is IMethodSymbol { ReturnType.IsTupleType: true } method && IsWholeTuple(expression))
 		{
-			Report(at, "tuple", "A key of a dictionary or an element of a set is a tuple of its own unit, because Java makes each unit's tuple a class of its own. Read the tuple into a local first.");
+			Report(at, "tuple", $"{method.Name} returns a tuple of its own unit, which Java makes a class of that unit, and here it is one value. Deconstruct it or read it into a local first.");
 			return;
 		}
 
@@ -222,33 +202,34 @@ internal sealed partial class Lowerer
 		{
 			IFieldSymbol field => [field.Type],
 			IPropertySymbol property => [property.Type],
-			IMethodSymbol method => [method.ReturnType, .. method.Parameters.Select(parameter => parameter.Type)],
+			IMethodSymbol called => [.. IsTuple(called.ReturnType) || NullableTuple(called.ReturnType) is not null ? [] : new[] { called.ReturnType }, .. called.Parameters.Select(parameter => parameter.Type)],
 			_ => [],
 		};
-		if (types.Any(HoldsTupleKeys))
-			Report(at, "tuple", "A dictionary or a set of tuple keys stays in its unit, because Java makes each unit's tuple a class of its own.");
+		if (types.Any(HoldsTuple))
+			Report(at, "tuple", "A member of another unit whose type holds a tuple stays in its unit, because Java makes each unit's tuple a class of its own.");
 	}
 
-	private static bool HoldsTupleKeys(ITypeSymbol type) => type is INamedTypeSymbol named
-		&& (((IsDictionary(named) || IsSet(named)) && IsTuple(named.TypeArguments[0])) || named.TypeArguments.Any(HoldsTupleKeys));
+	private static bool HoldsTuple(ITypeSymbol type) =>
+		IsTuple(type) || (type is INamedTypeSymbol named && named.TypeArguments.Any(HoldsTuple)) || (type is IArrayTypeSymbol array && HoldsTuple(array.ElementType));
 
 	/// <summary>
-	/// A tuple as one value, a key of a dictionary or an element of a set, of the type C# converts it to: a tuple literal
-	/// with its elements, or a tuple local with the locals of its elements.
+	/// Whether the tuple a call gives is read as one value, and not deconstructed, read by its elements, held in a tuple
+	/// local, returned by a method that returns a tuple or dropped.
 	/// </summary>
-	private Expr KeyTuple(ExpressionSyntax syntax)
+	private bool IsWholeTuple(ExpressionSyntax syntax)
 	{
-		var tuple = (INamedTypeSymbol)_model.GetTypeInfo(syntax).ConvertedType!;
-		var type = TupleType(tuple, _unit.Name, syntax);
-		var values = new List<Stmt>();
-		var elements = TupleValues(syntax, tuple, values);
-		if (values.Count > 0)
+		var at = syntax.Parent is InvocationExpressionSyntax call && call.Expression == syntax ? call : syntax;
+		while (at.Parent is ParenthesizedExpressionSyntax inner)
+			at = inner;
+		return at.Parent switch
 		{
-			Report(syntax, "tuple", "A tuple that is a key of a dictionary or an element of a set is a tuple literal or a tuple local.");
-			return Zero;
-		}
-
-		return new TupleNew(elements, type);
+			MemberAccessExpressionSyntax access => access.Expression != at,
+			EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent.Parent: LocalDeclarationStatementSyntax } } => false,
+			AssignmentExpressionSyntax assignment => assignment.Right != at || !(assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left)),
+			ReturnStatementSyntax or ArrowExpressionClauseSyntax => _tupleReturn is null,
+			ExpressionStatementSyntax => false,
+			_ => true,
+		};
 	}
 
 	/// <summary>The override of GetHashCode of a class of the sources or of its nearest base of the sources that has one, or null.</summary>

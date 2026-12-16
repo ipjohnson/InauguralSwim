@@ -92,20 +92,20 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses Contains, IndexOf and Remove of a list of doubles, of a value type of the sources or of a class that
-	/// overrides Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and
-	/// TypeScript compares a record and such an object by its reference.
+	/// Refuses Contains, IndexOf and Remove of a list of doubles, of tuples, of a value type of the sources or of a class
+	/// that overrides Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and
+	/// TypeScript compares a tuple, a record and such an object by its reference.
 	/// </summary>
 	private bool RefuseListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (method.Name is not ("Contains" or "IndexOf" or "Remove") || !IsListMember(method))
 			return false;
 		var element = method.ContainingType.TypeArguments[0];
-		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element))
+		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element) && !IsTuple(element))
 			return false;
 		Report(
 			invocation, "call",
-			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0 or for a record. Search with == in a loop.");
+			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0, a record or a tuple. Search with == in a loop.");
 		return true;
 	}
 
@@ -155,7 +155,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>foreach</c> over a list, as a <c>for</c> over its indexes. The list is read into a local once, as C# reads it,
-	/// and so is its count, because the body does not add or remove elements: .NET throws where it does.
+	/// and so is its count, because the body does not add or remove elements: .NET throws where it does. An item that is a
+	/// tuple is a local for each element, read from the element held in a local of its own.
 	/// </summary>
 	private void LowerListForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into)
 	{
@@ -163,6 +164,14 @@ internal sealed partial class Lowerer
 		IndexedForEach(loop.Expression, (list, index) =>
 		{
 			var elementType = list.Type.ElementType();
+			if (IsTuple(item.Type) && elementType.Kind == Kind.Tuple)
+			{
+				var held = new Name(Fresh("e"), elementType with { Nullable = false });
+				List<Stmt> start = [new Declare(held.Identifier, held.Type, new Element(list, index, elementType))];
+				TupleLocalOf(item, held, start);
+				return start;
+			}
+
 			Expr element = new Element(list, index, elementType);
 			if (elementType.Nullable && !itemType.Nullable)
 				element = new NonNull(element, itemType);

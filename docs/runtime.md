@@ -63,6 +63,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
+| `list_members`, C# | `List<T>.Find`, `FindIndex`, `Remove`, `RemoveAll`, `GetRange`, `RemoveRange`, `InsertRange` and `Reverse(int, int)` | `list_members.ts`: `ListMembers`, but `findIndex` | `list_members.dart`: `ListMembers`, but `indexWhere` and `remove` | `ListMembers.java` |
 | `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
 | `dictionary_try_get_value` | `Dictionary<TKey, TValue>.TryGetValue` | `dictionary_try_get_value.ts`: `dictionaryTryGetValue` | `dictionary_try_get_value.dart`: `dictionaryTryGetValue` | `DictionaryTryGetValue.java`, an overload for each out array and one that takes the zero of a struct |
 | `dictionary_get_value_or_default` | `GetValueOrDefault` of a dictionary | `dictionary_get_value_or_default.ts`: `dictionaryGetValueOrDefault`, and `dictionaryGetOrNull` of a default of null | `dictionary_get_value_or_default.dart`: `dictionaryGetValueOrDefault`, and none, `d[k]`, of a default of null | none, `getOrDefault` and `get` |
@@ -90,9 +91,12 @@ source serves every target, so the targets do not drift apart, and `CSharpFeatur
 it replaces on .NET. A feature is written by hand per target when it needs what only the target has, such as the typed
 arrays and the arena of `stack_arena`, the `chars` of `string_chars` or the correctly rounded parser that
 `double_parse` calls, or a cost the subset cannot write. A binding calls a
-feature of C# by a method that is not generic, so a helper over a list of any element type, as `listAddRange` of
-`list_add_range`, `listReverse` of `list_reverse` and the helpers of dictionaries and sets, is written by hand in the
-target that needs it.
+feature of C# by a static method of the same name. For a member of a generic type, the method has a type parameter for
+each of the type's, as `ListMembers.FindIndex<T>(List<T> list, Predicate<T> match)` replaces `List<T>.FindIndex`, and
+the call passes the type's arguments, as `ListMembers.<Integer>findIndex(l, ...)` in Java. A method that is generic in
+its own type parameters has no such method, so `Array.Sort` and `HashCode.Combine` are called by the transpiler, as
+below. `listAddRange` of `list_add_range`, `listReverse` of `list_reverse` and the helpers of dictionaries and sets were
+written by hand before a feature of C# could be generic.
 
 A binding may choose per target. Where a target's own API gives .NET's results, its template is that API. Where it
 does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's own `clamp`, and the feature

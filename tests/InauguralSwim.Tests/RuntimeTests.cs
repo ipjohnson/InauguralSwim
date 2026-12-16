@@ -82,6 +82,7 @@ public sealed class RuntimeTests
 				"span_try_copy_to",
 				"list_add_range",
 				"list_reverse",
+				"list_members",
 				"dictionary_get",
 				"dictionary_try_get_value",
 				"dictionary_get_value_or_default",

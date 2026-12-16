@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 54;
+	public const int Count = 55;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -70,7 +70,8 @@ internal static class TranspileProbe
 		50 => ParsedWhiteSpace(),
 		51 => SameNames.Run(),
 		52 => PrimaryConstructors(),
-		_ => LayoutIdioms(),
+		53 => LayoutIdioms(),
+		_ => StacksAndSpans(),
 	};
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
@@ -1537,6 +1538,23 @@ internal static class TranspileProbe
 		sum = Mix(sum, Lookups.Coalesced());
 		sum = Mix(sum, Lookups.FromTheEnd());
 		return Mix(sum, Lookups.Tested());
+	}
+
+	/// <summary>
+	/// Stack&lt;T&gt;, ImmutableArray&lt;T&gt;, an assignment to an entry of a dictionary whose value is returned, spans that
+	/// getters return as slices of an array field, static tables as spans, and local functions as delegates.
+	/// </summary>
+	private static int StacksAndSpans()
+	{
+		var sum = StackWork.Piles();
+		sum = Mix(sum, StackWork.Walks([[1, 4], [2, 3], [], [], [5], []]));
+		sum = Mix(sum, StackWork.Immutables(false));
+		sum = Mix(sum, StackWork.Immutables(true));
+		sum = Mix(sum, StackWork.Marks());
+		sum = Mix(sum, SpanTables.Slices());
+		sum = Mix(sum, SpanTables.Tables(0.75));
+		sum = Mix(sum, SpanTables.Tables(1.5));
+		return Mix(sum, SpanTables.Locals(["delta", "a", "bb", "ccc", "eeeeee"]));
 	}
 
 	/// <summary>

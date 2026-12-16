@@ -276,7 +276,7 @@ public sealed partial class CSharpFeatureTests
 		[
 			Feature.MathClamp, "string_trim", "string_split", "string_join", "int_parse", "math_round", "math_truncate", "math_scale_b", "math_fused_multiply_add",
 			"number_compare", "string_compare_ordinal", "char_is_ascii", "array_sort", "array_index_of", "char_is_white_space", "span_index_of", "span_try_copy_to",
-			"queue", "hash_code_combine", "invariant_case",
+			"queue", "stack", "hash_code_combine", "invariant_case",
 		]);
 		foreach (var target in Target.All)
 		{
@@ -295,7 +295,7 @@ public sealed partial class CSharpFeatureTests
 	/// an author's source is, and so is one that does not declare the one class of its feature's name.
 	/// </summary>
 	[VerifyTest]
-	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(Stack<int> values) => values.Count;\n}\n", 5, "type")]
+	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(LinkedList<int> values) => values.Count;\n}\n", 5, "type")]
 	[Row("namespace Test;\n\ninternal static class Wide\n{\n\tpublic static int Count(int[] values) => values.Sum();\n}\n", 5, "linq")]
 	[Row("namespace Test;\n\ninternal static class Narrow\n{\n\tpublic static int One() => 1;\n}\n", 1, "feature")]
 	[Row("namespace Test;\n\ninternal static class Wide\n{\n}\n\ninternal static class Other\n{\n}\n", 1, "feature")]
@@ -331,14 +331,14 @@ public sealed partial class CSharpFeatureTests
 		Runtime(result, "dart").Should().Equal(["runtime/cube_root.dart", "runtime/math_clamp.dart", "runtime/stack_arena.dart"]);
 		Runtime(result, "java").Should().Equal(["com/acme/runtime/CubeRoot.java", "com/acme/runtime/MathClamp.java"]);
 		Imports(result.Files["ts"]["code/Sample.ts"]).Should().Equal(["import { CubeRoot } from '../runtime/cube_root.ts';"]);
-		Imports(result.Files["ts"]["runtime/cube_root.ts"]).Should().Equal(["import { MathClamp } from './math_clamp.ts';", "import { Stack } from './stack_arena.ts';"]);
+		Imports(result.Files["ts"]["runtime/cube_root.ts"]).Should().Equal(["import { MathClamp } from './math_clamp.ts';", "import { stackArena } from './stack_arena.ts';"]);
 		result.Files["ts"]["runtime/cube_root.ts"].Should().Contain("MathClamp.clampDoubleDoubleDouble(value, -8.0, 8.0)");
 		result.Files["dart"]["runtime/cube_root.dart"].Should().Contain("MathClamp.clampDoubleDoubleDouble(value, -8.0, 8.0)");
 		Imports(result.Files["dart"]["runtime/cube_root.dart"]).Should().Equal(["import 'dart:typed_data';", "import 'math_clamp.dart';", "import 'stack_arena.dart';"]);
 		Imports(result.Files["java"]["com/acme/runtime/CubeRoot.java"]).Should().BeEmpty();
 		result.Files["java"]["com/acme/runtime/CubeRoot.java"].Should().Contain("MathClamp.clamp(value, -8.0, 8.0)");
 		package.Problems.Should().BeEmpty($"{string.Join('\n', package.Problems)}");
-		Imports(package.Files["ts"]["src/cube_root.ts"]).Should().Equal(["import { MathClamp } from './math_clamp.ts';", "import { Stack } from './stack_arena.ts';"]);
+		Imports(package.Files["ts"]["src/cube_root.ts"]).Should().Equal(["import { MathClamp } from './math_clamp.ts';", "import { stackArena } from './stack_arena.ts';"]);
 	}
 
 	/// <summary>

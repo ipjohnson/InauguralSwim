@@ -4,33 +4,44 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace InauguralSwim;
 
 /// <summary>
-/// The front end's part for <c>Queue&lt;T&gt;</c>, which the class <c>Queue&lt;T&gt;</c> of the feature <c>queue</c>, C#
-/// of the subset, replaces in every target: its type, its creation, its members, which are the class's members of the same
-/// names, and <c>foreach</c> over it. docs/subset.md gives the lowering of each.
+/// The front end's part for <c>Queue&lt;T&gt;</c> and <c>Stack&lt;T&gt;</c>, which the classes <c>Queue&lt;T&gt;</c> and
+/// <c>Stack&lt;T&gt;</c> of the features <c>queue</c> and <c>stack</c>, C# of the subset, replace in every target: their
+/// types, their creation, their members, which are the class's members of the same names, and <c>foreach</c> over them.
+/// docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
-	private const string QueueFeature = "queue";
+	/// <summary>The feature whose class replaces a collection of .NET, <c>queue</c> or <c>stack</c>, or null for another type.</summary>
+	private static string? ReplacingFeature(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Arity: 1 } named && IsCollectionsGeneric(named)
+			? named.Name switch
+			{
+				"Queue" => "queue",
+				"Stack" => "stack",
+				_ => null,
+			}
+			: null;
 
-	/// <summary>Whether a type is <c>Queue&lt;T&gt;</c> of .NET.</summary>
-	private static bool IsQueue(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "Queue" } named && IsCollectionsGeneric(named);
+	/// <summary>Whether a type is <c>Queue&lt;T&gt;</c> or <c>Stack&lt;T&gt;</c> of .NET, which a class of a feature replaces.</summary>
+	private static bool IsReplaced(ITypeSymbol? type) => ReplacingFeature(type) is not null;
 
 	/// <summary>
-	/// The class of the feature <c>queue</c> of the queue's type argument, or null when the run has no such feature. Its
-	/// unit is the feature's, so <see cref="Owner"/> names it as a class of the feature.
+	/// The class of the feature that replaces a collection, of the collection's type argument, or null when the run has no
+	/// such feature. Its unit is the feature's, so <see cref="Owner"/> names it as a class of the feature.
 	/// </summary>
-	private INamedTypeSymbol? QueueClass(INamedTypeSymbol queue) =>
-		_featureUnits.ContainsKey(QueueFeature) && Compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(QueueFeature)}`1") is { } feature
-			? feature.Construct(queue.TypeArguments[0])
+	private INamedTypeSymbol? FeatureClass(INamedTypeSymbol collection) =>
+		ReplacingFeature(collection) is { } name && _featureUnits.ContainsKey(name)
+		&& Compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(name)}`1") is { } feature
+			? feature.Construct(collection.TypeArguments[0])
 			: null;
 
 	/// <summary>
-	/// The member of the feature's class that replaces a member of <c>Queue&lt;T&gt;</c>, the one of its name and kind, or
+	/// The member of the feature's class that replaces a member of a replaced collection, the one of its name and kind, or
 	/// null for a member of another type and for one the class does not declare, which is refused as a member of .NET.
 	/// </summary>
 	private ISymbol? FeatureMember(ISymbol member)
 	{
-		if (!IsQueue(member.ContainingType) || QueueClass(member.ContainingType) is not { } feature)
+		if (!IsReplaced(member.ContainingType) || FeatureClass(member.ContainingType) is not { } feature)
 			return null;
 		return member switch
 		{
@@ -41,29 +52,29 @@ internal sealed partial class Lowerer
 		};
 	}
 
-	/// <summary>The type of a queue, the feature's class, or a refusal of <c>Queue&lt;T&gt;</c> when the run has no feature <c>queue</c>.</summary>
-	private IrType MapQueue(INamedTypeSymbol queue, bool nullable, SyntaxNode at)
+	/// <summary>The type of a replaced collection, the feature's class, or a refusal when the run has no such feature.</summary>
+	private IrType MapReplaced(INamedTypeSymbol collection, bool nullable, SyntaxNode at)
 	{
-		if (QueueClass(queue) is { } feature)
+		if (FeatureClass(collection) is { } feature)
 			return new IrType(Kind.Object, Reference: Owner(feature, at), Nullable: nullable);
-		Report(at, "type", $"The type {Display(queue)} has no lowering, because the run has no feature {QueueFeature}.");
+		Report(at, "type", $"The type {Display(collection)} has no lowering, because the run has no feature {ReplacingFeature(collection)}.");
 		return IrType.Int;
 	}
 
 	/// <summary>
-	/// A call of a member of a queue, as a call of the feature's member. <c>TryDequeue</c> takes .NET's default of the
-	/// element type after its out value, which the feature writes when the queue is empty, because the subset has no
-	/// default of a type parameter.
+	/// A call of a member of a replaced collection, as a call of the feature's member. <c>TryDequeue</c>, <c>TryPop</c> and
+	/// <c>TryPeek</c> take .NET's default of the element type after their out value, which the feature writes when the
+	/// collection is empty, because the subset has no default of a type parameter.
 	/// </summary>
-	private Expr? LowerQueueCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	private Expr? LowerReplacedCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (FeatureMember(method) is not IMethodSymbol member)
 			return null;
-		if (member.Name != "TryDequeue")
+		if (member.Parameters is not [{ RefKind: RefKind.Out }, _])
 			return CallOf(invocation, member, ReturnType(member, invocation));
 		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var value }])
 		{
-			Report(invocation, "call", "TryDequeue takes its out value without a name.");
+			Report(invocation, "call", $"{member.Name} takes its out value without a name.");
 			return Zero;
 		}
 
@@ -73,15 +84,15 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>foreach</c> over a queue, from its head to its tail, as a <c>for</c> over the indexes of the feature's
-	/// <c>At</c>. The queue is read into a local once, as C# reads it, and so is its count, because the body does not
-	/// enqueue or dequeue: .NET throws where it does.
+	/// <c>foreach</c> over a replaced collection, in .NET's order, as a <c>for</c> over the indexes of the feature's
+	/// <c>At</c>: a queue from its head and a stack from its top. The collection is read into a local once, as C# reads it,
+	/// and so is its count, because the body does not add or remove elements: .NET throws where it does.
 	/// </summary>
-	private void LowerQueueForEach(ForEachStatementSyntax loop, ILocalSymbol item, INamedTypeSymbol queue, List<Stmt> into)
+	private void LowerReplacedForEach(ForEachStatementSyntax loop, ILocalSymbol item, INamedTypeSymbol collection, List<Stmt> into)
 	{
-		if (QueueClass(queue) is not { } feature)
+		if (FeatureClass(collection) is not { } feature)
 		{
-			MapQueue(queue, false, loop.Expression);
+			MapReplaced(collection, false, loop.Expression);
 			return;
 		}
 

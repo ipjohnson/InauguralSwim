@@ -11,11 +11,19 @@ namespace InauguralSwim;
 internal sealed partial class Lowerer
 {
 	/// <summary>
-	/// Whether a type is <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c> or
-	/// <c>IEnumerable&lt;T&gt;</c>, which the output writes as the target's list.
+	/// Whether a type is <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c>,
+	/// <c>IEnumerable&lt;T&gt;</c> or <c>ImmutableArray&lt;T&gt;</c>, which the output writes as the target's list.
 	/// </summary>
 	private static bool IsList(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named);
+		(type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named)) || IsImmutableArray(type);
+
+	/// <summary>
+	/// Whether a type is <c>ImmutableArray&lt;T&gt;</c>, a list that no member changes, so a static field may hold one. C#
+	/// compares two by their arrays' references, as the output compares two lists.
+	/// </summary>
+	private static bool IsImmutableArray(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Arity: 1, Name: "ImmutableArray" } named
+		&& named.ContainingNamespace is { Name: "Immutable", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>Whether a type is <c>List&lt;T&gt;</c> itself.</summary>
 	private static bool IsListClass(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "List" } named && IsCollectionsGeneric(named);
@@ -28,7 +36,8 @@ internal sealed partial class Lowerer
 	/// is the type's argument.
 	/// </summary>
 	private static bool IsListMember(ISymbol member) =>
-		member.ContainingType is { Arity: 1, Name: "List" or "IList" or "ICollection" or "IReadOnlyList" or "IReadOnlyCollection" } owner && IsCollectionsGeneric(owner);
+		(member.ContainingType is { Arity: 1, Name: "List" or "IList" or "ICollection" or "IReadOnlyList" or "IReadOnlyCollection" } owner && IsCollectionsGeneric(owner))
+		|| IsImmutableArray(member.ContainingType);
 
 	private IrType MapList(INamedTypeSymbol list, bool nullable, SyntaxNode at) => IrType.ListOf(Map(list.TypeArguments[0], at), nullable);
 

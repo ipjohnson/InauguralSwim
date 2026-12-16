@@ -419,6 +419,26 @@
     "dart": { "template": "{this}.indexOf({0})" },
     "java": { "template": "{this}.indexOf({0})" }
   },
+  "P:System.Collections.Immutable.ImmutableArray`1.Length": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Collections.Immutable.ImmutableArray`1.IsEmpty": {
+    "ts": { "template": "{this}.length === 0" },
+    "dart": { "template": "{this}.isEmpty" },
+    "java": { "template": "{this}.isEmpty()" }
+  },
+  "M:System.Collections.Immutable.ImmutableArray`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Immutable.ImmutableArray`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
   "M:System.Collections.Generic.List`1.Reverse": {
     "ts": { "template": "{this}.reverse()" },
     "dart": { "template": "listReverse({this})", "feature": "list_reverse" },

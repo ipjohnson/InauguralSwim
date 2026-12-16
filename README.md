@@ -1,5 +1,3 @@
-# InauguralSwim
-
 ![InauguralSwim logo](https://raw.githubusercontent.com/ipjohnson/InauguralSwim/main/docs/images/inaugural-swim.png)
 
 InauguralSwim writes a TypeScript, a Dart and a Java package from a C# library, and each package gives .NET's results.

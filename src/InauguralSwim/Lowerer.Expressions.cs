@@ -760,7 +760,7 @@ internal sealed partial class Lowerer
 			return new LocalCall(LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation), IsSpan(method.ReturnType) || IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
 		if (method is { Name: "ToArray", Parameters: [] } && IsListClass(method.ContainingType))
 			return LowerListToArray(invocation, method);
-		if (RefuseListSearch(invocation, method))
+		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
 			return LowerTryGetValue(invocation, method);

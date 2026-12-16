@@ -449,6 +449,71 @@
     "dart": { "template": "{this}.sort({0})" },
     "java": { "template": "{this}.sort({0})" }
   },
+  "M:System.Collections.Generic.List`1.Sort": {
+    "ts": { "template": "{this}.sort((a, b) => a - b)" },
+    "dart": { "template": "{this}.sort()" },
+    "java": { "template": "{this}.sort(null)" }
+  },
+  "M:System.Collections.Generic.List`1.Exists(System.Predicate{`0})": {
+    "ts": { "template": "{this}.some({0})" },
+    "dart": { "template": "{this}.any({0})" },
+    "java": { "template": "{this}.stream().anyMatch({0})" }
+  },
+  "M:System.Collections.Generic.List`1.TrueForAll(System.Predicate{`0})": {
+    "ts": { "template": "{this}.every({0})" },
+    "dart": { "template": "{this}.every({0})" },
+    "java": { "template": "{this}.stream().allMatch({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Find(System.Predicate{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.FindIndex(System.Predicate{`0})": {
+    "ts": { "template": "{this}.findIndex({0})" },
+    "dart": { "template": "{this}.indexWhere({0})" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.FindAll(System.Predicate{`0})": {
+    "ts": { "template": "{this}.filter({0})" },
+    "dart": { "template": "{this}.where({0}).toList()" },
+    "java": { "template": "{this}.stream().filter({0}).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))" }
+  },
+  "M:System.Collections.Generic.List`1.ConvertAll``1(System.Converter{`0,``0})": {
+    "ts": { "template": "{this}.map({0})" },
+    "dart": { "template": "{this}.map({0}).toList()" },
+    "java": { "template": "{this}.stream().map({0}).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))" }
+  },
+  "M:System.Collections.Generic.List`1.Remove(`0)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "template": "{this}.remove({0})" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.RemoveAll(System.Predicate{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.GetRange(System.Int32,System.Int32)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.RemoveRange(System.Int32,System.Int32)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.InsertRange(System.Int32,System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.Reverse(System.Int32,System.Int32)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
   "P:System.Collections.Generic.ICollection`1.Count": {
     "ts": { "template": "{this}.length" },
     "dart": { "template": "{this}.length" },

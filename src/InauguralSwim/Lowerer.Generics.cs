@@ -45,7 +45,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>Whether a type is a delegate of .NET that the targets write as their own function type.</summary>
 	private static string? FunctionName(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { TypeKind: TypeKind.Delegate, Name: "Func" or "Action" or "Predicate" or "Comparison" } named
+		type is INamedTypeSymbol { TypeKind: TypeKind.Delegate, Name: "Func" or "Action" or "Predicate" or "Comparison" or "Converter" } named
 		&& named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
 			? named.Name
 			: null;
@@ -58,12 +58,13 @@ internal sealed partial class Lowerer
 	{
 		"Func" => function.Arity is >= 1 and <= 3,
 		"Action" => function.Arity <= 2,
+		"Converter" => true,
 		_ => function.Arity == 1,
 	};
 
 	/// <summary>
-	/// <c>Func</c>, <c>Action</c>, <c>Predicate</c> or <c>Comparison</c>, with its type arguments. One of more than two
-	/// parameters is refused with the rule <c>type</c>.
+	/// <c>Func</c>, <c>Action</c>, <c>Predicate</c> or <c>Comparison</c>, with its type arguments, or <c>Converter</c>, which
+	/// is the <c>Func</c> of the same type arguments. One of more than two parameters is refused with the rule <c>type</c>.
 	/// </summary>
 	private IrType MapFunction(INamedTypeSymbol function, bool nullable, SyntaxNode at)
 	{
@@ -73,7 +74,7 @@ internal sealed partial class Lowerer
 			return IrType.Int;
 		}
 
-		var reference = new TypeReference(function.Name, "", true) { Arguments = [.. function.TypeArguments.Select(argument => Map(argument, at))] };
+		var reference = new TypeReference(function.Name == "Converter" ? "Func" : function.Name, "", true) { Arguments = [.. function.TypeArguments.Select(argument => Map(argument, at))] };
 		return new IrType(Kind.Function, Reference: reference, Nullable: nullable);
 	}
 

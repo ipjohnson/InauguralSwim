@@ -15,6 +15,9 @@ internal sealed class FeatureCalls(string target) : Rewriter
 
 	/// <summary>The receiver of an instance member is the first argument of the feature's static method.</summary>
 	public override Expr Rewrite(BoundCall node) => node.Bindings.GetValueOrDefault(target)?.Call is { } call
-		? Rewrite(new Call(null, call.Owner, call.Method, node.Target is null ? node.Arguments : [node.Target, .. node.Arguments], false, node.Type, call.Signature))
+		? Rewrite(new Call(null, call.Owner, call.Method, node.Target is null ? node.Arguments : [node.Target, .. node.Arguments], false, node.Type, call.Signature)
+		{
+			TypeArguments = call.IsGeneric ? node.TypeArguments : [],
+		})
 		: base.Rewrite(node);
 }

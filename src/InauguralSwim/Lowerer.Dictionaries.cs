@@ -655,8 +655,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>foreach (var (key, value) in dictionary)</c>, which deconstructs each pair into two locals, a key that is a tuple
-	/// into the locals of its elements too, and <c>foreach (var (a, b) in set)</c> of a set of tuples or of a dictionary's
-	/// keys or values that are. A local the body does not read, or a discard, is not written.
+	/// into the locals of its elements too, <c>foreach (var (a, b) in set)</c> of a set of tuples or of a dictionary's
+	/// keys or values that are, and the deconstruction of each element of a list or an array. A local the body does not
+	/// read, or a discard, is not written.
 	/// </summary>
 	private void LowerPairForEach(ForEachVariableStatementSyntax loop, List<Stmt> into)
 	{
@@ -671,10 +672,16 @@ internal sealed partial class Lowerer
 		}
 
 		var type = _model.GetTypeInfo(loop.Expression).Type;
+		if (IsList(type) || type is IArrayTypeSymbol)
+		{
+			LowerDeconstructedForEach(loop, type is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)type!).TypeArguments[0], into);
+			return;
+		}
+
 		var parts = DeconstructedParts(loop.Variable);
 		if (!IsDictionary(type) || parts is not { Count: 2 })
 		{
-			Report(loop, "statement", "foreach deconstructs the pairs of a dictionary, into two new locals, as var (key, value), or the tuples of a set.");
+			Report(loop, "statement", Deconstructs);
 			return;
 		}
 

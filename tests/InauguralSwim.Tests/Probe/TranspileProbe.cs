@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 55;
+	public const int Count = 56;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -71,6 +71,7 @@ internal static class TranspileProbe
 		51 => SameNames.Run(),
 		52 => PrimaryConstructors(),
 		53 => LayoutIdioms(),
+		54 => ListMembers(),
 		_ => StacksAndSpans(),
 	};
 
@@ -1538,6 +1539,19 @@ internal static class TranspileProbe
 		sum = Mix(sum, Lookups.Coalesced());
 		sum = Mix(sum, Lookups.FromTheEnd());
 		return Mix(sum, Lookups.Tested());
+	}
+
+	/// <summary>
+	/// The members of List&lt;T&gt; that search, filter, convert and cut a list, Count in a property pattern, and foreach over
+	/// enumerators of the sources, strings and deconstructed records.
+	/// </summary>
+	private static int ListMembers()
+	{
+		var sum = ListCalls.Searches();
+		sum = Mix(sum, ListCalls.Filters());
+		sum = Mix(sum, ListCalls.Ranges());
+		sum = Mix(sum, ListCalls.Patterns());
+		return Mix(sum, ListCalls.Walks());
 	}
 
 	/// <summary>

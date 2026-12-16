@@ -222,7 +222,7 @@ InauguralSwim when they are left out. The command publishes nothing to a registr
 | `dart` | `inauguralswim_runtime` | `pubspec.yaml`, `analysis_options.yaml`, and `lib/<feature>.dart`, which a library imports as `package:<name>/<feature>.dart`. |
 | `java` | `inauguralswim:inauguralswim-runtime` | `pom.xml` of the group and the artifact of `--name`, given as `groupId:artifactId`, and `src/main/java/swim/runtime/<Feature>.java` in the package `swim.runtime`. `mvn install` or `mvn deploy`. |
 
-`TranspileTests` writes each target's runtime package with `swim runtime`, depends on it by path, and runs the probe:
+`TranspileTests` writes each target's runtime package with `swim runtime`, depends on it by path, and runs every probe:
 a `file:` dependency for npm, a `pubspec_overrides.yaml` with a path for pub, and `mvn install` into a local repository
 of the test's own for Maven.
 
@@ -268,5 +268,5 @@ A new member of the runtime goes in the file of a feature, which the binding or 
 goes in a new feature when no feature replaces the same .NET type, or when it makes state at load. A new feature is C#
 of the subset unless it must call a target's own API, as [A feature of C# or written by hand](#a-feature-of-c-or-written-by-hand)
 says. A new feature has its line in `features.json`, its C# sources or its file in each target that needs one, its line
-in the table above, and a sample that every target runs. A feature of C# also has its test against .NET in
-`CSharpFeatureTests`.
+in the table above, and a sample that every target runs, with its probe in its own file. A feature of C# also has its
+test against .NET in `CSharpFeatureTests`.

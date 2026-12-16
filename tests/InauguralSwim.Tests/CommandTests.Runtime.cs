@@ -181,47 +181,7 @@ public sealed partial class CommandTests
 			Command.Run(["runtime", "--target", target.Name, "--out", Path.Combine(folder.Path, target.Name)], output, error).Should().Be(0, error.ToString());
 
 		var version = Transpiler.Version;
-		folder.Files("*.ts").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
-			[
-				"ts/src/array_copy.ts",
-				"ts/src/array_empty.ts",
-				"ts/src/array_index_of.ts",
-				"ts/src/array_sort.ts",
-				"ts/src/bit_converter.ts",
-				"ts/src/char_is_ascii.ts",
-				"ts/src/char_is_white_space.ts",
-				"ts/src/dictionary_add.ts",
-				"ts/src/dictionary_get.ts",
-				"ts/src/dictionary_get_value_or_default.ts",
-				"ts/src/dictionary_try_get_value.ts",
-				"ts/src/double_parse.ts",
-				"ts/src/exceptions.ts",
-				"ts/src/hash_code_combine.ts",
-				"ts/src/hash_set_add.ts",
-				"ts/src/int_parse.ts",
-				"ts/src/invariant_case.ts",
-				"ts/src/list_add_range.ts",
-				"ts/src/list_members.ts",
-				"ts/src/math_clamp.ts",
-				"ts/src/math_fused_multiply_add.ts",
-				"ts/src/math_round.ts",
-				"ts/src/math_scale_b.ts",
-				"ts/src/math_truncate.ts",
-				"ts/src/number_compare.ts",
-				"ts/src/queue.ts",
-				"ts/src/span_index_of.ts",
-				"ts/src/span_try_copy_to.ts",
-				"ts/src/stack.ts",
-				"ts/src/stack_arena.ts",
-				"ts/src/string_builder.ts",
-				"ts/src/string_chars.ts",
-				"ts/src/string_compare_ordinal.ts",
-				"ts/src/string_from_chars.ts",
-				"ts/src/string_join.ts",
-				"ts/src/string_split.ts",
-				"ts/src/string_trim.ts",
-				"ts/src/value_keys.ts",
-			]);
+		Written(folder, "*.ts").Should().Equal(Features(Target.ByName["ts"], "ts/src/"));
 		folder.Read("ts/package.json").Should().StartWith($$"""
 			{
 			  "name": "inauguralswim-runtime",
@@ -239,84 +199,24 @@ public sealed partial class CommandTests
 		folder.Read("ts/package.json").Should().NotContain("\"dependencies\"");
 		folder.Read("ts/tsconfig.json").Should().Contain("\"rootDir\": \"src\"");
 		folder.Read("ts/src/array_empty.ts").Should().Be(Feature.BuiltIn["array_empty"].Files["ts"]);
-		folder.Files("*.dart").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
-			[
-				"dart/lib/array_empty.dart",
-				"dart/lib/array_index_of.dart",
-				"dart/lib/array_sort.dart",
-				"dart/lib/bit_converter.dart",
-				"dart/lib/char_is_ascii.dart",
-				"dart/lib/char_is_white_space.dart",
-				"dart/lib/dictionary_add.dart",
-				"dart/lib/dictionary_get.dart",
-				"dart/lib/dictionary_get_value_or_default.dart",
-				"dart/lib/dictionary_remove.dart",
-				"dart/lib/dictionary_try_get_value.dart",
-				"dart/lib/double_parse.dart",
-				"dart/lib/exceptions.dart",
-				"dart/lib/hash_code_combine.dart",
-				"dart/lib/int_parse.dart",
-				"dart/lib/invariant_case.dart",
-				"dart/lib/list_add_range.dart",
-				"dart/lib/list_members.dart",
-				"dart/lib/list_reverse.dart",
-				"dart/lib/math_clamp.dart",
-				"dart/lib/math_fused_multiply_add.dart",
-				"dart/lib/math_round.dart",
-				"dart/lib/math_scale_b.dart",
-				"dart/lib/math_truncate.dart",
-				"dart/lib/number_compare.dart",
-				"dart/lib/queue.dart",
-				"dart/lib/span_index_of.dart",
-				"dart/lib/span_try_copy_to.dart",
-				"dart/lib/stack.dart",
-				"dart/lib/stack_arena.dart",
-				"dart/lib/string_chars.dart",
-				"dart/lib/string_compare_ordinal.dart",
-				"dart/lib/string_join.dart",
-				"dart/lib/string_split.dart",
-				"dart/lib/string_trim.dart",
-			]);
+		Written(folder, "*.dart").Should().Equal(Features(Target.ByName["dart"], "dart/lib/"));
+		Written(folder, "*.dart").Should().Contain("dart/lib/math_clamp.dart");
 		folder.Read("dart/pubspec.yaml").Should().Contain($"name: inauguralswim_runtime\nversion: {version}\n");
-		folder.Files("*.java").Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal).Should().Equal(
-			[
-				"java/src/main/java/swim/runtime/ArrayEmpty.java",
-				"java/src/main/java/swim/runtime/ArrayIndexOf.java",
-				"java/src/main/java/swim/runtime/ArraySort.java",
-				"java/src/main/java/swim/runtime/CharIsAscii.java",
-				"java/src/main/java/swim/runtime/CharIsWhiteSpace.java",
-				"java/src/main/java/swim/runtime/DictionaryAdd.java",
-				"java/src/main/java/swim/runtime/DictionaryGet.java",
-				"java/src/main/java/swim/runtime/DictionaryTryGetValue.java",
-				"java/src/main/java/swim/runtime/DoubleParse.java",
-				"java/src/main/java/swim/runtime/GenericArray.java",
-				"java/src/main/java/swim/runtime/HashCodeCombine.java",
-				"java/src/main/java/swim/runtime/IntParse.java",
-				"java/src/main/java/swim/runtime/InvariantCase.java",
-				"java/src/main/java/swim/runtime/ListMembers.java",
-				"java/src/main/java/swim/runtime/ListSpread.java",
-				"java/src/main/java/swim/runtime/MathClamp.java",
-				"java/src/main/java/swim/runtime/MathFusedMultiplyAdd.java",
-				"java/src/main/java/swim/runtime/MathRound.java",
-				"java/src/main/java/swim/runtime/MathScaleB.java",
-				"java/src/main/java/swim/runtime/MathTruncate.java",
-				"java/src/main/java/swim/runtime/NumberCompare.java",
-				"java/src/main/java/swim/runtime/Queue.java",
-				"java/src/main/java/swim/runtime/SpanIndexOf.java",
-				"java/src/main/java/swim/runtime/SpanTryCopyTo.java",
-				"java/src/main/java/swim/runtime/Stack.java",
-				"java/src/main/java/swim/runtime/StringCompareOrdinal.java",
-				"java/src/main/java/swim/runtime/StringJoin.java",
-				"java/src/main/java/swim/runtime/StringSplit.java",
-				"java/src/main/java/swim/runtime/StringTrim.java",
-				"java/src/main/java/swim/runtime/ThrowExpression.java",
-			]);
+		Written(folder, "*.java").Should().Equal(Features(Target.ByName["java"], "java/src/main/java/swim/runtime/"));
 		folder.Read("java/src/main/java/swim/runtime/MathClamp.java").Should().Contain("package swim.runtime;\n");
 		folder.Read("ts/package.json").Should().Contain("\"./math_clamp\": {");
 		folder.Read("java/src/main/java/swim/runtime/ArrayEmpty.java").Should().Contain("package swim.runtime;");
 		folder.Read("java/pom.xml").Should().Contain($"<groupId>inauguralswim</groupId>\n  <artifactId>inauguralswim-runtime</artifactId>\n  <version>{version}</version>");
 		output.ToString().Should().Contain(Path.Combine(folder.Path, "java", "pom.xml"));
 	}
+
+	/// <summary>The paths of the files of a pattern in a folder, under it and written with /, in order.</summary>
+	private static string[] Written(Scratch folder, string pattern) =>
+		[.. folder.Files(pattern).Select(path => Path.GetRelativePath(folder.Path, path).Replace('\\', '/')).Order(StringComparer.Ordinal)];
+
+	/// <summary>The path under a folder of the file of each built-in feature that a target has a file of, in order.</summary>
+	private static string[] Features(Target target, string folder) =>
+		[.. Feature.BuiltIn.Values.Where(feature => feature.HasFile(target.Name)).Select(feature => folder + target.FeatureFile(feature.Name)).Order(StringComparer.Ordinal)];
 
 	/// <summary>swim runtime takes the name and the version of the package, and with --config the features of its binding files.</summary>
 	[VerifyTest]

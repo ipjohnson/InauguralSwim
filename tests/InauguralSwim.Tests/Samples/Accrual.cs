@@ -24,7 +24,7 @@ internal static class Weights
 /// <summary>Calls the types of one name of both units, overloads that take each, and a tuple of the other unit's.</summary>
 internal static class SameNames
 {
-	public static int Run()
+	public static int Probe()
 	{
 		var own = new Accrual();
 		var used = new Helpers.Accrual();

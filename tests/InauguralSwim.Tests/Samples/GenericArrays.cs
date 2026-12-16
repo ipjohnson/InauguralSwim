@@ -82,7 +82,7 @@ internal static class GenericArrays
 		return sum;
 	}
 
-	public static int Run()
+	public static int Probe()
 	{
 		var sum = 0;
 		foreach (var rank in ByRank([2, 0, 1, 2, 0], 2))

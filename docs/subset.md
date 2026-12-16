@@ -254,7 +254,7 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   in .NET. Of another type it is a new array of no elements.
 
 `Samples/FrameworkCalls.cs` calls each row of these tables, and the members of `Math`, `double`, `char` and
-`string.CompareOrdinal` above. The probe's line 34 holds every target to .NET's bits of each.
+`string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds every target to .NET's bits of each.
 
 ## Numbers
 
@@ -526,13 +526,16 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   element, which the set holds once, as in C#.
 
 `tests/InauguralSwim.Tests/Samples/CsvText.cs` builds, searches, splits, joins and parses text with every other row above,
-and the probe's lines 23 and 24 give .NET's results in every target.
+and the probe `TranspileProbe.ProbeTexts` gives .NET's results in every target.
 `Samples/Casing.cs` upper-cases and lower-cases strings and chars of ASCII, Latin-1, Greek, the Turkish i, a surrogate
-pair and a lone surrogate, and the probe's line 42 gives .NET's results in every target. `Samples/ParsedDoubles.cs`
+pair and a lone surrogate, and the probe `TranspileProbe.ProbeCasings` gives .NET's results in every target. `Samples/ParsedDoubles.cs`
 parses doubles from strings and spans with each overload of `double.Parse` and `double.TryParse`, over texts of each
 part of the grammar: past 17 significant digits, at and around the halfway points between two doubles, past 800
-digits, subnormal, overflowing, symbols and every malformed form. The probe's lines 43 to 49 give .NET's results for
-them in every target, and line 50 for each UTF-16 unit before and after a number and around `NaN`.
+digits, subnormal, overflowing, symbols and every malformed form. The probes `TranspileProbe.ProbeParsedNumbers`,
+`TranspileProbe.ProbeParsedDigits`, `TranspileProbe.ProbeParsedExtremes`, `TranspileProbe.ProbeParsedSymbols`,
+`TranspileProbe.ProbeParsedMalformed`, `TranspileProbe.ProbeParsedGrouped` and `TranspileProbe.ProbeParsedHalves` give
+.NET's results for them in every target, and `TranspileProbe.ProbeParsedWhiteSpace` for each UTF-16 unit before and
+after a number and around `NaN`.
 
 ## Types, members and statements
 
@@ -778,7 +781,7 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   of the unit's class of the tuple's shape, which is not generic, so it takes no feature.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
-of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe's line 59 gives
+of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives
 .NET's results in every target.
 
 ## Lists
@@ -910,16 +913,16 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 
 `tests/InauguralSwim.Tests/Samples/ListWork.cs` fills, sorts with a comparison, searches and enumerates lists of ints and
 of a class of the sources through `List<T>`, `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>`, with arrays of arrays,
-and the probe's line 32 gives .NET's results in every target. `Samples/ListCalls.cs` calls each member above that takes
+and the probe `TranspileProbe.ProbeFrameworkLists` gives .NET's results in every target. `Samples/ListCalls.cs` calls each member above that takes
 a predicate, a converter or a range, reads `Count` in property patterns, and runs `foreach` over struct and class
-enumerators of the sources, strings and the deconstructed records of a list and an array, and the probe's line 54 gives
+enumerators of the sources, strings and the deconstructed records of a list and an array, and the probe `TranspileProbe.ProbeListMembers` gives
 .NET's results in every target.
 `Samples/StackWork.cs` reads a static ImmutableArray, ones
-of a switch expression and records that hold one, and the probe's line 55 gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/Gathered.cs` makes
+of a switch expression and records that hold one, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/Gathered.cs` makes
 lists, sets and arrays with spreads of lists, sets and arrays, with collection initializers of lists, sets and
 dictionaries, assigns objects with initializers to elements of an array, a list and a dictionary and from a
 conditional's branches, and makes spans of collection expressions, constant strings and static tables, and the
-probe's line 58 gives .NET's results in every target.
+probe `TranspileProbe.ProbeGatherings` gives .NET's results in every target.
 
 ## Dictionaries and sets
 
@@ -1090,21 +1093,21 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 
 `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
-the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe's line 36 gives .NET's
+the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe `TranspileProbe.ProbeDictionaries` gives .NET's
 results in every target. `tests/InauguralSwim.Tests/Samples/ValueKeys.cs` fills a `HashSet<(int, int)>`, dictionaries
 keyed by a record, by tuples of a string and an enum, of doubles and of a string that may be null, and by a class that
 overrides `Equals` and `GetHashCode`, and a set of a readonly record struct with NaN and -0.0. It finds each by an equal
-new key and enumerates each, and the probe's line 39 gives .NET's results in every target. Its `Hashes` calls
-`HashCode.Combine` of each kind of value, and the probe's line 40 gives the feature's results on .NET in every target.
+new key and enumerates each, and the probe `TranspileProbe.ProbeValueKeyed` gives .NET's results in every target. Its `Hashes` calls
+`HashCode.Combine` of each kind of value, and the probe `TranspileProbe.ProbeValueKeyHashes` gives the feature's results on .NET in every target.
 
 `tests/InauguralSwim.Tests/Samples/Lookups.cs` reads dictionaries with `GetValueOrDefault` with and without a default,
 of ints, of lists, of strings that may be null and of tuple keys, adds with `TryAdd`, makes dictionaries and sets with a
 capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
 element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
-patterns. The probe's line 53 gives .NET's results in every target.
+patterns. The probe `TranspileProbe.ProbeLayoutIdioms` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
-of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe's line 38 gives
+of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe `TranspileProbe.ProbeOutsAndQueues` gives
 .NET's results in every target.
 
 ## Queues and stacks
@@ -1162,10 +1165,10 @@ so the two do not share a name.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` walks links breadth first, grows a ring with its head in the middle,
 enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empty queue, and holds null in a queue of
-strings, and the probe's line 38 gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
+strings, and the probe `TranspileProbe.ProbeOutsAndQueues` gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
 enumerates and empties stacks of ints, of strings that may be null and of lists, walks a tree in pre-order with one,
-and throws from `Pop` of an empty stack, and the probe's line 55 gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
-type, and the same line gives them.
+and throws from `Pop` of an empty stack, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
+type, and the probe `TranspileProbe.ProbeOutsAndQueues` gives them.
 
 ## Interfaces and inheritance
 
@@ -1382,7 +1385,7 @@ type parameter is a type parameter in each, and the output writes each type argu
 `tests/InauguralSwim.Tests/Samples/Structs.cs` copies a struct that is not readonly by assignment, by an argument, by a
 return of a field and of an element, into an interface, in `foreach`, out of a tuple local and into a list, changes each
 copy and reads the original. It holds a struct in a struct, structs in a class's fields, in an array and in a list, a readonly field whose struct a call does not
-change, and a generic method constrained to `struct`, and the probe's line 35 gives .NET's results in every target.
+change, and a generic method constrained to `struct`, and the probe `TranspileProbe.ProbeStructCopies` gives .NET's results in every target.
 - **A positional record's parameter is its property**, which the record does not declare again. A field or property
   initializer that reads the parameter is an assignment in the record's constructor, after the parameters', because the
   targets run an initializer before the constructor, where its parameters are not.
@@ -1398,8 +1401,8 @@ change, and a generic method constrained to `struct`, and the probe's line 35 gi
 
 `tests/InauguralSwim.Tests/Samples/Primaries.cs` holds a class whose primary constructor's parameters initializers read
 and methods read and write, one whose field is `_text`, a derived class whose primary constructor calls its base's, an
-exception's, a struct's that a copy keeps apart, and a record's initializer that reads its parameters, and the probe's
-line 52 gives .NET's results in every target.
+exception's, a struct's that a copy keeps apart, and a record's initializer that reads its parameters, and the probe
+`TranspileProbe.ProbePrimaryConstructors` gives .NET's results in every target.
 
 ## Tuples
 
@@ -1466,7 +1469,7 @@ line 52 gives .NET's results in every target.
 `tests/InauguralSwim.Tests/Samples/Pairs.cs` holds tuples that methods return, and `Placed.cs` holds tuples as
 parameters, fields, a property, elements of a list and values of a dictionary, a lambda's return and parameters, their
 whole assignments and deconstructions, a copy of a tuple field written apart from it, `==` and `!=` of tuples, and swaps
-of two properties of a local and of two elements of an array. The probe's lines 26 and 57 give .NET's results in every
+of two properties of a local and of two elements of an array. The probes `TranspileProbe.ProbeTuples` and `Placed.Probe` give .NET's results in every
 target.
 
 ## Nullable values
@@ -1535,7 +1538,7 @@ target.
 
 `tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
 readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its
-deconstruction, `?.` of each, and the bits of doubles, and the probe's line 41 gives .NET's results in every target.
+deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileProbe.ProbeOptional` gives .NET's results in every target.
 
 ## Local functions and lambdas
 
@@ -1579,9 +1582,9 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe's line 41 g
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
 one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and
-the probe's line 30 gives .NET's results in every target. `Samples/SpanTables.cs` names a local function as a local is
+the probe `TranspileProbe.ProbeFlows` gives .NET's results in every target. `Samples/SpanTables.cs` names a local function as a local is
 named, passes a static one and a capturing one as delegates, and passes `string.CompareOrdinal` to `Sort`, and the
-probe's line 55 gives .NET's results in every target. It also reads the spans that getters return as slices of an array
+probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. It also reads the spans that getters return as slices of an array
 field in loops' conditions and steps, and static tables as spans.
 
 ## Patterns
@@ -1693,8 +1696,8 @@ a using statement whose code throws.
 `Indexers.cs` holds an indexer of a key read, assigned, compound-assigned and stepped, a generic one, one of two
 indexes of a readonly struct, and one whose switch arm throws, throw expressions after `??` with a left with and
 without a side effect, in a conditional and in a switch arm, lifted arithmetic and orderings of `int?` and `double?`,
-sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invoke` of delegates. The probe's line 56
-gives .NET's results in every target.
+sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invoke` of delegates. The probe
+`TranspileProbe.ProbeIndexersAndThrows` gives .NET's results in every target.
 
 ## Allowed by the rule and not emitted yet
 

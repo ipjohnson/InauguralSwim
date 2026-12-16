@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace InauguralSwim.Tests;
 
 /// <summary>
@@ -53,52 +55,7 @@ public sealed class RuntimeTests
 			.Order(StringComparer.Ordinal);
 
 		resources.Should().Equal(files);
-		Feature.BuiltIn.Keys.Should().Equal(
-			[
-				"array_empty",
-				"array_copy",
-				"string_chars",
-				"stack_arena",
-				"math_clamp",
-				"string_builder",
-				"string_from_chars",
-				"exceptions",
-				"string_trim",
-				"string_split",
-				"string_join",
-				"int_parse",
-				"double_parse",
-				"math_round",
-				"math_truncate",
-				"math_scale_b",
-				"math_fused_multiply_add",
-				"number_compare",
-				"string_compare_ordinal",
-				"char_is_ascii",
-				"array_sort",
-				"array_index_of",
-				"char_is_white_space",
-				"span_index_of",
-				"span_try_copy_to",
-				"list_add_range",
-				"list_reverse",
-				"list_members",
-				"dictionary_get",
-				"dictionary_try_get_value",
-				"dictionary_get_value_or_default",
-				"dictionary_add",
-				"dictionary_remove",
-				"hash_set_add",
-				"bit_converter",
-				"generic_array",
-				"list_spread",
-				"throw_expression",
-				"queue",
-				"stack",
-				"hash_code_combine",
-				"value_keys",
-				"invariant_case",
-			]);
+		Feature.BuiltIn.Keys.Should().Equal(Manifest().Select(feature => feature.Name));
 		foreach (var feature in Feature.BuiltIn.Values)
 			(feature.Files.Count > 0 != feature.IsCSharp).Should().BeTrue(feature.Name);
 	}
@@ -386,4 +343,12 @@ public sealed class RuntimeTests
 		[.. result.Files[target].Keys.Where(path => path.Contains("runtime/", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
 
 	private static string[] Imports(string file) => [.. file.Split('\n').Where(line => line.StartsWith("import ", StringComparison.Ordinal))];
+
+	/// <summary>The features of src/InauguralSwim/Runtime/features.json in its order, each with whether it lists C# sources.</summary>
+	internal static IReadOnlyList<(string Name, bool IsCSharp)> Manifest()
+	{
+		using var stream = typeof(Target).Assembly.GetManifestResourceStream("runtime/features.json")!;
+		using var document = JsonDocument.Parse(stream);
+		return [.. document.RootElement.EnumerateObject().Select(feature => (feature.Name, feature.Value.TryGetProperty("sources", out _)))];
+	}
 }

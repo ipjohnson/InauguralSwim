@@ -169,6 +169,17 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// Refuses a new array of a count, <c>Array.Resize</c> and <c>Array.Clear</c> of an array of a type parameter that is not
+	/// constrained to <c>class</c>, each of which gives elements .NET holds as <c>default</c> of the type parameter, the zero
+	/// of a type argument that TypeScript and Java erase, where the output holds null.
+	/// </summary>
+	private void RefuseArrayOfZeros(ITypeSymbol? array, SyntaxNode at, string? what = null)
+	{
+		if (array is IArrayTypeSymbol { ElementType: ITypeParameterSymbol { IsReferenceType: false } parameter })
+			Report(at, "expression", $"{what ?? $"new {parameter.Name}[n]"} writes default of the type parameter {parameter.Name} to elements of its array, the zero of its type argument, which TypeScript and Java erase, where the output writes null. An array of a type parameter is made with a count, resized or cleared when the parameter is constrained to class, which makes those elements null.");
+	}
+
+	/// <summary>
 	/// <c>default</c> of a type parameter, which is null when the parameter is constrained to <c>class</c>. Any other is
 	/// refused: its value is the zero of a type argument that TypeScript and Java erase.
 	/// </summary>

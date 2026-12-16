@@ -441,6 +441,7 @@ internal sealed partial class Lowerer
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
 				if (_model.GetTypeInfo(creation).Type is IArrayTypeSymbol { ElementType: var made } && IsCopiedStruct(made))
 					ZeroOrRefuse(made, creation);
+				RefuseArrayOfZeros(_model.GetTypeInfo(creation).Type, creation);
 				return new NewArray(LowerValue(size), TypeOf(creation));
 			case ArrayCreationExpressionSyntax { Initializer: { } initializer }:
 				return LowerArrayData(syntax, initializer.Expressions);
@@ -1070,8 +1071,10 @@ internal sealed partial class Lowerer
 			case ("Fill", 4):
 				return Fill(Slice(SpanOf(arguments[0]), arguments[2], arguments[3], isEnd: false), arguments[1]);
 			case ("Clear", 1):
+				RefuseArrayOfZeros(_model.GetTypeInfo(arguments[0]).Type, invocation, "Array.Clear");
 				return Fill(SpanOf(arguments[0]), null);
 			case ("Clear", 3):
+				RefuseArrayOfZeros(_model.GetTypeInfo(arguments[0]).Type, invocation, "Array.Clear");
 				return Fill(Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false), null);
 			case ("Copy", 3):
 				return Copy(Slice(SpanOf(arguments[0]), null, arguments[2], isEnd: false), SpanOf(arguments[1]));

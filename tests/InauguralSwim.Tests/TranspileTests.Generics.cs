@@ -181,6 +181,7 @@ public sealed partial class TranspileTests
 		(Make("public static bool Same<T>(T a, T b)\n\twhere T : class => a == b;"), "expression", 4),
 		("""
 			internal sealed class Box<T>
+				where T : class
 			{
 				public T[] Make(int count) => new T[count];
 			}
@@ -189,7 +190,7 @@ public sealed partial class TranspileTests
 			{
 				public static int Count(Box<string> box) => box.Make(2).Length;
 			}
-			""", "type", 8),
+			""", "type", 9),
 		("""
 			internal interface IShape
 			{
@@ -201,7 +202,12 @@ public sealed partial class TranspileTests
 					where T : IShape => items.Length;
 			}
 			""", "type", 7),
-		(Make("public static T[] Fresh<T>(int count) => new T[count];\npublic static string[] Strings() => Fresh<string>(2);"), "type", 4),
+		(Make("public static T[] Fresh<T>(int count)\n\twhere T : class => new T[count];\npublic static string[] Strings() => Fresh<string>(2);"), "type", 5),
+		(Make("public static T[] Fresh<T>(int count) => new T[count];"), "expression", 3),
+		(Make("public static T?[] Fresh<T>(int count) => new T?[count];"), "expression", 3),
+		(Make("public static int Grow<T>(T[] items)\n{\n\tArray.Resize(ref items, 4);\n\treturn items.Length;\n}"), "expression", 5),
+		(Make("public static void Empty<T>(T[] items) => Array.Clear(items, 0, items.Length);"), "expression", 3),
+		(Make("public static void Empty<T>(T[] items) => Array.Clear(items);"), "expression", 3),
 		("""
 			internal sealed class Box<T>
 			{

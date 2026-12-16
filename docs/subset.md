@@ -734,15 +734,19 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 | `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
 | `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
 | `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.ArrayList<Integer>[]`, `T[]` |
-| `new List<int>[n]`, `new T[n]` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
+| `new List<int>[n]`, `new T[n]` of a `T : class` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
 | `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, new Object[] {...})` |
 | `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 0))` |
 | `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
   where C# knows it is not null. It costs nothing more than the arrays it holds.
-- **An array of lists, of a type parameter or of a generic type holds null until it is written**, as .NET's does. Java's
-  `new` makes no array of a generic type, so the pass `GenericArraysAsFeature`, which a target without
+- **An array of lists, of a generic type or of a type parameter constrained to `class` holds null until it is
+  written**, as .NET's does. A new array of a count, `Array.Resize` and `Array.Clear` of an array of a type parameter
+  that is not constrained to `class` are refused with the rule `expression`, because .NET holds `default` of the type
+  parameter there, the zero of a type argument that TypeScript and Java erase, as `default` of it is refused. Such an
+  array made with its elements, by `ToArray` or by `Array.Empty` is in the subset. Java's `new` makes no array of a
+  generic type, so the pass `GenericArraysAsFeature`, which a target without
   `Profile.GenericArrays` takes, makes each such array with `GenericArray.of` of the feature `generic_array`. The array is
   of the erased class of its elements, as `ArrayList[]` or `Object[]` for a type parameter, and its unchecked cast is
   inside the runtime. **The cost** in Java is a reflective `Array.newInstance` per array and, for an array with its
@@ -1257,7 +1261,8 @@ type parameter is a type parameter in each, and the output writes each type argu
   erased type argument; `==` and `!=` of two values of a type parameter, which compare references in C# and a string's
   characters in TypeScript and Dart, so a value of a type parameter is compared with null only; a generic method as a
   delegate, where a lambda that calls it is in the subset; and a type test, `as` or a cast of a type parameter or of a
-  generic type. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
+  generic type; and a new array of a count, `Array.Resize` and `Array.Clear` of an array of a type parameter that is not
+  constrained to `class`. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
   of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter read as an array
   of its type argument or constrained to an interface, as [Types, members and statements](#types-members-and-statements) gives; and a generic struct or
   record. With the rule `member`: a static member reached through a type

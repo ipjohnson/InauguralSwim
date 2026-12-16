@@ -29,6 +29,7 @@
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>nuget-icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>transpiler;csharp;typescript;dart;java</PackageTags>
     <IncludeSymbols>true</IncludeSymbols>
@@ -40,6 +41,7 @@
   </PropertyGroup>
 
   <ItemGroup Condition="$(_RepoRelativeProjectDirectory.StartsWith('src/'))">
+    <None Include="$(MSBuildThisFileDirectory)docs/images/nuget-icon.png" Pack="true" PackagePath="/" />
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 

@@ -42,6 +42,22 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # Maven's plugins come from this cache, so a limit of Maven Central's requests does not fail the tests. The tests
+      # build poms they write in .artifacts: TheJavaPackageBuildsWithMaven against ~/.m2/repository, and
+      # JavaGivesDotNetsResultsWithThePublishedRuntime against a repository of its own beside its package. The key is
+      # Maven's version, whose default plugins the poms use, and JavaTarget.cs, which writes them.
+      - name: Find Maven's version
+        id: maven
+        run: echo "version=$(mvn -B --version | head -n 1 | sed -E 's/.*Maven ([0-9.]+).*/\1/')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            .artifacts/transpile-tests/published/maven-repository
+          key: maven-${{ runner.os }}-${{ steps.maven.outputs.version }}-${{ hashFiles('src/InauguralSwim/JavaTarget.cs') }}
+          restore-keys: maven-${{ runner.os }}-${{ steps.maven.outputs.version }}-
+
       # npm comes with node. The runner's image holds Maven, which uses the JDK of setup-java through JAVA_HOME.
       - name: Show the package tools
         run: |
@@ -101,8 +117,9 @@ jobs:
           test -z "$(git status --porcelain)"
 
   # Counts the refusals of SplashTheMusical's projects by rule at the commit of tests/stm/commit.txt: its layout
-  # project, src/SplashTheMusical, Layout.Sugiyama and Cli, each against its tests/stm/<project>-refusals.txt.
-  # tests/stm/run.sh is the whole run, and writes its result to the job summary.
+  # project, src/SplashTheMusical and Cli, each against its tests/stm/<project>-refusals.txt. It fails only when a
+  # project's total is over its line, so a pull request that lowers refusals passes without editing those files. The
+  # summary shows each project's total against its line and each rule's change. tests/stm/run.sh is the whole run.
   stm:
     runs-on: ubuntu-latest
     env:

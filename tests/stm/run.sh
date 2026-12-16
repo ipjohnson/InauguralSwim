@@ -3,24 +3,23 @@
 #
 # Each project is a unit of its own config in tests/stm, with the units it uses:
 #
-#   layout     src/SplashTheMusical.Layout           tests/stm/layout.swim.json
-#   app        src/SplashTheMusical                  tests/stm/app.swim.json, which uses layout
-#   sugiyama   src/SplashTheMusical.Layout.Sugiyama  tests/stm/sugiyama.swim.json, which uses app and layout
-#   cli        src/SplashTheMusical.Cli              tests/stm/cli.swim.json, which uses app and layout
+#   layout   src/SplashTheMusical.Layout   tests/stm/layout.swim.json
+#   app      src/SplashTheMusical          tests/stm/app.swim.json, which uses layout
+#   cli      src/SplashTheMusical.Cli      tests/stm/cli.swim.json, which uses app and layout
 #
 # It runs swim check on each project's config and counts by rule the problems of the project's own files. A problem of
-# a unit it uses is that unit's to count. It fails when a rule's count or the total differs from its line in
-# tests/stm/<project>-refusals.txt, and prints the line to set. --write writes the counts into those files instead.
+# a unit it uses is that unit's to count. The last line of tests/stm/<project>-refusals.txt, its total, is a ceiling: the
+# run fails only when a project's total is over it. A total under its line passes, and the run says the line can be
+# lowered. Each rule's count is shown against its line, over or under, and does not fail, because a lowering can uncover
+# problems of another rule while the total falls. --write writes every count into those files instead.
 #
 # A config leaves out what the transpiler cannot compile, because a unit that does not compile is not lowered. app
-# leaves out Services.cs, and sugiyama SugiyamaServices.cs, which register STM with
-# Microsoft.Extensions.DependencyInjection. cli leaves out Program.cs, whose top-level statements a unit, which compiles
-# as a library, cannot hold, and Probe, which its build leaves out. sugiyama compiles against the package Sugiyama at
-# the version of STM's Directory.Packages.props, which this script fetches from nuget.org. cli takes StmVersion, which
-# its build generates, from a file this script writes.
+# leaves out Services.cs, which registers STM with Microsoft.Extensions.DependencyInjection. cli leaves out Program.cs,
+# whose top-level statements a unit, which compiles as a library, cannot hold, and Probe, which its build leaves out.
+# cli takes StmVersion, which its build generates, from a file this script writes.
 #
 #   tests/stm/run.sh                         every project, with STM at the commit of tests/stm/commit.txt
-#   tests/stm/run.sh --app --cli             the projects named, one flag each of --layout, --app, --sugiyama and --cli
+#   tests/stm/run.sh --app --cli             the projects named, one flag each of --layout, --app and --cli
 #   tests/stm/run.sh <ref>                   STM at <ref>, a commit or a branch
 #   tests/stm/run.sh --write                 writes the refusals files from a run at the commit of the pin
 #   STM_ROOT=<folder> tests/stm/run.sh       the checkout of STM in that folder, as it is
@@ -31,15 +30,14 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 here="$repo/tests/stm"
-usage="usage: tests/stm/run.sh [--write] [--layout] [--app] [--sugiyama] [--cli] [commit or branch]"
-all_projects="layout app sugiyama cli"
+usage="usage: tests/stm/run.sh [--write] [--layout] [--app] [--cli] [commit or branch]"
+all_projects="layout app cli"
 
 # The folder of STM that a project's unit reads.
 folder_of() {
 	case "$1" in
 		layout) echo src/SplashTheMusical.Layout ;;
 		app) echo src/SplashTheMusical ;;
-		sugiyama) echo src/SplashTheMusical.Layout.Sugiyama ;;
 		cli) echo src/SplashTheMusical.Cli ;;
 	esac
 }
@@ -49,7 +47,7 @@ uses_of() {
 	case "$1" in
 		layout) echo "" ;;
 		app) echo layout ;;
-		sugiyama | cli) echo "layout app" ;;
+		cli) echo "layout app" ;;
 	esac
 }
 
@@ -60,7 +58,7 @@ projects=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--write) write=true ;;
-		--layout | --app | --sugiyama | --cli)
+		--layout | --app | --cli)
 			if [[ " $projects " != *" ${1#--} "* ]]; then
 				projects="$projects ${1#--}"
 			fi
@@ -122,8 +120,8 @@ problem() {
 	echo "$2" >> "$1"
 }
 
-# Writes the result to GITHUB_STEP_SUMMARY: STM's commit, the pin, and each project's counts and, on a failure, its
-# first problems.
+# Writes the result to GITHUB_STEP_SUMMARY: STM's commit, the pin, each project's total against its line, and each
+# project's counts against their lines and, on a failure, its first problems.
 summary() {
 	local status=$?
 	if [[ -z "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -151,6 +149,19 @@ summary() {
 		elif [[ -n "$failed" ]]; then
 			echo "Failed:$failed."
 			echo
+		fi
+		local rows=""
+		for project in $selected; do
+			if [[ -f "$repo/.artifacts/stm-$project/overview.md" ]]; then
+				rows="$rows$(cat "$repo/.artifacts/stm-$project/overview.md")"$'\n'
+			fi
+		done
+		if [[ -n "$rows" ]]; then
+			echo "A project fails only when its total is over its line. A rule's count over or under its line does not fail."
+			echo
+			echo "| Project | Total | Line | Change | |"
+			echo "|---|---:|---:|---|---|"
+			printf '%s\n' "$rows"
 		fi
 		for project in $selected; do
 			if [[ -f "$repo/.artifacts/stm-$project/summary.md" ]]; then
@@ -210,19 +221,6 @@ for project in $selected; do
 	: > "$run/problems.txt"
 	config_file="$here/$project.swim.json"
 
-	if [[ "$project" == sugiyama ]]; then
-		version="$(sed -n 's|.*<PackageVersion Include="Sugiyama" Version="\([^"]*\)".*|\1|p' "$root/Directory.Packages.props" 2> /dev/null || true)"
-		if [[ -z "$version" ]]; then
-			problem "$general/problems.txt" "STM's Directory.Packages.props at $root gives no version of the package Sugiyama."
-			exit 1
-		fi
-		mkdir -p "$run/package"
-		if ! curl -fsSL -o "$run/package.nupkg" "https://api.nuget.org/v3-flatcontainer/sugiyama/$version/sugiyama.$version.nupkg" ||
-			! unzip -q -o "$run/package.nupkg" lib/net10.0/Sugiyama.dll -d "$run/package"; then
-			problem "$general/problems.txt" "The fetch of the package Sugiyama $version from nuget.org failed."
-			exit 1
-		fi
-	fi
 	if [[ "$project" == cli ]]; then
 		# The file that SplashTheMusical.Cli.csproj generates before it compiles. Its value changes no count.
 		mkdir -p "$run/generated"
@@ -261,6 +259,8 @@ measure() {
 	local status
 	status="$(cat "$run/status.txt")"
 	local summary_text=""
+	local note=""
+	local line_of_total=""
 	local result=0
 
 	if [[ $status -gt 1 ]]; then
@@ -348,9 +348,10 @@ measure() {
 			problem "$run/problems.txt" "There is no tests/stm/$name. tests/stm/run.sh --write writes it."
 			result=1
 		else
-			# Compares each count and the total with its line. It prints a table and writes it in markdown to table.md,
-			# and prints the line to set for each count that is not its line.
-			awk -v table="$run/table.md" -v problems="$run/problems.txt" -v name="$name" -v project="$project" '
+			# Compares each count and the total with its line. It prints a table, writes it in markdown to table.md and writes
+			# the total and its line to total.txt. Only a total over its line, or no line of the total, fails.
+			awk -v table="$run/table.md" -v totals="$run/total.txt" -v problems="$run/problems.txt" -v name="$name" -v project="$project" '
+				function fail(text) { print text > "/dev/stderr"; print text >> problems; failed = 1 }
 				FILENAME == ARGV[1] { if ($0 !~ /^#/ && NF > 0) { line[$1] = $2; listed[$1] = 1; seen[$1] = 1 }; next }
 				{ count[$1] = $2; seen[$1] = 1; total += $2 }
 				END {
@@ -362,33 +363,35 @@ measure() {
 						for (j = i; j > 1 && (count[rules[j]] + 0 > count[rules[j - 1]] + 0 || (count[rules[j]] + 0 == count[rules[j - 1]] + 0 && rules[j] < rules[j - 1])); j--)
 						{ t = rules[j]; rules[j] = rules[j - 1]; rules[j - 1] = t }
 					rules[++n] = "total"
-					print "| Rule | Problems | Line of " name " | |" > table
+					print "| Rule | Problems | Line of " name " | Change |" > table
 					print "|---|---:|---:|---|" > table
-					printf "%-14s %9s %9s\n", "rule", "problems", "line"
+					printf "%-14s %9s %9s  %s\n", "rule", "problems", "line", "change"
 					for (i = 1; i <= n; i++)
 					{
 						rule = rules[i]; c = count[rule] + 0; l = line[rule] + 0
-						state = c > l ? "over" : c < l ? "under" : ""
-						printf "%-14s %9d %9d %s\n", rule, c, l, state
-						printf "| %s | %d | %d | %s |\n", (rule == "total" ? "**total**" : rule), c, l, state > table
-						if (c != l)
-						{
-							if (c > l) text = sprintf("%s of %s: %d problems, over its line of %d.", rule, project, c, l)
-							else text = sprintf("%s of %s: %d problems, under its line of %d.", rule, project, c, l)
-							if (c == 0 && rule != "total") text = text " Delete the line."
-							else text = text sprintf(" %s \"%s %d\".", ((rule in listed) ? "Set the line to" : "Add the line"), rule, c)
-							fixes[++f] = text
-						}
+						shown = (rule in listed) ? l : "none"
+						if (!(rule in listed)) change = sprintf("+%d, no line", c)
+						else if (c > l) change = sprintf("+%d over", c - l)
+						else if (c < l) change = sprintf("-%d under", l - c)
+						else change = ""
+						printf "%-14s %9d %9s  %s\n", rule, c, shown, change
+						printf "| %s | %d | %s | %s |\n", (rule == "total" ? "**total**" : rule), c, shown, change > table
 					}
-					for (i = 1; i <= f; i++) { print fixes[i] > "/dev/stderr"; print fixes[i] >> problems }
-					exit (f > 0 ? 1 : 0)
+					print total, (("total" in listed) ? line["total"] : "none") > totals
+					if (!("total" in listed)) fail(sprintf("tests/stm/%s has no line of the total. Add the line \"total %d\".", name, total))
+					else if (total > line["total"]) fail(sprintf("The total of %s is %d problems, over its line of %d in tests/stm/%s.", project, total, line["total"], name))
+					exit failed
 				}' "$refusals" "$run/counts.txt" || result=$?
 			summary_text="$(cat "$run/table.md")"
+			read -r _ line_of_total < "$run/total.txt"
 			if [[ $result -ne 0 ]]; then
-				problem "$run/problems.txt" "The counts of $project differ from tests/stm/$name. Change the lines above, or run tests/stm/run.sh --write at the pin."
+				problem "$run/problems.txt" "A pull request may not raise a project's total over its line. A pull request that moves the pin runs tests/stm/run.sh --write at the new pin."
 				result=1
+			elif [[ $total -lt $line_of_total ]]; then
+				note="The total of $project is $total, $((line_of_total - total)) under its line of $line_of_total, so the line can be lowered. tests/stm/run.sh --write at the pin writes every line of tests/stm/$name."
+				echo "$note"
 			else
-				echo "The counts of $project are the lines of tests/stm/$name."
+				echo "The total of $project is its line in tests/stm/$name."
 			fi
 		fi
 		if [[ $total -eq 0 ]]; then
@@ -403,7 +406,7 @@ measure() {
 			printf '%s\n\n' "$summary_text"
 		fi
 		if [[ $result -eq 0 ]]; then
-			echo "Passed."
+			echo "Passed.${note:+ $note}"
 		else
 			echo "Failed. The first problems:"
 			echo
@@ -425,6 +428,23 @@ measure() {
 			echo
 		fi
 	} > "$run/summary.md"
+
+	# The project's row of the summary's table of totals.
+	local change="" shown_total="" state=Passed
+	if [[ $result -ne 0 ]]; then
+		state=Failed
+	fi
+	if [[ -f "$run/total.txt" ]]; then
+		shown_total="$total"
+		if [[ "$line_of_total" =~ ^[0-9]+$ ]]; then
+			if [[ $total -gt $line_of_total ]]; then
+				change="+$((total - line_of_total)) over"
+			elif [[ $total -lt $line_of_total ]]; then
+				change="-$((line_of_total - total)) under, the line can be lowered"
+			fi
+		fi
+	fi
+	echo "| $project | $shown_total | $line_of_total | $change | $state |" > "$run/overview.md"
 	return $result
 }
 

@@ -1002,9 +1002,10 @@ internal sealed partial class Lowerer(
 		if (StaticData(property) is { } data)
 		{
 			var arrayType = ArrayType(((INamedTypeSymbol)property.Type).TypeArguments[0], declaration);
-			fields.Add(new FieldDecl(
-				property.Name, arrayType, true, true, IsPrivate(property), new ArrayLiteral([.. data.Elements.Cast<ExpressionElementSyntax>().Select(item => LowerCopy(item.Expression))], arrayType),
-				PlaceOf(declaration)));
+			Expr array = data is CollectionExpressionSyntax collection
+				? new ArrayLiteral([.. collection.Elements.Cast<ExpressionElementSyntax>().Select(item => LowerCopy(item.Expression))], arrayType)
+				: new Intrinsic(IntrinsicKind.Chars, [LowerValue(data)], arrayType);
+			fields.Add(new FieldDecl(property.Name, arrayType, true, true, IsPrivate(property), array, PlaceOf(declaration)));
 			return;
 		}
 

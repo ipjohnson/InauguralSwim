@@ -250,10 +250,11 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The collection expression of a static property that returns a <c>ReadOnlySpan</c> of constant ints, longs, doubles,
-	/// chars or bools, as <c>static ReadOnlySpan&lt;double&gt; Table =&gt; [1.0, 0.5];</c>, or null for another property. C#
+	/// chars or bools, as <c>static ReadOnlySpan&lt;double&gt; Table =&gt; [1.0, 0.5];</c>, or the constant string of one of
+	/// chars, as <c>static ReadOnlySpan&lt;char&gt; Stops =&gt; " -";</c>, or null for another property. C#
 	/// reads such a span from the assembly's data, and the output holds it as a static readonly array of the property's name.
 	/// </summary>
-	private CollectionExpressionSyntax? StaticData(ISymbol member)
+	private ExpressionSyntax? StaticData(ISymbol member)
 	{
 		if (member is not IPropertySymbol { IsStatic: true, Type: INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments: [var element] } type } || !IsSpan(type)
 			|| Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
@@ -262,6 +263,8 @@ internal sealed partial class Lowerer
 		var arrow = declaration.ExpressionBody
 			?? (declaration.AccessorList?.Accessors is [{ RawKind: (int)SyntaxKind.GetAccessorDeclaration, ExpressionBody: { } getter }] ? getter : null);
 		var model = Model(declaration.SyntaxTree);
+		if (arrow?.Expression is { } text && element.SpecialType == SpecialType.System_Char && model.GetConstantValue(text) is { HasValue: true, Value: string })
+			return text;
 		return arrow?.Expression is CollectionExpressionSyntax collection
 			&& collection.Elements.All(item => item is ExpressionElementSyntax { Expression: var value } && model.GetConstantValue(value).HasValue)
 				? collection

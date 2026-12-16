@@ -182,7 +182,8 @@ it passed.
 `private static ReadOnlySpan<double> Table => [0.5, -0.25];` is the C# idiom for a table of constants in the assembly.
 A static property that returns a `ReadOnlySpan` of ints, longs, doubles, chars or bools, whose body is a collection
 expression of constants, is a static readonly array of its name in the output, which each target makes once, when the
-class is loaded, as a static readonly field's array. `Table[i]`, `Table.Length` and `foreach` read the array, so a
+class is loaded, as a static readonly field's array. `private static ReadOnlySpan<char> Stops => " -";` of a constant
+string is the array of its chars, `chars(" -")` or `" -".toCharArray()`. `Table[i]`, `Table.Length` and `foreach` read the array, so a
 read of the table may be anywhere a span may be. Another static property that returns a span is a getter, as above,
 and a method that returns a slice of such a table is refused with the rule `span-return`.
 

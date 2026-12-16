@@ -16,6 +16,8 @@ internal sealed class SpanSearch
 
 	public static string Upper(string text) => text.ToUpperInvariant();
 
+	private static ReadOnlySpan<char> Stops => " sw";
+
 	public static string? Maybe(int pick) => pick > 0 ? "maybe" : null;
 
 	/// <summary>A lexer's rule: a keyword of either case at the start of the rest, followed by a char that is not a letter.</summary>
@@ -91,6 +93,7 @@ internal sealed class SpanSearch
 		sum = Mix(sum, span.IndexOfAnyExcept(' ', 's'));
 		sum = Mix(sum, span.IndexOfAnyExcept(' ', 's', 'w'));
 		sum = Mix(sum, span.IndexOfAnyExcept(" sw"));
+		sum = Mix(sum, span.IndexOfAnyExcept(Stops) * 10 + Stops.Length);
 		sum = Mix(sum, Bit(span.ContainsAny('x', 'y')));
 		sum = Mix(sum, Bit(span.ContainsAny('x', 'y', 'm')));
 		sum = Mix(sum, Bit(span.ContainsAny("qi")));

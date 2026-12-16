@@ -965,6 +965,16 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private List<Expr> Arguments(BaseArgumentListSyntax? list, IMethodSymbol method, SyntaxNode at)
 	{
+		// An array that a call takes is the call's, not the table of constants of a static readonly field.
+		var arrayData = _arrayData;
+		_arrayData = false;
+		var arguments = CallArguments(list, method, at);
+		_arrayData = arrayData;
+		return arguments;
+	}
+
+	private List<Expr> CallArguments(BaseArgumentListSyntax? list, IMethodSymbol method, SyntaxNode at)
+	{
 		var arguments = new List<Expr>();
 		var given = new ArgumentSyntax?[method.Parameters.Length];
 		var spread = new List<ExpressionSyntax>();

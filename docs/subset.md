@@ -72,8 +72,8 @@ over the ones it uses, as .NET projects do.
   unit is in its package.
 - **A static field's value names no other type of its unit**, because TypeScript loads the files of a unit in the
   order of their imports. Two types of one unit may import each other, and one may not be loaded when the other's
-  static fields are made. The transpiler refuses such a value with the rule `load`. A constant is folded, so it is
-  not a reference.
+  static fields are made. The transpiler refuses such a value with the rule `load`, once for each type of its unit it
+  names, at the first mention. A constant is folded, so it is not a reference.
 
 A target that swim.json gives a `name` writes a package of its language, with a `package.json`, a `pubspec.yaml` or a
 `pom.xml`. [config.md](config.md#the-packages) gives the files of each.
@@ -722,7 +722,7 @@ after a number and around `NaN`.
 - **An array with elements is made in any expression**, of `int`, `long`, `double`, `char`, `bool`, `string`, or a
   class or a struct of the sources. A static readonly field's array holds constants of `int`, `long`, `double`, `char`
   or `bool`, and each target makes it once,
-  when the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
+  when the class is loaded. An array that a call takes in the field's value is the call's, and holds any elements. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
   array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. An array
   made with a spread is made as a list and copied, as [Lists](#lists) gives.
 - **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.

@@ -63,6 +63,9 @@ internal sealed partial class Lowerer(
 	private string _declaring = null!;
 	private bool _staticInitializer;
 
+	/// <summary>The types of its unit that the static field's value being lowered names, each refused once with the rule <c>load</c>.</summary>
+	private readonly HashSet<string> _loadNamed = [];
+
 	// The dictionary whose collection initializer runs after it is made, while it is made.
 	private BaseObjectCreationExpressionSyntax? _madeBeforeInitializer;
 	private SemanticModel _model = null!;
@@ -212,7 +215,7 @@ internal sealed partial class Lowerer(
 		RefuseUnit(type, at);
 		if (reference.Unit != _unit.Name)
 			RefuseForeignTuples(at);
-		if (_staticInitializer && reference.Unit == _unit.Name)
+		if (_staticInitializer && reference.Unit == _unit.Name && _loadNamed.Add(reference.Name))
 			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
 	}
@@ -884,6 +887,7 @@ internal sealed partial class Lowerer(
 		if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || IsDictionary(fieldType) || IsSet(fieldType) || IsReplaced(fieldType)))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
+		_loadNamed.Clear();
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
 

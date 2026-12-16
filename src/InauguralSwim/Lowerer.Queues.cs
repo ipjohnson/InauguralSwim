@@ -41,6 +41,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private ISymbol? FeatureMember(ISymbol member)
 	{
+		if (IsTimeSpan(member.ContainingType))
+			return TimeSpanFeature() is { } timeSpan ? TimeSpanMember(member, timeSpan) : null;
 		if (!IsReplaced(member.ContainingType) || FeatureClass(member.ContainingType) is not { } feature)
 			return null;
 		return member switch

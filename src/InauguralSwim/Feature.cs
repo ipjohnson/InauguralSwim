@@ -41,6 +41,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>double.Parse</c> and <c>double.TryParse</c> with the invariant culture, of a string or a span of chars.</summary>
 	public const string DoubleParse = "double_parse";
 
+	/// <summary>A list of elements and spreads of a collection expression, which Java adds in a chain of calls.</summary>
+	public const string ListSpread = "list_spread";
+
 	/// <summary>The array of one element of an out value of a generic type, which Java makes with an unchecked cast.</summary>
 	public const string OutBox = "out_box";
 

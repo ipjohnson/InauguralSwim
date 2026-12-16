@@ -150,6 +150,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/HashCodeCombine.java",
 				$"{java}/runtime/IntParse.java",
 				$"{java}/runtime/InvariantCase.java",
+				$"{java}/runtime/ListSpread.java",
 				$"{java}/runtime/MathClamp.java",
 				$"{java}/runtime/MathTruncate.java",
 				$"{java}/runtime/NumberCompare.java",
@@ -497,10 +498,13 @@ public sealed partial class TranspileTests
 		("public static bool Has(List<double> values) => values.Contains(0.5);", "call", 3),
 		("public static int Where(IList<double> values) => values.IndexOf(0.5);", "call", 3),
 		("public static char[] Chars(List<char> values) => values.ToArray();", "call", 3),
-		("public static List<int> Make() => new List<int> { 1, 2 };", "initializer", 3),
+		("public static List<int> Make() => new List<int> { [0] = 1 };", "initializer", 3),
 		("public static List<int> Make(int size) => new List<int>(size++);", "expression", 3),
 		("private static readonly List<int> Shared = [1];", "static-state", 3),
-		("public static List<int> Join(List<int> a, List<int> b) => [.. a, .. b];", "expression", 3),
+		("public static List<long> Join(List<int> a, List<long> b) => [.. a, .. b];", "expression", 3),
+		("public static List<int> Join(Queue<int> a) => [.. a];", "expression", 3),
+		("public static char[] Copy(List<char> values) => [.. values];", "expression", 3),
+		("public static List<string> Copy(string[] values) => [.. values];", "expression", 3),
 		("public static List<int>[] Rows() => new List<int>[2];", "type", 3),
 		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
@@ -606,7 +610,8 @@ public sealed partial class TranspileTests
 		("public static int Pick(int value) => value switch { 1 => 2, _ when value > 0 => 3 };", "switch", 3),
 		("public static int Pick(int[] values) => values switch { [1] => 2, _ => 3 };", "expression", 3),
 		("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3),
-		("public static int[] Copy(int[] values) => [.. values];", "expression", 3),
+		("public static long[] Copy(long[] values) => [.. values];", "expression", 3),
+		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static int Use(int[] values) => Sum([.. values]);", "span", 4),
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
 		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
@@ -614,15 +619,9 @@ public sealed partial class TranspileTests
 		("public static int Broken() => missing;", "csharp", 3),
 		("""
 			public static int Count(ReadOnlySpan<char> text) => text.Length;
-			public static int Use() => Count("abc");
+			public static int Use(string text) => Count(text);
 			""", "span", 4),
-		("""
-			public static int Skip(ReadOnlySpan<char> text, int at)
-			{
-				var rest = text.Slice(at++);
-				return rest.Length;
-			}
-			""", "span", 5),
+		("public static bool Skip(ReadOnlySpan<char> text, int at, bool given) => given && text.Slice(at++).Length > 0;", "span", 3),
 		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
@@ -899,6 +898,8 @@ public sealed partial class TranspileTests
 		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is string;\n}\n", "type", 3),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given) => given && (p with { X = 1 }).X > 0;\n}\n", "initializer", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given, bool far) => given && (far ? p with { X = 9 } : p).X > 0;\n}\n", "initializer", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Fill(Point?[] points, int i) => points[i] = new Point(i++) { X = 1 };\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),

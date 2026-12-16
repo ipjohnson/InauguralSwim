@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace InauguralSwim;
@@ -34,22 +35,27 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>new List&lt;T&gt;()</c>, an empty list, and <c>new List&lt;T&gt;(capacity)</c>, which only Java keeps, so the
-	/// capacity has no side effect. A collection initializer is refused: a list with elements is a collection expression.
+	/// capacity has no side effect. A collection initializer, as <c>new List&lt;T&gt; { a, b }</c>, adds its values in
+	/// order, as the collection expression <c>[a, b]</c> does.
 	/// </summary>
 	private Expr LowerNewList(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
 	{
 		var type = TypeOf(creation) with { Nullable = false };
-		if (creation.Initializer is not null)
-		{
-			Report(creation.Initializer, "initializer", "A collection initializer has no lowering. A list with elements is a collection expression, as [a, b].");
-			return new ArrayLiteral([], type);
-		}
-
-		if (constructor.Parameters.Length == 0 || creation.ArgumentList is not { Arguments: [{ Expression: var capacity }] })
-			return new ArrayLiteral([], type);
-		if (!IsPure(capacity))
+		var capacity = constructor.Parameters.Length == 1 && creation.ArgumentList is { Arguments: [{ Expression: var given }] } ? given : null;
+		if (capacity is not null && !IsPure(capacity))
 			Report(capacity, "expression", "TypeScript and Dart make a list without its capacity, so the capacity has no side effect.");
-		return new NewArray(LowerValue(capacity), type);
+		if (creation.Initializer is { } initializer)
+			return new ArrayLiteral([.. Added(initializer).Select(LowerCopy)], type);
+		return capacity is null ? new ArrayLiteral([], type) : new NewArray(LowerValue(capacity), type);
+	}
+
+	/// <summary>The values a collection initializer of a list or a set adds, each with one Add. Another initializer is refused.</summary>
+	private List<ExpressionSyntax> Added(InitializerExpressionSyntax initializer)
+	{
+		if (initializer.IsKind(SyntaxKind.CollectionInitializerExpression) && initializer.Expressions.All(value => value is not (InitializerExpressionSyntax or AssignmentExpressionSyntax)))
+			return [.. initializer.Expressions];
+		Report(initializer, "initializer", "The collection initializer of a list or a set adds one value for each element, as { a, b }.");
+		return [];
 	}
 
 	/// <summary>A list with its elements, of a collection expression whose type is a list.</summary>
@@ -57,6 +63,81 @@ internal sealed partial class Lowerer
 	{
 		return new ArrayLiteral([.. elements.Select(LowerCopy)], Map(list, syntax) with { Nullable = false });
 	}
+
+	/// <summary>
+	/// A collection expression with a spread, as <c>[a, .. items]</c>, of a list, a set or an array. Its elements and
+	/// spreads are read in their order, and a spread adds the elements of a list, a set or an array of the collection's
+	/// element type. An array is made as a list, then copied as <c>ToArray</c> copies it.
+	/// </summary>
+	private Expr LowerSpreadData(CollectionExpressionSyntax collection)
+	{
+		var target = _model.GetTypeInfo(collection).ConvertedType;
+		if (ElementOf(target) is not { } element)
+		{
+			Report(collection, "expression", $"A collection expression with a spread makes a list, a set or an array. A collection of {target?.ToDisplayString() ?? "?"} has no lowering.");
+			return Zero;
+		}
+
+		if (_arrayData)
+			Report(collection, "expression", "A static readonly field's array with elements holds constants, and a spread is not one.");
+		if (IsCopiedStruct(element))
+		{
+			Report(collection, "struct-copy", $"A spread of {Display(element)} shares its structs with the collection it reads in the output, where C# copies them. Add the copies in a loop.");
+			return Zero;
+		}
+
+		var type = Map(target, collection) with { Nullable = false };
+		if (type.Kind == Kind.Array && type.Element is Kind.Long or Kind.Char or Kind.Bool)
+		{
+			Report(collection, "expression", $"An array of {Display(element)} made with a spread has no lowering, because Java has no stream of longs, chars or bools. Make a list, or fill the array in a loop.");
+			return Zero;
+		}
+
+		var elements = new List<Expr>();
+		foreach (var item in collection.Elements)
+		{
+			if (item is ExpressionElementSyntax single)
+			{
+				elements.Add(LowerCopy(single.Expression));
+				continue;
+			}
+
+			var spread = (SpreadElementSyntax)item;
+			if (ElementOf(_model.GetTypeInfo(spread.Expression).Type) is not { } spreadElement || !IsSameInOutput(spreadElement, element))
+			{
+				Report(spread, "expression", $"A spread is of a list, a set or an array of {Display(element)}, the collection's element type.");
+				continue;
+			}
+
+			var items = LowerValue(spread.Expression);
+			if (items.Type.Kind == Kind.Array && items.Type.ElementType().Nullable && !type.ElementType().Nullable)
+			{
+				Report(spread, "expression", $"An array of {Display(spreadElement)} holds null in the output, so its spread makes a collection whose elements may be null, as {Display(spreadElement)}?.");
+				continue;
+			}
+
+			if (items.Type.Nullable)
+				items = new NonNull(items, items.Type with { Nullable = false });
+			elements.Add(new Intrinsic(IntrinsicKind.Spread, [items], items.Type));
+		}
+
+		return type.Kind == Kind.Array
+			? new Intrinsic(IntrinsicKind.ListToArray, [new ArrayLiteral(elements, IrType.ListOf(type.ElementType()))], type)
+			: new ArrayLiteral(elements, type);
+	}
+
+	/// <summary>Whether two types are one type, or lists of one type in the output, as <c>List&lt;T&gt;</c> and <c>IReadOnlyList&lt;T&gt;</c> are.</summary>
+	private static bool IsSameInOutput(ITypeSymbol first, ITypeSymbol second) =>
+		SymbolEqualityComparer.Default.Equals(first, second)
+		|| (first is INamedTypeSymbol { Arity: 1 } one && second is INamedTypeSymbol { Arity: 1 } other && IsList(one) && IsList(other) && IsSameInOutput(one.TypeArguments[0], other.TypeArguments[0]));
+
+	/// <summary>The element type of a list, a set or an array, or null for another type.</summary>
+	private static ITypeSymbol? ElementOf(ITypeSymbol? type) => type switch
+	{
+		IArrayTypeSymbol array => array.ElementType,
+		INamedTypeSymbol named when IsList(named) || IsSet(named) => named.TypeArguments[0],
+		_ => null,
+	};
 
 	/// <summary>
 	/// <c>list.ToArray()</c>, a new array of the list's elements. Java's lists hold boxes, and Java has no stream of chars or

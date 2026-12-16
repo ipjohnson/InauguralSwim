@@ -400,12 +400,16 @@ internal sealed partial class Lowerer
 			var keeps = node switch
 			{
 				ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax or ArgumentSyntax or EqualsValueClauseSyntax or VariableDeclaratorSyntax => true,
-				PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or BaseObjectCreationExpressionSyntax => true,
+				PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or ExpressionElementSyntax => true,
+				BaseObjectCreationExpressionSyntax creation => child != creation.Initializer || creation.ArgumentList is null || creation.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
+				CollectionExpressionSyntax collection => collection.Elements.TakeWhile(element => element != child).All(element => element is ExpressionElementSyntax { Expression: var value } && IsPure(value)),
+				InitializerExpressionSyntax { RawKind: (int)SyntaxKind.CollectionInitializerExpression } list => list.Expressions.TakeWhile(value => value != child).All(IsPure),
 				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax,
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsPure(argument.Expression)),
 				InvocationExpressionSyntax invocation => child != invocation.ArgumentList || invocation.Expression is not MemberAccessExpressionSyntax access || IsPure(access.Expression),
 				ElementAccessExpressionSyntax element => child == element.Expression || IsPure(element.Expression),
+				RangeExpressionSyntax range => child == range.LeftOperand || range.LeftOperand is null || IsPure(range.LeftOperand),
 				ConditionalExpressionSyntax conditional => child == conditional.Condition,
 				BinaryExpressionSyntax binary => child == binary.Left
 					|| (!binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression) && IsPure(binary.Left)),

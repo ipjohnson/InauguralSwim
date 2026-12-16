@@ -34,6 +34,7 @@
   "hash_set_add": { "needs": [] },
   "bit_converter": { "needs": [] },
   "out_box": { "needs": [] },
+  "list_spread": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },
   "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
   "value_keys": { "needs": [] },

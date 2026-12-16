@@ -54,6 +54,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
+		IntrinsicKind.Spread => Feature.ListSpread,
 		_ => null,
 	};
 
@@ -443,10 +444,25 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		Kind.Map => $"new {MapName(literal.Type)}()",
 		Kind.List or Kind.Set when literal.Elements.Count == 0 => $"new {TypeName(literal.Type with { Nullable = false })}()",
+		Kind.List when literal.Elements.Any(IsSpread) => Spread(literal),
+		Kind.Set when literal.Elements.Any(IsSpread) => $"new {TypeName(literal.Type with { Nullable = false })}({Spread(literal)})",
 		Kind.List or Kind.Set =>
 			$"new {TypeName(literal.Type with { Nullable = false })}(java.util.Arrays.<{TypeArgumentName(literal.Type.ElementType())}>asList({List(literal.Elements)}))",
 		_ => $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}",
 	};
+
+	private static bool IsSpread(Expr element) => element is Intrinsic { Function: IntrinsicKind.Spread };
+
+	/// <summary>
+	/// A list of elements and spreads, which <c>ListSpread</c> of the feature list_spread adds in their order, each where
+	/// Java evaluates it.
+	/// </summary>
+	private string Spread(ArrayLiteral literal) =>
+		$"new {JavaTarget.FeatureClass(Feature.ListSpread)}<{TypeArgumentName(literal.Type.ElementType())}>()"
+		+ string.Concat(literal.Elements.Select(element => element is Intrinsic { Function: IntrinsicKind.Spread, Arguments: [var items] }
+			? $".addAll({Expression(items)})"
+			: $".add({Expression(element)})"))
+		+ ".toList()";
 
 	/// <summary>A loop over a map or a set. A map's pairs are its entries, from which the body's first statements read the key and the value.</summary>
 	protected override string ForEachHeader(ForEachLoop loop) => loop.Over switch
@@ -579,6 +595,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 				Kind.Double => $"{Operand(intrinsic.Arguments[0])}.stream().mapToDouble(Double::doubleValue).toArray()",
 				_ => $"{Operand(intrinsic.Arguments[0])}.toArray({NewArrayOf(intrinsic.Type, "0")})",
 			},
+			IntrinsicKind.Spread => throw new InvalidOperationException("Java writes a spread in the list that holds it."),
 			IntrinsicKind.ListSet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryGet => $"{JavaTarget.FeatureClass(Feature.DictionaryGet)}.get({arguments})",
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",

@@ -151,8 +151,8 @@ public sealed partial class TranspileTests
 		("public static void Flip(Dictionary<string, bool> flags) => flags[\"a\"] |= true;", "dictionary", 1),
 		("public static void Grow(Dictionary<string, char> letters) => letters[\"a\"]++;", "dictionary", 1),
 		("public static void Grow(Dictionary<string, int> counts, string[] keys, int i) => counts[keys[i++]] += 1;", "expression", 1),
-		("public static Dictionary<string, int> Make() => new Dictionary<string, int> { [\"a\"] = 1 };", "initializer", 1),
-		("public static HashSet<int> Make() => new HashSet<int> { 1, 2 };", "initializer", 1),
+		("public static Dictionary<string, int> Make() => new Dictionary<string, int> { { \"a\", 1 } };", "initializer", 1),
+		("public static HashSet<int> Make(List<int> values) => new HashSet<int>(values) { 1, 2 };", "initializer", 1),
 		("private static readonly Dictionary<string, int> Table = new();", "static-state", 1),
 		("private static readonly HashSet<int> Seen = [];", "static-state", 1),
 		("public static bool Any(Dictionary<string, int> counts) => counts.Any();", "linq", 1),
@@ -170,7 +170,7 @@ public sealed partial class TranspileTests
 		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other, StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static HashSet<Point> Same() => new HashSet<Point>(ReferenceEqualityComparer.Instance);", "call", 1),
 		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
-		("public static HashSet<int> Sized() => new HashSet<int>(4) { 1 };", "initializer", 1),
+		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
 		("""
 			public static int Count(HashSet<string> names)

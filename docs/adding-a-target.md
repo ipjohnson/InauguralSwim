@@ -99,7 +99,10 @@ every construct the subset has today.
 - Its options in [config.md](config.md), and the form of a binding's `Import` in
   [escape-hatches.md](escape-hatches.md#what-a-file-imports).
 - A test in `TranspileTests` that runs the target's output of the tests' units and compares it to .NET's, as
-  `TypeScriptGivesDotNetsResults` does, and one that builds its package with the language's tools, as
+  `TypeScriptGivesDotNetsResults` does. Its main loops over the `Probes.Count` probes of the class `Probes` that the test
+  adds to the probe unit, and prints `Probes.Name(i)` and `Probes.Run(i)` on a line, in the target's names of them. A sample adds its
+  probe in its own file, as a public static method of no parameters that returns `int` and whose name starts with
+  `Probe`, so the main lists no probe. The target also needs a test that builds its package with the language's tools, as
   `TheTypeScriptPackageBuildsWithNpmAndTsc` does, and one that runs it against the runtime package `swim runtime`
   writes, as `TypeScriptGivesDotNetsResultsWithThePublishedRuntime` does. Each skips when the tool is missing, and the
   tools are in CI.

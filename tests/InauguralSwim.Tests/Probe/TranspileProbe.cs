@@ -5,79 +5,126 @@ using InauguralSwim.Tests.Samples;
 namespace InauguralSwim.Tests.Probe;
 
 /// <summary>
-/// What the transpiler's tests run in .NET and in each target: every probe gives one <c>int</c>, and a target passes
-/// when it gives .NET's. It is the top unit of the tests' three, over the samples and the helpers.
+/// Probes of the transpiler's tests. A new sample does not add to them, because its probe is in its own file. A probe is a
+/// public static method of a type of the samples or of this unit, with no parameters, that returns <c>int</c> and whose
+/// name starts with <c>Probe</c>. The tests run each in .NET and in each target, and a target passes when it gives .NET's
+/// <c>int</c> for each probe by name. This is the top unit of the tests' three, over the samples and the helpers.
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 60;
+	public static int ProbeRandomInts1() => RandomInts(1);
 
-	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
-	public const int HashLine = 40;
+	public static int ProbeRandomIntsMinus7() => RandomInts(-7);
 
-	public static int Run(int index) => index switch
-	{
-		0 => RandomInts(1),
-		1 => RandomInts(-7),
-		2 => RandomBounded(42),
-		3 => RandomDoubles(2026),
-		4 => Words(),
-		5 => Numbers(5),
-		6 => Sorted(9),
-		7 => Arrays(3),
-		8 => Kinds(),
-		9 => Lists(),
-		10 => Ports(),
-		11 => Delegates(),
-		12 => NonFinite(),
-		13 => Tables(),
-		14 => Bulk(),
-		15 => Sorts(),
-		16 => JavaMaths(),
-		17 => RandomLongs(),
-		18 => Members(),
-		19 => Bound(),
-		20 => Formats(),
-		21 => FrameworkBound(),
-		22 => Clamps(),
-		23 => Inheritance(),
-		24 => Longs(),
-		25 => Records(),
-		26 => Tuples(),
-		27 => Nullables(),
-		28 => Texts(),
-		29 => Ints(),
-		30 => Flows(),
-		31 => Generic(),
-		32 => FrameworkLists(),
-		33 => Spans(),
-		34 => Calls(),
-		35 => StructCopies(),
-		36 => Dictionaries(),
-		37 => Bools(),
-		38 => OutsAndQueues(),
-		39 => ValueKeyed(),
-		40 => ValueKeys.Hashes(),
-		41 => Optional(),
-		42 => Casings(),
-		43 => ParsedTexts(ParsedDoubles.Numbers(), nulls: true),
-		44 => ParsedTexts(ParsedDoubles.Digits()),
-		45 => ParsedTexts(ParsedDoubles.Extremes()),
-		46 => ParsedTexts(ParsedDoubles.Symbols()),
-		47 => ParsedTexts(ParsedDoubles.Malformed()),
-		48 => ParsedTexts(ParsedDoubles.Grouped()),
-		49 => ParsedHalves(),
-		50 => ParsedWhiteSpace(),
-		51 => SameNames.Run(),
-		52 => PrimaryConstructors(),
-		53 => LayoutIdioms(),
-		54 => ListMembers(),
-		55 => StacksAndSpans(),
-		56 => IndexersAndThrows(),
-		57 => Placed.Run(),
-		58 => Gatherings(),
-		_ => GenericArrays.Run(),
-	};
+	public static int ProbeRandomBounded42() => RandomBounded(42);
+
+	public static int ProbeRandomDoubles2026() => RandomDoubles(2026);
+
+	public static int ProbeWords() => Words();
+
+	public static int ProbeNumbers5() => Numbers(5);
+
+	public static int ProbeSorted9() => Sorted(9);
+
+	public static int ProbeArrays3() => Arrays(3);
+
+	public static int ProbeKinds() => Kinds();
+
+	public static int ProbeLists() => Lists();
+
+	public static int ProbePorts() => Ports();
+
+	public static int ProbeDelegates() => Delegates();
+
+	public static int ProbeNonFinite() => NonFinite();
+
+	public static int ProbeTables() => Tables();
+
+	public static int ProbeBulk() => Bulk();
+
+	public static int ProbeSorts() => Sorts();
+
+	public static int ProbeJavaMaths() => JavaMaths();
+
+	public static int ProbeRandomLongs() => RandomLongs();
+
+	public static int ProbeMembers() => Members();
+
+	public static int ProbeBound() => Bound();
+
+	public static int ProbeFormats() => Formats();
+
+	public static int ProbeFrameworkBound() => FrameworkBound();
+
+	public static int ProbeClamps() => Clamps();
+
+	public static int ProbeInheritance() => Inheritance();
+
+	public static int ProbeLongs() => Longs();
+
+	public static int ProbeRecords() => Records();
+
+	public static int ProbeTuples() => Tuples();
+
+	public static int ProbeNullables() => Nullables();
+
+	public static int ProbeTexts() => Texts();
+
+	public static int ProbeInts() => Ints();
+
+	public static int ProbeFlows() => Flows();
+
+	public static int ProbeGeneric() => Generic();
+
+	public static int ProbeFrameworkLists() => FrameworkLists();
+
+	public static int ProbeSpans() => Spans();
+
+	public static int ProbeCalls() => Calls();
+
+	public static int ProbeStructCopies() => StructCopies();
+
+	public static int ProbeDictionaries() => Dictionaries();
+
+	public static int ProbeBools() => Bools();
+
+	public static int ProbeOutsAndQueues() => OutsAndQueues();
+
+	public static int ProbeValueKeyed() => ValueKeyed();
+
+	public static int ProbeValueKeyHashes() => ValueKeys.Hashes();
+
+	public static int ProbeOptional() => Optional();
+
+	public static int ProbeCasings() => Casings();
+
+	public static int ProbeParsedNumbers() => ParsedTexts(ParsedDoubles.Numbers(), nulls: true);
+
+	public static int ProbeParsedDigits() => ParsedTexts(ParsedDoubles.Digits());
+
+	public static int ProbeParsedExtremes() => ParsedTexts(ParsedDoubles.Extremes());
+
+	public static int ProbeParsedSymbols() => ParsedTexts(ParsedDoubles.Symbols());
+
+	public static int ProbeParsedMalformed() => ParsedTexts(ParsedDoubles.Malformed());
+
+	public static int ProbeParsedGrouped() => ParsedTexts(ParsedDoubles.Grouped());
+
+	public static int ProbeParsedHalves() => ParsedHalves();
+
+	public static int ProbeParsedWhiteSpace() => ParsedWhiteSpace();
+
+	public static int ProbePrimaryConstructors() => PrimaryConstructors();
+
+	public static int ProbeLayoutIdioms() => LayoutIdioms();
+
+	public static int ProbeListMembers() => ListMembers();
+
+	public static int ProbeStacksAndSpans() => StacksAndSpans();
+
+	public static int ProbeIndexersAndThrows() => IndexersAndThrows();
+
+	public static int ProbeGatherings() => Gatherings();
 
 	// Doubles whose exact values are near a half of the last place, exact ties, and negatives that round to zero, and the
 	// numbers of decimals each is written with.

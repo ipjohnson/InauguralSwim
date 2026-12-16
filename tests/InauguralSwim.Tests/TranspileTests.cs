@@ -15,20 +15,20 @@ namespace InauguralSwim.Tests;
 public sealed partial class TranspileTests
 {
 	private const string TypeScriptMain = """
-		import { TranspileProbe } from './src/probe.ts';
+		import { Probes } from './src/probe.ts';
 
-		for (let i = 0; i < TranspileProbe.Count; i++) {
-			console.log(`${i} ${TranspileProbe.run(i)}`);
+		for (let i = 0; i < Probes.Count; i++) {
+			console.log(`${Probes.name(i)} ${Probes.run(i)}`);
 		}
 
 		""";
 
 	// A module that imports the built package by its name, which its package.json exports.
 	private const string TypeScriptPackageMain = """
-		import { TranspileProbe } from 'swim-example/probe';
+		import { Probes } from 'swim-example/probe';
 
-		for (let i = 0; i < TranspileProbe.Count; i++) {
-			console.log(`${i} ${TranspileProbe.run(i)}`);
+		for (let i = 0; i < Probes.Count; i++) {
+			console.log(`${Probes.name(i)} ${Probes.run(i)}`);
 		}
 
 		""";
@@ -40,8 +40,8 @@ public sealed partial class TranspileTests
 		import 'package:swim_example/probe.dart';
 
 		void main() {
-		  for (var i = 0; i < TranspileProbe.Count; i++) {
-		    print('$i ${TranspileProbe.run(i)}');
+		  for (var i = 0; i < Probes.Count; i++) {
+		    print('${Probes.name(i)} ${Probes.run(i)}');
 		  }
 		}
 
@@ -54,12 +54,12 @@ public sealed partial class TranspileTests
 
 		import example.swim.helpers.JavaLong;
 		import example.swim.helpers.JavaRandom;
-		import example.swim.probe.TranspileProbe;
+		import example.swim.probe.Probes;
 
 		public final class Main {
 			public static void main(String[] args) {
-				for (int i = 0; i < TranspileProbe.Count; i++) {
-					System.out.println(i + " " + TranspileProbe.run(i));
+				for (int i = 0; i < Probes.Count; i++) {
+					System.out.println(Probes.name(i) + " " + Probes.run(i));
 				}
 				System.out.println("java.util.Random " + agrees());
 			}
@@ -136,124 +136,20 @@ public sealed partial class TranspileTests
 		result.Files["java"][$"{java}/probe/TranspileProbe.java"].Should().Contain("package example.swim.probe;");
 		result.Files["java"][$"{java}/runtime/RoundDigits.java"].Should().Contain("package example.swim.runtime;");
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.RoundDigits;");
-		result.Files["java"].Keys.Where(path => path.StartsWith($"{java}/runtime/", StringComparison.Ordinal)).Should().Equal(
-			[
-				$"{java}/runtime/ArrayEmpty.java",
-				$"{java}/runtime/ArrayIndexOf.java",
-				$"{java}/runtime/ArraySort.java",
-				$"{java}/runtime/CharIsAscii.java",
-				$"{java}/runtime/CharIsWhiteSpace.java",
-				$"{java}/runtime/DictionaryAdd.java",
-				$"{java}/runtime/DictionaryGet.java",
-				$"{java}/runtime/DictionaryTryGetValue.java",
-				$"{java}/runtime/DoubleParse.java",
-				$"{java}/runtime/GenericArray.java",
-				$"{java}/runtime/HashCodeCombine.java",
-				$"{java}/runtime/IntParse.java",
-				$"{java}/runtime/InvariantCase.java",
-				$"{java}/runtime/ListMembers.java",
-				$"{java}/runtime/ListSpread.java",
-				$"{java}/runtime/MathClamp.java",
-				$"{java}/runtime/MathTruncate.java",
-				$"{java}/runtime/NumberCompare.java",
-				$"{java}/runtime/Queue.java",
-				$"{java}/runtime/RoundDigits.java",
-				$"{java}/runtime/SpanIndexOf.java",
-				$"{java}/runtime/SpanTryCopyTo.java",
-				$"{java}/runtime/Stack.java",
-				$"{java}/runtime/StringCompareOrdinal.java",
-				$"{java}/runtime/StringJoin.java",
-				$"{java}/runtime/StringSplit.java",
-				$"{java}/runtime/StringTrim.java",
-				$"{java}/runtime/ThrowExpression.java",
-			]);
+		ShouldWriteOnlyTheRuntimeItNames(result.Files["java"], $"{java}/runtime/");
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
 		result.Files["ts"].Keys.Should().Contain("src/samples/SortScratch.ts");
-		result.Files["ts"].Keys.Where(path => path.StartsWith("src/runtime/", StringComparison.Ordinal)).Should().Equal(
-			[
-				"src/runtime/array_copy.ts",
-				"src/runtime/array_empty.ts",
-				"src/runtime/array_index_of.ts",
-				"src/runtime/array_sort.ts",
-				"src/runtime/bit_converter.ts",
-				"src/runtime/char_is_ascii.ts",
-				"src/runtime/char_is_white_space.ts",
-				"src/runtime/dictionary_add.ts",
-				"src/runtime/dictionary_get.ts",
-				"src/runtime/dictionary_get_value_or_default.ts",
-				"src/runtime/dictionary_try_get_value.ts",
-				"src/runtime/double_parse.ts",
-				"src/runtime/exceptions.ts",
-				"src/runtime/hash_code_combine.ts",
-				"src/runtime/hash_set_add.ts",
-				"src/runtime/int_parse.ts",
-				"src/runtime/invariant_case.ts",
-				"src/runtime/list_add_range.ts",
-				"src/runtime/list_members.ts",
-				"src/runtime/math_clamp.ts",
-				"src/runtime/math_fused_multiply_add.ts",
-				"src/runtime/math_round.ts",
-				"src/runtime/math_scale_b.ts",
-				"src/runtime/number_compare.ts",
-				"src/runtime/queue.ts",
-				"src/runtime/round_digits.ts",
-				"src/runtime/span_index_of.ts",
-				"src/runtime/span_try_copy_to.ts",
-				"src/runtime/stack.ts",
-				"src/runtime/stack_arena.ts",
-				"src/runtime/string_builder.ts",
-				"src/runtime/string_chars.ts",
-				"src/runtime/string_compare_ordinal.ts",
-				"src/runtime/string_from_chars.ts",
-				"src/runtime/string_join.ts",
-				"src/runtime/string_trim.ts",
-				"src/runtime/value_keys.ts",
-			]);
+		ShouldWriteOnlyTheRuntimeItNames(result.Files["ts"], "src/runtime/");
 		result.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from '../runtime/round_digits.ts';");
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\nimport 'src/runtime/span_try_copy_to.dart';\nimport 'src/runtime/stack.dart';\nimport 'src/runtime/stack_arena.dart';\nimport 'src/runtime/string_chars.dart';\nimport 'src/runtime/string_compare_ordinal.dart';\nimport 'src/runtime/string_join.dart';\nimport 'src/runtime/string_trim.dart';\nimport 'helpers.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\n");
+		Regex.IsMatch(result.Files["dart"]["lib/samples.dart"], @"\nimport 'src/runtime/string_trim\.dart';\n(import 'src/runtime/[a-z_]+\.dart';\n)*import 'helpers\.dart';\n").Should().BeTrue();
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
-		result.Files["dart"].Keys.Where(path => path.StartsWith("lib/src/runtime/", StringComparison.Ordinal)).Should().Equal(
-			[
-				"lib/src/runtime/array_empty.dart",
-				"lib/src/runtime/array_index_of.dart",
-				"lib/src/runtime/array_sort.dart",
-				"lib/src/runtime/bit_converter.dart",
-				"lib/src/runtime/char_is_ascii.dart",
-				"lib/src/runtime/char_is_white_space.dart",
-				"lib/src/runtime/dictionary_add.dart",
-				"lib/src/runtime/dictionary_get.dart",
-				"lib/src/runtime/dictionary_get_value_or_default.dart",
-				"lib/src/runtime/dictionary_remove.dart",
-				"lib/src/runtime/dictionary_try_get_value.dart",
-				"lib/src/runtime/double_parse.dart",
-				"lib/src/runtime/exceptions.dart",
-				"lib/src/runtime/hash_code_combine.dart",
-				"lib/src/runtime/int_parse.dart",
-				"lib/src/runtime/invariant_case.dart",
-				"lib/src/runtime/list_add_range.dart",
-				"lib/src/runtime/list_members.dart",
-				"lib/src/runtime/list_reverse.dart",
-				"lib/src/runtime/math_clamp.dart",
-				"lib/src/runtime/math_fused_multiply_add.dart",
-				"lib/src/runtime/math_round.dart",
-				"lib/src/runtime/math_scale_b.dart",
-				"lib/src/runtime/number_compare.dart",
-				"lib/src/runtime/queue.dart",
-				"lib/src/runtime/round_digits.dart",
-				"lib/src/runtime/span_index_of.dart",
-				"lib/src/runtime/span_try_copy_to.dart",
-				"lib/src/runtime/stack.dart",
-				"lib/src/runtime/stack_arena.dart",
-				"lib/src/runtime/string_chars.dart",
-				"lib/src/runtime/string_compare_ordinal.dart",
-				"lib/src/runtime/string_join.dart",
-				"lib/src/runtime/string_trim.dart",
-			]);
+		ShouldWriteOnlyTheRuntimeItNames(result.Files["dart"], "lib/src/runtime/");
 		result.Files["dart"]["lib/src/samples/framework.dart"].Should().Contain("return value.clamp(-3, 7);");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("name: swim_example\nversion: 1.0.0\n");
 		result.Files["dart"]["pubspec.yaml"].Should().Contain("dependencies:\n  meta: '^1.15.0'\n");
@@ -273,6 +169,24 @@ public sealed partial class TranspileTests
 		result.Files["java"][$"{java}/samples/PriceText.java"].Should().Contain("public static String toString(int cents) {");
 		foreach (var files in result.Files.Values)
 			files.Where(file => file.Value.Contains("ogLine", StringComparison.Ordinal) || file.Value.Contains("cents are", StringComparison.Ordinal)).Select(file => file.Key).Should().BeEmpty();
+	}
+
+	/// <summary>
+	/// Each file of a target's runtime folder is named by another file the target writes, by its path in TypeScript and Dart
+	/// and by its class in Java, so the build writes no feature that nothing uses.
+	/// </summary>
+	private static void ShouldWriteOnlyTheRuntimeItNames(IReadOnlyDictionary<string, string> files, string folder)
+	{
+		var runtime = files.Keys.Where(path => path.StartsWith(folder, StringComparison.Ordinal)).ToList();
+		runtime.Should().NotBeEmpty(folder);
+		foreach (var path in runtime)
+		{
+			var name = path[folder.Length..];
+			var named = name.EndsWith(".java", StringComparison.Ordinal)
+				? new Regex($@"\b{Path.GetFileNameWithoutExtension(name)}\b")
+				: new Regex($"['/]{Regex.Escape(name)}'");
+			files.Where(file => file.Key != path && named.IsMatch(file.Value)).Should().NotBeEmpty($"a file names {path}");
+		}
 	}
 
 	[VerifyTest]
@@ -2263,18 +2177,20 @@ public sealed partial class TranspileTests
 		return config!;
 	}
 
-	/// <summary>The units of the tests' swim.json, with more sources in the helpers'.</summary>
+	/// <summary>The units of the tests' swim.json, with the class Probes in the probe unit and more sources in the helpers'.</summary>
 	private static Unit[] Units(params SourceFile[] helpers) =>
 	[
-		.. SwimJson().ReadUnits().Select(unit => unit.Name == "helpers" ? unit with { Sources = [.. unit.Sources, .. helpers] } : unit),
+		.. SwimJson().ReadUnits().Select(unit => unit.Name switch
+		{
+			"helpers" => unit with { Sources = [.. unit.Sources, .. helpers] },
+			"probe" => unit with { Sources = [.. unit.Sources, ProbesSource()] },
+			_ => unit,
+		}),
 	];
 
 	private static string TestsFolder() => Path.Combine(Repository(), "tests", "InauguralSwim.Tests");
 
 	private static string HelpersFolder() => Path.Combine(TestsFolder(), "Helpers");
-
-	private static string[] Expected() =>
-		[.. Enumerable.Range(0, TranspileProbe.Count).Select(index => $"{index} {(index == TranspileProbe.HashLine ? FeatureHashes() : TranspileProbe.Run(index))}")];
 
 	/// <summary>
 	/// Writes one target's files to its out folder of the tests' swim.json, under .artifacts, with its main, and gives the

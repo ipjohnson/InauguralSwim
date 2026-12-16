@@ -109,6 +109,12 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 - The transpiler is the ban list. A construct is in the subset when [docs/subset.md](docs/subset.md) gives its lowering
   to every target and the transpiler emits it. The transpiler refuses every other construct. A pull request that widens
   the subset adds the lowering to the document, the three emitters and a sample every target runs.
+- A sample is a file of `tests/InauguralSwim.Tests/Samples`, and it holds its own probe: a public static method of no
+  parameters that returns `int` and whose name starts with `Probe`, such as `Placed.Probe`. `TranspileTests` finds each
+  probe by reflection and adds a class `Probes` of them to the probe unit, which each target's main loops over. Each
+  line a main prints is a probe's name and its result, and the test compares it with .NET's line of the same name. A
+  new sample adds to no shared list: docs/subset.md names its probe, not a line, and the tests read the runtime's
+  features from `features.json` and from the files a build writes.
 - Lowerer keeps C#'s meaning and does not choose for a target. A difference of shape between targets is a capability
   of `Profile` and a `Pass` that it selects. An emitter's override is for different text only. A new language is a
   profile, an emitter and the passes it reuses, as [docs/adding-a-target.md](docs/adding-a-target.md) says.

@@ -92,8 +92,9 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// The line of ValueKeys.Hashes, of the feature hash_code_combine on .NET with each value hashed as the transpiler
-	/// hashes it, which every target gives. .NET's own HashCode takes a seed at random for each process.
+	/// The result of the probe <see cref="HashProbe"/>, ValueKeys.Hashes with the feature hash_code_combine on .NET and each
+	/// value hashed as the transpiler hashes it, which every target gives. .NET's own HashCode takes a seed at random for
+	/// each process.
 	/// </summary>
 	private static int FeatureHashes()
 	{

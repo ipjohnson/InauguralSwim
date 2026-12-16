@@ -111,7 +111,7 @@ internal sealed class Placed
 		return box.Width * 100 + box.Height + left * 10000 + right * 1000;
 	}
 
-	public static int Run()
+	public static int Probe()
 	{
 		var placed = new Placed();
 		placed.Connect(3, 4, 1.5);

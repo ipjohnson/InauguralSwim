@@ -272,12 +272,8 @@ public sealed partial class CSharpFeatureTests
 	{
 		var csharp = Feature.BuiltIn.Values.Where(feature => feature.IsCSharp).ToList();
 
-		csharp.Select(feature => feature.Name).Should().Equal(
-		[
-			Feature.MathClamp, "string_trim", "string_split", "string_join", "int_parse", "math_round", "math_truncate", "math_scale_b", "math_fused_multiply_add",
-			"number_compare", "string_compare_ordinal", "char_is_ascii", "array_sort", "array_index_of", "char_is_white_space", "span_index_of", "span_try_copy_to",
-			"list_members", "queue", "stack", "hash_code_combine", "invariant_case",
-		]);
+		csharp.Select(feature => feature.Name).Should().Equal(RuntimeTests.Manifest().Where(feature => feature.IsCSharp).Select(feature => feature.Name));
+		csharp.Should().Contain(Feature.BuiltIn[Feature.MathClamp]);
 		foreach (var target in Target.All)
 		{
 			var result = Transpiler.Runtime(target);

@@ -1121,8 +1121,8 @@ internal sealed partial class Lowerer(
 		foreach (var parameter in method.Parameters)
 		{
 			var name = Rename(parameter.Name);
-			if (parameter.IsParams)
-				Report(at, "member", $"The parameter {parameter.Name} is params, which has no lowering.");
+			if (parameter.IsParams && !IsParamsCollection(parameter.Type))
+				Report(at, "member", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
 			if (IsSpan(parameter.Type))
 			{
 				if (parameter.HasExplicitDefaultValue)
@@ -1858,6 +1858,7 @@ internal sealed partial class Lowerer(
 				{
 					IArrayTypeSymbol array => array.ElementNullableAnnotation == NullableAnnotation.Annotated,
 					INamedTypeSymbol list when IsList(list) => list.TypeArgumentNullableAnnotations[0] == NullableAnnotation.Annotated,
+					INamedTypeSymbol span when IsSpan(span) => span.TypeArgumentNullableAnnotations[0] == NullableAnnotation.Annotated,
 					_ => false,
 				},
 				VariableDeclaratorSyntax { Initializer.Value: { } value } => MaybeNull(value),

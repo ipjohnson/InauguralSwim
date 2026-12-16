@@ -967,13 +967,20 @@ internal sealed partial class Lowerer
 	{
 		var arguments = new List<Expr>();
 		var given = new ArgumentSyntax?[method.Parameters.Length];
+		var spread = new List<ExpressionSyntax>();
 		var last = -1;
 		foreach (var (argument, index) in (list?.Arguments ?? []).Select((argument, index) => (argument, index)))
 		{
 			var ordinal = argument.NameColon is { } named ? method.Parameters.FirstOrDefault(parameter => parameter.Name == named.Name.Identifier.Text)?.Ordinal ?? -1 : index;
+			if (ordinal >= given.Length && method.Parameters is [.., { IsParams: true }] && argument.NameColon is null)
+			{
+				spread.Add(argument.Expression);
+				continue;
+			}
+
 			if (ordinal >= given.Length)
 			{
-				Report(argument, "call", "A call gives no more arguments than its method has parameters. A params parameter has no lowering.");
+				Report(argument, "call", "A call gives no more arguments than its method has parameters.");
 				return arguments;
 			}
 
@@ -993,6 +1000,12 @@ internal sealed partial class Lowerer
 			if (FixedOf(parameter) != Fixed.None)
 			{
 				CheckFixed(method, parameter, given[i]?.Expression, list ?? at);
+				continue;
+			}
+
+			if (parameter.IsParams && ParamsElements(parameter, given[i], spread) is { } elements)
+			{
+				arguments.AddRange(ParamsArgument(parameter, elements, list ?? at));
 				continue;
 			}
 
@@ -1018,13 +1031,53 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
-			if (parameter.IsParams && _model.GetTypeInfo(value).ConvertedType is not IArrayTypeSymbol)
-				Report(argument, "call", $"The params parameter {parameter.Name} takes one array, which the call passes whole.");
 			arguments.Add(parameter.RefKind == RefKind.None ? LowerCopy(value) : LowerValue(value));
 		}
 
 		return arguments;
 	}
+
+	/// <summary>
+	/// The elements of a call of a params parameter in its expanded form, which passes the elements one by one or none, or
+	/// null for its normal form, which passes one value of the parameter's type whole. C# converts that one value to the
+	/// parameter's type and each element to the element type.
+	/// </summary>
+	private List<ExpressionSyntax>? ParamsElements(IParameterSymbol parameter, ArgumentSyntax? first, List<ExpressionSyntax> spread)
+	{
+		if (first is null)
+			return [];
+		if (spread.Count == 0 && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(first.Expression).ConvertedType, parameter.Type))
+			return null;
+		return [first.Expression, .. spread];
+	}
+
+	/// <summary>
+	/// The collection that a call of a params parameter in its expanded form makes at the call site: an array with its
+	/// elements, a list with its elements, or the array, offset and length of a span.
+	/// </summary>
+	private List<Expr> ParamsArgument(IParameterSymbol parameter, List<ExpressionSyntax> elements, SyntaxNode at)
+	{
+		if (!IsParamsCollection(parameter.Type))
+		{
+			Report(at, "call", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
+			return [Zero];
+		}
+
+		var values = elements.Select(LowerCopy).ToList();
+		if (IsSpan(parameter.Type))
+			return [new ArrayLiteral(values, SpanArray(parameter.Type, at)), Zero, new Literal(values.Count, IrType.Int)];
+		var type = Map(parameter.Type, at) with { Nullable = false };
+		if (type.Kind == Kind.Array && type.ElementType().IsPrimitive && parameter.OriginalDefinition.Type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol })
+		{
+			Report(at, "call", $"The params parameter {parameter.Name} is an array of a type parameter, which Java and TypeScript hold as an array of objects, and an array of {Display(((IArrayTypeSymbol)parameter.Type).ElementType)} is not one.");
+			return [Zero];
+		}
+
+		return [new ArrayLiteral(values, type)];
+	}
+
+	/// <summary>Whether a params parameter's type is an array, a span or a list, the collections whose params the subset lowers.</summary>
+	private static bool IsParamsCollection(ITypeSymbol type) => type is IArrayTypeSymbol || IsSpan(type) || IsList(type);
 
 	/// <summary>The value of an optional parameter that a call leaves out, a constant of the parameter's type.</summary>
 	private Expr DefaultOf(IParameterSymbol parameter, SyntaxNode at)

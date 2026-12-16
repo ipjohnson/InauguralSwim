@@ -559,6 +559,9 @@ after a number and around `NaN`.
 | `int this[string k] { get => ...; set => ...; }` | `getItem(k: string): number`, `setItem(k: string, value: number): void` | `int getItem(String k)`, `void setItem(String k, int value)` | `int getItem(String k)`, `void setItem(String k, int value)` |
 | `c[k]`, `c[k] = v;`, `c[k] += v;`, `c[k]++;`, `c[i, j]` | `c.getItem(k)`, `c.setItem(k, v);`, `c.setItem(k, c.getItem(k) + v);`, the same with `1`, `c.getItem(i, j)` | the same | the same |
 | `void M(int a, int b = 3)`, `M(1)`, `M(a: 1, b: 2)` | `m(1, 3)`, `m(1, 2)` | the same | the same |
+| `int Sum(params int[] v)`, `Sum()`, `Sum(4)`, `Sum(1, 2)`, `Sum(given)` | `sum(new Int32Array([]))`, `sum(new Int32Array([4]))`, `sum(new Int32Array([1, 2]))`, `sum(given)` | `sum(Int32List.fromList([]))`, the same with `[4]` and `[1, 2]`, `sum(given)` | `sum(new int[] {})`, `sum(new int[] {4})`, `sum(new int[] {1, 2})`, `sum(given)` |
+| `Sizes(params ReadOnlySpan<Tag?> t)`, `Sizes(a, null)` | `sizes([a, null], 0, 2)` | `sizes(<Tag?>[a, null], 0, 2)` | `sizes(new Tag[] {a, null}, 0, 2)` |
+| `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
@@ -674,8 +677,18 @@ after a number and around `NaN`.
 - **A named argument is written in the order of the parameters**, so the output, which has no names, evaluates the
   arguments in C#'s order. A named argument may skip an optional parameter. The value of each optional parameter that a
   call leaves out is written as a literal, as C# compiles it. A default is a constant: a number, a char, a bool, a
-  string or null. Named arguments out of order are refused with the rule `call`, and a `params` parameter with the rule
-  `member`. It costs nothing.
+  string or null. Named arguments out of order are refused with the rule `call`. It costs nothing.
+- **A `params` parameter is the collection of its type**: an array, a span, or `List<T>`, `IList<T>`,
+  `IReadOnlyList<T>`, `IEnumerable<T>` or `ImmutableArray<T>`, which is a list. A call that passes its elements, none,
+  one or many, makes the collection at the call site with them, as the collection expression of them does, and
+  evaluates them in C#'s order. A call that passes one value of the parameter's type passes it whole. A `params`
+  parameter of another type, as `HashSet<T>`, is refused with the rule `member`. A call that passes the elements of an
+  array of a type parameter whose type argument is an int, a long, a double, a char or a bool is refused with the rule
+  `call`, because Java and TypeScript hold the array of a type parameter as an array of objects, which `int[]` and
+  `Int32Array` are not. **The cost** is the new collection of each such call, which C# makes too.
+  `tests/InauguralSwim.Tests/Samples/ParamsCalls.cs` calls params arrays, spans and lists of a method, a constructor, a
+  primary constructor and a local function with no element, one, many, the collection and a collection expression, and
+  the probe `ParamsCalls.Probe` gives .NET's results in every target.
 - **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
   that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
   that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
@@ -1715,8 +1728,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 
 - A static field that changes, which is global mutable state.
 - `MemoryMarshal`, `Unsafe`, pointers, and `ref` locals and returns.
-- A `ref` parameter of a type that is not a ref struct, a `params` parameter and a static constructor, with the rule
-  `member`.
+- A `ref` parameter of a type that is not a ref struct, a `params` parameter of a type that is not an array, a span
+  or a list, and a static constructor, with the rule `member`.
 - Reflection, `dynamic` and regex.
 - The text of a double, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](#strings) gives.

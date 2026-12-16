@@ -259,6 +259,8 @@ internal sealed partial class Lowerer
 			}
 
 			var symbol = _model.GetSymbolInfo(member).Symbol;
+			if (symbol is not null && FeatureMember(symbol) is { } replaced)
+				symbol = replaced;
 			Expr read;
 			if (symbol is IPropertySymbol { Name: "Length" } && (receiverType is IArrayTypeSymbol || receiverType?.SpecialType == SpecialType.System_String))
 				read = new Length(receiver);

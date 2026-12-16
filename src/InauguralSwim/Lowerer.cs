@@ -199,6 +199,8 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private TypeReference Owner(INamedTypeSymbol type, SyntaxNode at)
 	{
+		if (IsTimeSpan(type) && TimeSpanFeature() is { } timeSpan)
+			type = timeSpan;
 		var unit = UnitOf(type);
 		var feature = unit != _unit.Name && _featureUnits.ContainsKey(unit) ? unit : null;
 		var reference = new TypeReference(
@@ -272,7 +274,7 @@ internal sealed partial class Lowerer(
 	private static bool IsSpan(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", IsGenericType: true, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
-	private static bool IsSourceStruct(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsTupleType: false } named && IsSource(named);
+	private static bool IsSourceStruct(ITypeSymbol? type) => (type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsTupleType: false } named && IsSource(named)) || IsTimeSpan(type);
 
 	/// <summary>
 	/// A struct of the sources that is not readonly, whose copy C# makes on assignment. The output holds it as one object,
@@ -282,7 +284,7 @@ internal sealed partial class Lowerer(
 
 	/// <summary>A record, a record struct or a readonly struct of the sources, which is compared by its fields and copied by <c>with</c>.</summary>
 	private static bool IsValueType(ITypeSymbol? type) =>
-		type is INamedTypeSymbol named && IsSource(named) && (named.IsRecord || (named.TypeKind == TypeKind.Struct && named.IsReadOnly && !named.IsRefLikeType));
+		(type is INamedTypeSymbol named && IsSource(named) && (named.IsRecord || (named.TypeKind == TypeKind.Struct && named.IsReadOnly && !named.IsRefLikeType))) || IsTimeSpan(type);
 
 	private static ExpressionSyntax Unwrap(ExpressionSyntax syntax)
 	{
@@ -372,6 +374,8 @@ internal sealed partial class Lowerer(
 			return MapSet((INamedTypeSymbol)type!, nullable, at);
 		if (IsReplaced(type))
 			return MapReplaced((INamedTypeSymbol)type!, nullable, at);
+		if (IsTimeSpan(type))
+			return MapTimeSpan(at);
 		if (FunctionName(type) is not null)
 			return MapFunction((INamedTypeSymbol)type!, nullable, at);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } function && IsSource(function))
@@ -400,6 +404,7 @@ internal sealed partial class Lowerer(
 			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
+		|| (IsTimeSpan(type) && TimeSpanFeature() is not null)
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
@@ -426,7 +431,8 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private static bool HasArray(ITypeSymbol element) =>
 		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
-		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named));
+		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named))
+		|| IsTimeSpan(element);
 
 	/// <summary>
 	/// Whether an array of the element is an <see cref="IrType.ArrayOfType"/>: a list, a dictionary, a set, a type parameter,
@@ -894,10 +900,10 @@ internal sealed partial class Lowerer(
 			value = null;
 		}
 
-		// An instance field of a struct or a tuple holds its zero until it is assigned, as in .NET. A constructor may assign a
+		// An instance field of a struct, a TimeSpan or a tuple holds its zero until it is assigned, as in .NET. A constructor may assign a
 		// readonly one, which Dart does not let a final field with a value take, so the output does not make it readonly.
 		Expr? zero = value is not null || isStatic ? null
-			: IsCopiedStruct(fieldType) ? ZeroOf(fieldType, at)
+			: IsCopiedStruct(fieldType) || IsTimeSpan(fieldType) ? ZeroOf(fieldType, at)
 			: IsTuple(fieldType) ? TupleZero((INamedTypeSymbol)fieldType, at)
 			: null;
 		if (zero is not null)
@@ -1167,7 +1173,7 @@ internal sealed partial class Lowerer(
 			return generic ? IrType.BoxOf(new IrType(kind)) : IrType.ArrayOf(kind);
 		if (kind == Kind.String)
 			return IrType.ArrayOf(Kind.String);
-		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named))
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && (IsSource(named) || IsTimeSpan(named)))
 		{
 			if (IsCopiedStruct(named))
 				ZeroOrRefuse(named, at);

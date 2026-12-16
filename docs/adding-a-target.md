@@ -73,6 +73,9 @@ overrides `Equals` and `GetHashCode`, a `ValueMap` or a `ValueSet` of the featur
 makes each new array of a type parameter or of a generic type, with a count, with its elements or by `ToArray`, an
 intrinsic that the emitter writes with `GenericArray.of` of the feature `generic_array`.
 
+`ValueStatements`, which TypeScript and Dart have and Java does not, selects `ReadsAsLocals` without it, which makes a
+statement that only reads a value, as `_ = box.Size;` gives, the declaration of a local that holds the value.
+
 ## What a target supplies
 
 | What | Where | Example |

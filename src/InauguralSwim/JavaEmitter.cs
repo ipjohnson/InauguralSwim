@@ -45,7 +45,10 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	/// <summary>The features of the runtime that a tree uses, as this emitter writes them. A stack allocation is a new array.</summary>
 	internal static IEnumerable<string> Features(References references) =>
-		references.Features(TargetKey, FeatureOf, null).Concat(references.Written.Any(type => type.IsGenericBox) ? [Feature.OutBox] : []).Distinct(StringComparer.Ordinal);
+		references.Features(TargetKey, FeatureOf, null)
+			.Concat(references.Written.Any(type => type.IsGenericBox) ? [Feature.OutBox] : [])
+			.Concat(references.ThrowsInExpressions ? [Feature.ThrowExpression] : [])
+			.Distinct(StringComparer.Ordinal);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
@@ -346,7 +349,24 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Statements(allocation.Body);
 	}
 
-	protected override string ThrowText(string message, TypeReference? error) => $"throw new {(error is null ? CatchAllType : ReferenceName(error))}({Quote(message)})";
+	protected override string ThrowText(string message, TypeReference? error) => "throw " + ErrorText(message, error);
+
+	private string ErrorText(string message, TypeReference? error) => $"new {(error is null ? CatchAllType : ReferenceName(error))}({Quote(message)})";
+
+	/// <summary>
+	/// Java has no throw expression, so it calls <c>ThrowExpression.raise</c> of the feature <c>throw_expression</c>,
+	/// which throws the exception and is of the type the expression around it gives.
+	/// </summary>
+	protected override string ThrowExprText(ThrowExpr thrown)
+	{
+		var error = thrown.Thrown switch
+		{
+			Throw made => ErrorText(made.Message, made.Error),
+			ThrowValue value => Expression(value.Value),
+			_ => throw new InvalidOperationException(thrown.Thrown.GetType().Name),
+		};
+		return $"{JavaTarget.FeatureClass(Feature.ThrowExpression)}.<{TypeArgumentName(thrown.Type)}>raise({error})";
+	}
 
 	/// <summary>What a catch of every exception catches: each exception the output throws is unchecked.</summary>
 	private const string CatchAllType = "RuntimeException";
@@ -520,8 +540,9 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override bool ConcatIsTerm => false;
 
 	/// <summary>A <c>??</c> that <see cref="CoalesceAsConditional"/> leaves, whose right has no side effect and is not null.</summary>
-	protected override string CoalesceText(Coalesce coalesce) =>
-		$"java.util.Objects.requireNonNullElse({Expression(coalesce.Left)}, {Expression(coalesce.Right)})";
+	protected override string CoalesceText(Coalesce coalesce) => coalesce.Right is ThrowExpr thrown
+		? $"java.util.Objects.requireNonNullElseGet({Expression(coalesce.Left)}, () -> {ThrowExprText(thrown)})"
+		: $"java.util.Objects.requireNonNullElse({Expression(coalesce.Left)}, {Expression(coalesce.Right)})";
 
 	/// <summary>
 	/// Strings joined with +, which starts from a string, so a char is appended as its unit and not added as a number. A
@@ -564,6 +585,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Conversion.IntToDouble or Conversion.LongToDouble => "(double) " + Operand(conversion.Operand),
 		Conversion.DoubleToInt or Conversion.LongToInt or Conversion.LongToUInt => "(int) " + Operand(conversion.Operand),
 		Conversion.IntToChar => "(char) " + Operand(conversion.Operand),
+		Conversion.IntToSByte => "(int) (byte) " + Operand(conversion.Operand),
 		Conversion.IntToLong or Conversion.DoubleToLong => "(long) " + Operand(conversion.Operand),
 		Conversion.UIntToLong => $"Integer.toUnsignedLong({Expression(conversion.Operand)})",
 		Conversion.UIntToDouble => $"(double) Integer.toUnsignedLong({Expression(conversion.Operand)})",

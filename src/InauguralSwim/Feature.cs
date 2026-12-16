@@ -47,6 +47,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>The array of one element of an out value of a generic type, which Java makes with an unchecked cast.</summary>
 	public const string OutBox = "out_box";
 
+	/// <summary>The call that throws in the place of a throw expression, which Java has not.</summary>
+	public const string ThrowExpression = "throw_expression";
+
 	/// <summary>The map and the set of TypeScript whose keys are compared by value, as a tuple's, a record's and an equatable class's are.</summary>
 	public const string ValueKeys = "value_keys";
 

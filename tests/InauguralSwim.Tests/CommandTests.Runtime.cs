@@ -309,6 +309,7 @@ public sealed partial class CommandTests
 				"java/src/main/java/swim/runtime/StringJoin.java",
 				"java/src/main/java/swim/runtime/StringSplit.java",
 				"java/src/main/java/swim/runtime/StringTrim.java",
+				"java/src/main/java/swim/runtime/ThrowExpression.java",
 			]);
 		folder.Read("java/src/main/java/swim/runtime/MathClamp.java").Should().Contain("package swim.runtime;\n");
 		folder.Read("ts/package.json").Should().Contain("\"./math_clamp\": {");

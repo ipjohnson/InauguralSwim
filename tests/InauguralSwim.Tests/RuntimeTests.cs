@@ -92,6 +92,7 @@ public sealed class RuntimeTests
 				"bit_converter",
 				"out_box",
 				"list_spread",
+				"throw_expression",
 				"queue",
 				"stack",
 				"hash_code_combine",

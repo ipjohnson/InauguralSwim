@@ -426,6 +426,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Line("}");
 	}
 
+	/// <summary>An arrow function that throws, called at once, whose type is never.</summary>
+	protected override string ThrowExprText(ThrowExpr thrown) => $"(() => {{ {ThrownText(thrown.Thrown)}; }})()";
+
 	protected override string ThrowText(string message, TypeReference? error) => $"throw new {(error is null ? "Error" : ReferenceName(error))}({Quote(message)})";
 
 	protected override string CatchTest(IrType type, string caught) => $"{caught} instanceof {ReferenceName(type.Reference!)}";
@@ -599,6 +602,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		Conversion.DoubleToInt or Conversion.DoubleToUInt => $"Math.trunc({Expression(conversion.Operand)})",
 		Conversion.IntToChar => $"{Operand(conversion.Operand)} & 0xFFFF",
+		Conversion.IntToSByte => $"{Operand(conversion.Operand)} << 24 >> 24",
 		Conversion.IntToLong or Conversion.UIntToLong => $"BigInt({Expression(conversion.Operand)})",
 		Conversion.LongToInt => $"Number(BigInt.asIntN(32, {Expression(conversion.Operand)}))",
 		Conversion.LongToUInt => $"Number(BigInt.asUintN(32, {Expression(conversion.Operand)}))",
@@ -861,6 +865,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case MessageOf message:
 					Add(message.Exception, names);
+					break;
+				case ThrowExpr thrown:
+					Add(thrown.Thrown, names);
 					break;
 			}
 		}

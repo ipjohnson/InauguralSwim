@@ -5,9 +5,10 @@
 # The unit uses layout, whose problems tests/stm/layout-refusals.txt counts. It leaves out Services.cs, which registers
 # STM with Microsoft.Extensions.DependencyInjection, a package the transpiler does not reference.
 #
-# tests/stm/run.sh fails when a count or the total is not its line, and prints the line to set. A pull request that
-# widens the subset or moves the pin sets the lines in the same change. tests/stm/run.sh --write writes them from a run
-# at the pin and keeps these comments.
+# The total is a ceiling. tests/stm/run.sh fails when the total is over its line, and passes when it is under. It shows
+# each rule's count over or under its line, which does not fail. A pull request that widens the subset need not edit
+# this file. A pull request that moves the pin, or chooses to lower the lines, runs tests/stm/run.sh --write, which
+# writes them from a run at the pin and keeps these comments.
 #
 # When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
 binding 5

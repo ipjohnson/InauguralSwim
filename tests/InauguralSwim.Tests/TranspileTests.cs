@@ -460,7 +460,8 @@ public sealed partial class TranspileTests
 		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
 		("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3),
-		("public static int Count(params int[] values) => values.Length;", "member", 3),
+		("public static int Count(params HashSet<int> values) => values.Count;", "member", 3),
+		("public static T Last<T>(params T[] items) => items[0];\n\tpublic static int Use() => Last(4, 5);", "call", 4),
 		("public static int Sum(int[] values) => Total(values);\n\tpublic static int Total(IEnumerable<int> items) => 0;", "type", 3),
 		("public static int Text(string text) => Count(text);\n\tpublic static int Count(IEnumerable<char> items) => 0;", "type", 3),
 		("public static void Order(List<double> values) => values.Sort();", "call", 3),
@@ -992,6 +993,65 @@ public sealed partial class TranspileTests
 		result.Problems.Where(problem => problem.Line == line).Should().Equal(
 			[new Problem("Sample.cs", line, "type", "The type System.Collections.ObjectModel.Collection<int> has no lowering.")]);
 		result.Problems.Where(problem => problem.Rule != "type").Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	/// <summary>A static field's value is refused once for each type of its unit that it names, at the first mention.</summary>
+	[VerifyTest]
+	public void AStaticFieldsValueIsRefusedOnceForEachTypeOfItsUnitItNames()
+	{
+		var source = """
+			internal sealed record Leaf(int Size);
+
+			internal sealed record Branch(params Leaf[] Leaves);
+
+			internal static class Sample
+			{
+				private static readonly Branch[] Tree =
+				[
+					new Branch(new Leaf(1), new Leaf(2)),
+					new Branch(new Leaf(3)),
+				];
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Where(problem => problem.Rule == "load").Select(problem => (problem.Line, problem.Text)).Should().Equal(
+		[
+			(8, "A static field's value names Branch, which TypeScript may not have loaded yet."),
+			(9, "A static field's value names Leaf, which TypeScript may not have loaded yet."),
+		]);
+	}
+
+	/// <summary>
+	/// An array that a call takes in a static readonly field's value is the call's, so its elements need not be constants,
+	/// and a params call makes its array there too.
+	/// </summary>
+	[VerifyTest]
+	public void AStaticReadonlyFieldsValueMayPassACallAnArrayOfAnyElements()
+	{
+		var source = """
+			internal static class Sample
+			{
+				private static readonly int Letters = Count(["a", Text()]) + Count("b", "cd") + Count();
+
+				public static int Read() => Letters;
+
+				private static string Text() => "xyz";
+
+				private static int Count(params string[] words)
+				{
+					var sum = 0;
+					foreach (var word in words)
+						sum += word.Length;
+					return sum;
+				}
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
 	/// <summary>A JSON file takes no comment, and an XML file's first line is its declaration.</summary>

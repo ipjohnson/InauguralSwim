@@ -63,6 +63,9 @@ internal sealed partial class Lowerer(
 	private string _declaring = null!;
 	private bool _staticInitializer;
 
+	/// <summary>The types of its unit that the static field's value being lowered names, each refused once with the rule <c>load</c>.</summary>
+	private readonly HashSet<string> _loadNamed = [];
+
 	// The dictionary whose collection initializer runs after it is made, while it is made.
 	private BaseObjectCreationExpressionSyntax? _madeBeforeInitializer;
 	private SemanticModel _model = null!;
@@ -214,7 +217,7 @@ internal sealed partial class Lowerer(
 		RefuseUnit(type, at);
 		if (reference.Unit != _unit.Name)
 			RefuseForeignTuples(at);
-		if (_staticInitializer && reference.Unit == _unit.Name)
+		if (_staticInitializer && reference.Unit == _unit.Name && _loadNamed.Add(reference.Name))
 			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
 	}
@@ -890,6 +893,7 @@ internal sealed partial class Lowerer(
 		if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || IsDictionary(fieldType) || IsSet(fieldType) || IsReplaced(fieldType)))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
+		_loadNamed.Clear();
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
 
@@ -1127,8 +1131,8 @@ internal sealed partial class Lowerer(
 		foreach (var parameter in method.Parameters)
 		{
 			var name = Rename(parameter.Name);
-			if (parameter.IsParams)
-				Report(at, "member", $"The parameter {parameter.Name} is params, which has no lowering.");
+			if (parameter.IsParams && !IsParamsCollection(parameter.Type))
+				Report(at, "member", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
 			if (IsSpan(parameter.Type))
 			{
 				if (parameter.HasExplicitDefaultValue)
@@ -1864,6 +1868,7 @@ internal sealed partial class Lowerer(
 				{
 					IArrayTypeSymbol array => array.ElementNullableAnnotation == NullableAnnotation.Annotated,
 					INamedTypeSymbol list when IsList(list) => list.TypeArgumentNullableAnnotations[0] == NullableAnnotation.Annotated,
+					INamedTypeSymbol span when IsSpan(span) => span.TypeArgumentNullableAnnotations[0] == NullableAnnotation.Annotated,
 					_ => false,
 				},
 				VariableDeclaratorSyntax { Initializer.Value: { } value } => MaybeNull(value),

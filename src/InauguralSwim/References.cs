@@ -43,6 +43,9 @@ internal sealed class References : Rewriter
 	/// <summary>The classes of features of C# whose members the files call, in the order of their use.</summary>
 	public IReadOnlyList<TypeReference> FeatureTypes => _featureTypes;
 
+	/// <summary>Whether the files write a throw expression, which Java writes with the feature <c>throw_expression</c>.</summary>
+	public bool ThrowsInExpressions { get; private set; }
+
 	/// <summary>
 	/// The imports of the bindings for the target that the files call and of the bound types they write, each once, in the
 	/// order of their first use.
@@ -145,6 +148,12 @@ internal sealed class References : Rewriter
 	{
 		if (node.Error is { } error)
 			Write(new IrType(Kind.Object, Reference: error));
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(ThrowExpr node)
+	{
+		ThrowsInExpressions = true;
 		return base.Rewrite(node);
 	}
 

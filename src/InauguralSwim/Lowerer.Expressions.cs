@@ -350,6 +350,7 @@ internal sealed partial class Lowerer
 		Expr result = _model.GetConstantValue(syntax) switch
 		{
 			{ HasValue: true, Value: int value } => new Literal(value, IrType.Int),
+			{ HasValue: true, Value: sbyte value } => new Literal((int)value, IrType.Int),
 			{ HasValue: true, Value: long value } => new Literal(value, IrType.Long),
 			{ HasValue: true, Value: uint value } => new Literal(value, IrType.UInt),
 			{ HasValue: true, Value: double value } => new Literal(value, IrType.Double),
@@ -454,6 +455,8 @@ internal sealed partial class Lowerer
 				return HoistedInitializer(syntax);
 			case LambdaExpressionSyntax lambda:
 				return LowerLambda(lambda);
+			case ThrowExpressionSyntax thrown:
+				return LowerThrowExpression(thrown);
 			case IsPatternExpressionSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } } test when constant.IsKind(SyntaxKind.NullLiteralExpression):
 				return new Binary(BinaryOp.Equal, LowerValue(test.Expression), new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
 			case IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: var constant } } } test
@@ -670,6 +673,8 @@ internal sealed partial class Lowerer
 	private Expr LowerElement(ElementAccessExpressionSyntax element)
 	{
 		var receiver = _model.GetTypeInfo(element.Expression).Type;
+		if (SourceIndexer(element) is { GetMethod: { } get } indexer)
+			return new Call(LowerValue(element.Expression), Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
 		{
 			Report(element, "expression", "An element access has one index, and a range gives a span.");
@@ -706,6 +711,66 @@ internal sealed partial class Lowerer
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// The indexer of the sources that an element access reads or writes, when it is written as methods and the access
+	/// gives no index from the end and no range, or null.
+	/// </summary>
+	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
+		_model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
+			? indexer
+			: null;
+
+	/// <summary>
+	/// An assignment, a compound assignment, <c>++</c> or <c>--</c> of an element of an indexer of the sources: a call of
+	/// its setter's method, a statement of its own, because the method gives no value. A compound assignment and a step read
+	/// the element with the getter's method first, so the object and the indexes are written twice and have no side effect.
+	/// <paramref name="op"/> is null for an assignment, and <paramref name="right"/> is null for a step.
+	/// </summary>
+	private Expr LowerIndexerWrite(ExpressionSyntax syntax, ElementAccessExpressionSyntax element, IPropertySymbol indexer, BinaryOp? op, ExpressionSyntax? right, Expr? made)
+	{
+		if (!IsEffect(syntax))
+		{
+			Report(syntax, "expression", "An assignment to an indexer is a statement of its own, because the method of its setter gives no value.");
+			return Zero;
+		}
+
+		if (indexer is not { GetMethod: { } get, SetMethod: { } set })
+		{
+			Report(syntax, "expression", "An indexer that is assigned has a getter and a setter.");
+			return Zero;
+		}
+
+		var receiver = LowerValue(element.Expression);
+		var owner = Owner(indexer.ContainingType, element);
+		var indexes = Arguments(element.ArgumentList, get, element);
+		var type = Map(indexer.Type, element);
+		Expr value;
+		if (op is not { } compound)
+		{
+			value = made ?? LowerCopy(right!);
+		}
+		else
+		{
+			if (!IsPure(element))
+				Report(element, "expression", "The element of this assignment is read and written in the output, so its object and its indexes have no side effect.");
+			var read = new Call(receiver, owner, GetItem, indexes, false, type, Signature(get));
+			Expr one = type.Kind switch
+			{
+				Kind.Long => new Literal(1L, IrType.Long),
+				Kind.Double => new Literal(1.0, IrType.Double),
+				_ => new Literal(1, IrType.Int),
+			};
+			value = right is not null && compound == BinaryOp.Add && type.Kind == Kind.String
+				? new Concat([read, Part(right)])
+				: new Binary(compound, read, right is null ? one : LowerValue(right), Wraps(compound, type), type);
+			if (indexer.Type.SpecialType == SpecialType.System_SByte)
+				value = new Convert(Conversion.IntToSByte, value, IrType.Int);
+		}
+
+		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, Signature(set));
 	}
 
 	/// <summary>
@@ -766,7 +831,14 @@ internal sealed partial class Lowerer
 		if (IsReplaced(method.ContainingType) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
-			return new Invoke(LowerValue(invocation.Expression), Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
+		{
+			// d.Invoke() and d?.Invoke() call the delegate d, as d() does.
+			var function = invocation.Expression is MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+				&& SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(invocation.Expression).Symbol, method)
+					? Receiver(invocation.Expression)
+					: LowerValue(invocation.Expression);
+			return new Invoke(function, Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
+		}
 		if (bindings.Of(method) is { } bound)
 		{
 			var receiver = method.IsStatic ? null : Receiver(invocation.Expression);
@@ -1149,6 +1221,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (IsLiftable(op) && (IsLifted(binary.Left) || IsLifted(binary.Right)))
+			return LowerLifted(binary, op);
 		RefuseTypeParameterEquality(binary);
 		if (op is BinaryOp.Equal or BinaryOp.NotEqual && IsTuple(_model.GetTypeInfo(binary.Left).Type) && IsTuple(_model.GetTypeInfo(binary.Right).Type))
 			return TupleEquality(binary, op == BinaryOp.Equal);
@@ -1193,12 +1267,17 @@ internal sealed partial class Lowerer
 			case SyntaxKind.BitwiseNotExpression:
 				return new Unary(UnaryOp.BitNot, LowerValue(operand), false, type);
 			case SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostDecrementExpression:
+				var increment = unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression;
+				if (Unwrap(operand) is ElementAccessExpressionSyntax stepElement && SourceIndexer(stepElement) is { } steppedIndexer)
+					return LowerIndexerWrite(unary, stepElement, steppedIndexer, increment ? BinaryOp.Add : BinaryOp.Subtract, null, null);
+				if (IsSByte(operand))
+					return Narrowed(unary, operand, LowerTarget(operand), increment ? BinaryOp.Add : BinaryOp.Subtract, new Literal(1, IrType.Int), isPrefix);
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
 				var stepped = LowerTarget(operand);
 				if (stepped is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
-					return LowerEntryStep(unary, operand, entry, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression);
-				return new Step(stepped, unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression, isPrefix, type, HasPlace(stepped) ? PlaceOf(unary) : null);
+					return LowerEntryStep(unary, operand, entry, increment);
+				return new Step(stepped, increment, isPrefix, type, HasPlace(stepped) ? PlaceOf(unary) : null);
 		}
 
 		Report(unary, "expression", $"{unary.Kind()} has no lowering.");
@@ -1230,6 +1309,16 @@ internal sealed partial class Lowerer
 		if (IsSpan(_model.GetTypeInfo(assignment.Left).Type))
 		{
 			Report(assignment, "span", "A span is assigned in a statement of its own.");
+			return Zero;
+		}
+
+		if (Unwrap(assignment.Left) is ElementAccessExpressionSyntax element && SourceIndexer(element) is { } indexer)
+		{
+			if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
+				return LowerIndexerWrite(assignment, element, indexer, null, assignment.Right, made);
+			if (CompoundOperator(assignment.Kind()) is { } compound)
+				return LowerIndexerWrite(assignment, element, indexer, compound, assignment.Right, made);
+			Report(assignment, "expression", $"{assignment.Kind()} of an indexer has no lowering.");
 			return Zero;
 		}
 
@@ -1267,6 +1356,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (IsSByte(assignment.Left))
+			return Narrowed(assignment, assignment.Left, target, op, value, isPrefix: true);
 		if (target.Type.IsNullableValue)
 			Report(assignment, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 

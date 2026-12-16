@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 57;
+	public const int Count = 58;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -73,6 +73,7 @@ internal static class TranspileProbe
 		53 => LayoutIdioms(),
 		54 => ListMembers(),
 		55 => StacksAndSpans(),
+		56 => IndexersAndThrows(),
 		_ => Placed.Run(),
 	};
 
@@ -1540,6 +1541,17 @@ internal static class TranspileProbe
 		sum = Mix(sum, Lookups.Coalesced());
 		sum = Mix(sum, Lookups.FromTheEnd());
 		return Mix(sum, Lookups.Tested());
+	}
+
+	/// <summary>Indexers, throw expressions, lifted operators of nullable values, sbyte arithmetic that wraps, and Invoke of a delegate.</summary>
+	private static int IndexersAndThrows()
+	{
+		var sum = Indexed.Counts();
+		sum = Mix(sum, Indexed.Slotted());
+		sum = Mix(sum, Indexed.Thrown());
+		sum = Mix(sum, Indexed.Lifted());
+		sum = Mix(sum, Indexed.Bytes());
+		return Mix(sum, Indexed.Invoked());
 	}
 
 	/// <summary>

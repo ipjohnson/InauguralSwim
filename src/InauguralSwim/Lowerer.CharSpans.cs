@@ -113,7 +113,7 @@ internal sealed partial class Lowerer
 			return new Triple(new Intrinsic(IntrinsicKind.Chars, [text], arrayType), Zero, new Length(text));
 		if (_before is null || !Hoists(syntax))
 		{
-			Report(syntax, "span", "A string that becomes a span here is a name or a field. The output reads it twice, and a local before the statement would change what runs first.");
+			Report(syntax, "span", "This string has a side effect, so its copy is read into a local before the statement, and here that would change what runs first. A string that is a name, a field or a constant becomes a span anywhere.");
 			return Empty(arrayType);
 		}
 

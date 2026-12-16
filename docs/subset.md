@@ -207,7 +207,9 @@ a parser makes it once for its source.
 |---|---|---|---|
 | `s.StartsWith(v)`, `s.EndsWith(v)`, of a span or a char | `CharSpan.startsWithCharSpanCharSpan(a, o, n, b, p, m)` of the feature `char_span`, C# | the same | `CharSpan.startsWith(a, o, n, b, p, m)` |
 | `s.SequenceEqual(v)`, `s.Equals(v, StringComparison.Ordinal)` | `CharSpan.sequenceEqualCharSpanCharSpan(...)` | the same | `CharSpan.sequenceEqual(...)` |
-| `s.Equals(v, StringComparison.OrdinalIgnoreCase)`, and `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf` and `Contains` with it | `CharSpan.sequenceEqualIgnoreCase(a, o, n, b, p, m)` | the same | the same |
+| `s.Equals(v, StringComparison.OrdinalIgnoreCase)` | `CharSpan.sequenceEqualIgnoreCase(a, o, n, b, p, m)` | the same | the same |
+| `s.StartsWith(v, StringComparison.OrdinalIgnoreCase)`, `s.EndsWith(v, ...)` | `CharSpan.startsWithIgnoreCase(a, o, n, b, p, m)`, `CharSpan.endsWithIgnoreCase(...)` | the same | the same |
+| `s.IndexOf(v, StringComparison.OrdinalIgnoreCase)`, `s.LastIndexOf(v, ...)`, `s.Contains(v, ...)` | `CharSpan.indexOfIgnoreCase(a, o, n, b, p, m)`, `CharSpan.lastIndexOfIgnoreCase(...)`, `CharSpan.containsIgnoreCase(...)` | the same | the same |
 | `s.IndexOf(v)` of a span, `s.LastIndexOf(v)`, `s.Contains(v)` of a span or a char, `s.Count(v)` | `CharSpan.indexOfCharSpanCharSpan(...)` | the same | `CharSpan.indexOf(...)` |
 | `s.IndexOfAny(...)`, `s.IndexOfAnyExcept(...)`, `s.ContainsAny(...)`, `s.ContainsAnyExcept(...)` of one to three chars or a span | `CharSpan.indexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.indexOfAny(a, o, n, x, y)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |

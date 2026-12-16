@@ -585,6 +585,7 @@ after a number and around `NaN`.
 | a local function | an arrow function in a constant | a local function | a private method of the class |
 | `switch` | an `if` chain | an `if` chain | an `if` chain |
 | a switch expression | conditionals | conditionals | conditionals |
+| `_ = Take(x);`, `_ = box.Size;` of an auto-property, `_ = f ? A() : B();` | `take(x);`, `box.size;`, `if (f) { a(); } else { b(); }` | the same | `take(x);`, `int t1_discard = box.size;`, the same `if` |
 | a getter with a body | `get name()` | `get name` | `name()` |
 | a method `Name` | `name` | `name` | `name` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
@@ -726,6 +727,14 @@ after a number and around `NaN`.
   output scopes it there. An `if` chain costs a comparison per case before the one that matches, where .NET may jump.
 - **A switch expression ends with the arm `_` without `when`**, which the output takes when no other arm matches.
   Another arm may have `when`. Its value has no side effect, because each arm's test reads it again.
+- **A discard assignment, `_ = value;`, evaluates the value for its effects** in C#'s order, in a statement, an
+  expression-bodied member and a lambda's expression body. A call, `new`, a property read and any other value are a
+  statement of their own. A conditional and a switch expression are an `if` chain whose branches discard their values,
+  so a branch evaluates only what C# evaluates, and a branch that reads nothing is left out. A value that reads nothing,
+  as a local, a parameter, `this` or a constant, is not written. Java's statement is a call, an assignment, `++`, `--`
+  or `new`, so the pass `ReadsAsLocals`, which a target without `Profile.ValueStatements` takes, makes a statement that
+  only reads, as of a field, an auto-property or an element, a local of its own, `t1_discard`. A value outside the
+  subset is refused with its own rule. It costs nothing, and a local in Java.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
   over a span, an array, a string, a [list](#lists) or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
@@ -783,6 +792,10 @@ after a number and around `NaN`.
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
 of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives
 .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Discards.cs` discards calls, getters with effects, fields, auto-properties, an
+element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
+`Discards.Probe` gives .NET's results in every target.
 
 ## Lists
 

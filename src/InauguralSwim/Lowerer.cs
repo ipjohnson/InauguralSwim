@@ -1325,6 +1325,10 @@ internal sealed partial class Lowerer(
 					LowerLocal(variable, into);
 				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
+				when IsDiscard(assignment.Left):
+				LowerEffect(assignment, into);
+				break;
+			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when IsSpan(_model.GetTypeInfo(assignment.Left).Type):
 				AssignSpan(SpanOf(assignment.Left), assignment.Right, into);
 				break;
@@ -1481,6 +1485,12 @@ internal sealed partial class Lowerer(
 	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>
 	private void LowerEffect(ExpressionSyntax expression, List<Stmt> into)
 	{
+		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } discard && IsDiscard(discard.Left))
+		{
+			Discard(Effect(LowerValue(discard.Right)), into);
+			return;
+		}
+
 		if (expression is InvocationExpressionSyntax invocation && LowerFrameworkStatement(invocation, into))
 			return;
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
@@ -1493,6 +1503,45 @@ internal sealed partial class Lowerer(
 		{
 			into.Add(new Evaluate(Effect(LowerValue(expression))));
 		}
+	}
+
+	private bool IsDiscard(ExpressionSyntax target) => _model.GetSymbolInfo(target).Symbol is IDiscardSymbol;
+
+	/// <summary>
+	/// The statements of <c>_ = value</c>, which evaluate the value for its effects in C#'s order. A conditional is an
+	/// <c>if</c> whose branches discard its values, and a value that reads nothing, as a local, a constant or a lambda, is
+	/// not written.
+	/// </summary>
+	private static void Discard(Expr value, List<Stmt> into)
+	{
+		switch (value)
+		{
+			case NonNull nonNull:
+				Discard(nonNull.Operand, into);
+				break;
+			case Unbox unbox:
+				Discard(unbox.Operand, into);
+				break;
+			case Literal or NullLiteral or Name or ThisRef or Lambda or MethodReference { Target: null or Name or ThisRef }:
+				break;
+			case Conditional conditional:
+				var whenTrue = new List<Stmt>();
+				var whenFalse = new List<Stmt>();
+				Discard(conditional.WhenTrue, whenTrue);
+				Discard(conditional.WhenFalse, whenFalse);
+				if (whenTrue.Count == 0 && whenFalse.Count == 0)
+					Discard(conditional.Test, into);
+				else if (whenTrue.Count == 0)
+					into.Add(new IfElse(new Unary(UnaryOp.Not, conditional.Test, false, IrType.Bool), Statement(whenFalse), null));
+				else
+					into.Add(new IfElse(conditional.Test, Statement(whenTrue), whenFalse.Count == 0 ? null : Statement(whenFalse)));
+				break;
+			default:
+				into.Add(new Evaluate(value));
+				break;
+		}
+
+		static Stmt Statement(List<Stmt> statements) => statements is [var single] ? single : new Block(statements);
 	}
 
 	/// <summary>

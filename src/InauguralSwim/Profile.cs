@@ -88,4 +88,11 @@ internal sealed record Profile
 	/// Java, whose <c>new</c> makes no such array, each is made through the feature generic_array.
 	/// </summary>
 	public required bool GenericArrays { get; init; }
+
+	/// <summary>
+	/// A statement may be any expression, as <c>box.value;</c>, as in TypeScript and Dart. Without it, as in Java, whose
+	/// statement is a call, an assignment, <c>++</c>, <c>--</c> or <c>new</c>, a statement that reads another value
+	/// declares a local that holds it.
+	/// </summary>
+	public required bool ValueStatements { get; init; }
 }

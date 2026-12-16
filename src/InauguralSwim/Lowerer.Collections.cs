@@ -81,20 +81,20 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses Contains and IndexOf of a list of doubles, of a value type of the sources or of a class that overrides
-	/// Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and TypeScript
-	/// compares a record and such an object by its reference.
+	/// Refuses Contains and IndexOf of a list of doubles, of tuples, of a value type of the sources or of a class that
+	/// overrides Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and
+	/// TypeScript compares a tuple, a record and such an object by its reference.
 	/// </summary>
 	private bool RefuseListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (method.Name is not ("Contains" or "IndexOf") || !IsListMember(method))
 			return false;
 		var element = method.ContainingType.TypeArguments[0];
-		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element))
+		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element) && !IsTuple(element))
 			return false;
 		Report(
 			invocation, "call",
-			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0 or for a record. Search with == in a loop.");
+			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0, a record or a tuple. Search with == in a loop.");
 		return true;
 	}
 
@@ -111,23 +111,50 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>foreach</c> over a list, as a <c>for</c> over its indexes. The list is read into a local once, as C# reads it,
-	/// and so is its count, because the body does not add or remove elements: .NET throws where it does.
+	/// and so is its count, because the body does not add or remove elements: .NET throws where it does. An item that is a
+	/// tuple is a local for each element, read from the element held in a local of its own.
 	/// </summary>
-	private void LowerListForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into)
+	private void LowerListForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into) => ListLoop(loop.Expression, loop.Statement, (element, body) =>
 	{
-		var read = LowerValue(loop.Expression);
+		if (IsTuple(item.Type) && element.Type.Kind == Kind.Tuple)
+		{
+			TupleLocalOf(item, Held(element, body), body);
+			return;
+		}
+
+		var itemType = LocalType(item, loop);
+		if (element.Type.Nullable && !itemType.Nullable)
+			element = new NonNull(element, itemType);
+		body.Add(new Declare(Rename(item.Name), itemType, element));
+	}, into);
+
+	/// <summary><c>foreach (var (a, b) in list)</c> of a list of tuples, which deconstructs each element.</summary>
+	private void LowerListDeconstruction(ForEachVariableStatementSyntax loop, List<Stmt> into) =>
+		ListLoop(loop.Expression, loop.Statement, (element, body) =>
+		{
+			// A list whose type is refused gives no tuple, and its refusal stands for the loop's.
+			if (element.Type.Kind == Kind.Tuple)
+				DeconstructItem(loop.Variable, Held(element, body), body);
+		}, into);
+
+	private Name Held(Expr element, List<Stmt> body)
+	{
+		var held = new Name(Fresh("e"), element.Type with { Nullable = false });
+		body.Add(new Declare(held.Identifier, held.Type, element));
+		return held;
+	}
+
+	private void ListLoop(ExpressionSyntax collection, StatementSyntax statement, Action<Expr, List<Stmt>> declareItem, List<Stmt> into)
+	{
+		var read = LowerValue(collection);
 		var list = new Name(Fresh("l"), read.Type with { Nullable = false });
 		into.Add(new Declare(list.Identifier, list.Type, read));
 		var count = new Name(Fresh("n"), IrType.Int);
 		var index = new Name(Fresh("i"), IrType.Int);
 		into.Add(new Declare(count.Identifier, IrType.Int, new Length(list)));
-		var elementType = list.Type.ElementType();
-		var itemType = LocalType(item, loop);
-		Expr element = new Element(list, index, elementType);
-		if (elementType.Nullable && !itemType.Nullable)
-			element = new NonNull(element, itemType);
-		var body = new List<Stmt> { new Declare(Rename(item.Name), itemType, element) };
-		LowerStatement(loop.Statement, body);
+		var body = new List<Stmt>();
+		declareItem(new Element(list, index, list.Type.ElementType()), body);
+		LowerStatement(statement, body);
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
 			[new Step(index, true, false, IrType.Int)], new Block(body)));

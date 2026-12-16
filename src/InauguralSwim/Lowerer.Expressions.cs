@@ -408,9 +408,9 @@ internal sealed partial class Lowerer
 				return LowerUnary(unary, unary.Operand, isPrefix: false);
 			case AssignmentExpressionSyntax assignment:
 				return LowerAssignment(assignment);
-			case TupleExpressionSyntax tuple when IsKeyPosition(tuple):
-				return KeyTuple(tuple);
-			case ConditionalExpressionSyntax conditional when _model.GetTypeInfo(conditional).ConvertedType is INamedTypeSymbol { IsTupleType: true } tuple && IsKeyPosition(conditional):
+			case TupleExpressionSyntax tuple:
+				return TupleOf(tuple);
+			case ConditionalExpressionSyntax conditional when _model.GetTypeInfo(conditional).ConvertedType is INamedTypeSymbol { IsTupleType: true } tuple:
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TupleType(tuple, _unit.Name, conditional));
 			case ConditionalExpressionSyntax conditional when !IsSpan(_model.GetTypeInfo(conditional).Type):
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TypeOf(conditional));
@@ -557,11 +557,8 @@ internal sealed partial class Lowerer
 				return alias;
 			case IFieldSymbol { ContainingType.IsTupleType: true } element:
 				return TupleElement(syntax, element);
-			case ILocalSymbol local when IsTuple(local.Type) && syntax is ExpressionSyntax read && IsKeyPosition(read):
-				return KeyTuple(read);
-			case ILocalSymbol local when IsTuple(local.Type):
-				Report(syntax, "tuple", "A tuple local is read by its elements, deconstructed, assigned whole, returned, or passed as a key of a dictionary or an element of a set.");
-				return Zero;
+			case ILocalSymbol local when IsTuple(local.Type) && syntax is ExpressionSyntax read:
+				return TupleOf(read);
 			case IParameterSymbol { Type: var type } when IsPrimaryParameter(symbol) && !InInitializer(syntax):
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
 			case ILocalSymbol local when IsBoxed(local):
@@ -1081,6 +1078,8 @@ internal sealed partial class Lowerer
 		}
 
 		RefuseTypeParameterEquality(binary);
+		if (op is BinaryOp.Equal or BinaryOp.NotEqual && IsTuple(_model.GetTypeInfo(binary.Left).Type) && IsTuple(_model.GetTypeInfo(binary.Right).Type))
+			return TupleEquality(binary, op == BinaryOp.Equal);
 		if (op is BinaryOp.Equal or BinaryOp.NotEqual && _model.GetSymbolInfo(binary).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } equality
 			&& IsValueType(equality.ContainingType) && !IsNullConstant(binary.Left) && !IsNullConstant(binary.Right))
 			return ValueEquality(binary.Left, binary.Right, op == BinaryOp.Equal, binary);
@@ -1140,6 +1139,8 @@ internal sealed partial class Lowerer
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
 		if (target is BoundCall)
 			Report(syntax, "binding", "A property with a binding is read, and an assignment to it has no lowering.");
+		else if (target is TupleItem)
+			Report(syntax, "tuple", "An element of a tuple is written in a tuple local. A tuple held anywhere else is assigned whole.");
 		else if (target is not (Name or FieldRef or Element or Call { IsGetter: true }) && !IsEntry(target))
 			Report(syntax, "expression", "An assignment writes a local, a parameter, a field, a property or an element.");
 		return target;

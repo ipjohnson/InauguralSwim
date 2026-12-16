@@ -593,6 +593,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Conversion.DoubleToInt or Conversion.LongToInt or Conversion.LongToUInt => "(int) " + Operand(conversion.Operand),
 		Conversion.IntToChar => "(char) " + Operand(conversion.Operand),
 		Conversion.IntToSByte => "(int) (byte) " + Operand(conversion.Operand),
+		Conversion.IntToByte => $"{Operand(conversion.Operand)} & 0xFF",
 		Conversion.IntToLong or Conversion.DoubleToLong => "(long) " + Operand(conversion.Operand),
 		Conversion.UIntToLong => $"Integer.toUnsignedLong({Expression(conversion.Operand)})",
 		Conversion.UIntToDouble => $"(double) Integer.toUnsignedLong({Expression(conversion.Operand)})",

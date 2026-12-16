@@ -240,6 +240,9 @@ internal enum Conversion
 
 	/// <summary>An int to C#'s <c>sbyte</c>, which keeps its low 8 bits as a signed number, held as an int.</summary>
 	IntToSByte,
+
+	/// <summary>An int to C#'s <c>byte</c>, which keeps its low 8 bits as a number from 0 to 255, held as an int.</summary>
+	IntToByte,
 }
 
 internal enum IntrinsicKind

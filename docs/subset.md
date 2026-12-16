@@ -107,14 +107,15 @@ features and where each target writes them.
 ## Spans
 
 A span is three values in the output: its array, its offset into the array and its length. No target allocates for
-one. Its element is `char`, `int`, `double`, `long`, `bool`, `string`, or a class, an interface or a struct of the
-sources that is not generic, and its array is the array the target writes for that element, as
+one. Its element is `char`, `int`, `sbyte`, `byte`, `double`, `long`, `bool`, `string`, or a class, an interface or a
+struct of the sources that is not generic, and its array is the array the target writes for that element, as
 [Types, members and statements](#types-members-and-statements) gives arrays.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `ReadOnlySpan<char> s`, `Span<char> s` | `s_a: Uint16Array`, `s_o`, `s_n` | `Uint16List s_a`, `s_o`, `s_n` | `char[] s_a`, `s_o`, `s_n` |
 | `Span<int>`, `Span<double>` | `Int32Array`, `Float64Array` | `Int32List`, `Float64List` | `int[]`, `double[]` |
+| `Span<byte>`, `Span<sbyte>` | `Int32Array` | `Int32List` | `int[]` |
 | `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
 | `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
 | `s[i]` | `s_a[s_o + i]` | the same | the same |
@@ -130,10 +131,14 @@ sources that is not generic, and its array is the array the target writes for th
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
+| `Write("<a"u8)` | `new Int32Array([60, 97])`, `0`, `2` | `Int32List.fromList([60, 97])`, `0`, `2` | `new int[] {60, 97}`, `0`, `2` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 
 - **A collection expression of a span is a new array of its elements**, as C# makes a new run of them. Its length is
   the number of elements, so the output writes the array once. A spread in it is refused with the rule `span`.
+- **A UTF-8 string literal, `"<a"u8`, is a new array of its UTF-8 bytes**, which the transpiler encodes, as a collection
+  expression of those bytes is. **The cost:** the output makes the array each time the literal is evaluated, where .NET
+  reads it from the assembly's data. That was not measured.
 - **A span local without an initializer is the empty span** until it is assigned, which C# does before any read.
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
 - **TypeScript writes no value it never reads**, as `tsc` with `noUnusedParameters` and `noUnusedLocals` asks. A
@@ -179,7 +184,7 @@ it passed.
 ### Static data as a span
 
 `private static ReadOnlySpan<double> Table => [0.5, -0.25];` is the C# idiom for a table of constants in the assembly.
-A static property that returns a `ReadOnlySpan` of ints, longs, doubles, chars or bools, whose body is a collection
+A static property that returns a `ReadOnlySpan` of ints, bytes, longs, doubles, chars or bools, whose body is a collection
 expression of constants, is a static readonly array of its name in the output, which each target makes once, when the
 class is loaded, as a static readonly field's array. `Table[i]`, `Table.Length` and `foreach` read the array, so a
 read of the table may be anywhere a span may be. Another static property that returns a span is a getter, as above,
@@ -295,8 +300,12 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | an int as a long, `(int)l` | `BigInt(i)`, `Number(BigInt.asIntN(32, l))` | `i`, `l.toSigned(32)` | `(long) i`, `(int) l` |
 | a uint as a long, `(uint)i`, `(int)u` | `BigInt(u)`, `i >>> 0`, `u \| 0` | `u`, `i.toUnsigned(32)`, `u.toSigned(32)` | `Integer.toUnsignedLong(u)`, `i`, `u` |
 | `sbyte`, `new sbyte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
-| `(sbyte)i`, `(sbyte)l` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
+| `(sbyte)i`, `(sbyte)l`, `(sbyte)u` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
 | `s++`, `s += i` of an sbyte | `s = (s + 1) << 24 >> 24` | `s = (s + 1).toSigned(8)` | `s = (int) (byte) (s + 1)` |
+| `byte`, `new byte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `(byte)i`, `(byte)l`, `(byte)u`, `(byte)c` | `i & 0xFF` | `i & 0xFF` | `i & 0xFF` |
+| `(byte)d` of a double from 0 to 255 | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
+| `b++`, `b += i` of a byte | `b = (b + 1) & 0xFF` | the same | the same |
 | a long as a double, `(long)d` | `Number(l)`, `BigInt(Math.trunc(d))` | `l.toDouble()`, `d.toInt()` | `(double) l`, `(long) d` |
 
 - **Int arithmetic wraps to 32 bits only inside `unchecked`.** Outside it the C# does not overflow, and the output is
@@ -304,12 +313,20 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   outside Release, so an overflow outside `unchecked` throws in its tests. `++` and `--` are not wrapped and stay
   outside `unchecked`.
 - **An `sbyte` is an int that every conversion to sbyte wraps to 8 bits**, as C# does outside `checked`: a cast from an
-  int, a char or a long, `++`, `--` and a compound assignment. An `sbyte[]` is an array of ints. Every value an sbyte
-  holds is in -128 to 127, so a value read of one needs nothing more. `++` and `--` of an sbyte are an assignment of the
-  wrapped value, so a postfix one whose value is read, a cast from a double, and a target with a side effect are refused
-  with the rule `expression`. A checked cast throws in .NET where the targets wrap, as int arithmetic outside
+  int, a char, a uint or a long, `++`, `--` and a compound assignment. An `sbyte[]` is an array of ints. Every value an
+  sbyte holds is in -128 to 127, so a value read of one needs nothing more. `++` and `--` of an sbyte are an assignment
+  of the wrapped value, so a postfix one whose value is read, a cast from a double, and a target with a side effect are
+  refused with the rule `expression`. A checked cast throws in .NET where the targets wrap, as int arithmetic outside
   `unchecked` does not overflow. **The cost** is a shift pair or a call of `toSigned` at each conversion, and an
   `sbyte[]` takes four bytes for each element, where .NET takes one.
+- **A `byte` is an int that every conversion to byte wraps to 0 to 255** with `& 0xFF`, as an sbyte is wrapped: a cast
+  from an int, a char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A
+  `byte[]` and a span of bytes are an array of ints, so a read of an element needs nothing more, and Java's own signed
+  `byte` is not used. Arithmetic of bytes is int arithmetic, as C# computes it. A default value of a byte parameter and
+  a constant of byte are folded. A byte is a key of a dictionary and a part of a string, as an int is. The rules of an
+  sbyte's steps above hold for a byte. A cast from a double is of a value in range, as a cast from a double to an int
+  is, and truncates it without a wrap. **The cost** is an `& 0xFF` at each conversion, and a `byte[]` takes
+  four bytes for each element, where .NET takes one. That was not measured.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
   `Sign`, of `int` and `double`, `Clamp`, which only compares, and `Round`, `Truncate`, `ScaleB` and
@@ -373,7 +390,7 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   holds it exactly.
 - **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
   TypeScript's bigint and Dart.
-- **`ulong`, `short`, `byte`, `float` and the other integer types are refused** with the rule `type`, and so is a
+- **`ulong`, `short`, `float` and the other integer types are refused** with the rule `type`, and so is a
   `long?`.
 - **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
   `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
@@ -382,6 +399,12 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   which has no literal for it. An infinity and NaN have no literal, so each target
   writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
   written, because nothing reads it.
+
+`Samples/Bytes.cs` steps and compound-assigns byte locals, fields and elements past 255 and below 0, casts an int, a
+negative int, a long, a uint, a char, an sbyte and a double to byte and a byte to sbyte, computes with bytes as ints,
+holds an enum of byte in a record with a default byte, and reads a table of constant bytes, an array of bytes as a span,
+a slice and a UTF-8 string literal, with a list and a dictionary of bytes. The probe `Bytes.Probe` gives .NET's results
+in every target.
 
 ## Strings
 
@@ -613,7 +636,8 @@ after a number and around `NaN`.
   nothing.
 - **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
   one unit, because each unit compiles on its own, as a project does. A partial method is refused.
-- **An enum is of `int`**, and every target holds its values as ints. Its class names the values for code written by
+- **An enum is of `int` or `byte`**, and every target holds its values as ints. A cast of an int to an enum of byte
+  wraps to 0 to 255, as a cast to byte does. Its class names the values for code written by
   hand, and code written in C# reads them as folded constants. A cast between an enum and an int writes nothing.
 - **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
   name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters
@@ -1781,7 +1805,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - `a?[i]`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, and `Message` of an exception of .NET.
-- A span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte`.
+- A span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte` and `byte`.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, and an out
   value of a tuple.
 

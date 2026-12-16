@@ -756,20 +756,32 @@ internal sealed partial class Lowerer
 		};
 	}
 
-	private bool IsSByte(ExpressionSyntax syntax) => _model.GetTypeInfo(syntax).Type?.SpecialType == SpecialType.System_SByte;
+	/// <summary>The conversion that wraps an int to an <c>sbyte</c> or a <c>byte</c>, or null for another type.</summary>
+	private static Conversion? Narrowing(ITypeSymbol? type) => type?.SpecialType switch
+	{
+		SpecialType.System_SByte => Conversion.IntToSByte,
+		SpecialType.System_Byte => Conversion.IntToByte,
+		_ => null,
+	};
+
+	/// <summary>The conversion that wraps an int to the type of the value, an <c>sbyte</c> or a <c>byte</c>, or null.</summary>
+	private Conversion? Narrowing(ExpressionSyntax syntax) => Narrowing(_model.GetTypeInfo(syntax).Type);
+
+	/// <summary>The type of an enum's values, or the type itself.</summary>
+	private static ITypeSymbol? Underlying(ITypeSymbol? type) => type is INamedTypeSymbol { EnumUnderlyingType: { } underlying } ? underlying : type;
 
 	/// <summary>
-	/// <c>++</c>, <c>--</c> or a compound assignment of an sbyte, which C# computes as an int and wraps to 8 bits: an
-	/// assignment of the wrapped value, which reads the target again, so it has no side effect. Its value is the value
-	/// assigned, so a postfix step is a statement of its own.
+	/// <c>++</c>, <c>--</c> or a compound assignment of an sbyte or a byte, which C# computes as an int and wraps to 8
+	/// bits: an assignment of the wrapped value, which reads the target again, so it has no side effect. Its value is the
+	/// value assigned, so a postfix step is a statement of its own.
 	/// </summary>
 	private Expr Narrowed(ExpressionSyntax syntax, ExpressionSyntax targetSyntax, Expr target, BinaryOp op, Expr value, bool isPrefix)
 	{
 		if (!isPrefix && !IsEffect(syntax))
-			Report(syntax, "expression", "x++ and x-- of an sbyte are a statement of their own, or ++x and --x, because the output assigns the wrapped value.");
+			Report(syntax, "expression", "x++ and x-- of an sbyte or a byte are a statement of their own, or ++x and --x, because the output assigns the wrapped value.");
 		if (!IsPure(targetSyntax))
 			Report(targetSyntax, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
-		var wrapped = new Convert(Conversion.IntToSByte, new Binary(op, target, value, false, IrType.Int), IrType.Int);
+		var wrapped = new Convert(Narrowing(targetSyntax)!.Value, new Binary(op, target, value, false, IrType.Int), IrType.Int);
 		return new Assign(target, wrapped, IrType.Int, HasPlace(target) ? PlaceOf(syntax) : null);
 	}
 
@@ -791,14 +803,15 @@ internal sealed partial class Lowerer
 		if (operand.Type.IsNullableValue)
 			operand = new NonNull(operand, operand.Type with { Nullable = false });
 		var target = Primitive(castType);
-		if (castType?.SpecialType == SpecialType.System_SByte)
+		if (Narrowing(Underlying(castType)) is { } narrowing)
 		{
-			if (_model.GetTypeInfo(cast.Expression).Type?.SpecialType == SpecialType.System_SByte)
+			if (Narrowing(Underlying(_model.GetTypeInfo(cast.Expression).Type)) == narrowing)
 				return operand;
 			return operand.Type.Kind switch
 			{
-				Kind.Int or Kind.Char => new Convert(Conversion.IntToSByte, operand, IrType.Int),
-				Kind.Long => new Convert(Conversion.IntToSByte, new Convert(Conversion.LongToInt, operand, IrType.Int), IrType.Int),
+				Kind.Int or Kind.Char or Kind.UInt => new Convert(narrowing, operand, IrType.Int),
+				Kind.Long => new Convert(narrowing, new Convert(Conversion.LongToInt, operand, IrType.Int), IrType.Int),
+				Kind.Double when narrowing == Conversion.IntToByte => new Convert(Conversion.DoubleToInt, operand, IrType.Int),
 				_ => Refused(),
 			};
 		}

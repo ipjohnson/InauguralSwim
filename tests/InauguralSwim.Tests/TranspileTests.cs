@@ -454,6 +454,8 @@ public sealed partial class TranspileTests
 		("public static int? Add() => Next() + 1;\n\tpublic static int? Next() => 1;", "nullable", 3),
 		("public static int Wrap(double value) => (sbyte)value;", "expression", 3),
 		("public static int Step(sbyte value) => value++;", "expression", 3),
+		("public static int Step(byte value) => value++;", "expression", 3),
+		("public enum Wide : long\n\t{\n\t\tA,\n\t}", "type", 3),
 		("public static int Negate(int? a) => -a ?? 0;", "nullable", 3),
 		("public static double? Widen(int? a) => a;", "nullable", 3),
 		("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3),

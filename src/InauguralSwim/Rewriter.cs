@@ -202,6 +202,7 @@ internal abstract class Rewriter
 		ValueEquals node => Rewrite(node),
 		LocalCall node => Rewrite(node),
 		MessageOf node => Rewrite(node),
+		ThrowExpr node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {expression.GetType().Name}."),
 	};
 
@@ -289,6 +290,8 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(LocalCall node) => node with { Arguments = Expressions(node.Arguments) };
 
 	public virtual Expr Rewrite(MessageOf node) => node with { Exception = Expression(node.Exception) };
+
+	public virtual Expr Rewrite(ThrowExpr node) => node with { Thrown = Statement(node.Thrown) };
 
 	private List<Parameter> Parameters(IEnumerable<Parameter> parameters) => [.. parameters.Select(parameter => parameter with { Type = Rewrite(parameter.Type) })];
 

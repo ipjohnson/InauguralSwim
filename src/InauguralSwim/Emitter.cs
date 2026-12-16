@@ -431,6 +431,7 @@ internal abstract class Emitter
 		ValueEquals equals => ValueEqualsText(equals),
 		LocalCall call => $"{call.Function}({List(call.Arguments)})",
 		MessageOf message => MessageText(message),
+		ThrowExpr thrown => ThrowExprText(thrown),
 		_ => throw new InvalidOperationException(expression.GetType().Name),
 	};
 
@@ -452,6 +453,17 @@ internal abstract class Emitter
 
 	/// <summary>The <c>Message</c> of an exception of a class of the sources.</summary>
 	protected virtual string MessageText(MessageOf message) => Operand(message.Exception) + ".message";
+
+	/// <summary>A throw expression, which Dart writes as its own <c>throw</c> and a target without one as a call that throws.</summary>
+	protected virtual string ThrowExprText(ThrowExpr thrown) => ThrownText(thrown.Thrown);
+
+	/// <summary>The throw of a <see cref="ThrowExpr"/>, without its semicolon.</summary>
+	protected string ThrownText(Stmt thrown) => thrown switch
+	{
+		Throw error => ThrowText(error.Message, error.Error),
+		ThrowValue value => $"throw {Expression(value.Value)}",
+		_ => throw new InvalidOperationException(thrown.GetType().Name),
+	};
 
 	/// <summary>An expression inside another, in brackets unless it is one term.</summary>
 	protected string Operand(Expr expression)

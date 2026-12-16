@@ -8,17 +8,16 @@
 #
 # When the total reaches 0, tests/stm/run.sh can build the layout with swim build, and this file is deleted.
 binding 2
-call 80
+call 81
 culture 1
 dictionary 4
 exception 2
-expression 262
+expression 180
 initializer 34
 key 1
 load 3
 local-function 13
-member 32
-nullable 9
+member 22
 out 5
 span 34
 span-return 25
@@ -26,5 +25,5 @@ statement 47
 static-state 2
 struct 4
 tuple 251
-type 200
-total 1011
+type 192
+total 903

@@ -162,6 +162,7 @@ public sealed partial class TranspileTests
 				$"{java}/runtime/StringJoin.java",
 				$"{java}/runtime/StringSplit.java",
 				$"{java}/runtime/StringTrim.java",
+				$"{java}/runtime/ThrowExpression.java",
 			]);
 		result.Files["java"][$"{java}/samples/Framework.java"].Should().Contain("import example.swim.runtime.MathClamp;");
 		result.Files["java"]["pom.xml"].Should().Contain("<groupId>example.swim</groupId>\n  <artifactId>swim-example</artifactId>\n  <version>1.0.0</version>");
@@ -482,7 +483,10 @@ public sealed partial class TranspileTests
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
 		("public static int Unset()\n\t{\n\t\t(int, int) pair;\n\t\tpair = (1, 2);\n\t\treturn pair.Item1;\n\t}", "tuple", 5),
 		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
-		("public static int? Add(int? a) => a + 1;", "nullable", 3),
+		("public static bool Same(int? a) => a == 3;", "nullable", 3),
+		("public static int? Add() => Next() + 1;\n\tpublic static int? Next() => 1;", "nullable", 3),
+		("public static int Wrap(double value) => (sbyte)value;", "expression", 3),
+		("public static int Step(sbyte value) => value++;", "expression", 3),
 		("public static int Negate(int? a) => -a ?? 0;", "nullable", 3),
 		("public static double? Widen(int? a) => a;", "nullable", 3),
 		("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3),
@@ -683,6 +687,36 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
+		("""
+			internal sealed class Cells
+			{
+				private readonly int[] _values = new int[4];
+
+				public int this[int at]
+				{
+					get => _values[at];
+					set => _values[at] = value;
+				}
+
+				public int Fill() => this[0] = 3;
+			}
+			""", "expression", 11),
+		("""
+			internal class Cells
+			{
+				public virtual int this[int at] => at;
+			}
+			""", "member", 3),
+		("""
+			internal sealed class Failure(string message) : Exception(message);
+
+			internal static class Sample
+			{
+				public static string Pick(int at) => Next() ?? throw new Failure($"none {at}");
+
+				public static string? Next() => null;
+			}
+			""", "coalesce", 5),
 		("""
 			internal sealed class Box<T>
 			{

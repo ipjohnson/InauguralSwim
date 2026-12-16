@@ -203,7 +203,22 @@ public sealed partial class TranspileTests
 		("internal sealed class Failure : Exception\n{\n\tpublic Failure(string message, Exception inner)\n\t\t: base(message, inner)\n\t{\n\t}\n}\n", "exception", 4),
 		("internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic string Name => \"failure\";\n}\n", "exception", 8),
 		("internal static class Sample\n{\n\tpublic static void Fail(Exception failure) => throw failure;\n}\n", "exception", 3),
-		("internal static class Sample\n{\n\tpublic static string Pick(string? text) => text ?? throw new ArgumentException(\"none\");\n}\n", "expression", 3),
+		("""
+			internal static class Sample
+			{
+				public static string Pick(string? text)
+				{
+					try
+					{
+						return text!;
+					}
+					catch (ArgumentException failure)
+					{
+						return text ?? throw failure;
+					}
+				}
+			}
+			""", "exception", 11),
 		("""
 			internal static class Sample
 			{

@@ -267,12 +267,22 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | `a / b`, `a % b`, `a < b` of uints | `Math.trunc(a / b)`, `a % b`, `a < b` | `a ~/ b`, `a.remainder(b)`, `a < b` | `Integer.divideUnsigned(a, b)`, `Integer.remainderUnsigned(a, b)`, `Integer.compareUnsigned(a, b) < 0` |
 | an int as a long, `(int)l` | `BigInt(i)`, `Number(BigInt.asIntN(32, l))` | `i`, `l.toSigned(32)` | `(long) i`, `(int) l` |
 | a uint as a long, `(uint)i`, `(int)u` | `BigInt(u)`, `i >>> 0`, `u \| 0` | `u`, `i.toUnsigned(32)`, `u.toSigned(32)` | `Integer.toUnsignedLong(u)`, `i`, `u` |
+| `sbyte`, `new sbyte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `(sbyte)i`, `(sbyte)l` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
+| `s++`, `s += i` of an sbyte | `s = (s + 1) << 24 >> 24` | `s = (s + 1).toSigned(8)` | `s = (int) (byte) (s + 1)` |
 | a long as a double, `(long)d` | `Number(l)`, `BigInt(Math.trunc(d))` | `l.toDouble()`, `d.toInt()` | `(double) l`, `(long) d` |
 
 - **Int arithmetic wraps to 32 bits only inside `unchecked`.** Outside it the C# does not overflow, and the output is
   plain arithmetic, which is what keeps TypeScript and Dart fast. A library builds with `CheckForOverflowUnderflow`
   outside Release, so an overflow outside `unchecked` throws in its tests. `++` and `--` are not wrapped and stay
   outside `unchecked`.
+- **An `sbyte` is an int that every conversion to sbyte wraps to 8 bits**, as C# does outside `checked`: a cast from an
+  int, a char or a long, `++`, `--` and a compound assignment. An `sbyte[]` is an array of ints. Every value an sbyte
+  holds is in -128 to 127, so a value read of one needs nothing more. `++` and `--` of an sbyte are an assignment of the
+  wrapped value, so a postfix one whose value is read, a cast from a double, and a target with a side effect are refused
+  with the rule `expression`. A checked cast throws in .NET where the targets wrap, as int arithmetic outside
+  `unchecked` does not overflow. **The cost** is a shift pair or a call of `toSigned` at each conversion, and an
+  `sbyte[]` takes four bytes for each element, where .NET takes one.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
   `Sign`, of `int` and `double`, `Clamp`, which only compares, and `Round`, `Truncate`, `ScaleB` and
@@ -516,6 +526,8 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
 | `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
 | a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
 | `f.X = 2` of such a property | `f.x = 2` | `f.x = 2` | `f.setX(2)` |
+| `int this[string k] { get => ...; set => ...; }` | `getItem(k: string): number`, `setItem(k: string, value: number): void` | `int getItem(String k)`, `void setItem(String k, int value)` | `int getItem(String k)`, `void setItem(String k, int value)` |
+| `c[k]`, `c[k] = v;`, `c[k] += v;`, `c[k]++;`, `c[i, j]` | `c.getItem(k)`, `c.setItem(k, v);`, `c.setItem(k, c.getItem(k) + v);`, the same with `1`, `c.getItem(i, j)` | the same | the same |
 | `void M(int a, int b = 3)`, `M(1)`, `M(a: 1, b: 2)` | `m(1, 3)`, `m(1, 2)` | the same | the same |
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
@@ -600,6 +612,14 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   or a part of a `for` statement's header, because the method gives no value. When `java` is a target, a compound
   assignment or `++` of such a property, an assignment whose value is read, and a method whose name is the setter's
   are refused with the rule `property`. A getter and a setter are one call each, as in .NET.
+- **An indexer is two methods**, `getItem` of its indexes and, when it has a `set` accessor, `setItem` of its indexes
+  and the value, in every target, since TypeScript and Java have no indexer of their own. An element of it is a call of
+  the one, and an assignment to it a call of the other, which gives no value, so the assignment is a statement of its
+  own. A compound assignment and a step call both, so the object and the indexes have no side effect. Each accessor has a
+  body. An abstract, virtual or override indexer, one of a struct that is not readonly, one of a span or a ref, `??=` of
+  an element, and an assignment whose value is read are refused with the rule `member` or `expression`, and so is a
+  type with another member named `getItem` or `setItem` in the output. A native type's indexer is refused with the rule
+  `native`. It costs a call, as .NET's indexer is.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an
@@ -1256,6 +1276,8 @@ line 52 gives .NET's results in every target.
 | `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
 | `x ??= y`, `(list ??= []).Add(v)` | `x = x ?? y`, `(list = list ?? []).push(v)` | the same | `x = (x != null) ? x : y` and so on |
 | `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
+| `x * w + 1` of a `double? x` | `(x === null) ? null : ((x! * w) + 1)` | the same, with `==` | `(x == null) ? null : Double.valueOf((x.doubleValue() * w) + 1)` |
+| `x < y` of `double? x`, `double? y` | `(x !== null) && ((y !== null) && (x! < y!))` | the same, with `!=` | `(x != null) && ((y != null) && (x.doubleValue() < y.doubleValue()))` |
 | `Side?` of an enum | `number \| null` | `int?` | `Integer` |
 | `Rect?` of a struct, a record struct or a readonly struct of the sources | `Rect \| null` | `Rect?` | `Rect` |
 | `r.Value`, `r.Value.Width`, `r?.Width ?? 0` | `r!`, `r!.width`, `r === null ? 0 : r!.width` | the same, with `==` | `r`, `r.width()`, `(r == null) ? 0 : r.width()` |
@@ -1263,9 +1285,14 @@ line 52 gives .NET's results in every target.
 | `(int Q, int R)? M() => b == 0 ? null : (a, b);` | `[number, number] \| null`, `b === 0 ? null : [a, b]` | `(int, int)?`, `b == 0 ? null : (a, b)` | `SamplesTupleIntInt`, `(b == 0) ? null : new SamplesTupleIntInt(a, b)` |
 | `t.Value.Q`, `t?.Q ?? 0`, `var (q, r) = t.Value;` | `t![0]`, `t === null ? 0 : t![0]`, `let t1_t = t!; let q = t1_t[0];` | `t!.$1` and so on | `t.item1` and so on |
 
-- **A nullable value is tested against null and read** with `Value`, `GetValueOrDefault` or `??`. An operator of one,
-  which C# lifts, such as `x + 1` or `x == 3`, and its conversion to a nullable of another type are refused with the rule
-  `nullable`. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
+- **A nullable value is tested against null and read** with `Value`, `GetValueOrDefault` or `??`. Its conversion to a
+  nullable of another type is refused with the rule `nullable`.
+- **`+`, `-`, `*`, `/`, `%`, `<`, `<=`, `>` and `>=` of an `int?` or a `double?` are lifted as C# lifts them.** Arithmetic
+  gives null when an operand is null, and an ordering gives false. The output tests each operand that may be null, then
+  computes with the values, so arithmetic over lifted arithmetic, as `(x * w + y) / n`, tests `x` and `y` once in one
+  conditional. Each such operand is read twice, so one with a side effect is refused with the rule `nullable`, and so are
+  `==` and `!=` of a nullable value and another value, a unary operator, and a compound assignment of one. **The cost**
+  is a test against null for each operand that may be null, as .NET's lifted operator does. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
   nullable int, as its enum is an int, and a switch over a nullable value tests null before it reads the value.
 - **A nullable struct is the struct's object or null**, in every target, as a reference that may be null is. The struct
   is one of the sources: a struct, a record struct or a readonly struct that is not a ref struct. `HasValue`, `Value`,
@@ -1313,6 +1340,7 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe's line 41 g
 |---|---|---|---|
 | `void Add(int v) => total += v;`, `static int Square(int v) => v * v;` | `const add = (v: number): void => { total += v; };` | `void add(int v) => total += v;` | `private static void sum_add(int v, int[] total)`, a method of the class |
 | `Add(value)` | `add(value)` | `add(value)` | `Sample.sum_add(value, total)` |
+| `f.Invoke(x)`, `f?.Invoke(x);` | `f(x)`, `if (f !== null) { f!(x); }` | `f(x)`, `if (f != null) { f!(x); }` | `f.apply(x)`, `if (f != null) { f.apply(x); }` |
 | `var count = 0; Visit visit = v => count++;` | `let count: number = 0; let visit: Visit = (v: number): void => { count++; };` | `int count = 0; Visit visit = (int v) => count++;` | `int[] count = new int[] {0}; Visit visit = (int v) -> count[0]++;` |
 
 - **A local function is declared where its block declares the last local it captures**, itself or through the local
@@ -1397,6 +1425,7 @@ type patterns with and without locals, and `when` in switch statements and switc
 | another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
+| `x ?? throw new Failure("x")`, `c ? v : throw ...`, `_ => throw ...` | `x ?? (() => { throw new Failure("x"); })()` | `x ?? (throw Failure("x"))` | `ThrowExpression.<Foo>raise(new Failure("x"))` of the feature `throw_expression` |
 | `ArgumentNullException.ThrowIfNull(x)` | `if (x === null) { throw new ArgumentException("ArgumentNullException: x"); }` | the same, with `ArgumentError` | the same, with `IllegalArgumentException` |
 | `using (var r = new R()) { }`, `using var r = new R();` | `let r: R = new R(); try { } finally { r.dispose(); }` | the same | the same |
 
@@ -1427,9 +1456,16 @@ type patterns with and without locals, and `when` in switch statements and switc
   another exception of .NET, and the name of a clause of `Exception` that is read other than to throw it are refused
   with the rule `exception` or `type`. **The cost** is a type test for each clause before the one that matches in
   TypeScript and Dart, which is what their engines do for a catch of a type.
-- **`throw;` and `throw e;` of the caught exception throw it again**, in Dart with `rethrow`. A throw expression, as in
-  `??`, is refused with the rule `expression`, and a member or a lambda whose body is `=> throw ...` throws as a
-  statement does.
+- **`throw;` and `throw e;` of the caught exception throw it again**, in Dart with `rethrow`. A member or a lambda whose
+  body is `=> throw ...` throws as a statement does.
+- **A throw expression throws as a throw statement does**, as the right of `??`, a branch of a conditional or an arm of a
+  switch expression, and is of the type of the expression around it. Dart writes its own `throw`. TypeScript calls an
+  arrow function that throws, whose type is `never`. Java has none, so it calls `ThrowExpression.raise` of the feature
+  `throw_expression`, which throws the exception and is of the type its type argument gives. Java writes `x ?? throw`
+  with a left that has a side effect as `Objects.requireNonNullElseGet(x, () -> ...)`, so the exception is made of
+  constants there, as a new exception of .NET with its constant message is, or the rule `coalesce` refuses it, because a
+  Java lambda reads only a local that does not change. `throw e` of the caught exception is refused with the rule
+  `exception`. **The cost** is a call where .NET throws, in TypeScript and Java, which only runs when it throws.
 - **An exception that .NET throws itself is the target's**: an index past an array's end throws in Dart and Java, as
   `RangeError` and `IndexOutOfBoundsException`, which a catch of `IndexOutOfRangeException` catches, and does not throw
   in TypeScript. As with an index, .NET's tests hold it.
@@ -1443,6 +1479,12 @@ type patterns with and without locals, and `when` in switch statements and switc
 `Math.Clamp`'s caught as `ArgumentException`, one caught only by a catch of every exception, and a using declaration and
 a using statement whose code throws.
 
+`Indexers.cs` holds an indexer of a key read, assigned, compound-assigned and stepped, a generic one, one of two
+indexes of a readonly struct, and one whose switch arm throws, throw expressions after `??` with a left with and
+without a side effect, in a conditional and in a switch arm, lifted arithmetic and orderings of `int?` and `double?`,
+sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invoke` of delegates. The probe's line 54
+gives .NET's results in every target.
+
 ## Allowed by the rule and not emitted yet
 
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
@@ -1450,8 +1492,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
 - `a?[i]`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
-- A catch clause with a filter, a throw expression, and `Message` of an exception of .NET.
-- Static data as a span, a span of `uint` or of a generic type, and `ulong` and the other integer types.
+- A catch clause with a filter, and `Message` of an exception of .NET.
+- Static data as a span, a span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte`.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, tuple
   equality, and a tuple as a parameter or a field.
 

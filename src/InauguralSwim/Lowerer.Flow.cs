@@ -147,6 +147,29 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// A throw expression inside another expression, as <c>x ?? throw ...</c>, <c>c ? x : throw ...</c> or the arm
+	/// <c>_ =&gt; throw ...</c>, which throws as <see cref="LowerThrow"/> does and is of the type of the expression around it.
+	/// <c>throw e</c> of the exception a catch clause caught is refused, because Dart throws it again only as a statement.
+	/// </summary>
+	private Expr LowerThrowExpression(ThrowExpressionSyntax thrown)
+	{
+		var statements = new List<Stmt>();
+		LowerThrow(thrown.Expression, thrown, statements);
+		var info = _model.GetTypeInfo(thrown);
+		var type = Map(info.ConvertedType ?? info.Type, thrown);
+		switch (statements)
+		{
+			case [var single] when single is Throw or ThrowValue:
+				return new ThrowExpr(single, type);
+			case [Rethrow]:
+				Report(thrown, "exception", "A throw expression throws a new exception or one of the sources. The exception a catch clause caught is thrown again by a statement.");
+				break;
+		}
+
+		return Zero;
+	}
+
+	/// <summary>
 	/// <c>try</c>. A catch clause catches an exception of a class of the sources, a bound exception of .NET, or every
 	/// exception, as <c>catch</c> and <c>catch (Exception)</c> do. A filter is refused.
 	/// </summary>
@@ -496,11 +519,25 @@ internal sealed partial class Lowerer
 	/// <summary>Whether a local or a parameter is written after it is declared: assigned, stepped, passed as ref or out, or declared without a value.</summary>
 	private bool Changes(ISymbol variable)
 	{
-		var declaration = variable.DeclaringSyntaxReferences[0].GetSyntax();
-		if (declaration is VariableDeclaratorSyntax { Initializer: null } && declaration.Parent?.Parent is not (UsingStatementSyntax or FixedStatementSyntax))
+		SyntaxNode member;
+		if (variable.DeclaringSyntaxReferences is [var reference, ..])
+		{
+			var declaration = reference.GetSyntax();
+			if (declaration is VariableDeclaratorSyntax { Initializer: null } && declaration.Parent?.Parent is not (UsingStatementSyntax or FixedStatementSyntax))
+				return true;
+			member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
+		}
+		else if (variable.ContainingSymbol.DeclaringSyntaxReferences is [var accessor, ..])
+		{
+			// A parameter of an accessor, as an index of an indexer or a setter's value, has no syntax of its own.
+			member = accessor.GetSyntax();
+		}
+		else
+		{
 			return true;
-		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = Model(declaration.SyntaxTree);
+		}
+
+		var model = Model(member.SyntaxTree);
 		bool Is(ExpressionSyntax target) => Unwrap(target) switch
 		{
 			TupleExpressionSyntax tuple => tuple.Arguments.Any(argument => Is(argument.Expression)),

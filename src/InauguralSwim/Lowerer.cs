@@ -321,6 +321,15 @@ internal sealed partial class Lowerer(
 
 	private static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true };
 
+	/// <summary>The type of a tuple held outside a local, which the output holds as one object.</summary>
+	private IrType TupleObjectType(INamedTypeSymbol tuple, SyntaxNode at)
+	{
+		// The output shares a tuple object where C# copies the tuple, which keeps C#'s copy only while no element is written.
+		if (tuple.TupleElements.Any(element => IsCopiedStruct(element.Type) || IsCopiedStruct(NullableStruct(element.Type))))
+			Report(at, "tuple", "A tuple held outside a local has no element of a struct that is not readonly, or of a nullable one, because the output shares the tuple where C# copies it.");
+		return TupleType(tuple, _unit.Name, at);
+	}
+
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
 		if (type?.SpecialType == SpecialType.System_Object && _inEqualsOverride)
@@ -330,14 +339,9 @@ internal sealed partial class Lowerer(
 		if (NullableStruct(type) is { } structType)
 			return Map(structType, at) with { Nullable = true };
 		if (NullableTuple(type) is { } tuple)
-			return TupleType(tuple, _unit.Name, at) with { Nullable = true };
+			return TupleObjectType(tuple, at) with { Nullable = true };
 		if (IsTuple(type))
-		{
-			// The output shares a tuple object where C# copies the tuple, which keeps C#'s copy only while no element is written.
-			if (((INamedTypeSymbol)type!).TupleElements.Any(element => IsCopiedStruct(element.Type)))
-				Report(at, "tuple", "A tuple held outside a local has no element of a struct that is not readonly, because the output shares the tuple where C# copies it.");
-			return TupleType((INamedTypeSymbol)type!, _unit.Name, at);
-		}
+			return TupleObjectType((INamedTypeSymbol)type!, at);
 
 		var primitive = Primitive(type);
 		var nullable = type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };

@@ -523,7 +523,7 @@ internal sealed partial class Lowerer
 				IParameterSymbol parameter => parameter.Type,
 				_ => null,
 			};
-			if (IsSpan(type) || IsTuple(type))
+			if (IsSpan(type) || (symbol is ILocalSymbol && IsTuple(type)))
 				Report(function, rule, $"{name} is a {(IsSpan(type) ? "span" : "tuple")}, which a lambda or a local function does not capture.");
 			else if (symbol is IParameterSymbol { RefKind: not RefKind.Out } parameter && Changes(parameter))
 				Report(function, rule, $"{name} is a parameter that changes, which Java's lambdas do not capture. Copy it to a local.");

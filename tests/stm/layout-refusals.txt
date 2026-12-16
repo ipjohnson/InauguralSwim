@@ -11,7 +11,7 @@ binding 3
 call 59
 culture 1
 exception 2
-expression 146
+expression 81
 initializer 3
 key 1
 lambda 1
@@ -24,6 +24,6 @@ span 9
 statement 2
 static-state 2
 struct 4
-tuple 277
-type 165
-total 783
+tuple 4
+type 174
+total 454

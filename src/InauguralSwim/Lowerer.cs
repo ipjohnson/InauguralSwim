@@ -211,7 +211,7 @@ internal sealed partial class Lowerer(
 			return reference;
 		RefuseUnit(type, at);
 		if (reference.Unit != _unit.Name)
-			RefuseForeignTupleKeys(at);
+			RefuseForeignTuples(at);
 		if (_staticInitializer && reference.Unit == _unit.Name)
 			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
@@ -326,6 +326,15 @@ internal sealed partial class Lowerer(
 
 	private static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true };
 
+	/// <summary>The type of a tuple held outside a local, which the output holds as one object.</summary>
+	private IrType TupleObjectType(INamedTypeSymbol tuple, SyntaxNode at)
+	{
+		// The output shares a tuple object where C# copies the tuple, which keeps C#'s copy only while no element is written.
+		if (tuple.TupleElements.Any(element => IsCopiedStruct(element.Type) || IsCopiedStruct(NullableStruct(element.Type))))
+			Report(at, "tuple", "A tuple held outside a local has no element of a struct that is not readonly, or of a nullable one, because the output shares the tuple where C# copies it.");
+		return TupleType(tuple, _unit.Name, at);
+	}
+
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
 		if (type?.SpecialType == SpecialType.System_Object && _inEqualsOverride)
@@ -335,12 +344,9 @@ internal sealed partial class Lowerer(
 		if (NullableStruct(type) is { } structType)
 			return Map(structType, at) with { Nullable = true };
 		if (NullableTuple(type) is { } tuple)
-			return TupleType(tuple, _unit.Name, at) with { Nullable = true };
+			return TupleObjectType(tuple, at) with { Nullable = true };
 		if (IsTuple(type))
-		{
-			Report(at, "tuple", "A tuple is a local, the return of a method or a deconstruction.");
-			return IrType.Int;
-		}
+			return TupleObjectType((INamedTypeSymbol)type!, at);
 
 		var primitive = Primitive(type);
 		var nullable = type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };
@@ -389,6 +395,8 @@ internal sealed partial class Lowerer(
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
 		|| NullableStruct(type) is not null
+		|| (IsTuple(type) && ((INamedTypeSymbol)type!).TupleElements is { Length: <= 7 } elements
+			&& elements.All(element => !IsTuple(element.Type) && !IsSpan(element.Type) && element.Type is not ITypeParameterSymbol && Lowers(element.Type)))
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
@@ -588,6 +596,7 @@ internal sealed partial class Lowerer(
 			if (symbol.GetMembers().Any(member => !SymbolEqualityComparer.Default.Equals(member, property) && OutputName(member) == name))
 				Report(at, "member", $"The property {property.Name} is the field {name}, which is the name of another member of {symbol.Name}.");
 			var fieldType = Map(parameter.Type, at);
+			RefuseValueTuple(parameter.Type, at);
 			fields.Add(new FieldDecl(name, fieldType, false, false, false, null, PlaceOf(at)));
 			body.Add(new Evaluate(new Assign(new FieldRef(This(), owner, name, fieldType), new Name(Rename(parameter.Name), fieldType), fieldType)));
 		}
@@ -863,6 +872,8 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
+		if (!isStatic)
+			RefuseValueTuple(fieldType, at);
 		if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || IsDictionary(fieldType) || IsSet(fieldType) || IsReplaced(fieldType)))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
@@ -876,9 +887,13 @@ internal sealed partial class Lowerer(
 			value = null;
 		}
 
-		// An instance field of a struct holds the struct's zero until it is assigned, as in .NET. A constructor may assign a
+		// An instance field of a struct or a tuple holds its zero until it is assigned, as in .NET. A constructor may assign a
 		// readonly one, which Dart does not let a final field with a value take, so the output does not make it readonly.
-		if (value is null && !isStatic && IsCopiedStruct(fieldType) && ZeroOf(fieldType, at) is { } zero)
+		Expr? zero = value is not null || isStatic ? null
+			: IsCopiedStruct(fieldType) ? ZeroOf(fieldType, at)
+			: IsTuple(fieldType) ? TupleZero((INamedTypeSymbol)fieldType, at)
+			: null;
+		if (zero is not null)
 		{
 			value = zero;
 			isReadOnly = false;
@@ -1310,7 +1325,7 @@ internal sealed partial class Lowerer(
 				into.Add(LowerConditionalEffect(access));
 				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
-				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTuple(_model.GetTypeInfo(assignment.Left).Type):
+				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left):
 				Deconstruct(assignment, into);
 				break;
 			case ExpressionStatementSyntax expression:

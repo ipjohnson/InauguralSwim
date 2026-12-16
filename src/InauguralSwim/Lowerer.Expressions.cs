@@ -46,10 +46,7 @@ internal sealed partial class Lowerer
 		if (type?.SpecialType == SpecialType.System_String && _model.GetConstantValue(syntax) is { HasValue: true, Value: string constant })
 			return new Triple(new Intrinsic(IntrinsicKind.Chars, [LowerValue(syntax)], IrType.ArrayOf(Kind.Char)), Zero, new Literal(constant.Length, IrType.Int));
 		if (type?.SpecialType == SpecialType.System_String)
-		{
-			Report(syntax, "span", "A string becomes a span in a local's declaration, where the one copy is made.");
-			return Empty(IrType.ArrayOf(Kind.Char));
-		}
+			return StringSpan(syntax);
 
 		if (!IsSpan(type))
 		{
@@ -78,13 +75,17 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
-			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax access }:
+			case IMethodSymbol { Name: "AsSpan" } asSpan when IsSystemType(asSpan.ContainingType, "MemoryExtensions")
+				&& syntax is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax access }:
 				return SpanOf(access.Expression);
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax
 			{
 				ArgumentList.Arguments: { Count: 1 or 2 } arguments, Expression: MemberAccessExpressionSyntax access,
-			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
+			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
+			case IMethodSymbol trim when IsSystemType(trim.ContainingType, "MemoryExtensions") && trim.Name is "Trim" or "TrimStart" or "TrimEnd"
+				&& syntax is InvocationExpressionSyntax trimmed:
+				return TrimmedSpan(trimmed, trim, arrayType);
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));

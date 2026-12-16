@@ -1,0 +1,165 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace InauguralSwim;
+
+internal sealed partial class Lowerer
+{
+	private const string CharSpanFeature = "char_span";
+
+	private static bool IsCharSpan(ITypeSymbol type) =>
+		IsSpan(type) && ((INamedTypeSymbol)type).TypeArguments[0].SpecialType == SpecialType.System_Char;
+
+	/// <summary>
+	/// The name of the method of the feature char_span that replaces a member of <c>MemoryExtensions</c> of a span of chars
+	/// that gives a bool or an int, before a comparison that ignores case adds <c>IgnoreCase</c>. <c>Equals</c> is
+	/// <c>SequenceEqual</c>. Null for another member, and for <c>IndexOf</c> of one char, which the feature span_index_of
+	/// replaces.
+	/// </summary>
+	private static string? CharSpanMember(IMethodSymbol method)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		if (plain.Parameters is not [var first, ..] || !IsCharSpan(first.Type))
+			return null;
+		return plain.Name switch
+		{
+			"IndexOf" when plain.Parameters is [_, { Type.SpecialType: SpecialType.System_Char }] => null,
+			"Equals" => "SequenceEqual",
+			"StartsWith" or "EndsWith" or "SequenceEqual" or "IndexOf" or "LastIndexOf" or "IndexOfAny" or "IndexOfAnyExcept" or "Contains" or "ContainsAny"
+				or "ContainsAnyExcept" or "Count" => plain.Name,
+			_ => null,
+		};
+	}
+
+	/// <summary>
+	/// A call of the method <paramref name="member"/> of the feature char_span for a member of <c>MemoryExtensions</c> of a
+	/// span of chars. Each span is its array, offset and length, and a char is itself. A <c>StringComparison</c> is
+	/// <c>Ordinal</c>, or <c>OrdinalIgnoreCase</c>, which calls the method whose name ends with <c>IgnoreCase</c>.
+	/// <paramref name="first"/> is the span of the first parameter when the caller lowered it, and
+	/// <paramref name="irType"/> the packed value of a method that returns a span.
+	/// </summary>
+	private Expr CharSpanCall(InvocationExpressionSyntax invocation, IMethodSymbol method, string member, Triple? first, IrType? irType)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var replaced = $"MemoryExtensions.{method.Name}";
+		if (invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", $"{replaced} takes its values in order, without names.");
+			return Zero;
+		}
+
+		var given = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			given.Insert(0, access.Expression);
+		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
+		var name = member;
+		var parameters = new List<ITypeSymbol>();
+		var arguments = new List<Expr>();
+		foreach (var parameter in plain.Parameters)
+		{
+			var value = parameter.Ordinal < given.Count ? given[parameter.Ordinal] : null;
+			if (parameter.Type is { Name: "StringComparison", ContainingNamespace.Name: "System" })
+			{
+				var constant = value is not null && _model.GetConstantValue(value) is { HasValue: true } known ? known.Value : null;
+				if (constant is (int)StringComparison.OrdinalIgnoreCase)
+				{
+					name += "IgnoreCase";
+				}
+				else if (constant is not (int)StringComparison.Ordinal)
+				{
+					Report((SyntaxNode?)value ?? invocation, "culture", $"{replaced} compares with StringComparison.Ordinal or OrdinalIgnoreCase. Another comparison has no lowering.");
+					return Zero;
+				}
+			}
+			else if (value is null)
+			{
+				Report(invocation, "call", $"The call gives no argument for {parameter.Name}, which has no default.");
+				return Zero;
+			}
+			else if (IsCharSpan(parameter.Type))
+			{
+				var span = parameter.Ordinal == 0 && first is { } lowered ? lowered : SpanOf(value);
+				arguments.AddRange([span.Array, span.Offset, span.Count]);
+				parameters.Add(charSpan);
+			}
+			else if (parameter.Type.SpecialType == SpecialType.System_Char)
+			{
+				arguments.Add(LowerValue(value));
+				parameters.Add(parameter.Type);
+			}
+			else
+			{
+				Report(value, "call", $"{replaced} of a {Display(parameter.Type)} has no lowering. It takes spans of chars, chars and a StringComparison.");
+				return Zero;
+			}
+		}
+
+		var returned = IsSpan(plain.ReturnType) ? charSpan : plain.ReturnType;
+		return FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, arguments, invocation, irType);
+	}
+
+	/// <summary>
+	/// A string as a span: a copy of its UTF-16 units, and the empty span of a string that may be null, as in .NET. The
+	/// copy is read into a local before the statement, unless the string is a name or a field, whose copy is made where
+	/// the span is.
+	/// </summary>
+	private Triple StringSpan(ExpressionSyntax syntax)
+	{
+		var arrayType = IrType.ArrayOf(Kind.Char);
+		var text = LowerValue(syntax);
+		if (_model.GetTypeInfo(syntax).Nullability.FlowState == NullableFlowState.MaybeNull)
+			text = new Coalesce(text, new Literal("", IrType.String), IrType.String, PlaceOf(syntax));
+		if (IsPure(syntax))
+			return new Triple(new Intrinsic(IntrinsicKind.Chars, [text], arrayType), Zero, new Length(text));
+		if (_before is null || !Hoists(syntax))
+		{
+			Report(syntax, "span", "A string that becomes a span here is a name or a field. The output reads it twice, and a local before the statement would change what runs first.");
+			return Empty(arrayType);
+		}
+
+		var array = new Name(Fresh("a"), arrayType);
+		_before.Add(new Declare(array.Identifier, arrayType, new Intrinsic(IntrinsicKind.Chars, [text], arrayType)));
+		return Hold(syntax, new Triple(array, Zero, new Length(array)));
+	}
+
+	/// <summary>
+	/// <c>Trim</c>, <c>TrimStart</c> or <c>TrimEnd</c> of a span of chars, which returns a slice of it: the method of
+	/// char_span returns the packed slice, which is read into locals before the statement, and the slice views the
+	/// trimmed span's array. An array that the span copies is read into a local first, so it is made once.
+	/// </summary>
+	private Triple TrimmedSpan(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType arrayType)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		if (plain.Parameters is not [var trimmed, ..] || !IsCharSpan(trimmed.Type))
+		{
+			Report(invocation, "span", $"{method.Name} of a span trims a span of chars.");
+			return Empty(arrayType);
+		}
+
+		if (_before is null || !Hoists(invocation))
+		{
+			Report(invocation, "span-return", "A call that returns a span is read into locals before its statement, and here that would change what runs first.");
+			return Empty(arrayType);
+		}
+
+		var receiver = method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access
+			? access.Expression
+			: invocation.ArgumentList.Arguments[0].Expression;
+		var first = SpanOf(receiver);
+		if (first.Array is not (Name or FieldRef))
+		{
+			var array = new Name(Fresh("a"), arrayType);
+			_before.Add(new Declare(array.Identifier, arrayType, first.Array));
+			first = first with { Array = array };
+		}
+
+		var call = CharSpanCall(invocation, method, method.Name, first, IrType.Packed);
+		var packed = new Name(Fresh("p"), IrType.Packed);
+		var offset = new Name(Fresh("o"), IrType.Int);
+		var count = new Name(Fresh("n"), IrType.Int);
+		_before.Add(new Declare(packed.Identifier, IrType.Packed, call));
+		_before.Add(new Declare(offset.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
+		_before.Add(new Declare(count.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
+		return Hold(invocation, new Triple(first.Array, offset, count));
+	}
+}

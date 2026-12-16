@@ -45,6 +45,8 @@ internal sealed partial class Lowerer
 				return IndexOf(invocation, method);
 			case "Concat" when owner.SpecialType == SpecialType.System_String:
 				return StringConcat(invocation, method);
+			case var _ when IsSystemType(owner, "MemoryExtensions") && CharSpanMember(method) is { } member:
+				return CharSpanCall(invocation, method, member, null, null);
 			case "IndexOf" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanIndexOf(invocation, method);
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
@@ -392,10 +394,12 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A call of the static method <paramref name="name"/> of a feature of C#, of the parameter types and the return given.
-	/// <paramref name="replaced"/> names the member of .NET it replaces in the refusal of a feature without one.
+	/// <paramref name="replaced"/> names the member of .NET it replaces in the refusal of a feature without one. A method
+	/// that returns a span gives <paramref name="irType"/>, the packed value.
 	/// </summary>
 	private Expr FeatureMethod(
-		string feature, string replaced, string name, ITypeSymbol returned, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at)
+		string feature, string replaced, string name, ITypeSymbol returned, IReadOnlyList<ITypeSymbol> parameters, IReadOnlyList<Expr> arguments, SyntaxNode at,
+		IrType? irType = null)
 	{
 		var type = compilations.Features.GetSymbolsWithName(Feature.ClassName(feature), SymbolFilter.Type).OfType<INamedTypeSymbol>()
 			.FirstOrDefault(found => found.ContainingType is null && found.DeclaringSyntaxReferences.Any(reference => _unitOfPath.GetValueOrDefault(reference.SyntaxTree.FilePath) == feature));
@@ -410,7 +414,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		return new Call(null, new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, arguments, false, Map(returned, at), Signature(found));
+		return new Call(null, new TypeReference(Joined(type), feature, false, Feature: feature), found.Name, arguments, false, irType ?? Map(returned, at), Signature(found));
 	}
 
 	/// <summary>

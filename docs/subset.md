@@ -123,7 +123,8 @@ sources that is not generic, and its array is the array the target writes for th
 | `s.Slice(a, n)`, `s[a..b]` | `s_a`, `s_o + a`, `n` or `b - a` | the same | the same |
 | an array as a span | the array, `0`, its length | the same | the same |
 | `Sum(Make())`, an array that is not a name | `let t1_a = make();` before the statement, then `t1_a`, `0`, `t1_a.length` | the same | the same |
-| `a.AsSpan(i)`, `a.AsSpan(i, n)` | `a`, `i`, `a.length - i` or `n` | the same | the same |
+| `a.AsSpan(i)`, `a.AsSpan(i, n)` of an array | `a`, `i`, `a.length - i` or `n` | the same | the same |
+| `Count(text)`, `text.AsSpan(i, n)` of a string | `chars(text)`, `0`, `text.length`, sliced as above | the same | `text.toCharArray()`, `0`, `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
@@ -187,11 +188,45 @@ and a method that returns a slice of such a table is refused with the rule `span
 
 ### A string as a span
 
-`ReadOnlySpan<char> s = text;` copies the string's UTF-16 units once, with `chars(text)` or `toCharArray()`. This is
-the one place a target allocates where .NET does not. It is written in a local's declaration, so the copy is seen.
-A parser makes it once for its source. A constant string is a span anywhere, as the argument `Count("abc")`, and its
-copy is made where the span is. Another string as a span outside a local's declaration is refused with the rule
-`span`.
+A string becomes a span by a copy of its UTF-16 units, `chars(text)` or `toCharArray()`. This is the one place a
+target allocates where .NET does not. `ReadOnlySpan<char> s = text;` makes the copy once in a local's declaration, and
+a parser makes it once for its source.
+
+- **A string is a span anywhere a span is**: an argument, `AsSpan()`, `AsSpan(i)` and `AsSpan(i, n)`, a slice and the
+  receiver of a call of `MemoryExtensions`. A constant, a name or a field is copied where the span is, and its length is
+  the string's. Another string, as `Count(Make())`, is copied into a local before its statement, under the rule of an
+  array that is not a name, and elsewhere it is refused with the rule `span`.
+- **A string that may be null is the empty span**, as in .NET: the copy is of `text ?? ""`.
+- **`AsSpan()` of a type of the sources is its own method**, which returns a span as [a span that a method
+  returns](#a-span-that-a-method-returns) gives.
+
+### MemoryExtensions of a span of chars
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `s.StartsWith(v)`, `s.EndsWith(v)`, of a span or a char | `CharSpan.startsWithCharSpanCharSpan(a, o, n, b, p, m)` of the feature `char_span`, C# | the same | `CharSpan.startsWith(a, o, n, b, p, m)` |
+| `s.SequenceEqual(v)`, `s.Equals(v, StringComparison.Ordinal)` | `CharSpan.sequenceEqualCharSpanCharSpan(...)` | the same | `CharSpan.sequenceEqual(...)` |
+| `s.Equals(v, StringComparison.OrdinalIgnoreCase)`, and `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf` and `Contains` with it | `CharSpan.sequenceEqualIgnoreCase(a, o, n, b, p, m)` | the same | the same |
+| `s.IndexOf(v)` of a span, `s.LastIndexOf(v)`, `s.Contains(v)` of a span or a char, `s.Count(v)` | `CharSpan.indexOfCharSpanCharSpan(...)` | the same | `CharSpan.indexOf(...)` |
+| `s.IndexOfAny(...)`, `s.IndexOfAnyExcept(...)`, `s.ContainsAny(...)`, `s.ContainsAnyExcept(...)` of one to three chars or a span | `CharSpan.indexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.indexOfAny(a, o, n, x, y)` |
+| `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
+
+- **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
+  `SequenceEqual`. A span of another element, an `IEqualityComparer` and a `SearchValues` have no lowering, and are
+  refused with the rule `call`. `IndexOf` of one char calls `span_index_of`, as
+  [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
+- **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
+  with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
+  surrogate pair by its code point's upper case. Another comparison is refused with the rule `culture`.
+- **`Trim` returns a slice of its span** as a method of the sources does, so the call is read into locals before its
+  statement. Where it cannot be, as on the right of `&&`, it is refused with the rule `span-return`. A span that is a copy
+  of a string is read into a local first, so the trimmed span and its slice view one copy. `Trim` of no chars trims
+  white space, as in .NET.
+- **An empty value is found at the start by `IndexOf` and at the end by `LastIndexOf`**, and `Count` of it is 0, as in
+  .NET.
+
+`Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
+to .NET's result. `CSharpFeatureTests` holds `char_span` to `MemoryExtensions` on .NET.
 
 ### stackalloc
 
@@ -241,7 +276,9 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
-  a double or a char the same way. A span of values to find has no lowering, and is refused with the rule `call`.
+  a double or a char the same way. A span of chars to find in a span of chars calls `char_span`, as
+  [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, and of another element it has no
+  lowering and is refused with the rule `call`.
   A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
   refused with the rule `call`, because .NET calls an object's `Equals`.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a

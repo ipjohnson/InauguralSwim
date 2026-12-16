@@ -92,6 +92,7 @@ public sealed class RuntimeTests
 				"bit_converter",
 				"out_box",
 				"queue",
+				"stack",
 				"hash_code_combine",
 				"value_keys",
 				"invariant_case",
@@ -125,7 +126,7 @@ public sealed class RuntimeTests
 		Runtime(scratch, "ts").Should().Equal(["runtime/stack_arena.ts"]);
 		Runtime(scratch, "dart").Should().Equal(["runtime/stack_arena.dart"]);
 		Runtime(scratch, "java").Should().BeEmpty();
-		scratch.Files["ts"]["runtime/stack_arena.ts"].Should().Contain("export const Stack = /* @__PURE__ */ new StackArena();");
+		scratch.Files["ts"]["runtime/stack_arena.ts"].Should().Contain("export const stackArena = /* @__PURE__ */ new StackArena();");
 		scratch.Files["java"]["swim/code/Scratch.java"].Should().Contain("int[] scratch_a = new int[scratch_n];");
 	}
 

@@ -65,4 +65,4 @@ class StackArena {
 	}
 }
 
-export const Stack = /* @__PURE__ */ new StackArena();
+export const stackArena = /* @__PURE__ */ new StackArena();

@@ -15,7 +15,7 @@ call 2907
 culture 11
 dictionary 2
 exception 31
-expression 3004
+expression 3227
 format 80
 hash 2
 initializer 231
@@ -28,13 +28,13 @@ member 1076
 nullable 71
 out 334
 record 61
-span 1739
+span 1732
 span-return 156
 statement 340
 static-state 13
 struct 201
-struct-copy 20
+struct-copy 15
 switch 33
 tuple 1163
-type 3066
-total 15545
+type 3055
+total 15745

@@ -1022,10 +1022,9 @@ internal sealed partial class Lowerer(
 		var getter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration));
 		var setter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.Kind() is SyntaxKind.SetAccessorDeclaration or SyntaxKind.InitAccessorDeclaration);
 		var arrow = declaration.ExpressionBody ?? getter?.ExpressionBody;
-		if (indexer.IsAbstract || indexer.IsVirtual || indexer.IsOverride || IsCopiedStruct(indexer.ContainingType) || IsSpan(indexer.Type) || indexer.ReturnsByRef || indexer.ReturnsByRefReadonly
-			|| (arrow is null && getter?.Body is null) || (setter is not null && setter.Body is null && setter.ExpressionBody is null))
+		if (!IsLoweredIndexer(indexer) || (arrow is null && getter?.Body is null) || (setter is not null && setter.Body is null && setter.ExpressionBody is null))
 		{
-			Report(declaration, "member", "An indexer has a getter with a body, and a setter with a body or none. It is not abstract, virtual or an override, is not of a struct that is not readonly, and gives no span or ref.");
+			Report(declaration, "member", "An indexer has a getter with a body, and a setter with a body or none. It is not abstract, virtual or an override, is not of a struct that is not readonly, and takes and gives no span and no ref.");
 			return;
 		}
 
@@ -1041,6 +1040,12 @@ internal sealed partial class Lowerer(
 		var set = indexer.SetMethod!;
 		methods.Add(new MethodDecl(SetItem, Parameters(set, declaration), IrType.Void, false, IsPrivate(indexer), false, Body(setter.Body, setter.ExpressionBody, isVoid: true), Signature: Signature(set), Place: PlaceOf(setter)));
 	}
+
+	/// <summary>Whether an indexer of the sources is one that <see cref="LowerIndexer"/> writes as methods.</summary>
+	private static bool IsLoweredIndexer(IPropertySymbol indexer) =>
+		indexer is { IsAbstract: false, IsVirtual: false, IsOverride: false, ReturnsByRef: false, ReturnsByRefReadonly: false, GetMethod: not null }
+		&& !IsNative(indexer.ContainingType) && !IsCopiedStruct(indexer.ContainingType) && !IsSpan(indexer.Type)
+		&& indexer.Parameters.All(parameter => parameter.RefKind == RefKind.None && !IsSpan(parameter.Type));
 
 	/// <summary>
 	/// Whether a property of the sources is an auto-property, whose accessors have no bodies, which the output writes as a

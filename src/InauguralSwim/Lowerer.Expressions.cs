@@ -644,9 +644,15 @@ internal sealed partial class Lowerer
 		return Zero;
 	}
 
-	/// <summary>The indexer of the sources that an element access reads or writes, or null.</summary>
+	/// <summary>
+	/// The indexer of the sources that an element access reads or writes, when it is written as methods and the access
+	/// gives no index from the end and no range, or null.
+	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
-		_model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) ? indexer : null;
+		_model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
+			? indexer
+			: null;
 
 	/// <summary>
 	/// An assignment, a compound assignment, <c>++</c> or <c>--</c> of an element of an indexer of the sources: a call of

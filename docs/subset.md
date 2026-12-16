@@ -616,9 +616,10 @@ them in every target, and line 50 for each UTF-16 unit before and after a number
   and the value, in every target, since TypeScript and Java have no indexer of their own. An element of it is a call of
   the one, and an assignment to it a call of the other, which gives no value, so the assignment is a statement of its
   own. A compound assignment and a step call both, so the object and the indexes have no side effect. Each accessor has a
-  body. An abstract, virtual or override indexer, one of a struct that is not readonly, one of a span or a ref, `??=` of
-  an element, and an assignment whose value is read are refused with the rule `member` or `expression`, and so is a
-  type with another member named `getItem` or `setItem` in the output. A native type's indexer is refused with the rule
+  body. An abstract, virtual or override indexer, one of a struct that is not readonly, and one that takes or gives a
+  span or a ref are refused with the rule `member`, and an element of one with `^n` or a range, as before. `??=` of an
+  element and an assignment whose value is read are refused with the rule `expression`, and a type with another member
+  named `getItem` or `setItem` in the output with the rule `member`. A native type's indexer is refused with the rule
   `native`. It costs a call, as .NET's indexer is.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression

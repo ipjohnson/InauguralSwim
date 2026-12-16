@@ -10,7 +10,7 @@ namespace InauguralSwim.Tests.Probe;
 /// </summary>
 internal static class TranspileProbe
 {
-	public const int Count = 55;
+	public const int Count = 57;
 
 	/// <summary>The line of HashCode.Combine, which .NET seeds at random, so the tests compute it with the feature hash_code_combine.</summary>
 	public const int HashLine = 40;
@@ -71,6 +71,8 @@ internal static class TranspileProbe
 		51 => SameNames.Run(),
 		52 => PrimaryConstructors(),
 		53 => LayoutIdioms(),
+		54 => ListMembers(),
+		55 => StacksAndSpans(),
 		_ => Placed.Run(),
 	};
 
@@ -1538,6 +1540,36 @@ internal static class TranspileProbe
 		sum = Mix(sum, Lookups.Coalesced());
 		sum = Mix(sum, Lookups.FromTheEnd());
 		return Mix(sum, Lookups.Tested());
+	}
+
+	/// <summary>
+	/// The members of List&lt;T&gt; that search, filter, convert and cut a list, Count in a property pattern, and foreach over
+	/// enumerators of the sources, strings and deconstructed records.
+	/// </summary>
+	private static int ListMembers()
+	{
+		var sum = ListCalls.Searches();
+		sum = Mix(sum, ListCalls.Filters());
+		sum = Mix(sum, ListCalls.Ranges());
+		sum = Mix(sum, ListCalls.Patterns());
+		return Mix(sum, ListCalls.Walks());
+	}
+
+	/// <summary>
+	/// Stack&lt;T&gt;, ImmutableArray&lt;T&gt;, an assignment to an entry of a dictionary whose value is returned, spans that
+	/// getters return as slices of an array field, static tables as spans, and local functions as delegates.
+	/// </summary>
+	private static int StacksAndSpans()
+	{
+		var sum = StackWork.Piles();
+		sum = Mix(sum, StackWork.Walks([[1, 4], [2, 3], [], [], [5], []]));
+		sum = Mix(sum, StackWork.Immutables(false));
+		sum = Mix(sum, StackWork.Immutables(true));
+		sum = Mix(sum, StackWork.Marks());
+		sum = Mix(sum, SpanTables.Slices());
+		sum = Mix(sum, SpanTables.Tables(0.75));
+		sum = Mix(sum, SpanTables.Tables(1.5));
+		return Mix(sum, SpanTables.Locals(["delta", "a", "bb", "ccc", "eeeeee"]));
 	}
 
 	/// <summary>

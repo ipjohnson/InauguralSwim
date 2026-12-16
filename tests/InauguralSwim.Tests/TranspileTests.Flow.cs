@@ -216,7 +216,7 @@ public sealed partial class TranspileTests
 			}
 			""", "local-function", 7),
 		("""
-			internal delegate int Step(int value);
+			internal delegate int Step(ref int value);
 
 			internal static class Sample
 			{
@@ -224,10 +224,11 @@ public sealed partial class TranspileTests
 				{
 					return Twice;
 
-					static int Twice(int value) => value * 2;
+					static int Twice(ref int value) => value * 2;
 				}
 			}
 			""", "local-function", 7),
+		("internal static class Sample\n{\n\tpublic static Func<string> Pick(string text) => text.Trim;\n}\n", "binding", 3),
 		("""
 			internal static class Sample
 			{
@@ -280,12 +281,13 @@ public sealed partial class TranspileTests
 				public static int Pick(int value)
 				{
 					var twice = 2;
-					return Twice(value) + twice;
+					var twiceFn = 3;
+					return Twice(value) + twice + twiceFn;
 
 					static int Twice(int by) => by * 2;
 				}
 			}
-			""", "local-function", 8),
+			""", "local-function", 9),
 		("""
 			internal delegate int Draw();
 

@@ -345,11 +345,25 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// An assignment to an entry of a dictionary, which writes it with the target's set: a statement of its own, because
-	/// TypeScript's <c>set</c> and Java's <c>put</c> do not give the value assigned. A compound assignment reads the entry,
-	/// which throws when it is missing, as in .NET.
+	/// TypeScript's <c>set</c> and Java's <c>put</c> do not give the value assigned. A simple assignment whose value is used,
+	/// as <c>return d[k] = v;</c>, writes the entry before its statement, with its value read into a local unless it is a
+	/// name or a constant, and gives that value. That local is read before the dictionary and the key, so they have no side
+	/// effect. A compound assignment reads the entry, which throws when it is missing, as in .NET.
 	/// </summary>
 	private Expr LowerEntryAssignment(AssignmentExpressionSyntax assignment, Intrinsic entry, Expr? made)
 	{
+		if (!IsEffect(assignment) && made is null && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && _before is not null && Hoists(assignment))
+		{
+			RefuseRefAssignment(assignment);
+			var value = LowerCopy(assignment.Right);
+			if (IsName(value) || IsPure(assignment.Left))
+			{
+				value = Held(value);
+				_before.Add(new Evaluate(EntrySet(entry, value)));
+				return value;
+			}
+		}
+
 		if (!IsEffect(assignment))
 		{
 			Report(assignment, "dictionary", "An assignment to an entry of a dictionary is a statement of its own, because TypeScript's set and Java's put do not give the value assigned.");
@@ -622,8 +636,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>foreach (var (key, value) in dictionary)</c>, which deconstructs each pair into two locals, a key that is a tuple
-	/// into the locals of its elements too, and <c>foreach (var (a, b) in set)</c> of a set of tuples or of a dictionary's
-	/// keys or values that are. A local the body does not read, or a discard, is not written.
+	/// into the locals of its elements too, <c>foreach (var (a, b) in set)</c> of a set of tuples or of a dictionary's
+	/// keys or values that are, and the deconstruction of each element of a list or an array. A local the body does not
+	/// read, or a discard, is not written.
 	/// </summary>
 	private void LowerPairForEach(ForEachVariableStatementSyntax loop, List<Stmt> into)
 	{
@@ -638,16 +653,16 @@ internal sealed partial class Lowerer
 		}
 
 		var type = _model.GetTypeInfo(loop.Expression).Type;
-		if (IsList(type) && IsTuple(((INamedTypeSymbol)type!).TypeArguments[0]))
+		if (IsList(type) || type is IArrayTypeSymbol)
 		{
-			LowerListDeconstruction(loop, into);
+			LowerDeconstructedForEach(loop, type is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)type!).TypeArguments[0], into);
 			return;
 		}
 
 		var parts = DeconstructedParts(loop.Variable);
 		if (!IsDictionary(type) || parts is not { Count: 2 })
 		{
-			Report(loop, "statement", "foreach deconstructs the pairs of a dictionary, into two new locals, as var (key, value), or the tuples of a set or a list.");
+			Report(loop, "statement", Deconstructs);
 			return;
 		}
 

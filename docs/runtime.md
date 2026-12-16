@@ -42,7 +42,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `string_chars` | a string as a `ReadOnlySpan<char>` | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
-| `stack_arena` | `stackalloc` | `stack_arena.ts`: `Stack` | `stack_arena.dart`: `stack` | none, a new array |
+| `stack_arena` | `stackalloc` | `stack_arena.ts`: `stackArena` | `stack_arena.dart`: `stack` | none, a new array |
 | `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
 | `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException` | `exceptions.ts`: a class of each that extends `Error` | `exceptions.dart`: `KeyNotFoundException`, and `ArgumentError`, `StateError`, `RangeError` for the others | none, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` |
@@ -63,6 +63,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
+| `list_members`, C# | `List<T>.Find`, `FindIndex`, `Remove`, `RemoveAll`, `GetRange`, `RemoveRange`, `InsertRange` and `Reverse(int, int)` | `list_members.ts`: `ListMembers`, but `findIndex` | `list_members.dart`: `ListMembers`, but `indexWhere` and `remove` | `ListMembers.java` |
 | `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
 | `dictionary_try_get_value` | `Dictionary<TKey, TValue>.TryGetValue` | `dictionary_try_get_value.ts`: `dictionaryTryGetValue` | `dictionary_try_get_value.dart`: `dictionaryTryGetValue` | `DictionaryTryGetValue.java`, an overload for each out array and one that takes the zero of a struct |
 | `dictionary_get_value_or_default` | `GetValueOrDefault` of a dictionary | `dictionary_get_value_or_default.ts`: `dictionaryGetValueOrDefault`, and `dictionaryGetOrNull` of a default of null | `dictionary_get_value_or_default.dart`: `dictionaryGetValueOrDefault`, and none, `d[k]`, of a default of null | none, `getOrDefault` and `get` |
@@ -75,6 +76,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
 | `out_box` | the array of one element of an out value of a generic type | none, `new Array` | none, `List.filled` | `OutBox.java`: `OutBox.of`, whose unchecked cast Java's `new` cannot make |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
+| `stack`, C# | `Stack<T>`, a list whose end is the top | `stack.ts`: `Stack` | `stack.dart`: `Stack` | `Stack.java` |
 | `hash_code_combine`, C# | `HashCode.Combine`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
@@ -90,9 +92,12 @@ source serves every target, so the targets do not drift apart, and `CSharpFeatur
 it replaces on .NET. A feature is written by hand per target when it needs what only the target has, such as the typed
 arrays and the arena of `stack_arena`, the `chars` of `string_chars` or the correctly rounded parser that
 `double_parse` calls, or a cost the subset cannot write. A binding calls a
-feature of C# by a method that is not generic, so a helper over a list of any element type, as `listAddRange` of
-`list_add_range`, `listReverse` of `list_reverse` and the helpers of dictionaries and sets, is written by hand in the
-target that needs it.
+feature of C# by a static method of the same name. For a member of a generic type, the method has a type parameter for
+each of the type's, as `ListMembers.FindIndex<T>(List<T> list, Predicate<T> match)` replaces `List<T>.FindIndex`, and
+the call passes the type's arguments, as `ListMembers.<Integer>findIndex(l, ...)` in Java. A method that is generic in
+its own type parameters has no such method, so `Array.Sort` and `HashCode.Combine` are called by the transpiler, as
+below. `listAddRange` of `list_add_range`, `listReverse` of `list_reverse` and the helpers of dictionaries and sets were
+written by hand before a feature of C# could be generic.
 
 A binding may choose per target. Where a target's own API gives .NET's results, its template is that API. Where it
 does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's own `clamp`, and the feature
@@ -130,8 +135,8 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 `CSharpFeatureTests` calls each feature of C# and the member of .NET it replaces with the same arguments and compares
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
-`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, and `Samples/QueueWork.cs` uses a
-`Queue<T>`. Every target runs them and gives .NET's results.
+`Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
+`Queue<T>`, and `Samples/StackWork.cs` a `Stack<T>`. Every target runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)

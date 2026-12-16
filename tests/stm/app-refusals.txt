@@ -10,31 +10,30 @@
 # at the pin and keeps these comments.
 #
 # When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
-binding 23
-call 2939
+binding 5
+call 2836
 culture 11
-dictionary 2
 exception 31
-expression 3214
+expression 3190
 format 80
 hash 2
-initializer 240
+initializer 252
 key 4
-lambda 6
+lambda 7
 linq 487
 load 438
-local-function 81
-member 1089
-nullable 73
-out 334
+local-function 13
+member 1097
+nullable 74
+out 337
 record 63
-span 1750
-span-return 156
-statement 221
+span 1776
+span-return 151
+statement 140
 static-state 13
 struct 202
 struct-copy 15
 switch 37
-tuple 71
-type 3229
-total 14811
+tuple 72
+type 3090
+total 14423

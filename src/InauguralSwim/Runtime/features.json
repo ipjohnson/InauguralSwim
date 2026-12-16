@@ -26,6 +26,7 @@
   "span_try_copy_to": { "needs": [], "sources": ["SpanTryCopyTo.cs"] },
   "list_add_range": { "needs": [] },
   "list_reverse": { "needs": [] },
+  "list_members": { "needs": [], "sources": ["ListMembers.cs"] },
   "dictionary_get": { "needs": ["exceptions"] },
   "dictionary_try_get_value": { "needs": [] },
   "dictionary_get_value_or_default": { "needs": [] },
@@ -35,6 +36,7 @@
   "bit_converter": { "needs": [] },
   "out_box": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },
+  "stack": { "needs": [], "sources": ["Stack.cs"] },
   "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
   "value_keys": { "needs": [] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] }

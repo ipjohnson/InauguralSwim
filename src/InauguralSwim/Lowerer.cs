@@ -89,10 +89,11 @@ internal sealed partial class Lowerer(
 		Any,
 		Parameter,
 		Field,
+		ArrayField,
 		Unknown,
 	}
 
-	/// <summary>Whose array a returned span views: one span parameter's, or one span field's of <c>this</c>.</summary>
+	/// <summary>Whose array a returned span views: one span parameter's, one span field's of <c>this</c>, or one array field of <c>this</c>.</summary>
 	private readonly record struct Root(RootKind Kind, int Index = -1, string? Field = null);
 
 	private readonly record struct Triple(Expr Array, Expr Offset, Expr Count);
@@ -361,8 +362,8 @@ internal sealed partial class Lowerer(
 			return MapDictionary((INamedTypeSymbol)type!, nullable, at);
 		if (IsSet(type))
 			return MapSet((INamedTypeSymbol)type!, nullable, at);
-		if (IsQueue(type))
-			return MapQueue((INamedTypeSymbol)type!, nullable, at);
+		if (IsReplaced(type))
+			return MapReplaced((INamedTypeSymbol)type!, nullable, at);
 		if (type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol or INamedTypeSymbol { IsGenericType: true } } generic && (generic.ElementType is ITypeParameterSymbol || IsSource(generic.ElementType)))
 		{
 			Report(at, "type", $"An array of {Display(generic.ElementType)} has no lowering, because Java makes no array of a type parameter or of a generic type.");
@@ -395,7 +396,7 @@ internal sealed partial class Lowerer(
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || (array.ElementType is IArrayTypeSymbol { Rank: 1 } inner && Lowers(inner))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
-		|| (IsQueue(type) && QueueClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
+		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
@@ -842,7 +843,7 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			LowerField(field.Name, field.Type, field.IsStatic, field.IsReadOnly, field.IsConst, IsPrivate(field), variable.Initializer?.Value, variable, fields);
+			LowerField(field.Name, field.Type, field.IsStatic, field.IsReadOnly, field.IsConst, IsPrivate(field) && !IsSpanRoot(field), variable.Initializer?.Value, variable, fields);
 		}
 	}
 
@@ -866,8 +867,8 @@ internal sealed partial class Lowerer(
 		var type = Map(fieldType, at);
 		if (!isStatic)
 			RefuseValueTuple(fieldType, at);
-		if (isStatic && (IsList(fieldType) || IsDictionary(fieldType) || IsSet(fieldType) || IsQueue(fieldType)))
-			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : IsQueue(fieldType) ? "queue" : "dictionary")} is global mutable state. A table of constants is an array.");
+		if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || IsDictionary(fieldType) || IsSet(fieldType) || IsReplaced(fieldType)))
+			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
@@ -896,6 +897,16 @@ internal sealed partial class Lowerer(
 			fields.Add(new FieldDecl(name, type, isStatic || isConst, isReadOnly || isConst, isPrivate, value, PlaceOf(at)));
 		_arrayData = false;
 	}
+
+	/// <summary>
+	/// Whether a span that a method or a getter of the field's type returns is a slice of the array field, whose array a
+	/// caller reads to rebuild the span, so the field is not private.
+	/// </summary>
+	private bool IsSpanRoot(IFieldSymbol field) =>
+		field is { IsStatic: false, Type: IArrayTypeSymbol }
+		&& field.ContainingType.GetMembers().Any(member =>
+			((member is IMethodSymbol { MethodKind: MethodKind.Ordinary, ReturnType: var returned } && IsSpan(returned)) || (member is IPropertySymbol { Type: var type } && IsSpan(type)))
+			&& RootOf(member) is { Kind: RootKind.ArrayField, Field: var name } && name == field.Name);
 
 	private MethodDecl LowerMethod(MethodDeclarationSyntax declaration)
 	{
@@ -961,6 +972,15 @@ internal sealed partial class Lowerer(
 				Report(declaration, "static-state", "A static property that changes is global mutable state.");
 			else
 				LowerField(name, property.Type, property.IsStatic, property.SetMethod is null, false, IsPrivate(property), declaration.Initializer?.Value, declaration, fields);
+			return;
+		}
+
+		if (StaticData(property) is { } data)
+		{
+			var arrayType = ArrayType(((INamedTypeSymbol)property.Type).TypeArguments[0], declaration);
+			fields.Add(new FieldDecl(
+				property.Name, arrayType, true, true, IsPrivate(property), new ArrayLiteral([.. data.Elements.Cast<ExpressionElementSyntax>().Select(item => LowerCopy(item.Expression))], arrayType),
+				PlaceOf(declaration)));
 			return;
 		}
 
@@ -1622,15 +1642,24 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		if (IsQueue(type))
+		if (IsReplaced(type))
 		{
-			LowerQueueForEach(loop, item, (INamedTypeSymbol)type!, into);
+			LowerReplacedForEach(loop, item, (INamedTypeSymbol)type!, into);
+			return;
+		}
+
+		if (type?.SpecialType == SpecialType.System_String)
+		{
+			LowerStringForEach(loop, item, into);
 			return;
 		}
 
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
-			Report(loop, "statement", "foreach runs over a span, an array, a list, a set, a queue, or a dictionary, its Keys or its Values.");
+			if (_model.GetForEachStatementInfo(loop) is { GetEnumeratorMethod: { } getEnumerator } info && IsSource(getEnumerator))
+				LowerEnumeratorForEach(loop, item, info, into);
+			else
+				Report(loop, "statement", "foreach runs over a span, an array, a string, a list, a set, a queue, a stack, a dictionary, its Keys or its Values, or a value whose GetEnumerator is a method of the sources.");
 			return;
 		}
 
@@ -1669,6 +1698,31 @@ internal sealed partial class Lowerer(
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
 			[new Step(index, true, false, IrType.Int)], new Block(body)));
+	}
+
+	/// <summary>
+	/// <c>foreach</c> over a value whose GetEnumerator is a method of the sources, as C# compiles it: a local of what
+	/// GetEnumerator gives, and a <c>while</c> over its MoveNext whose body starts with the local of its Current. The
+	/// enumerator's MoveNext and Current are members of the sources, and it has no Dispose, which C# would call.
+	/// </summary>
+	private void LowerEnumeratorForEach(ForEachStatementSyntax loop, ILocalSymbol item, ForEachStatementInfo info, List<Stmt> into)
+	{
+		var getEnumerator = info.GetEnumeratorMethod!;
+		if (info is not { MoveNextMethod: { } moveNext, CurrentProperty: { } current, DisposeMethod: null }
+			|| getEnumerator.IsExtensionMethod || getEnumerator.Parameters.Length > 0 || !IsSource(moveNext) || !IsSource(current))
+		{
+			Report(loop, "statement", "foreach over a value of the sources calls its GetEnumerator without arguments, whose MoveNext and Current are members of the sources, and which has no Dispose.");
+			return;
+		}
+
+		var enumeratorType = Map(getEnumerator.ReturnType, loop) with { Nullable = false };
+		var enumerator = new Name(Fresh("e"), enumeratorType);
+		var made = new Call(LowerValue(loop.Expression), Owner(getEnumerator.ContainingType, loop), getEnumerator.Name, [], false, enumeratorType, Signature(getEnumerator));
+		into.Add(new Declare(enumerator.Identifier, enumeratorType, made));
+		var body = new List<Stmt> { new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)) };
+		LowerStatement(loop.Statement, body);
+		var next = new Call(enumerator, Owner(moveNext.ContainingType, loop), moveNext.Name, [], false, IrType.Bool, Signature(moveNext));
+		into.Add(new WhileLoop(next, new Block(body)));
 	}
 
 	/// <summary>

@@ -45,7 +45,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `stackArena` | `stack_arena.dart`: `stack` | none, a new array |
 | `math_clamp`, C# | `Math.Clamp` of `int` and `double` | `math_clamp.ts`: `MathClamp` | `math_clamp.dart`: `MathClamp`, of `double` only | `MathClamp.java` |
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
-| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException` | `exceptions.ts`: a class of each that extends `Error` | `exceptions.dart`: `KeyNotFoundException`, and `ArgumentError`, `StateError`, `RangeError` for the others | none, `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` |
+| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException`, `DecoderFallbackException`, `EncoderFallbackException` | `exceptions.ts`: a class of each that extends `Error`, and of the last two that extends `ArgumentException` | `exceptions.dart`: `KeyNotFoundException`, `DecoderFallbackException` and `EncoderFallbackException`, which extend `ArgumentError`, and `ArgumentError`, `StateError`, `RangeError` for the others | `Exceptions.java`: `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException`, which extend `IllegalArgumentException`, and `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` for the others |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
 | `string_trim`, C# | `string.Trim()` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
@@ -87,6 +87,9 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `binary_primitives`, C# | `BinaryPrimitives.ReadInt16`, `ReadUInt16` and `ReadUInt32`, little-endian and big-endian, of a span of bytes | `binary_primitives.ts`: `BinaryPrimitives` | `binary_primitives.dart`: `BinaryPrimitives` | `BinaryPrimitives.java` |
+| `utf8_encoding`, C# | `Encoding.UTF8` and `UTF8Encoding`: UTF-8 with .NET's U+FFFD for a lone surrogate and for invalid bytes, or its exceptions | `utf8_encoding.ts`: `Utf8Encoding` | `utf8_encoding.dart`: `Utf8Encoding` | `Utf8Encoding.java` |
+| `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
+| `rune`, C# | `System.Text.Rune`, a readonly struct over an int of a code point | `rune.ts`: `Rune` | `rune.dart`: `Rune` | `Rune.java` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
@@ -143,10 +146,10 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
-`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/SpanSearch.cs` the
-members of `MemoryExtensions` that `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`,
-`Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every
-target runs them and gives .NET's results.
+`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs`
+`Encoding.UTF8`, `Ascii` and `Rune`, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that `char_span`
+replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and
+`Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)

@@ -1160,6 +1160,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
 | `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
+| `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | `HashSet<(int, int)>`, `Dictionary<Cell, int>` of a record | `Set<[number, number]>`, `Map<Cell, number>` | `Set<(int, int)>`, `Map<Cell, int>` | `java.util.LinkedHashSet<SamplesTupleIntInt>`, `java.util.LinkedHashMap<Cell, Integer>` |
 | `new HashSet<(int, int)>()`, `new Dictionary<Cell, int>()` | `new ValueSet<[number, number]>()`, `new ValueMap<Cell, number>()` of the feature `value_keys` | `<(int, int)>{}`, `<Cell, int>{}` | `new java.util.LinkedHashSet<SamplesTupleIntInt>()`, `new java.util.LinkedHashMap<Cell, Integer>()` |
 | `s.Add((v, w))`, `d[(name, side)]` | `hashSetAdd(s, [v, w])`, `dictionaryGet(d, [name, side])` | `s.add((v, w))`, `dictionaryGet<(String, int), int>(d, (name, side))` | `s.add(new SamplesTupleIntInt(v, w))`, `DictionaryGet.get(d, new SamplesTupleStringSide(name, side))` |
@@ -1478,6 +1479,66 @@ class's `Write`.
 empty and from a capacity, reads the written span, its counts and `ToArray`, clears and resets a writer, and throws from
 `Advance` and a capacity of 0. It indexes generic structs of bytes, ints and strings and structs whose indexer gives a
 ref, and its probe `ByteBuffers.Probe` gives .NET's results in every target.
+
+## UTF-8, Ascii and Rune
+
+`System.Text.Encoding` and `UTF8Encoding` are the class `Utf8Encoding` of the feature `utf8_encoding`, `System.Text.Ascii`
+is the class `Ascii` of the feature `ascii`, and `System.Text.Rune` is the readonly struct `Rune` of the feature `rune`,
+C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target writes in its runtime, as `CSharpFeatureTests`
+holds each to .NET's. A member is the feature's member of its name, and of its parameters where the feature declares
+more than one of the name. The encoder is C# and not each target's own, because `TextEncoder`, Dart's `utf8` and Java's
+`getBytes` do not all write .NET's bytes for a lone surrogate or .NET's text for invalid bytes.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Encoding`, `UTF8Encoding` | `Utf8Encoding` | the same | the same |
+| `Encoding.UTF8`, `new UTF8Encoding(false, true)` | `Utf8Encoding.uTF8`, `new Utf8Encoding().ofBoolBool(false, true)` | `Utf8Encoding.uTF8`, `Utf8Encoding.ofBoolBool(false, true)` | `Utf8Encoding.uTF8()`, `new Utf8Encoding(false, true)` |
+| `e.GetBytes(text)`, `e.GetBytes(chars, bytes)` | `e.getBytesString(text)`, `e.getBytesCharSpanByteSpan(c_a, c_o, c_n, b_a, b_o, b_n)` | the same | `e.getBytes(text)`, `e.getBytes(c_a, c_o, c_n, b_a, b_o, b_n)` |
+| `e.GetString(bytes)`, `e.GetString(span)` | `e.getStringByteArray(bytes)`, `e.getStringByteSpan(a, o, n)` | the same | `e.getString(bytes)`, `e.getString(a, o, n)` |
+| `e.GetByteCount(text)`, `e.GetMaxByteCount(n)`, `e.GetMaxCharCount(n)`, `e.GetPreamble()` | `e.getByteCountString(text)`, `e.getMaxByteCount(n)`, `e.getMaxCharCount(n)`, `e.getPreamble()` | the same | `e.getByteCount(text)` and so on |
+| `catch (DecoderFallbackException)`, `catch (EncoderFallbackException)` | `DecoderFallbackException`, `EncoderFallbackException` of the feature `exceptions` | the same | `Exceptions.DecoderFallbackException`, `Exceptions.EncoderFallbackException` of the feature `exceptions` |
+| `Ascii.IsValid(text)`, `Ascii.IsValid(bytes)`, `Ascii.IsValid(c)` | `Ascii.isValidCharSpan(chars(text), 0, text.length)`, `Ascii.isValidByteSpan(a, o, n)`, `Ascii.isValidChar(c)` | the same | `Ascii.isValid(...)` |
+| `Ascii.FromUtf16(text, bytes, out n)`, `Ascii.ToUtf16(bytes, chars, out n)`, `Ascii.EqualsIgnoreCase(a, b)` | `Ascii.fromUtf16(...)`, `Ascii.toUtf16(...)`, `Ascii.equalsIgnoreCase(...)`, whose status is an int | the same | the same |
+| `Rune`, `new Rune(i)`, `new Rune(c)`, `new Rune(high, low)` | `Rune`, `new Rune().ofInt(i)`, `new Rune().ofChar(c)`, `new Rune().ofCharChar(high, low)` | `Rune.ofInt(i)` and so on | `new Rune(i)` and so on |
+| `Rune.IsValid(i)`, `Rune.ReplacementChar`, `r.Value`, `r.EncodeToUtf16(chars)`, `r.EncodeToUtf8(bytes)` | `Rune.isValid(i)`, `Rune.replacementChar`, `r.value`, `r.encodeToUtf16(a, o, n)`, `r.encodeToUtf8(a, o, n)` | the same | `Rune.isValid(i)`, `Rune.replacementChar()`, `r.value()` and so on |
+| `r.ToString()`, `r < s`, `r == s`, `default`, `new Rune[n]` | `r.toUtf16String()`, `Rune.lessThan(r, s)`, `r.equals(s)`, `new Rune().ofInt(0)`, `Rune.newArray(n)` | the same, with `r == s` | the same |
+
+- **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
+  .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as
+  .NET's are. `GetBytes` into a span shorter than the text's bytes throws `ArgumentException` and writes nothing, where
+  .NET may write a part first.
+- **The decoder writes .NET's text.** Each maximal part of an invalid sequence is one U+FFFD, as the Unicode Standard
+  recommends and .NET does: a lead byte and the continuation bytes that could still begin a valid sequence, or the one
+  byte when there are none. An overlong form, a surrogate's bytes and a code point past U+10FFFF are invalid.
+- **A UTF8Encoding made with `throwOnInvalidBytes: true` throws** `DecoderFallbackException` for invalid bytes and
+  `EncoderFallbackException` for a lone surrogate. Each is bound in the built-in binding file to a class of the feature
+  `exceptions` that extends the target's `ArgumentException`, as .NET's do, so a catch of either catches it and so does a
+  catch of `ArgumentException`. Java nests them in the class `Exceptions`, because a Java file holds one public class.
+- **`Encoding.UTF8` and `new UTF8Encoding(...)` make an object each time**, which holds whether it throws and whether its
+  preamble is the byte order mark, so the feature makes no state at load. **The cost** is an allocation for each, where
+  .NET shares `Encoding.UTF8`.
+- **`Ascii`'s results are .NET's**: `FromUtf16` and `ToUtf16` copy up to the first char that is not ASCII or the end
+  of the destination, and give `Done`, `InvalidData` or `DestinationTooSmall` as .NET does. `OperationStatus` is an
+  enum, an int in the output, as [Types, members and statements](#types-members-and-statements) gives enums.
+  `EqualsIgnoreCase` gives false for a pair with a char that is not ASCII, as .NET does.
+- **A Rune is a readonly struct of the sources** as TimeSpan is: one object, compared by its value, a key, an element
+  and a field as [Records and structs](#records-and-structs) gives. Its constructors throw `ArgumentOutOfRangeException`
+  for a surrogate or a value past U+10FFFF, which is thrown as `ArgumentException`. A readonly struct of the subset
+  declares no `ToString`, so .NET's `ToString` is the struct's `ToUtf16String`. Its zero is U+0000, which `default`, a
+  field without a value and each element of `new Rune[n]` hold. **The cost** is an allocation for each Rune made.
+- **What stays refused.** With the rule `member` or `call`: a member the features do not declare, as `Encoding.ASCII`,
+  `Encoding.Unicode`, `GetString(byte[], int, int)`, whose parameters in the output are those of `GetString` of a span,
+  so it is written `GetString(bytes.AsSpan(i, n))`, `GetChars`, `GetDecoder`, `Rune.DecodeFromUtf16` and the overloads
+  of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`,
+  whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
+  `expression`: a conversion to a Rune, as `(Rune)c`, and a Rune in a string, as `$"{rune}"`, which is written
+  `rune.ToString()`.
+
+`tests/InauguralSwim.Tests/Samples/Utf8Text.cs` encodes text with lone surrogates and astral chars with
+`Encoding.UTF8` into arrays and spans, decodes it and invalid sequences again, with a UTF8Encoding that throws and a
+catch of each exception and of `ArgumentException`, copies ASCII into bytes with `Ascii.FromUtf16`, compares keywords
+with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. Its probes `Utf8Text.ProbeEncodes`,
+`ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target.
 
 ## Interfaces and inheritance
 
@@ -1953,6 +2014,7 @@ type patterns with and without locals, and `when` in switch statements and switc
 | `InvalidOperationException` | `InvalidOperationException` of the feature `exceptions` | `StateError` | `IllegalStateException` |
 | `IndexOutOfRangeException` | `IndexOutOfRangeException` of the feature `exceptions` | `RangeError` | `IndexOutOfBoundsException` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
+| `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
@@ -1971,9 +2033,11 @@ type patterns with and without locals, and `when` in switch statements and switc
   target's own**, bound in the built-in binding file, which writes their type and their constructor of a message.
   TypeScript has none of its own, so the feature `exceptions` declares a class of each that extends `Error`. Dart has no
   `KeyNotFoundException`, so the feature declares one there too. A new exception of .NET that derives from
-  one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does. Another
-  new exception of .NET is the target's error of throw, with the text of its type and its constant message, which only
-  a catch of every exception catches.
+  one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does.
+  `DecoderFallbackException` and `EncoderFallbackException`, which the feature `utf8_encoding` throws, are bound too,
+  to a class of each of the feature `exceptions` that extends the target's `ArgumentException`, as
+  [UTF-8, Ascii and Rune](#utf-8-ascii-and-rune) gives. Another new exception of .NET is the target's error of throw,
+  with the text of its type and its constant message, which only a catch of every exception catches.
 - **`ArgumentNullException.ThrowIfNull(x)` is a statement of its own**, which throws `ArgumentNullException` as a new
   exception of .NET is thrown, so a catch of `ArgumentException` catches it. It tests a reference: a value is refused
   with the rule `call`.

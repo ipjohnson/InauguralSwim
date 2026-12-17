@@ -1,4 +1,4 @@
-// The feature exceptions of InauguralSwim's runtime: System.ArgumentException, System.InvalidOperationException, System.IndexOutOfRangeException and System.Collections.Generic.KeyNotFoundException.
+// The feature exceptions of InauguralSwim's runtime: System.ArgumentException, System.InvalidOperationException, System.IndexOutOfRangeException, System.Collections.Generic.KeyNotFoundException, System.Text.DecoderFallbackException and System.Text.EncoderFallbackException.
 
 /** The exception of a bad argument, which a catch of ArgumentException catches. */
 export class ArgumentException extends Error {}
@@ -11,3 +11,9 @@ export class IndexOutOfRangeException extends Error {}
 
 /** The exception of a key a dictionary does not hold, which a catch of KeyNotFoundException catches. TypeScript's own Map throws none. */
 export class KeyNotFoundException extends Error {}
+
+/** The exception of bytes that are not UTF-8, which a catch of DecoderFallbackException or of ArgumentException catches. */
+export class DecoderFallbackException extends ArgumentException {}
+
+/** The exception of a lone surrogate that UTF-8 cannot write, which a catch of EncoderFallbackException or of ArgumentException catches. */
+export class EncoderFallbackException extends ArgumentException {}

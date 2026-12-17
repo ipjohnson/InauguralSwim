@@ -678,7 +678,7 @@ internal sealed partial class Lowerer
 	/// Null for a struct with constructors, whose zero the output has no form of.
 	/// </summary>
 	private New? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
-		IsTimeSpan(type) ? TimeSpanZero(at)
+		IsReplacedStruct(type) ? StructZero(type, at)
 		: type is INamedTypeSymbol named && IsSourceStruct(named) && named.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared)
 			? new New(Owner(named, at), [], [], Map(named, at) with { Nullable = false })
 			: null;

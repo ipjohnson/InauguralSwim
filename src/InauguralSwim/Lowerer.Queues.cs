@@ -4,34 +4,39 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace InauguralSwim;
 
 /// <summary>
-/// The front end's part for <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c> and <c>ArrayBufferWriter&lt;byte&gt;</c>, which
-/// the classes of the features <c>queue</c>, <c>stack</c> and <c>array_buffer_writer</c>, C# of the subset, replace in
-/// every target: their types, their creation, their members, which are the class's members of the same names, and
+/// The front end's part for <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c>, <c>ArrayBufferWriter&lt;byte&gt;</c>,
+/// <c>Encoding</c> and <c>UTF8Encoding</c>, and <c>Ascii</c>, which the classes of the features <c>queue</c>,
+/// <c>stack</c>, <c>array_buffer_writer</c>, <c>utf8_encoding</c> and <c>ascii</c>, C# of the subset, replace in every
+/// target: their types, their creation, their members, which are the class's members of the same names, and
 /// <c>foreach</c> over a queue or a stack. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
 	/// <summary>
-	/// The feature whose class replaces a type of .NET, <c>queue</c>, <c>stack</c> or <c>array_buffer_writer</c>, or null for
-	/// another type. The buffer writer is of bytes only, because the subset has no span of a type parameter.
+	/// The feature whose class replaces a type of .NET, <c>queue</c>, <c>stack</c>, <c>array_buffer_writer</c>,
+	/// <c>utf8_encoding</c> or <c>ascii</c>, or null for another type. The buffer writer is of bytes only, because the subset
+	/// has no span of a type parameter. Every encoding the class makes is UTF-8, so <c>Encoding</c> is the class too, and a
+	/// member of another encoding, as <c>Encoding.ASCII</c>, is one the class does not declare.
 	/// </summary>
-	private static string? ReplacingFeature(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 1 } named
-			? named.Name switch
-			{
-				"Queue" when IsCollectionsGeneric(named) => "queue",
-				"Stack" when IsCollectionsGeneric(named) => "stack",
-				"ArrayBufferWriter" when IsSystemBuffers(named) && named.TypeArguments[0].SpecialType == SpecialType.System_Byte => "array_buffer_writer",
-				_ => null,
-			}
-			: null;
+	private static string? ReplacingFeature(ITypeSymbol? type) => type switch
+	{
+		INamedTypeSymbol { Arity: 1 } named => named.Name switch
+		{
+			"Queue" when IsCollectionsGeneric(named) => "queue",
+			"Stack" when IsCollectionsGeneric(named) => "stack",
+			"ArrayBufferWriter" when IsSystemBuffers(named) && named.TypeArguments[0].SpecialType == SpecialType.System_Byte => "array_buffer_writer",
+			_ => null,
+		},
+		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
+		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
+		_ => null,
+	};
 
 	private static bool IsSystemBuffers(INamedTypeSymbol type) =>
 		type is { ContainingType: null, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>
-	/// Whether a type is <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c> or <c>ArrayBufferWriter&lt;byte&gt;</c> of .NET, which a
-	/// class of a feature replaces.
+	/// Whether a type of .NET is one a class of a feature replaces, as <c>Queue&lt;T&gt;</c>.
 	/// </summary>
 	private static bool IsReplaced(ITypeSymbol? type) => ReplacingFeature(type) is not null;
 
@@ -50,19 +55,21 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The member of the feature's class that replaces a member of a replaced type, the one of its name and kind, or null
-	/// for a member of another type and for one the class does not declare, which is refused as a member of .NET.
+	/// The member of the feature's class that replaces a member of a replaced type, the one of its name and kind, and of its
+	/// parameters where the class declares more than one method of the name, or null for a member of another type and for
+	/// one the class does not declare, which is refused as a member of .NET.
 	/// </summary>
 	private ISymbol? FeatureMember(ISymbol member)
 	{
-		if (IsTimeSpan(member.ContainingType))
-			return TimeSpanFeature() is { } timeSpan ? TimeSpanMember(member, timeSpan) : null;
+		if (IsReplacedStruct(member.ContainingType))
+			return StructFeature(member.ContainingType) is { } replaced ? StructMember(member, replaced) : null;
 		if (!IsReplaced(member.ContainingType) || FeatureClass(member.ContainingType) is not { } feature)
 			return null;
 		return member switch
 		{
 			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.FirstOrDefault(made => made.Parameters.Length == constructor.Parameters.Length),
-			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(),
+			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? only
+				: feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic == method.IsStatic && SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } property => feature.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(),
 			_ => null,
 		};

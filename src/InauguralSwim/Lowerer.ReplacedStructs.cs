@@ -1,0 +1,151 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace InauguralSwim;
+
+/// <summary>
+/// The front end's part for the readonly structs of .NET that a readonly struct of a feature of C# of the subset replaces
+/// in every target: <c>System.TimeSpan</c>, which the feature <c>time_span</c> replaces, and <c>System.Text.Rune</c>, which
+/// the feature <c>rune</c> replaces. It gives their type, their zero, <c>new T[n]</c>, their members, which are the struct's
+/// members of the same names and parameters, and their operators, which are the struct's static methods named after them.
+/// <c>==</c> and <c>!=</c> compare the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
+/// </summary>
+internal sealed partial class Lowerer
+{
+	/// <summary>The feature whose readonly struct replaces a struct of .NET, or null for another type.</summary>
+	private static string? ReplacingStructFeature(ITypeSymbol? type) => type switch
+	{
+		INamedTypeSymbol { Name: "TimeSpan", Arity: 0, ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => "time_span",
+		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
+		_ => null,
+	};
+
+	private static bool IsSystemText(INamedTypeSymbol type) =>
+		type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+
+	/// <summary>Whether a type is a struct of .NET that a readonly struct of a feature replaces, as <c>System.TimeSpan</c>.</summary>
+	private static bool IsReplacedStruct(ITypeSymbol? type) => ReplacingStructFeature(type) is not null;
+
+	/// <summary>The struct of the feature that replaces a struct of .NET, or null for another type or when the run has no such feature.</summary>
+	private INamedTypeSymbol? StructFeature(ITypeSymbol? type) =>
+		ReplacingStructFeature(type) is { } name && _featureUnits.ContainsKey(name) ? Compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(name)}") : null;
+
+	/// <summary>The type of a replaced struct, the feature's struct, or a refusal when the run has no such feature.</summary>
+	private IrType MapReplacedStruct(ITypeSymbol type, SyntaxNode at)
+	{
+		if (StructFeature(type) is { } feature)
+			return new IrType(Kind.Object, Reference: Owner(feature, at));
+		Report(at, "type", $"The type {Display(type)} has no lowering, because the run has no feature {ReplacingStructFeature(type)}.");
+		return IrType.Int;
+	}
+
+	/// <summary>
+	/// The member of the feature's struct that replaces a member of a replaced struct: the one of its name, its parameters and
+	/// whether it is static, a public constructor of its parameters, a property for a field such as <c>Zero</c>, the static
+	/// method named after an operator, as <c>Addition</c> of <c>op_Addition</c>, and <c>ToUtf16String</c> of <c>ToString</c>,
+	/// which a readonly struct of the subset does not declare. Null for one the struct does not declare, which is refused as
+	/// a member of .NET.
+	/// </summary>
+	private static ISymbol? StructMember(ISymbol member, INamedTypeSymbol feature)
+	{
+		var name = member switch
+		{
+			IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } => member.Name["op_".Length..],
+			IMethodSymbol { Name: "ToString", Parameters: [] } => "ToUtf16String",
+			_ => member.Name,
+		};
+		var candidates = feature.GetMembers(name).Where(candidate => candidate.DeclaredAccessibility != Accessibility.Private && candidate.IsStatic == member.IsStatic);
+		return member switch
+		{
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.FirstOrDefault(candidate =>
+				candidate.DeclaredAccessibility == Accessibility.Public && SameParameters(candidate, constructor, feature)),
+			IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.UserDefinedOperator } method => candidates.OfType<IMethodSymbol>().FirstOrDefault(candidate => SameParameters(candidate, method, feature)),
+			IPropertySymbol { IsIndexer: false } or IFieldSymbol { IsConst: false } => candidates.OfType<IPropertySymbol>().FirstOrDefault(),
+			_ => null,
+		};
+	}
+
+	/// <summary>
+	/// Whether a method of a feature takes the parameters of a member of .NET it replaces: of the same types and kinds, where
+	/// the replaced type itself is the feature's.
+	/// </summary>
+	private static bool SameParameters(IMethodSymbol candidate, IMethodSymbol method, INamedTypeSymbol feature) =>
+		candidate.Parameters.Length == method.Parameters.Length
+		&& candidate.Parameters.Zip(method.Parameters).All(pair => pair.First.RefKind == pair.Second.RefKind
+			&& (SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType) || SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType.OriginalDefinition)
+				? SymbolEqualityComparer.Default.Equals(pair.First.Type, feature)
+				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+
+	/// <summary>
+	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the struct
+	/// made by its constructor of the one parameter of its field's type, with zero, which is no ticks of a TimeSpan and
+	/// U+0000 of a Rune.
+	/// </summary>
+	private New? StructZero(ITypeSymbol type, SyntaxNode at)
+	{
+		if (StructFeature(type) is not { } feature)
+			return null;
+		var field = feature.GetMembers().OfType<IFieldSymbol>().First(member => !member.IsStatic && !member.IsConst);
+		var constructor = feature.InstanceConstructors.First(made => made.Parameters is [var only] && SymbolEqualityComparer.Default.Equals(only.Type, field.Type));
+		Expr zero = field.Type.SpecialType == SpecialType.System_Int64 ? new Literal(0L, IrType.Long) : Zero;
+		return new New(Owner(feature, at), Signature(constructor), [zero], MapReplacedStruct(type, at));
+	}
+
+	/// <summary>
+	/// A binary or a unary operator of a replaced struct other than <c>==</c> and <c>!=</c>, as a call of the feature's
+	/// static method named after it, or a refusal when it has none or an operand may be null.
+	/// </summary>
+	private Expr LowerStructOperator(IMethodSymbol op, ExpressionSyntax at, params ExpressionSyntax[] operands)
+	{
+		if (StructFeature(op.ContainingType) is not { } feature)
+		{
+			MapReplacedStruct(op.ContainingType, at);
+			return Zero;
+		}
+
+		var name = op.ContainingType.Name;
+		if (StructMember(op.OriginalDefinition, feature) is not IMethodSymbol method)
+		{
+			Report(at, "expression", $"The operator {op.Name} of {name} has no lowering.");
+			return Zero;
+		}
+
+		if (operands.Any(operand => IsNullable(_model.GetTypeInfo(operand).Type)))
+			Report(at, "nullable", $"An operator of a nullable {name} has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
+		var arguments = operands.Select((operand, index) => Widen(LowerValue(operand), op.Parameters[index].Type, operand));
+		return new Call(null, Owner(feature, at), method.Name, [.. arguments], false, Map(method.ReturnType, at), Signature(method));
+	}
+
+	/// <summary>The user-defined operator of a replaced struct that an expression calls, or null for any other.</summary>
+	private IMethodSymbol? StructOperator(ExpressionSyntax syntax) =>
+		_model.GetSymbolInfo(syntax).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } op && IsReplacedStruct(op.ContainingType) ? op : null;
+
+	/// <summary><c>t += d</c> or <c>t -= d</c> of a replaced struct, as <c>t = Addition(t, d)</c>, whose target is written twice.</summary>
+	private Expr LowerStructCompound(AssignmentExpressionSyntax assignment, IMethodSymbol op, Expr target, Place? place)
+	{
+		if (!IsPure(assignment.Left))
+			Report(assignment.Left, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
+		var call = LowerStructOperator(op, assignment, assignment.Left, assignment.Right);
+		return new Assign(target, call, target.Type, place);
+	}
+
+	/// <summary><c>new T[n]</c> of a replaced struct, whose elements hold the zero, as the feature's <c>NewArray</c> makes them.</summary>
+	private Expr LowerNewReplacedStructs(ArrayCreationExpressionSyntax creation, ITypeSymbol element, ExpressionSyntax size)
+	{
+		if (StructFeature(element) is not { } feature)
+		{
+			MapReplacedStruct(element, creation);
+			return Zero;
+		}
+
+		var method = feature.GetMembers("NewArray").OfType<IMethodSymbol>().First();
+		return new Call(null, Owner(feature, creation), method.Name, [LowerValue(size)], false, TypeOf(creation) with { Nullable = false }, Signature(method));
+	}
+
+	/// <summary>The element of an array creation that makes a one-dimensional array of a replaced struct with a count and no elements, or null.</summary>
+	private ITypeSymbol? NewReplacedStructs(ArrayCreationExpressionSyntax creation) =>
+		creation is { Initializer: null, Type.RankSpecifiers: [{ Sizes: [not OmittedArraySizeExpressionSyntax] }] }
+		&& _model.GetTypeInfo(creation).Type is IArrayTypeSymbol { ElementType: var element } && IsReplacedStruct(element)
+			? element
+			: null;
+}

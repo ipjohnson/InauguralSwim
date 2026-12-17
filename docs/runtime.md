@@ -70,9 +70,10 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds, and `TryAdd` | `dictionary_add.ts`: `dictionaryAdd`, `dictionaryTryAdd` | `dictionary_add.dart`: `dictionaryAdd`, `dictionaryTryAdd` | `DictionaryAdd.java` |
 | `dictionary_remove` | `Dictionary<TKey, TValue>.Remove`, which gives whether it removed | none, `delete` | `dictionary_remove.dart`: `dictionaryRemove` | none, `keySet().remove` |
 | `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
-| `span_index_of`, C# | `MemoryExtensions.IndexOf` of a span of `int`, `double` and `char` | `span_index_of.ts`: `SpanIndexOf` | `span_index_of.dart`: `SpanIndexOf` | `SpanIndexOf.java` |
+| `span_index_of`, C# | `MemoryExtensions.IndexOf` and `Contains` of a span of `int`, `double`, `char` and `string` | `span_index_of.ts`: `SpanIndexOf` | `span_index_of.dart`: `SpanIndexOf` | `SpanIndexOf.java` |
+| `span_sequence`, C# | `MemoryExtensions.StartsWith`, `EndsWith` and `SequenceEqual` of spans of `int` | `span_sequence.ts`: `SpanSequence` | `span_sequence.dart`: `SpanSequence` | `SpanSequence.java` |
 | `span_try_copy_to`, C# | `TryCopyTo` of a span of `int`, `double` and `char` | `span_try_copy_to.ts`: `SpanTryCopyTo` | `span_try_copy_to.dart`: `SpanTryCopyTo` | `SpanTryCopyTo.java` |
-| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, and its `Trim` | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
+| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite` and `Overlaps` | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
 | `search_values`, C# | `SearchValues<char>`, its `Contains`, and the members of `MemoryExtensions` of a span of `char` that search for one | `search_values.ts`: `SearchValues` | `search_values.dart`: `SearchValues` | `SearchValues.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
@@ -145,6 +146,7 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
 `Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/SpanSearch.cs` the
 members of `MemoryExtensions` that `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`,
+`Samples/SpanReturns.cs` the members that `char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical,
 `Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every
 target runs them and gives .NET's results.
 

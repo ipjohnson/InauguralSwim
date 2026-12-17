@@ -22,7 +22,12 @@ internal sealed partial class Lowerer
 			return SpanData(castCollection, _model.GetTypeInfo(syntax).Type);
 		if (syntax is CollectionExpressionSyntax collection)
 			return SpanData(collection, _model.GetTypeInfo(collection).ConvertedType);
+		if (syntax is SwitchExpressionSyntax switching && _model.GetTypeInfo(switching).ConvertedType is { } switched && IsSpan(switched))
+			return SwitchSpan(switching, SpanArray(switched, syntax));
 		var type = _model.GetTypeInfo(syntax).Type;
+		if (syntax is CastExpressionSyntax { Expression: var operand } && IsSpan(type)
+			&& _model.GetTypeInfo(operand).Type is { } from && (IsSpan(from) || from is IArrayTypeSymbol || from.SpecialType == SpecialType.System_String))
+			return SpanOf(operand);
 		if (type is IArrayTypeSymbol)
 		{
 			if (IsPure(syntax))
@@ -171,6 +176,83 @@ internal sealed partial class Lowerer
 		return Hold(conditional, new Triple(array, offset, count));
 	}
 
+	/// <summary>
+	/// A span of a switch expression, as <c>kind switch { 1 =&gt; a, _ =&gt; b[1..] }</c>. When no arm reads values into
+	/// locals and no <c>when</c> has a side effect, each of the span's three parts is a conditional of the arms' tests, and
+	/// a part that the arms share is written once. When an arm reads values into locals, three locals are declared before
+	/// the statement, which an if statement of each arm's test assigns from the arm C# takes after that arm's locals.
+	/// Where neither can be read before the statement, the arm or the <c>when</c> is refused with the rule <c>span</c>.
+	/// </summary>
+	private Triple SwitchSpan(SwitchExpressionSyntax switching, IrType arrayType)
+	{
+		if (!IsPure(switching.GoverningExpression))
+			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
+		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
+		{
+			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
+			return Empty(arrayType);
+		}
+
+		var branching = _before is not null && Hoists(switching);
+		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
+		var value = LowerValue(switching.GoverningExpression);
+		var arms = new List<(Expr Test, List<Stmt> Before, Triple Span)>();
+		var quiet = true;
+		foreach (var arm in switching.Arms)
+		{
+			Expr test = True;
+			if (arm != last)
+			{
+				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
+				if (arm.WhenClause is { } when)
+				{
+					quiet &= IsPure(when.Condition);
+					test = And(test, LowerValue(when.Condition));
+				}
+			}
+
+			var before = new List<Stmt>();
+			arms.Add((test, before, branching ? Branch(arm.Expression, before, SpanOf) : SpanOf(arm.Expression)));
+		}
+
+		if (quiet && arms.All(arm => arm.Before.Count == 0))
+		{
+			var chosen = arms[^1].Span;
+			for (var i = arms.Count - 2; i >= 0; i--)
+			{
+				var (test, _, span) = arms[i];
+				chosen = new Triple(Choose(test, span.Array, chosen.Array, arrayType), Choose(test, span.Offset, chosen.Offset, IrType.Int), Choose(test, span.Count, chosen.Count, IrType.Int));
+			}
+
+			return chosen;
+		}
+
+		if (!branching)
+		{
+			Report(switching, "span", "A span of a switch expression whose when has a side effect is read into locals before its statement, and here that would change what runs first.");
+			return Empty(arrayType);
+		}
+
+		var array = new Name(Fresh("a"), arrayType);
+		var offset = new Name(Fresh("o"), IrType.Int);
+		var count = new Name(Fresh("n"), IrType.Int);
+		_before!.Add(new Declare(array.Identifier, arrayType, null));
+		_before.Add(new Declare(offset.Identifier, IrType.Int, null));
+		_before.Add(new Declare(count.Identifier, IrType.Int, null));
+		Stmt? chain = null;
+		for (var i = arms.Count - 1; i >= 0; i--)
+		{
+			var (test, before, span) = arms[i];
+			before.Add(new Evaluate(new Assign(array, span.Array, arrayType)));
+			before.Add(new Evaluate(new Assign(offset, span.Offset, IrType.Int)));
+			before.Add(new Evaluate(new Assign(count, span.Count, IrType.Int)));
+			chain = chain is null ? new Block(before) : new IfElse(test, new Block(before), chain);
+		}
+
+		_before.Add(chain!);
+		return Hold(switching, new Triple(array, offset, count));
+	}
+
 	private static Expr Choose(Expr test, Expr whenTrue, Expr whenFalse, IrType type) =>
 		whenTrue == whenFalse ? whenTrue : new Conditional(test, whenTrue, whenFalse, type);
 
@@ -278,7 +360,10 @@ internal sealed partial class Lowerer
 	private static Expr Subtract(Expr left, Expr right) =>
 		right is Literal { Value: 0 } ? left : new Binary(BinaryOp.Subtract, left, right, false, IrType.Int);
 
-	/// <summary>A call of a method or a getter of the sources that returns a span: the packed value and the array it views.</summary>
+	/// <summary>
+	/// A call of a method, a local function, a getter or an indexer of the sources that returns a span: the packed value
+	/// and the array it views.
+	/// </summary>
 	private (Expr Packed, Expr Array)? SpanCall(ExpressionSyntax syntax)
 	{
 		syntax = Unwrap(syntax);
@@ -296,6 +381,27 @@ internal sealed partial class Lowerer
 				_ => new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType),
 			};
 			return (CallOf(invocation, method, IrType.Packed), array);
+		}
+
+		if (syntax is InvocationExpressionSyntax local && symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction } function && IsSpan(function.ReturnType))
+		{
+			var arrayType = SpanArray(function.ReturnType, syntax);
+			var root = RootOf(function);
+			Expr array = root.Kind == RootKind.Parameter
+				? SpanOf(local.ArgumentList.Arguments[root.Index].Expression).Array
+				: new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
+			return (new LocalCall(LocalFunctionName(function), Arguments(local.ArgumentList, function, local), IrType.Packed), array);
+		}
+
+		if (syntax is ElementAccessExpressionSyntax element && symbol is IPropertySymbol { IsIndexer: true, GetMethod: { } get } indexer && IsSpan(indexer.Type)
+			&& SourceIndexer(element) is not null)
+		{
+			var arrayType = SpanArray(indexer.Type, syntax);
+			var root = RootOf(indexer);
+			var target = Receiving(element, LowerValue(element.Expression), indexer);
+			var owner = Owner(indexer.ContainingType, syntax);
+			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField ? RootArray(target, owner, root, arrayType) : new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
+			return (new Call(target, owner, GetItem, Arguments(element.ArgumentList, get, element), false, IrType.Packed, Signature(get)), array);
 		}
 
 		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type) && StaticData(property) is null)
@@ -351,6 +457,7 @@ internal sealed partial class Lowerer
 		{
 			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression,
 			MemberAccessExpressionSyntax access => access.Expression,
+			ElementAccessExpressionSyntax access => access.Expression,
 			_ => null,
 		};
 		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
@@ -380,8 +487,11 @@ internal sealed partial class Lowerer
 		var syntax = member.DeclaringSyntaxReferences[0].GetSyntax();
 		var model = Model(syntax.SyntaxTree);
 		var root = new Root(RootKind.Any);
-		var returned = syntax.DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Select(arrow => arrow.Expression)
-			.Concat(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Where(statement => statement.Expression is not null).Select(statement => statement.Expression!));
+		// The returns of a local function or a lambda inside the member are their own.
+		bool IsOwn(SyntaxNode node) =>
+			node.Ancestors().TakeWhile(ancestor => ancestor != syntax).All(ancestor => ancestor is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax));
+		var returned = syntax.DescendantNodes().OfType<ArrowExpressionClauseSyntax>().Where(IsOwn).Select(arrow => arrow.Expression)
+			.Concat(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Where(statement => statement.Expression is not null && IsOwn(statement)).Select(statement => statement.Expression!));
 		foreach (var value in returned)
 			root = Merge(root, RootOfExpression(value, model, syntax, new HashSet<ISymbol>(SymbolEqualityComparer.Default)));
 		if (root.Kind == RootKind.Unknown)
@@ -395,8 +505,14 @@ internal sealed partial class Lowerer
 		syntax = Unwrap(syntax);
 		if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax is DefaultExpressionSyntax)
 			return new Root(RootKind.Any);
-		if (syntax is ElementAccessExpressionSyntax element)
-			return RootOfExpression(element.Expression, model, member, visiting);
+		if (syntax is ElementAccessExpressionSyntax element && model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsSpan(indexer.Type))
+		{
+			var called = RootOf(indexer);
+			return called.Kind == RootKind.Any || (called.Kind is RootKind.Field or RootKind.ArrayField && element.Expression is ThisExpressionSyntax) ? called : new Root(RootKind.Unknown);
+		}
+
+		if (syntax is ElementAccessExpressionSyntax slice)
+			return RootOfExpression(slice.Expression, model, member, visiting);
 		if (syntax is CollectionExpressionSyntax { Elements.Count: 0 })
 			return new Root(RootKind.Any);
 		if (syntax is ConditionalExpressionSyntax conditional)
@@ -405,7 +521,7 @@ internal sealed partial class Lowerer
 		switch (symbol)
 		{
 			case IParameterSymbol parameter when IsSpan(parameter.Type):
-				return new Root(RootKind.Parameter, parameter.Ordinal);
+				return IsParameterOf(parameter, model.GetDeclaredSymbol(member)) ? new Root(RootKind.Parameter, parameter.Ordinal) : new Root(RootKind.Unknown);
 			case IFieldSymbol { IsStatic: false } field when IsSpan(field.Type) && IsOnThis(syntax):
 				return new Root(RootKind.Field, Field: field.Name);
 			case IFieldSymbol { IsStatic: false, Type: IArrayTypeSymbol } field when IsOnThis(syntax):
@@ -414,6 +530,8 @@ internal sealed partial class Lowerer
 				&& model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
 				return RootOfExpression(access.Expression, model, member, visiting);
 			case ILocalSymbol local when IsSpan(local.Type):
+				if (!local.DeclaringSyntaxReferences.All(reference => member.Span.Contains(reference.Span)))
+					return new Root(RootKind.Unknown);
 				if (!visiting.Add(local))
 					return new Root(RootKind.Any);
 				var root = new Root(RootKind.Any);
@@ -446,6 +564,11 @@ internal sealed partial class Lowerer
 
 		return new Root(RootKind.Unknown);
 	}
+
+	/// <summary>Whether a parameter is one of a member's own, or of its accessor's, and not of a member around it.</summary>
+	private static bool IsParameterOf(IParameterSymbol parameter, ISymbol? member) =>
+		SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, member)
+		|| (parameter.ContainingSymbol is IMethodSymbol { AssociatedSymbol: { } associated } && SymbolEqualityComparer.Default.Equals(associated, member));
 
 	private static bool IsOnThis(ExpressionSyntax syntax) =>
 		syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
@@ -1064,7 +1187,9 @@ internal sealed partial class Lowerer
 		}
 
 		if (method.MethodKind == MethodKind.LocalFunction)
-			return new LocalCall(LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation), IsSpan(method.ReturnType) || IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
+			return new LocalCall(
+				LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation),
+				IsSpan(method.ReturnType) ? IrType.Packed : IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
 		if (method is { Name: "ToArray", Parameters: [] } && IsListClass(method.ContainingType))
 			return LowerListToArray(invocation, method);
 		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })

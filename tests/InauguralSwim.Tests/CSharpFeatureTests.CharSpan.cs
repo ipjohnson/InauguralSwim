@@ -1,3 +1,4 @@
+using System.Globalization;
 using InauguralSwim.Features;
 
 namespace InauguralSwim.Tests;
@@ -103,6 +104,88 @@ public sealed partial class CSharpFeatureTests
 				y[0] = other;
 				if (CharSpan.SequenceEqualIgnoreCase(x, y) != ((ReadOnlySpan<char>)x).Equals(y, StringComparison.OrdinalIgnoreCase))
 					differ.Add($"U+{c:X4} and U+{(int)other:X4} differ.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// char_span gives MemoryExtensions' results of LastIndexOfAny, the searches of a range of chars, a range whose high is
+	/// below its low included, IsWhiteSpace, Reverse and TryWrite, and Overlaps of runs of one array and of two.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureCharSpanSearchesRangesReversesWritesAndOverlapsAsMemoryExtensions()
+	{
+		var differ = new List<string>();
+
+		void Check<T>(string name, string span, string value, T actual, T expected)
+		{
+			if (!EqualityComparer<T>.Default.Equals(actual, expected))
+				differ.Add($"{name}(\"{span}\", \"{value}\") is {actual}, and MemoryExtensions gives {expected}.");
+		}
+
+		(char Low, char High)[] ranges = [('0', '9'), ('a', 'z'), ('z', 'a'), ('x', 'x'), ('\0', '\uFFFF'), ('\uFFFF', '\0'), ('\uD800', '\uDFFF')];
+		foreach (var text in SpanTexts.Concat(["0123", "12a", " \t\n\u00A0\u2028", "\u0085", "\uFFFF\0"]))
+		{
+			var s = text.AsSpan();
+			foreach (var other in SpanTexts)
+				Check("LastIndexOfAny", text, other, CharSpan.LastIndexOfAny(s, other), s.LastIndexOfAny(other));
+			foreach (var c in "a-xA \uD801")
+			{
+				Check("LastIndexOfAny", text, c.ToString(), CharSpan.LastIndexOfAny(s, c, 'b'), s.LastIndexOfAny(c, 'b'));
+				Check("LastIndexOfAny", text, c.ToString(), CharSpan.LastIndexOfAny(s, c, 'b', '-'), s.LastIndexOfAny(c, 'b', '-'));
+			}
+
+			foreach (var (low, high) in ranges)
+			{
+				var range = $"{(int)low:X4}-{(int)high:X4}";
+				Check("IndexOfAnyInRange", text, range, CharSpan.IndexOfAnyInRange(s, low, high), s.IndexOfAnyInRange(low, high));
+				Check("IndexOfAnyExceptInRange", text, range, CharSpan.IndexOfAnyExceptInRange(s, low, high), s.IndexOfAnyExceptInRange(low, high));
+				Check("LastIndexOfAnyInRange", text, range, CharSpan.LastIndexOfAnyInRange(s, low, high), s.LastIndexOfAnyInRange(low, high));
+				Check("LastIndexOfAnyExceptInRange", text, range, CharSpan.LastIndexOfAnyExceptInRange(s, low, high), s.LastIndexOfAnyExceptInRange(low, high));
+				Check("ContainsAnyInRange", text, range, CharSpan.ContainsAnyInRange(s, low, high), s.ContainsAnyInRange(low, high));
+				Check("ContainsAnyExceptInRange", text, range, CharSpan.ContainsAnyExceptInRange(s, low, high), s.ContainsAnyExceptInRange(low, high));
+			}
+
+			Check("IsWhiteSpace", text, "", CharSpan.IsWhiteSpace(s), s.IsWhiteSpace());
+			var reversed = text.ToCharArray();
+			var expected = text.ToCharArray();
+			CharSpan.Reverse(reversed);
+			expected.AsSpan().Reverse();
+			Check("Reverse", text, "", new string(reversed), new string(expected));
+			for (var room = 0; room <= text.Length + 1; room++)
+			{
+				var written = new char[room];
+				var wrote = CharSpan.TryWrite(written, text, out var count);
+				var dotNet = new char[room];
+				var dotNetWrote = dotNet.AsSpan().TryWrite($"{text}", out var dotNetCount);
+				Check("TryWrite", text, room.ToString(CultureInfo.InvariantCulture), (wrote, count), (dotNetWrote, dotNetCount));
+				if (dotNetWrote)
+					Check("TryWrite", text, room.ToString(CultureInfo.InvariantCulture), new string(written, 0, count), new string(dotNet, 0, dotNetCount));
+			}
+		}
+
+		var array = new char[6];
+		var second = new char[6];
+		for (var offset = 0; offset <= array.Length; offset++)
+		{
+			for (var length = 0; offset + length <= array.Length; length++)
+			{
+				for (var otherOffset = 0; otherOffset <= array.Length; otherOffset++)
+				{
+					for (var otherLength = 0; otherOffset + otherLength <= array.Length; otherLength++)
+					{
+						var runs = $"{offset},{length} {otherOffset},{otherLength}";
+						var span = array.AsSpan(offset, length);
+						Check("Overlaps", runs, "one array", (CharSpan.Overlaps(array, offset, length, array, otherOffset, otherLength, out var at), at),
+							(span.Overlaps(array.AsSpan(otherOffset, otherLength), out var dotNetAt), dotNetAt));
+						Check("Overlaps", runs, "two arrays", (CharSpan.Overlaps(array, offset, length, second, otherOffset, otherLength, out at), at),
+							(span.Overlaps(second.AsSpan(otherOffset, otherLength), out dotNetAt), dotNetAt));
+						Check("Overlaps", runs, "no offset", CharSpan.Overlaps(array, offset, length, array, otherOffset, otherLength),
+							span.Overlaps(array.AsSpan(otherOffset, otherLength)));
+					}
+				}
 			}
 		}
 

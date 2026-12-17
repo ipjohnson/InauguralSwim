@@ -11,11 +11,14 @@ internal sealed partial class Lowerer
 	private static bool IsCharSpan(ITypeSymbol type) =>
 		IsSpan(type) && ((INamedTypeSymbol)type).TypeArguments[0].SpecialType == SpecialType.System_Char;
 
+	// The members of char_span that write their span, whose method takes a Span<char> where the others take a ReadOnlySpan<char>.
+	private static readonly HashSet<string> CharSpanWrites = ["Reverse", "TryWrite"];
+
 	/// <summary>
 	/// The name of the method of the feature char_span that replaces a member of <c>MemoryExtensions</c> of a span of chars
-	/// that gives a bool or an int, before a comparison that ignores case adds <c>IgnoreCase</c>. <c>Equals</c> is
-	/// <c>SequenceEqual</c>. Null for another member, and for <c>IndexOf</c> of one char, which the feature span_index_of
-	/// replaces.
+	/// that gives a bool or an int, or that reverses or writes the span, before a comparison that ignores case adds
+	/// <c>IgnoreCase</c>. <c>Equals</c> is <c>SequenceEqual</c>. Null for another member, and for <c>IndexOf</c> of one
+	/// char, which the feature span_index_of replaces.
 	/// </summary>
 	private static string? CharSpanMember(IMethodSymbol method)
 	{
@@ -25,10 +28,11 @@ internal sealed partial class Lowerer
 		return plain.Name switch
 		{
 			"IndexOf" when plain.Parameters is [_, { Type.SpecialType: SpecialType.System_Char }] => null,
-			"LastIndexOfAny" or "LastIndexOfAnyExcept" when plain.Parameters is [_, { Type: var values }] && IsSearchValues(values) => plain.Name,
+			"LastIndexOfAnyExcept" when plain.Parameters is [_, { Type: var values }] && IsSearchValues(values) => plain.Name,
 			"Equals" => "SequenceEqual",
-			"StartsWith" or "EndsWith" or "SequenceEqual" or "IndexOf" or "LastIndexOf" or "IndexOfAny" or "IndexOfAnyExcept" or "Contains" or "ContainsAny"
-				or "ContainsAnyExcept" or "Count" => plain.Name,
+			"StartsWith" or "EndsWith" or "SequenceEqual" or "IndexOf" or "LastIndexOf" or "IndexOfAny" or "IndexOfAnyExcept" or "LastIndexOfAny" or "Contains"
+				or "ContainsAny" or "ContainsAnyExcept" or "Count" or "IndexOfAnyInRange" or "IndexOfAnyExceptInRange" or "LastIndexOfAnyInRange"
+				or "LastIndexOfAnyExceptInRange" or "ContainsAnyInRange" or "ContainsAnyExceptInRange" or "IsWhiteSpace" or "Reverse" or "TryWrite" or "Overlaps" => plain.Name,
 			_ => null,
 		};
 	}
@@ -36,7 +40,9 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A call of the method <paramref name="member"/> of the feature char_span for a member of <c>MemoryExtensions</c> of a
 	/// span of chars. Each span is its array, offset and length, and a char is itself. A <c>StringComparison</c> is
-	/// <c>Ordinal</c>, or <c>OrdinalIgnoreCase</c>, which calls the method whose name ends with <c>IgnoreCase</c>.
+	/// <c>Ordinal</c>, or <c>OrdinalIgnoreCase</c>, which calls the method whose name ends with <c>IgnoreCase</c>. The
+	/// interpolated string of <c>TryWrite</c> is its text, its <c>IFormatProvider</c> is
+	/// <c>CultureInfo.InvariantCulture</c>, and an out value is passed as a method of the sources takes it.
 	/// <paramref name="first"/> is the span of the first parameter when the caller lowered it, and
 	/// <paramref name="irType"/> the packed value of a method that returns a span.
 	/// </summary>
@@ -55,6 +61,8 @@ internal sealed partial class Lowerer
 			given.Insert(0, access.Expression);
 		if (plain.Parameters is [{ Type: var spanned }, { Type: var values }] && IsCharSpan(spanned) && IsSearchValues(values) && given.Count == 2)
 			return SearchValuesCall(invocation, plain, first ?? SpanOf(given[0]), given[1]);
+		if (plain.Name == "Overlaps")
+			return CharSpanOverlaps(invocation, plain, given);
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		var name = member;
 		var parameters = new List<ITypeSymbol>();
@@ -75,6 +83,10 @@ internal sealed partial class Lowerer
 					return Zero;
 				}
 			}
+			else if (FixedOf(parameter) == Fixed.Provider)
+			{
+				CheckFixed(plain, parameter, value, invocation);
+			}
 			else if (value is null)
 			{
 				Report(invocation, "call", $"The call gives no argument for {parameter.Name}, which has no default.");
@@ -84,7 +96,17 @@ internal sealed partial class Lowerer
 			{
 				var span = parameter.Ordinal == 0 && first is { } lowered ? lowered : SpanOf(value);
 				arguments.AddRange([span.Array, span.Offset, span.Count]);
-				parameters.Add(charSpan);
+				parameters.Add(CharSpanWrites.Contains(plain.Name) ? parameter.Type : charSpan);
+			}
+			else if (parameter.RefKind == RefKind.Ref && Unwrap(value) is InterpolatedStringExpressionSyntax interpolation)
+			{
+				arguments.Add(LowerInterpolation(interpolation));
+				parameters.Add(Compilation.GetSpecialType(SpecialType.System_String));
+			}
+			else if (parameter is { RefKind: RefKind.Out, Type.SpecialType: SpecialType.System_Int32 })
+			{
+				arguments.Add(OutArgument(value, parameter));
+				parameters.Add(parameter.Type);
 			}
 			else if (parameter.Type.SpecialType == SpecialType.System_Char)
 			{
@@ -93,13 +115,61 @@ internal sealed partial class Lowerer
 			}
 			else
 			{
-				Report(value, "call", $"{replaced} of a {Display(parameter.Type)} has no lowering. It takes spans of chars, chars and a StringComparison.");
+				Report(value, "call", $"{replaced} of a {Display(parameter.Type)} has no lowering. It takes spans of chars, chars, a StringComparison, and the interpolated string of TryWrite.");
 				return Zero;
 			}
 		}
 
 		var returned = IsSpan(plain.ReturnType) ? charSpan : plain.ReturnType;
 		return FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, arguments, invocation, irType);
+	}
+
+	/// <summary>
+	/// <c>Overlaps</c> of two spans of chars, which calls the method of char_span of their arrays, offsets and lengths, and
+	/// its out value. A string as a span is a copy that the output makes where the span is, which overlaps no other span,
+	/// so a span that is a string, or <c>AsSpan</c> or a slice of one, is refused.
+	/// </summary>
+	private Expr CharSpanOverlaps(InvocationExpressionSyntax invocation, IMethodSymbol plain, List<ExpressionSyntax> given)
+	{
+		if (given.Count != plain.Parameters.Length)
+		{
+			Report(invocation, "call", "MemoryExtensions.Overlaps takes its two spans, and its out value when it has one.");
+			return Zero;
+		}
+
+		if (given.Take(2).FirstOrDefault(IsStringCopy) is { } copied)
+		{
+			Report(copied, "span", "Overlaps of a string has no lowering. A string as a span is a copy in the output, which overlaps no other span, where .NET's spans of one string overlap.");
+			return Zero;
+		}
+
+		var arrayType = Compilation.CreateArrayTypeSymbol(Compilation.GetSpecialType(SpecialType.System_Char));
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var span = SpanOf(given[0]);
+		var other = SpanOf(given[1]);
+		List<Expr> arguments = [span.Array, span.Offset, span.Count, other.Array, other.Offset, other.Count];
+		List<ITypeSymbol> parameters = [arrayType, intType, intType, arrayType, intType, intType];
+		if (plain.Parameters is [_, _, var offset])
+		{
+			arguments.Add(OutArgument(given[2], offset));
+			parameters.Add(intType);
+		}
+
+		return FeatureMethod(CharSpanFeature, "MemoryExtensions.Overlaps", "Overlaps", plain.ReturnType, parameters, arguments, invocation);
+	}
+
+	/// <summary>Whether a span is a string, <c>AsSpan</c> of one, or a slice of one, which the output copies.</summary>
+	private bool IsStringCopy(ExpressionSyntax syntax)
+	{
+		syntax = Unwrap(syntax);
+		if (_model.GetTypeInfo(syntax).Type?.SpecialType == SpecialType.System_String)
+			return true;
+		return syntax switch
+		{
+			ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax }] } slice => IsStringCopy(slice.Expression),
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" or "Slice" } access } => IsStringCopy(access.Expression),
+			_ => false,
+		};
 	}
 
 	/// <summary>

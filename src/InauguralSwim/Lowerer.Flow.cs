@@ -405,8 +405,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function. It declares no generic parameter and no span, tuple or out value of its own, and is not async.
-	/// It captures what a lambda may.
+	/// A local function. It declares no generic parameter and no tuple of its own, and is not async. It captures what a
+	/// lambda may. One that returns a span returns a slice of one of its span parameters, as a method does, because the
+	/// caller takes the array from the argument.
 	/// </summary>
 	private LocalFunction LowerLocalFunction(LocalFunctionStatementSyntax function)
 	{
@@ -415,8 +416,10 @@ internal sealed partial class Lowerer
 			Report(function.TypeParameterList, "local-function", "A generic local function has no lowering.");
 		if (symbol.IsAsync || function.Modifiers.Any(SyntaxKind.ExternKeyword) || function.Modifiers.Any(SyntaxKind.UnsafeKeyword))
 			Report(function, "local-function", "An async, extern or unsafe local function has no lowering.");
-		if (IsSpan(symbol.ReturnType) || IsTuple(symbol.ReturnType))
-			Report(function.ReturnType, "local-function", "A local function returns no span and no tuple.");
+		if (IsTuple(symbol.ReturnType))
+			Report(function.ReturnType, "local-function", "A local function returns no tuple.");
+		if (IsSpan(symbol.ReturnType) && RootOf(symbol).Kind is RootKind.Field or RootKind.ArrayField)
+			Report(function.ReturnType, "span-return", $"The local function {symbol.Name} returns a slice of a field. A local function returns a slice of one of its span parameters.");
 		var name = LocalFunctionName(symbol);
 		if (VariableNames(symbol).Contains(name))
 			Report(function, "local-function", $"The local function {symbol.Name} is {name} in the output, which is the name of a local or a parameter of its member.");
@@ -430,9 +433,9 @@ internal sealed partial class Lowerer
 			})
 			.ToList();
 		var (returnsSpan, tupleReturn, before, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _unchecked);
-		(_returnsSpan, _tupleReturn, _unchecked) = (false, null, 0);
+		(_returnsSpan, _tupleReturn, _unchecked) = (IsSpan(symbol.ReturnType), null, 0);
 		var parameters = Parameters(symbol, function);
-		var returnType = IsSpan(symbol.ReturnType) || IsTuple(symbol.ReturnType) ? IrType.Int : Map(symbol.ReturnType, function.ReturnType);
+		var returnType = _returnsSpan ? IrType.Packed : IsTuple(symbol.ReturnType) ? IrType.Int : Map(symbol.ReturnType, function.ReturnType);
 		var body = new List<Stmt>();
 		if (function.Body is { } block)
 		{
@@ -444,6 +447,8 @@ internal sealed partial class Lowerer
 			Hoist(arrow, body);
 			if (arrow.Expression is ThrowExpressionSyntax thrown)
 				LowerThrow(thrown.Expression, thrown, body);
+			else if (_returnsSpan)
+				body.Add(SpanReturn(arrow.Expression));
 			else if (symbol.ReturnsVoid)
 				LowerEffect(arrow.Expression, body);
 			else

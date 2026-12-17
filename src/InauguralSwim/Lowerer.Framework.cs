@@ -10,6 +10,7 @@ internal sealed partial class Lowerer
 	private const string ArrayIndexOfFeature = "array_index_of";
 	private const string SpanIndexOfFeature = "span_index_of";
 	private const string SpanTryCopyToFeature = "span_try_copy_to";
+	private const string SpanSequenceFeature = "span_sequence";
 	private const string HashCodeCombineFeature = "hash_code_combine";
 	private const string BinaryPrimitivesFeature = "binary_primitives";
 
@@ -56,8 +57,15 @@ internal sealed partial class Lowerer
 				return LowerSearchValuesCreate(invocation, method);
 			case var _ when IsSystemType(owner, "MemoryExtensions") && CharSpanMember(method) is { } member:
 				return CharSpanCall(invocation, method, member, null, null);
-			case "IndexOf" when IsSystemType(owner, "MemoryExtensions"):
+			case "IndexOf" or "Contains" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanIndexOf(invocation, method);
+			case "StartsWith" or "EndsWith" or "SequenceEqual" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanSequence(invocation, method);
+			case "AsMemory" when IsSystemType(owner, "MemoryExtensions"):
+				Report(
+					invocation, "type",
+					"AsMemory makes a Memory<T>, which has no lowering. A Memory<T> is a span that a field or a collection holds past its statement, and the output's span is the array, offset and length of a local, a parameter or a field of a ref struct. Hold the string or the array, and the offset and length.");
+				return Zero;
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
 				return Sort(invocation, method);
 			case "Combine" when IsSystemType(owner, "HashCode"):
@@ -235,8 +243,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>MemoryExtensions.IndexOf</c> of a span of int, double or char and one value, which calls the feature
-	/// span_index_of with the span.
+	/// <c>MemoryExtensions.IndexOf</c> of a span of int, double, char or string and one value, which calls the feature
+	/// span_index_of with the span, and <c>Contains</c> of one, which is whether that index is 0 or more. A span of byte,
+	/// sbyte, short or ushort is an array of ints in every target, so it calls the method of ints.
 	/// </summary>
 	private Expr SpanIndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -245,15 +254,42 @@ internal sealed partial class Lowerer
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			arguments.Insert(0, access.Expression);
 		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [_, var value] }
-			|| !SymbolEqualityComparer.Default.Equals(value.Type, element) || Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char) || arguments.Count != 2)
+			|| !SymbolEqualityComparer.Default.Equals(value.Type, element) || Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char or Kind.String) || arguments.Count != 2)
 		{
-			Report(invocation, "call", "IndexOf of a span finds one int, double or char in a span of them.");
+			Report(invocation, "call", $"{plain.Name} of a span finds one int, byte, sbyte, short, ushort, double, char or string in a span of them.");
 			return Zero;
 		}
 
 		var span = SpanOf(arguments[0]);
-		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
-		return FeatureMethod(SpanIndexOfFeature, plain, [readOnly, element], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var held = Primitive(element) == Kind.Int ? intType : element;
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
+		var index = FeatureMethod(
+			SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+		return plain.Name == "Contains" ? new Binary(BinaryOp.GreaterOrEqual, index, Zero, false, IrType.Bool) : index;
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.StartsWith</c>, <c>EndsWith</c> and <c>SequenceEqual</c> of two spans of int, byte, sbyte, short
+	/// or ushort, each an array of ints in every target, which call the feature span_sequence with both spans.
+	/// </summary>
+	private Expr SpanSequence(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [var first, var second] } || Primitive(element) != Kind.Int
+			|| !IsSpan(first.Type) || !IsSpan(second.Type) || arguments.Count != 2)
+		{
+			Report(invocation, "call", $"{plain.Name} of a span compares two spans of int, byte, sbyte, short, ushort or char. A comparer and a span of another element have no lowering.");
+			return Zero;
+		}
+
+		var span = SpanOf(arguments[0]);
+		var other = SpanOf(arguments[1]);
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Int32));
+		return FeatureMethod(SpanSequenceFeature, plain, [readOnly, readOnly], [span.Array, span.Offset, span.Count, other.Array, other.Offset, other.Count], invocation);
 	}
 
 	private static bool IsBinaryPrimitives(INamedTypeSymbol? type) =>

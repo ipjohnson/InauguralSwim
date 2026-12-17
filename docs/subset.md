@@ -127,6 +127,9 @@ an interface or a struct of the sources that is not generic, and its array is th
 | `a.AsSpan(i)`, `a.AsSpan(i, n)` of an array | `a`, `i`, `a.length - i` or `n` | the same | the same |
 | `end < 0 ? s : s[..end]` | `s_a`, `s_o`, `(end < 0) ? s_n : end` | the same | the same |
 | `c ? Rest(s) : s` | `let t4_a; let t5_o; let t6_n; if (c) { let t1_p = rest(s_a, s_o, s_n); ... } else { ... }` before the statement, then `t4_a`, `t5_o`, `t6_n` | the same | `char[] t4_a; int t5_o; int t6_n; if (c) { ... }`, then the same |
+| `k switch { 0 => s, _ => s[1..] }` | `s_a`, `(k === 0) ? s_o : s_o + 1`, `(k === 0) ? s_n : s_n - 1` | the same, with `==` | the same, with `==` |
+| `k switch { 0 => Rest(s), _ => s }` | `let t4_a; let t5_o; let t6_n; if (k === 0) { ... } else { ... }` before the statement, then `t4_a`, `t5_o`, `t6_n` | the same | the same, as above |
+| `(ReadOnlySpan<char>)s[..n]`, a cast of a span, an array or a string to a span | the span of the operand | the same | the same |
 | `Count(text)`, `text.AsSpan(i, n)` of a string | `chars(text)`, `0`, `text.length`, sliced as above | the same | `text.toCharArray()`, `0`, `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
@@ -164,6 +167,13 @@ an interface or a struct of the sources that is not generic, and its array is th
   branch's own locals. Where neither can be read before the statement, as in a loop's condition, such a test or branch
   is refused with the rule `span`. `stackalloc` in a branch is refused with the rule `span`, because it is the
   initializer of a span local. A method may return a conditional of slices of the one span it returns a slice of.
+- **A span of a switch expression is a span of each arm**, as a conditional's is of each branch. Where no arm reads
+  values into locals and no `when` has a side effect, each part is a conditional of the arms' tests, and a part that the
+  arms share is written once. Otherwise three locals are declared before the statement, and an `if` chain of the arms'
+  tests assigns them from the arm C# takes, after that arm's own locals. Where neither can be read before the
+  statement, as in a loop's condition, the switch expression is refused with the rule `span`. Its value has no side
+  effect and it ends with `_`, as any switch expression does.
+- **A cast to a span is the span of its operand**, of a span, an array or a string, as `(ReadOnlySpan<char>)buffer[..n]`.
 - **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
   read is asserted with `!`. `default` of such a span is an empty array that no write may change: frozen in
   TypeScript and const in Dart. Java makes a new empty array, because it has no array of a class to share.
@@ -174,20 +184,30 @@ an interface or a struct of the sources that is not generic, and its array is th
 
 ### A span that a method returns
 
-A method or a getter that returns a span returns one number: the offset times 2^26, plus the length. It is a `number`
-in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from what
-it passed.
+A method, a local function, a getter or an indexer that returns a span returns one number: the offset times 2^26, plus
+the length. It is a `number` in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller
+takes the array from what it passed.
 
 - **The returned span is a slice of one span parameter, of one span field of `this`, or of one array field of `this`**,
   as `public Span<int> Low => _values.AsSpan(_size, _size);`. The transpiler finds which by following each `return`,
   and refuses a method that returns one of two. The caller reads the array field after the call, so a method that
-  assigns the field a new array first, as one that grows it, returns a slice of the new one.
+  assigns the field a new array first, as one that grows it, returns a slice of the new one. A slice of what a member of
+  `this` returns, as `this[i][1..]`, is a slice of that member's span. A field of another object, as
+  `_list.AsSpan()` of a field `_list`, is refused with the rule `span-return`.
+- **A local function returns a slice of one of its span parameters**, as
+  `static ReadOnlySpan<char> Number(ReadOnlySpan<char> s, int at) => s[at..End(s, at)];`. The caller takes the array
+  from its argument. One that returns a slice of a field is refused with the rule `span-return`, because Java writes the
+  local function as a method of the class, and a static one reads no field of `this`.
+- **An indexer that returns a span is a getter of its indexes**, `getItem(i)`, which returns the number, as
+  `public ReadOnlySpan<char> this[int i] => _chars.AsSpan(_starts[i], _lengths[i]);`. It has no setter, or it is refused
+  with the rule `member`.
 - **A call that returns a span is the whole right side of a declaration, an assignment or a return, or a statement.**
   Anywhere else, as `Rest(text).Length` or an argument `Count(Rest(text))`, the output reads it into locals before
   its statement: `let t1_p = rest(text_a, text_o, text_n);`, its array, `t1_o` and `t1_n`. It is read there under the
   rule of an array that is not a name, which also takes it on the right of `&&` or `||`, in a branch of `?:`, on the
-  right of a `??=` statement, and after an argument that is `AsSpan` of a name or a call that returns a span, as
-  `new Parser(text.AsSpan(), tokens.AsSpan())`.
+  right of a `??=` statement, in an arm of a switch expression, in a hole of an interpolated string after holes without a
+  side effect, and after an argument or an object that is `AsSpan` or `Trim` of a name or a call that returns a span, as
+  `new Parser(text.AsSpan(), tokens.AsSpan())` and `text.TrimStart().StartsWith(Header(), ...)`.
 - **An element of a span that a call returns, where no local can be read before the statement**, as in a loop's condition
   or step, `t.Lim[i]`, is the field's array at the call's offset plus the index: `t._values[Math.floor(t.lim / 2^26) + i]`.
   The output reads the field before the call, so the call returns a slice of a field of `this`, it is a getter or a
@@ -224,12 +244,18 @@ a parser makes it once for its source.
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `s.StartsWith(v)`, `s.EndsWith(v)`, of a span or a char | `CharSpan.startsWithCharSpanCharSpan(a, o, n, b, p, m)` of the feature `char_span`, C# | the same | `CharSpan.startsWith(a, o, n, b, p, m)` |
-| `s.SequenceEqual(v)`, `s.Equals(v, StringComparison.Ordinal)` | `CharSpan.sequenceEqualCharSpanCharSpan(...)` | the same | `CharSpan.sequenceEqual(...)` |
+| `s.SequenceEqual(v)`, `s.Equals(v, StringComparison.Ordinal)` | `CharSpan.sequenceEqual(...)` | the same | the same |
 | `s.Equals(v, StringComparison.OrdinalIgnoreCase)` | `CharSpan.sequenceEqualIgnoreCase(a, o, n, b, p, m)` | the same | the same |
 | `s.StartsWith(v, StringComparison.OrdinalIgnoreCase)`, `s.EndsWith(v, ...)` | `CharSpan.startsWithIgnoreCase(a, o, n, b, p, m)`, `CharSpan.endsWithIgnoreCase(...)` | the same | the same |
 | `s.IndexOf(v, StringComparison.OrdinalIgnoreCase)`, `s.LastIndexOf(v, ...)`, `s.Contains(v, ...)` | `CharSpan.indexOfIgnoreCase(a, o, n, b, p, m)`, `CharSpan.lastIndexOfIgnoreCase(...)`, `CharSpan.containsIgnoreCase(...)` | the same | the same |
 | `s.IndexOf(v)` of a span, `s.LastIndexOf(v)`, `s.Contains(v)` of a span or a char, `s.Count(v)` | `CharSpan.indexOfCharSpanCharSpan(...)` | the same | `CharSpan.indexOf(...)` |
 | `s.IndexOfAny(...)`, `s.IndexOfAnyExcept(...)`, `s.ContainsAny(...)`, `s.ContainsAnyExcept(...)` of one to three chars or a span | `CharSpan.indexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.indexOfAny(a, o, n, x, y)` |
+| `s.LastIndexOfAny(...)` of one to three chars or a span | `CharSpan.lastIndexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.lastIndexOfAny(a, o, n, x, y)` |
+| `s.IndexOfAnyInRange(lo, hi)`, `IndexOfAnyExceptInRange`, `LastIndexOfAnyInRange`, `LastIndexOfAnyExceptInRange`, `ContainsAnyInRange`, `ContainsAnyExceptInRange` | `CharSpan.indexOfAnyInRange(a, o, n, lo, hi)` | the same | the same |
+| `s.IsWhiteSpace()` | `CharSpan.isWhiteSpace(a, o, n)` | the same | the same |
+| `s.Reverse();` of a `Span<char>` | `CharSpan.reverse(a, o, n);` | the same | the same |
+| `s.TryWrite(CultureInfo.InvariantCulture, $"L_{x}", out var w)`, `s.TryWrite($"L_{x}", out var w)` | `CharSpan.tryWrite(a, o, n, `` `L_${x}` ``, w)` | `CharSpan.tryWrite(a, o, n, "L_${x}", w)` | `CharSpan.tryWrite(a, o, n, "L_" + x, w)` |
+| `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
@@ -246,9 +272,25 @@ a parser makes it once for its source.
   white space, as in .NET.
 - **An empty value is found at the start by `IndexOf` and at the end by `LastIndexOf`**, and `Count` of it is 0, as in
   .NET.
+- **A range is tested as .NET tests it**, by the 16-bit difference of a char from the low against the high's, so a
+  range whose high is below its low wraps past U+FFFF. `IsWhiteSpace` of an empty span is true.
+- **`TryWrite` writes the text of its interpolated string**, which is made as [Strings](#strings) makes one, so a hole
+  is a string, a char, an int, a bool or a span of chars. Its `IFormatProvider` is `CultureInfo.InvariantCulture`, and
+  another is refused with the rule `culture`. When the text fits, it is copied to the start of the span, and the out
+  value is its length. When it does not, the call gives false and 0 and writes nothing, where .NET may leave the part
+  that fitted in the span. .NET does not promise that part, so a caller reads the span only after a true.
+- **`Overlaps` compares the two spans' arrays by reference** and their runs, and gives where the second starts from the
+  start of the first, as .NET does. A string as a span is a copy that the output makes where the span is, which
+  overlaps no other span, so a span that is a string, `AsSpan` of one or a slice of one is refused with the rule `span`.
+  Two span locals made from one string are two copies in the output, which do not overlap where .NET's do.
+- **`AsMemory` is refused with the rule `type`.** It makes a `Memory<T>`, which a field or a collection holds past its
+  statement, and the output's span is the array, offset and length of a local, a parameter or a field of a ref struct.
+  The sources hold the string or the array with the offset and the length.
 
 `Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
-to .NET's result. `CSharpFeatureTests` holds `char_span` to `MemoryExtensions` on .NET.
+to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexOfAny`, `IsWhiteSpace`, `Reverse`,
+`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `CSharpFeatureTests`
+holds `char_span` to `MemoryExtensions` on .NET.
 
 ### SearchValues of chars
 
@@ -328,7 +370,9 @@ every target.
 |---|---|---|---|
 | `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
-| `s.IndexOf(v)` of a span of int, double or char | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
+| `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
+| `s.Contains(v)` of a span of the same elements except char | `SpanIndexOf.indexOfStringSpanString(a, o, n, v) >= 0` | the same | `SpanIndexOf.indexOf(a, o, n, v) >= 0` |
+| `s.StartsWith(t)`, `s.EndsWith(t)`, `s.SequenceEqual(t)` of spans of int, byte, sbyte, short or ushort | `SpanSequence.startsWith(a, o, n, b, p, m)` of the feature `span_sequence`, C# | the same | the same |
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
 | `s.ToArray()` of a span | `a.slice(o, o + n)` | `a.sublist(o, o + n)` | `java.util.Arrays.copyOfRange(a, o, o + n)` |
@@ -340,9 +384,14 @@ every target.
   array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
-  a double or a char the same way. A span of chars to find in a span of chars calls `char_span`, as
-  [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, and of another element it has no
-  lowering and is refused with the rule `call`.
+  a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,
+  sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. A span of chars to find in
+  a span of chars, and `Contains` of a char, call `char_span`, as
+  [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, and of another element they have
+  no lowering and are refused with the rule `call`.
+- **`StartsWith`, `EndsWith` and `SequenceEqual` of spans of int, byte, sbyte, short or ushort** call the feature
+  `span_sequence`, which compares each element by its value, as .NET does. Of chars they call `char_span`. A span of
+  another element and a comparer are refused with the rule `call`.
   A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
   refused with the rule `call`, because .NET calls an object's `Equals`.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
@@ -570,8 +619,9 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `a?[i]?.b ?? c`, `a?.b?.c ?? d` | `a === null ? c : a![i] === null ? c : a![i]!.b` | the same, with `==` | the same, with `==` |
 | `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](#nullable-values) gives it |
 
-- **A part of a string is a string, a char, an int or a bool**, of `+`, `+=` and an interpolation. A char is its UTF-16
-  unit, a bool is `True` or `False` as .NET writes it, and a string that is null is empty. `1 + 2 + s` adds before it
+- **A part of a string is a string, a char, an int, a bool or a span of chars**, of `+`, `+=` and an interpolation. A
+  char is its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a string that is null is empty, and a span of
+  chars is a new string of its units, as its `ToString` gives. `1 + 2 + s` adds before it
   joins, as C# does. A hole of an interpolation has no alignment and no format. An enum's text is the name of its value,
   which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
   `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
@@ -815,8 +865,10 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   the one, and an assignment to it a call of the other, which gives no value, so the assignment is a statement of its
   own. A compound assignment and a step call both, so the object and the indexes have no side effect. Each accessor has a
   body. An indexer of a struct that is not readonly is called on a copy where C# copies the struct, as its other members
-  are, unless its getter is readonly. An abstract, virtual or override indexer, and one that takes a span or a ref or
-  gives a span, are refused with the rule `member`, and an element of one with `^n` or a range, as before.
+  are, unless its getter is readonly. An indexer that gives a span has no setter, and returns the span as [a span that a
+  method returns](#a-span-that-a-method-returns) gives. An abstract, virtual or override indexer, one that takes a span
+  or a ref, and one that gives a span and has a setter are refused with the rule `member`, and an element of one with
+  `^n` or a range, as before.
 - **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
   returns the element's value, which is what a read of the element gives in C#. Its element is not a struct that is
   not readonly, which C# changes in place through the ref, or it is refused with the rule `member`. An assignment, a
@@ -909,7 +961,10 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   and another `break` out of the switch is refused. A local of a section is used in that section only, because the
   output scopes it there. An `if` chain costs a comparison per case before the one that matches, where .NET may jump.
 - **A switch expression ends with the arm `_` without `when`**, which the output takes when no other arm matches.
-  Another arm may have `when`. Its value has no side effect, because each arm's test reads it again.
+  Another arm may have `when`. Its value has no side effect, because each arm's test reads it again. An arm that reads
+  values into locals, as a call that returns a span does, makes the switch expression a local declared before its
+  statement, which an `if` chain of the arms' tests assigns from the arm C# takes, after that arm's own locals, where the
+  statement can read it into a local, as [A span that a method returns](#a-span-that-a-method-returns) gives.
 - **A discard assignment, `_ = value;`, evaluates the value for its effects** in C#'s order, in a statement, an
   expression-bodied member and a lambda's expression body. A call, `new`, a property read and any other value are a
   statement of their own. A conditional and a switch expression are an `if` chain whose branches discard their values,
@@ -1893,8 +1948,9 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileP
   cannot hold, so copy it to a local; a capture of a span or a tuple local; a capture of a `for` statement's local by a
   lambda, which C# shares between the loop's rounds and TypeScript and Dart make anew for each; a capture of a catch
   clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
-  one that returns a span or a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate,
-  and two local functions of one name in a member. With the rule `binding`: an instance method with a binding as a
+  one that returns a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate, and two
+  local functions of one name in a member. A local function that returns a span returns a slice of one of its span
+  parameters, as [A span that a method returns](#a-span-that-a-method-returns) gives. With the rule `binding`: an instance method with a binding as a
   delegate.
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,

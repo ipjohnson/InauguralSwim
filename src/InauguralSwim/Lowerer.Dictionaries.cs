@@ -6,7 +6,8 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for dictionaries and sets: <c>Dictionary&lt;TKey, TValue&gt;</c>,
-/// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c> and <c>HashSet&lt;T&gt;</c>, the types their keys and elements take, a
+/// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>, <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> and
+/// <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, the types their keys and elements take, a
 /// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c> and <c>foreach</c> over a set and over a dictionary's keys,
 /// values and pairs. Their other members are bindings of the built-in binding file. docs/subset.md gives the lowering of each.
 /// </summary>
@@ -27,7 +28,8 @@ internal sealed partial class Lowerer
 	/// removal keeps the order of the other keys, and a new key goes last, as an OrderedDictionary does.
 	/// </summary>
 	private static bool IsDictionary(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" or "IReadOnlyDictionary" or "OrderedDictionary" } named && IsCollectionsGeneric(named);
+		(type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" or "IReadOnlyDictionary" or "OrderedDictionary" } named && IsCollectionsGeneric(named))
+		|| (type is INamedTypeSymbol { Arity: 2, Name: "FrozenDictionary" } frozen && IsCollectionsFrozen(frozen));
 
 	private static bool IsDictionaryClass(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "Dictionary" or "OrderedDictionary" } named && IsCollectionsGeneric(named);
 
@@ -40,8 +42,19 @@ internal sealed partial class Lowerer
 		&& creation.ArgumentList?.Arguments is [{ NameColon: null, Expression: var comparer }]
 		&& _model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
-	/// <summary>Whether a type is <c>HashSet&lt;T&gt;</c>.</summary>
-	private static bool IsSet(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "HashSet" } named && IsCollectionsGeneric(named);
+	/// <summary>Whether a type is <c>HashSet&lt;T&gt;</c> or <c>FrozenSet&lt;T&gt;</c>.</summary>
+	private static bool IsSet(ITypeSymbol? type) =>
+		(type is INamedTypeSymbol { Arity: 1, Name: "HashSet" } named && IsCollectionsGeneric(named))
+		|| (type is INamedTypeSymbol { Arity: 1, Name: "FrozenSet" } frozen && IsCollectionsFrozen(frozen));
+
+	/// <summary>
+	/// Whether a type is <c>FrozenSet&lt;T&gt;</c> or <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, a set or a map that no
+	/// member changes after it is made, so a static field may hold one.
+	/// </summary>
+	private static bool IsFrozen(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1 or 2, Name: "FrozenSet" or "FrozenDictionary" } named && IsCollectionsFrozen(named);
+
+	private static bool IsCollectionsFrozen(INamedTypeSymbol type) =>
+		type.ContainingNamespace is { Name: "Frozen", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>A method of <c>CollectionExtensions</c> called on a dictionary, as <c>GetValueOrDefault</c>.</summary>
 	private static bool IsDictionaryExtension(IMethodSymbol method) =>
@@ -342,6 +355,96 @@ internal sealed partial class Lowerer
 			key is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named && IsSource(named) && Equality(named) == EqualityKind.Reference,
 		_ => false,
 	};
+
+	/// <summary>
+	/// <c>FrozenSet.Create</c>, a set of the elements it is given one by one or as a collection expression, and
+	/// <c>dictionary.ToFrozenDictionary()</c>, a copy of a dictionary, each with or without a comparer that compares keys as
+	/// the target's own map and set do. Null for another method.
+	/// </summary>
+	private Expr? LowerFrozen(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.ContainingType is not { Arity: 0, Name: "FrozenSet" or "FrozenDictionary" } owner || !IsCollectionsFrozen(owner))
+			return null;
+		var isCreate = method is { Name: "Create", ContainingType.Name: "FrozenSet" };
+		if (!isCreate && !IsToFrozenDictionary(method))
+			return null;
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", $"{method.Name} takes its arguments in order, without names.");
+			return Zero;
+		}
+
+		var arrayData = _arrayData;
+		_arrayData = false;
+		var made = isCreate ? LowerFrozenSet(invocation, method, arguments) : LowerFrozenDictionary(invocation, method, arguments);
+		_arrayData = arrayData;
+		return made;
+	}
+
+	private Expr LowerFrozenSet(InvocationExpressionSyntax invocation, IMethodSymbol method, SeparatedSyntaxList<ArgumentSyntax> arguments)
+	{
+		var first = 0;
+		if (method.Parameters[0].Type is INamedTypeSymbol { Name: "IEqualityComparer" })
+		{
+			if (!IsOwnComparer(arguments[0].Expression, method.TypeArguments[0]))
+			{
+				Report(arguments[0], "call", FrozenComparer);
+				return Zero;
+			}
+
+			first = 1;
+		}
+
+		var type = Map(method.ReturnType, invocation) with { Nullable = false };
+		var given = arguments.Skip(first).Select(argument => argument.Expression).ToList();
+		var whole = given is [var single] && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(single).ConvertedType, method.Parameters[^1].Type);
+		if (!whole)
+			return new ArrayLiteral([.. given.Select(LowerCopy)], type);
+		if (given[0] is not CollectionExpressionSyntax collection)
+		{
+			Report(given[0], "call", "FrozenSet.Create takes its elements one by one or as a collection expression. A span of them has no lowering.");
+			return Zero;
+		}
+
+		return collection.Elements.All(element => element is ExpressionElementSyntax)
+			? new ArrayLiteral([.. collection.Elements.Cast<ExpressionElementSyntax>().Select(element => LowerCopy(element.Expression))], type)
+			: LowerSpreadData(collection, method.ReturnType);
+	}
+
+	private Expr LowerFrozenDictionary(InvocationExpressionSyntax invocation, IMethodSymbol method, SeparatedSyntaxList<ArgumentSyntax> arguments)
+	{
+		if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var source } || !IsDictionary(_model.GetTypeInfo(source).Type))
+		{
+			Report(invocation, "call", "ToFrozenDictionary copies a dictionary, as dictionary.ToFrozenDictionary(). Another collection of pairs has no lowering.");
+			return Zero;
+		}
+
+		if (arguments is [{ Expression: var comparer }] && !IsOwnComparer(comparer, method.TypeArguments[0]))
+		{
+			Report(comparer, "call", FrozenComparer);
+			return Zero;
+		}
+
+		return new Intrinsic(IntrinsicKind.DictionaryCopy, [LowerValue(source)], Map(method.ReturnType, invocation) with { Nullable = false });
+	}
+
+	/// <summary><c>ToFrozenDictionary</c> of the pairs of a collection, with or without a comparer, called as an extension method.</summary>
+	private static bool IsToFrozenDictionary(IMethodSymbol method) =>
+		method is { Name: "ToFrozenDictionary", ReducedFrom: not null, Parameters: [{ Type: INamedTypeSymbol { Name: "IEqualityComparer" } }], ContainingType: { Name: "FrozenDictionary" } owner }
+		&& IsCollectionsFrozen(owner);
+
+	/// <summary>
+	/// Whether an expression is the dictionary that <c>ToFrozenDictionary</c> copies, which C# converts to its pairs as an
+	/// <c>IEnumerable&lt;KeyValuePair&lt;TKey, TValue&gt;&gt;</c> and the output copies as a map.
+	/// </summary>
+	private bool IsCopiedByToFrozenDictionary(ExpressionSyntax syntax) =>
+		syntax.Parent is MemberAccessExpressionSyntax access && access.Expression == syntax && access.Parent is InvocationExpressionSyntax
+		&& _model.GetSymbolInfo(access).Symbol is IMethodSymbol method && IsToFrozenDictionary(method) && IsDictionary(_model.GetTypeInfo(syntax).Type);
+
+	private const string FrozenComparer =
+		"A frozen set or dictionary is made with no comparer, with StringComparer.Ordinal of string keys or with ReferenceEqualityComparer.Instance of keys of a class compared by reference. "
+		+ "Another comparer, as StringComparer.OrdinalIgnoreCase, has no lowering, because each target's set and map compare a string by its UTF-16 units.";
 
 	/// <summary>A set with its elements, or an empty dictionary, of a collection expression.</summary>
 	private Expr LowerCollectionData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements, ITypeSymbol collection)

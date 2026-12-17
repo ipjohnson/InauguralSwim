@@ -77,11 +77,12 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A collection expression with a spread, as <c>[a, .. items]</c>, of a list, a set or an array. Its elements and
 	/// spreads are read in their order, and a spread adds the elements of a list, a set or an array of the collection's
-	/// element type. An array is made as a list, then copied as <c>ToArray</c> copies it.
+	/// element type. An array is made as a list, then copied as <c>ToArray</c> copies it. <paramref name="made"/> is the
+	/// collection made of it when that is not the expression's own type, as the set <c>FrozenSet.Create</c> makes of a span.
 	/// </summary>
-	private Expr LowerSpreadData(CollectionExpressionSyntax collection)
+	private Expr LowerSpreadData(CollectionExpressionSyntax collection, ITypeSymbol? made = null)
 	{
-		var target = _model.GetTypeInfo(collection).ConvertedType;
+		var target = made ?? _model.GetTypeInfo(collection).ConvertedType;
 		if (ElementOf(target) is not { } element)
 		{
 			Report(collection, "expression", $"A collection expression with a spread makes a list, a set or an array. A collection of {target?.ToDisplayString() ?? "?"} has no lowering.");
@@ -228,7 +229,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private void RefuseListConversion(TypeInfo info, ExpressionSyntax syntax)
 	{
-		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol || IsList(info.Type))
+		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol || IsList(info.Type) || IsCopiedByToFrozenDictionary(syntax))
 			return;
 		Report(syntax, "type", $"{Display(info.Type)} becomes {Display(info.ConvertedType!)}, which every target writes as its list, and the value is not a list. Make a List<T> of it.");
 	}

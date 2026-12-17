@@ -120,6 +120,37 @@ public sealed partial class TranspileTests
 		result.Files["java"]["src/main/java/example/swim/samples/WordTally.java"].Should().Contain("this.counts == that.counts");
 	}
 
+	/// <summary>FrozenSet and FrozenDictionary as docs/subset.md gives their lowering to each target.</summary>
+	[VerifyTest]
+	public void FrozenSetsAndDictionariesAreWrittenAsEachTargetsOwnSetAndMap()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/FrozenLookups.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/frozen_lookups.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/FrozenLookups.java"];
+
+		// FrozenSet.Create is a set of its elements, and a static readonly field may hold one.
+		ts.Should().Contain("private static readonly Shapes: Set<string> = new Set<string>([\"rect\", \"circle\", \"line\"]);");
+		dart.Should().Contain("static final Set<String> Shapes = <String>{\"rect\", \"circle\", \"line\"};");
+		java.Should().Contain("private static final java.util.LinkedHashSet<String> Shapes = new java.util.LinkedHashSet<String>(java.util.Arrays.<String>asList(\"rect\", \"circle\", \"line\"));");
+		ts.Should().Contain("new Set<string>([...FrozenLookups.Extra, \"g\", ...FrozenLookups.Shapes]);");
+		dart.Should().Contain("<String>{...FrozenLookups.Extra, \"g\", ...FrozenLookups.Shapes};");
+		java.Should().Contain("new java.util.LinkedHashSet<String>(new ListSpread<String>().addAll(FrozenLookups.Extra).add(\"g\").addAll(FrozenLookups.Shapes).toList());");
+		ts.Should().Contain("let local: Set<string> = new Set<string>([\"b\", \"a\", \"b\"]);");
+
+		// ToFrozenDictionary copies the dictionary.
+		ts.Should().Contain("return new Map(widths);");
+		dart.Should().Contain("this._rows = Map<String, List<int>>.of(rows);");
+		java.Should().Contain("return new java.util.LinkedHashMap<String, Integer>(widths);");
+
+		// Contains and ContainsKey are the bindings of the built-in binding file.
+		ts.Should().Contain("FrozenLookups.Shapes.has(\"rect\")");
+		dart.Should().Contain("FrozenLookups.Widths.containsKey(\"thin\")");
+		java.Should().Contain("FrozenLookups.Primes.contains(7) ? FrozenLookups.Primes.size() : (-1)");
+	}
+
 	[VerifyTest]
 	[RowSource(nameof(RefusedCollections))]
 	public void ADictionaryOrASetOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
@@ -173,6 +204,15 @@ public sealed partial class TranspileTests
 		("public static int Count(Dictionary<string, int> counts) => counts.Keys.Count;", "type", 1),
 		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other, StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static HashSet<Point> Same() => new HashSet<Point>(ReferenceEqualityComparer.Instance);", "call", 1),
+		("public static FrozenSet<string> Make() => FrozenSet.Create(StringComparer.OrdinalIgnoreCase, \"a\");", "call", 1),
+		("public static FrozenSet<string> Make(ReadOnlySpan<string> names) => FrozenSet.Create(StringComparer.Ordinal, names);", "call", 1),
+		("public static FrozenSet<string> Make() => FrozenSet.Create(equalityComparer: StringComparer.Ordinal, source: [\"a\"]);", "call", 1),
+		("public static FrozenSet<int> Make(List<int> values) => FrozenSet.ToFrozenSet(values);", "call", 1),
+		("public static FrozenSet<double> Make() => FrozenSet.Create(1.5);", "key", 1),
+		("public static FrozenDictionary<string, int> Copy(Dictionary<string, int> counts) => counts.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);", "call", 1),
+		("public static FrozenDictionary<string, string> Copy(List<string> names) => names.ToFrozenDictionary(name => name, StringComparer.Ordinal);", "call", 1),
+		("public static bool Find(FrozenSet<string> names) => names.TryGetValue(\"a\", out _);", "call", 1),
+		("public static int Count(FrozenDictionary<string, int> counts) => counts.Keys.Length;", "member", 1),
 		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
 		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
@@ -300,6 +340,8 @@ public sealed partial class TranspileTests
 	/// otherwise than .NET does or whose hashes differ.
 	/// </summary>
 	private static string CollectionSample(string member) => $$"""
+		using System.Collections.Frozen;
+
 		internal sealed record Point(int X);
 
 		internal sealed class Named
@@ -324,5 +366,5 @@ public sealed partial class TranspileTests
 		""";
 
 	/// <summary>The line before a row's member in <see cref="CollectionSample"/>.</summary>
-	private const int CollectionSampleLine = 18;
+	private const int CollectionSampleLine = 20;
 }

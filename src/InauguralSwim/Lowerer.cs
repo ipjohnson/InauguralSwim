@@ -893,7 +893,7 @@ internal sealed partial class Lowerer(
 		var type = Map(fieldType, at);
 		if (!isStatic)
 			RefuseValueTuple(fieldType, at);
-		if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || IsDictionary(fieldType) || IsSet(fieldType) || IsReplaced(fieldType)))
+		if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType)) || IsReplaced(fieldType)))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		_loadNamed.Clear();

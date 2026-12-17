@@ -420,6 +420,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `string[]`, `new string[n]` | `(string \| null)[]`, `new Array<string \| null>(n).fill(null)` | `List<String?>`, `List<String?>.filled(n, null)` | `String[]`, `new String[n]` |
 | `switch (s)`, `s switch { "a" => ... }` | an `if` chain of `===` | an `if` chain of `==` | an `if` chain of `java.util.Objects.equals` |
 | `a?.b` | `a === null ? null : a!.b` | `a == null ? null : a!.b` | `(a == null) ? null : a.b` |
+| `a?[i]` of an array, a list, a string or an indexer of the sources, `d?[k]` of a dictionary | `a === null ? null : a![i]`, `a![a!.length - 1]` of `a?[^1]`, `a!.charCodeAt(i)`, `a!.getItem(i)`, `dictionaryGet(d!, k)` | `a == null ? null : a![i]`, the same | `(a == null) ? null : a[i]`, `a.get(i)` of a list, `a.charAt(i)`, `a.getItem(i)`, `DictionaryGet.get(d, k)` |
+| `a?[i]?.b ?? c`, `a?.b?.c ?? d` | `a === null ? c : a![i] === null ? c : a![i]!.b` | the same, with `==` | the same, with `==` |
 | `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](#nullable-values) gives it |
 
 - **A part of a string is a string, a char, an int or a bool**, of `+`, `+=` and an interpolation. A char is its UTF-16
@@ -518,7 +520,16 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   `Length` of a string or an array. A `?.` that gives a struct, as `text?.Length`, is the left of `??`, and then the two
   are one conditional, `text == null ? 0 : text.length`. So is a `?.` whose member C# knows is not null, as
   `text?.Trim() ?? ""`. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
-  a.M();`. `a?[i]` is refused.
+  a.M();`.
+- **`a?[i]` is `a == null ? null : a[i]`**, with the element access that `a[i]` has: an element of an array or a list,
+  a char of a string, the value of a dictionary's key, which throws for a missing key as `d[k]` does, and a call of the
+  getter of an indexer of the sources, of one index or more. An index from the end, `a?[^1]`, reads the length of `a`.
+  `a?[i]` follows the rules of `?.`: `a` has no side effect, and an `a?[i]` that gives a struct, as an int or a char, is
+  the left of `??`. A range in `?[]` is refused with the rule `expression`.
+- **A chain of `?.` and `?[]` on the left of `??` is one conditional for each link**, as `a?[i]?.b ?? c` is `a == null ?
+  c : a[i] == null ? c : a[i].b`, when the last member gives a struct or C# knows it is not null. The output writes `c`
+  once for each link, so it has no side effect, and one that may is refused with the rule `expression`. The links
+  before the last are written again in each test, so their indexes have no side effect either.
 - **`a ?? b` and `a ??= b` of a string or an object are written as [Nullable values](#nullable-values) gives them.**
 - **Dart's analyzer is told to ignore** `unnecessary_null_comparison`, `dead_null_aware_expression` and
   `invalid_null_aware_operator` in every file, because a test or a `??` that C# writes of a value it knows is not null is
@@ -536,6 +547,9 @@ digits, subnormal, overflowing, symbols and every malformed form. The probes `Tr
 `TranspileProbe.ProbeParsedMalformed`, `TranspileProbe.ProbeParsedGrouped` and `TranspileProbe.ProbeParsedHalves` give
 .NET's results for them in every target, and `TranspileProbe.ProbeParsedWhiteSpace` for each UTF-16 unit before and
 after a number and around `NaN`.
+`Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
+and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
+`?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.
 
 ## Types, members and statements
 
@@ -1778,7 +1792,6 @@ sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invok
 Each of these has a lowering to write here and to emit before code uses it. The transpiler refuses them until then.
 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
-- `a?[i]`.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, and `Message` of an exception of .NET.
 - A span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte`.

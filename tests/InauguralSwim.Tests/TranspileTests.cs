@@ -536,6 +536,10 @@ public sealed partial class TranspileTests
 			}
 			""", "expression", 5),
 		("public static int Size(string?[] texts, int at) => texts[at++]?.Length ?? 0;", "expression", 3),
+		("public static int? First(int[]? values) => values?[0];", "expression", 3),
+		("public static int Size(string?[]? texts, int at) => texts?[at++]?.Length ?? 0;", "expression", 3),
+		("public static int Size(string?[]? texts, int[] sizes) => texts?[0]?.Length ?? sizes[Next()];\n\tpublic static int Next() => 0;", "expression", 3),
+		("public static int Count(int[]? values) => values?[1..].Length ?? 0;", "expression", 3),
 		("public static int Next(int value) => unchecked(value++);", "expression", 3),
 		("""
 			public static int Pick(int value)

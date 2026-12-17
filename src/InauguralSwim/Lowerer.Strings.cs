@@ -106,7 +106,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var (receiver, value) = ConditionalParts(access);
+		var (receiver, value) = ConditionalParts(access, otherwise);
 		if (otherwise is not null)
 		{
 			var given = LowerValue(otherwise);
@@ -118,8 +118,13 @@ internal sealed partial class Lowerer
 		return new Conditional(Equal(receiver, new NullLiteral(receiver.Type with { Nullable = true })), whenNull, value, result);
 	}
 
-	/// <summary>The object of a <c>?.</c>, and what follows it, which reads the object as one that is not null.</summary>
-	private (Expr Receiver, Expr Value) ConditionalParts(ConditionalAccessExpressionSyntax access)
+	/// <summary>
+	/// The object of a <c>?.</c>, and what follows it, which reads the object as one that is not null. A <c>?.</c> that
+	/// follows it takes <paramref name="otherwise"/>, the right of <c>??</c>, as its own, so
+	/// <c>a?[i]?.Length ?? 0</c> is <c>a == null ? 0 : a[i] == null ? 0 : a[i].length</c>, which writes the right twice, so
+	/// it has no side effect.
+	/// </summary>
+	private (Expr Receiver, Expr Value) ConditionalParts(ConditionalAccessExpressionSyntax access, ExpressionSyntax? otherwise = null)
 	{
 		if (!IsPure(access.Expression))
 			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
@@ -127,9 +132,55 @@ internal sealed partial class Lowerer
 		var (outer, outerType) = (_conditional, _conditionalType);
 		_conditional = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
 		_conditionalType = _model.GetTypeInfo(access.Expression).Type;
-		var value = LowerValue(access.WhenNotNull);
+		Expr value;
+		if (otherwise is not null && access.WhenNotNull is ConditionalAccessExpressionSyntax inner)
+		{
+			if (!IsPure(otherwise))
+				Report(otherwise, "expression", "The right of ?? after a chain of ?. is written once for each ?. in the output, so it has no side effect.");
+			value = LowerConditionalAccess(inner, otherwise);
+		}
+		else
+		{
+			value = LowerValue(access.WhenNotNull);
+		}
+
 		(_conditional, _conditionalType) = (outer, outerType);
 		return (receiver, value);
+	}
+
+	/// <summary>
+	/// The element that <c>a?[i]</c> reads of the object of its <c>?.</c>, which is not null there: an element of an array,
+	/// a list or a string, the value of a dictionary's key, or a call of the getter of an indexer of the sources. The object
+	/// has no side effect, so an index from the end reads its length.
+	/// </summary>
+	private Expr LowerElementBinding(ElementBindingExpressionSyntax binding)
+	{
+		var receiver = _conditional!;
+		var type = _conditionalType;
+		var symbol = _model.GetSymbolInfo(binding).Symbol;
+		var arguments = binding.ArgumentList.Arguments;
+		if (symbol is IPropertySymbol { IsIndexer: true, GetMethod: { } get } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+			&& arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })))
+			return new Call(receiver, Owner(indexer.ContainingType, binding), GetItem, Arguments(binding.ArgumentList, get, binding), false, Map(indexer.Type, binding), Signature(get));
+		if (arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
+		{
+			Report(binding, "expression", "An element access has one index, and a range gives a span.");
+			return Zero;
+		}
+
+		Expr At(Expr length) => index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd
+			? Subtract(length, LowerValue(fromEnd.Operand))
+			: LowerValue(index);
+
+		if (type is IArrayTypeSymbol || (IsList(type) && symbol is IPropertySymbol { IsIndexer: true }))
+			return new Element(receiver, At(new Length(receiver)), receiver.Type.ElementType());
+		if (type?.SpecialType == SpecialType.System_String)
+			return new CharAt(receiver, At(new Length(receiver)));
+		if (IsDictionary(type) && symbol is IPropertySymbol { IsIndexer: true })
+			return new Intrinsic(IntrinsicKind.DictionaryGet, [receiver, LowerValue(index)], ValueOf(receiver));
+
+		Report(binding, "expression", $"An index into {type?.ToDisplayString() ?? "?"} has no lowering.");
+		return Zero;
 	}
 
 	/// <summary>A <c>?.</c> whose value is not read: <c>if (a != null) a.b();</c>.</summary>
@@ -147,11 +198,19 @@ internal sealed partial class Lowerer
 	private Expr LowerCoalesce(BinaryExpressionSyntax binary)
 	{
 		if (Unwrap(binary.Left) is ConditionalAccessExpressionSyntax access
-			&& (_model.GetTypeInfo(access).Type is { IsValueType: true } || _model.GetTypeInfo(access.WhenNotNull).Nullability.FlowState == NullableFlowState.NotNull))
+			&& (_model.GetTypeInfo(access).Type is { IsValueType: true } || _model.GetTypeInfo(LastOfChain(access)).Nullability.FlowState == NullableFlowState.NotNull))
 			return LowerConditionalAccess(access, binary.Right);
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		return new Coalesce(left, right, TypeOf(binary), PlaceOf(binary));
+	}
+
+	/// <summary>The member that the last <c>?.</c> of a chain reads, as <c>c</c> of <c>a?.b?.c</c>.</summary>
+	private static ExpressionSyntax LastOfChain(ConditionalAccessExpressionSyntax access)
+	{
+		while (access.WhenNotNull is ConditionalAccessExpressionSyntax inner)
+			access = inner;
+		return access.WhenNotNull;
 	}
 
 	/// <summary>

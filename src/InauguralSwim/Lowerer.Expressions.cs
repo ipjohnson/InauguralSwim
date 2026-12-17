@@ -191,6 +191,7 @@ internal sealed partial class Lowerer
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
 		MemberBindingExpressionSyntax => true,
+		ElementBindingExpressionSyntax binding => binding.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
 		ConditionalAccessExpressionSyntax access => IsPure(access.Expression) && IsPure(access.WhenNotNull),
 		CastExpressionSyntax cast => IsPure(cast.Expression),
 		CheckedExpressionSyntax inner => IsPure(inner.Expression),
@@ -463,6 +464,8 @@ internal sealed partial class Lowerer
 				return LowerName(syntax);
 			case ConditionalAccessExpressionSyntax access:
 				return LowerConditionalAccess(access, null);
+			case ElementBindingExpressionSyntax binding:
+				return LowerElementBinding(binding);
 			case InterpolatedStringExpressionSyntax interpolation:
 				return LowerInterpolation(interpolation);
 			case ElementAccessExpressionSyntax element:

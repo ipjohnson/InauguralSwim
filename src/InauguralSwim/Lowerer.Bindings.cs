@@ -393,19 +393,22 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Whether a call's values can be read into locals before the statement that holds it without changing C#'s order: the
-	/// statement evaluates the call once, and what it evaluates before the call has no side effect.
+	/// statement evaluates the call once, and what it evaluates before the call is quiet, as <see cref="IsQuiet"/> gives.
+	/// A branch that <see cref="Branch"/> lowers into statements of its own is where its calls read their locals.
 	/// </summary>
-	private static bool Hoists(ExpressionSyntax call)
+	private bool Hoists(ExpressionSyntax call)
 	{
 		SyntaxNode child = call;
 		for (var node = call.Parent; node is not null; child = node, node = node.Parent)
 		{
+			if (child is ExpressionSyntax branch && _branches.Contains(branch))
+				return true;
 			switch (node)
 			{
 				case ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax:
 					return true;
-				case IfStatementSyntax branch:
-					return child == branch.Condition;
+				case IfStatementSyntax branching:
+					return child == branching.Condition;
 				case SwitchStatementSyntax switching:
 					return child == switching.Expression;
 				case ForEachStatementSyntax loop:
@@ -417,20 +420,27 @@ internal sealed partial class Lowerer
 			var keeps = node switch
 			{
 				ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax or ArgumentSyntax or EqualsValueClauseSyntax or VariableDeclaratorSyntax => true,
-				PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or ExpressionElementSyntax => true,
-				BaseObjectCreationExpressionSyntax creation => child != creation.Initializer || creation.ArgumentList is null || creation.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
-				CollectionExpressionSyntax collection => collection.Elements.TakeWhile(element => element != child).All(element => element is ExpressionElementSyntax { Expression: var value } && IsPure(value)),
-				InitializerExpressionSyntax { RawKind: (int)SyntaxKind.CollectionInitializerExpression } list => list.Expressions.TakeWhile(value => value != child).All(IsPure),
+				PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or ExpressionElementSyntax or ArrayTypeSyntax => true,
+				BaseObjectCreationExpressionSyntax creation => child != creation.Initializer || creation.ArgumentList is null || creation.ArgumentList.Arguments.All(argument => IsQuiet(argument.Expression)),
+				ArrayCreationExpressionSyntax creation => child == creation.Type,
+				ArrayRankSpecifierSyntax rank => rank.Sizes.TakeWhile(size => size != child).All(IsQuiet),
+				CollectionExpressionSyntax collection => collection.Elements.TakeWhile(element => element != child).All(element => element is ExpressionElementSyntax { Expression: var value } && IsQuiet(value)),
+				InitializerExpressionSyntax { RawKind: (int)SyntaxKind.CollectionInitializerExpression } list => list.Expressions.TakeWhile(value => value != child).All(IsQuiet),
+				InitializerExpressionSyntax { RawKind: (int)SyntaxKind.ObjectInitializerExpression or (int)SyntaxKind.WithInitializerExpression } members =>
+					members.Expressions.TakeWhile(value => value != child).All(IsQuietMember),
+				WithExpressionSyntax with => child == with.Expression || IsQuiet(with.Expression),
+				IsPatternExpressionSyntax test => child == test.Expression,
 				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax,
 				MemberAccessExpressionSyntax access => child == access.Expression,
-				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsPure(argument.Expression)),
-				InvocationExpressionSyntax invocation => child != invocation.ArgumentList || invocation.Expression is not MemberAccessExpressionSyntax access || IsPure(access.Expression),
-				ElementAccessExpressionSyntax element => child == element.Expression || IsPure(element.Expression),
-				RangeExpressionSyntax range => child == range.LeftOperand || range.LeftOperand is null || IsPure(range.LeftOperand),
+				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),
+				InvocationExpressionSyntax invocation => child != invocation.ArgumentList || invocation.Expression is not MemberAccessExpressionSyntax access || IsQuiet(access.Expression),
+				ElementAccessExpressionSyntax element => child == element.Expression || IsQuiet(element.Expression),
+				RangeExpressionSyntax range => child == range.LeftOperand || range.LeftOperand is null || IsQuiet(range.LeftOperand),
 				ConditionalExpressionSyntax conditional => child == conditional.Condition,
 				BinaryExpressionSyntax binary => child == binary.Left
-					|| (!binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression) && IsPure(binary.Left)),
-				AssignmentExpressionSyntax assignment => !assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression) && (child == assignment.Left || IsPure(assignment.Left)),
+					|| (!binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression) && IsQuiet(binary.Left)),
+				AssignmentExpressionSyntax assignment => !assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
+					&& (child == assignment.Left || IsPure(assignment.Left) || assignment.Left is DeclarationExpressionSyntax),
 				_ => false,
 			};
 			if (!keeps)
@@ -439,4 +449,38 @@ internal sealed partial class Lowerer
 
 		return false;
 	}
+
+	/// <summary>
+	/// Whether an expression that a statement evaluates before a call leaves nothing that reading the call into locals before
+	/// the statement could change: it has no side effect, as <see cref="IsPure"/> gives, or it is <c>AsSpan</c> of such a
+	/// value or a slice of one, or a call of the sources that returns a span, which is read into locals before the statement
+	/// in its turn.
+	/// </summary>
+	private bool IsQuiet(ExpressionSyntax syntax)
+	{
+		if (IsPure(syntax))
+			return true;
+		if (Unwrap(syntax) is ElementAccessExpressionSyntax element)
+			return element.ArgumentList.Arguments.All(argument => argument.Expression is RangeExpressionSyntax range
+				? (range.LeftOperand is null || IsPure(range.LeftOperand)) && (range.RightOperand is null || IsPure(range.RightOperand))
+				: IsPure(argument.Expression)) && IsQuiet(element.Expression);
+		if (Unwrap(syntax) is not InvocationExpressionSyntax invocation || _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method
+			|| !invocation.ArgumentList.Arguments.All(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && IsPure(argument.Expression)))
+			return false;
+		var receiver = invocation.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
+		if (method.Name == "AsSpan" && IsSystemType(method.ContainingType, "MemoryExtensions"))
+			return receiver is not null && IsQuiet(receiver);
+		return IsSpan(method.ReturnType) && IsSource(method) && (receiver is null || IsPure(receiver));
+	}
+
+	/// <summary>An assignment of an object initializer that is quiet: of a field or an auto-property, which runs no code, to a quiet value.</summary>
+	private bool IsQuietMember(ExpressionSyntax syntax) =>
+		syntax is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax member } assignment
+		&& _model.GetSymbolInfo(member).Symbol switch
+		{
+			IFieldSymbol => true,
+			IPropertySymbol property => IsAuto(property),
+			_ => false,
+		}
+		&& IsQuiet(assignment.Right);
 }

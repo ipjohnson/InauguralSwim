@@ -73,6 +73,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `span_index_of`, C# | `MemoryExtensions.IndexOf` of a span of `int`, `double` and `char` | `span_index_of.ts`: `SpanIndexOf` | `span_index_of.dart`: `SpanIndexOf` | `SpanIndexOf.java` |
 | `span_try_copy_to`, C# | `TryCopyTo` of a span of `int`, `double` and `char` | `span_try_copy_to.ts`: `SpanTryCopyTo` | `span_try_copy_to.dart`: `SpanTryCopyTo` | `SpanTryCopyTo.java` |
 | `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, and its `Trim` | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
+| `search_values`, C# | `SearchValues<char>`, its `Contains`, and the members of `MemoryExtensions` of a span of `char` that search for one | `search_values.ts`: `SearchValues` | `search_values.dart`: `SearchValues` | `SearchValues.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
 | `generic_array` | an array of a type parameter or of a generic type, as of lists, and the array of one element of an out value of one | none, `new Array` | none, `List.filled` | `GenericArray.java`: `GenericArray.of`, whose unchecked cast Java's `new` cannot make |
@@ -142,8 +143,10 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
-`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, and `Samples/SpanSearch.cs` the
-members of `MemoryExtensions` that `char_span` replaces. Every target runs them and gives .NET's results.
+`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/SpanSearch.cs` the
+members of `MemoryExtensions` that `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`,
+`Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every
+target runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)

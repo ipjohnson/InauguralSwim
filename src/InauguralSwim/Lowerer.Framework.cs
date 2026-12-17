@@ -52,6 +52,8 @@ internal sealed partial class Lowerer
 				return IndexOf(invocation, method);
 			case "Concat" when owner.SpecialType == SpecialType.System_String:
 				return StringConcat(invocation, method);
+			case "Create" when owner is { Name: "SearchValues", Arity: 0, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }:
+				return LowerSearchValuesCreate(invocation, method);
 			case var _ when IsSystemType(owner, "MemoryExtensions") && CharSpanMember(method) is { } member:
 				return CharSpanCall(invocation, method, member, null, null);
 			case "IndexOf" when IsSystemType(owner, "MemoryExtensions"):

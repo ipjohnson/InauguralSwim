@@ -177,7 +177,7 @@ public sealed partial class TranspileTests
 		("public static int Count(Dictionary<double, int> values) => values.Count;", "key", 1),
 		("public static int Count(HashSet<long> values) => values.Count;", "key", 1),
 		("public static int Count<T>(HashSet<T> values) where T : notnull => values.Count;", "key", 1),
-		("public static bool Write(bool given, Dictionary<string, int> counts) => given && (counts[\"a\"] = 1) > 0;", "dictionary", 1),
+		("public static void Write(bool given, Dictionary<string, int> counts)\n\t{\n\t\twhile (given && (counts[\"a\"] = 1) > 0)\n\t\t\tgiven = false;\n\t}", "dictionary", 3),
 		("public static int Write(Dictionary<string, int> counts, string[] keys, int i) => counts[keys[i++]] = i * 2;", "dictionary", 1),
 		("public static int Step(Dictionary<string, int> counts) => counts[\"a\"]++;", "dictionary", 1),
 		("public static void Flip(Dictionary<string, bool> flags) => flags[\"a\"] |= true;", "dictionary", 1),

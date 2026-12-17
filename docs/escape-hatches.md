@@ -110,10 +110,20 @@ public static int Square(int value) => value * value;
 in TypeScript, and `Bits.Square(count)` is `count * count`.
 
 The local is declared before the statement, so the statement evaluates the call once, and what it evaluates before the
-call has no side effect. The collection of a `foreach` is evaluated once before the loop, so a call there is read so too. A call whose values need locals is refused with the rule `binding` in a loop's condition, in a
-`for` statement's header, on the right of `&&`, `||` or `??`, in a branch of `?:`, in a lambda's expression, in an arm
-of a switch expression, in an object initializer, in a field's initializer, in `: this(...)`, and after a value with a
-side effect in its statement. Assign the values to locals first.
+call has no side effect, or is `AsSpan` of such a value, or is a call of the sources that returns a span, which is read
+into locals before the statement in its turn. The collection of a `foreach` is evaluated once before the loop, so a
+call there is read so too.
+
+On the right of `&&` or `||` and in a branch of `?:`, where the operator itself could be read before the statement, the
+operator is written as statements before it. `a && Bits.Square(label.Next()) > 0` is
+`let t2_b: boolean = a; if (t2_b) { let t1_b: number = label.next(); t2_b = t1_b * t1_b > 0; }`, and the statement
+reads `t2_b`. A conditional is a local that an `if` assigns from the branch C# takes, after that branch's locals. So
+the call runs only when C# runs it.
+
+A call whose values need locals is refused with the rule `binding` in a loop's condition, in a `for` statement's
+header, on the right of `??`, in a lambda's expression, in an arm of a switch expression, in an object initializer after
+a member that is not a field or an auto-property or whose value has a side effect, in a field's initializer, in
+`: this(...)`, and after a value with a side effect in its statement. Assign the values to locals first.
 
 ### What the transpiler checks
 

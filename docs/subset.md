@@ -125,6 +125,8 @@ an interface or a struct of the sources that is not generic, and its array is th
 | an array as a span | the array, `0`, its length | the same | the same |
 | `Sum(Make())`, an array that is not a name | `let t1_a = make();` before the statement, then `t1_a`, `0`, `t1_a.length` | the same | the same |
 | `a.AsSpan(i)`, `a.AsSpan(i, n)` of an array | `a`, `i`, `a.length - i` or `n` | the same | the same |
+| `end < 0 ? s : s[..end]` | `s_a`, `s_o`, `(end < 0) ? s_n : end` | the same | the same |
+| `c ? Rest(s) : s` | `let t4_a; let t5_o; let t6_n; if (c) { let t1_p = rest(s_a, s_o, s_n); ... } else { ... }` before the statement, then `t4_a`, `t5_o`, `t6_n` | the same | `char[] t4_a; int t5_o; int t6_n; if (c) { ... }`, then the same |
 | `Count(text)`, `text.AsSpan(i, n)` of a string | `chars(text)`, `0`, `text.length`, sliced as above | the same | `text.toCharArray()`, `0`, `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
@@ -151,8 +153,17 @@ an interface or a struct of the sources that is not generic, and its array is th
   with the rule `span`.
 - **An array that becomes a span and is not a name is read into a local before its statement**, because the output
   writes it twice. That is where a binding's values are read, as [Strings](#strings) gives: the statement evaluates
-  the array once, and what it evaluates before the array has no side effect. Elsewhere, as on the right of `&&` or in
-  a loop's condition, it is refused with the rule `span`.
+  the array once, and what it evaluates before the array has no side effect. On the right of `&&` or `||` and in a
+  branch of `?:`, the operator is written as statements before its statement, as that section gives, so the array is
+  made only when C# makes it. Elsewhere, as in a loop's condition, it is refused with the rule `span`.
+- **A span of a conditional is a conditional of each part.** Where neither branch reads values into locals before the
+  statement, each of the array, the offset and the length is a conditional of the test, and a part that both branches
+  share, as the array of `s` and `s[..end]`, is written once. A test with a side effect is read into a bool local before
+  the statement, because each part writes it. Where a branch reads values into locals, as a call that returns a span
+  does, three locals are declared before the statement and an `if` assigns them from the branch C# takes, after that
+  branch's own locals. Where neither can be read before the statement, as in a loop's condition, such a test or branch
+  is refused with the rule `span`. `stackalloc` in a branch is refused with the rule `span`, because it is the
+  initializer of a span local. A method may return a conditional of slices of the one span it returns a slice of.
 - **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
   read is asserted with `!`. `default` of such a span is an empty array that no write may change: frozen in
   TypeScript and const in Dart. Java makes a new empty array, because it has no array of a class to share.
@@ -174,7 +185,9 @@ it passed.
 - **A call that returns a span is the whole right side of a declaration, an assignment or a return, or a statement.**
   Anywhere else, as `Rest(text).Length` or an argument `Count(Rest(text))`, the output reads it into locals before
   its statement: `let t1_p = rest(text_a, text_o, text_n);`, its array, `t1_o` and `t1_n`. It is read there under the
-  rule of an array that is not a name.
+  rule of an array that is not a name, which also takes it on the right of `&&` or `||`, in a branch of `?:`, on the
+  right of a `??=` statement, and after an argument that is `AsSpan` of a name or a call that returns a span, as
+  `new Parser(text.AsSpan(), tokens.AsSpan())`.
 - **An element of a span that a call returns, where no local can be read before the statement**, as in a loop's condition
   or step, `t.Lim[i]`, is the field's array at the call's offset plus the index: `t._values[Math.floor(t.lim / 2^26) + i]`.
   The output reads the field before the call, so the call returns a slice of a field of `this`, it is a getter or a
@@ -220,14 +233,15 @@ a parser makes it once for its source.
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
-  `SequenceEqual`. A span of another element, an `IEqualityComparer` and a `SearchValues` have no lowering, and are
-  refused with the rule `call`. `IndexOf` of one char calls `span_index_of`, as
+  `SequenceEqual`. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
+  rule `call`. A `SearchValues<char>` calls the feature `search_values`, as [SearchValues of
+  chars](#searchvalues-of-chars) gives. `IndexOf` of one char calls `span_index_of`, as
   [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
 - **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
   with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
   surrogate pair by its code point's upper case. Another comparison is refused with the rule `culture`.
 - **`Trim` returns a slice of its span** as a method of the sources does, so the call is read into locals before its
-  statement. Where it cannot be, as on the right of `&&`, it is refused with the rule `span-return`. A span that is a copy
+  statement. Where it cannot be, as in a loop's condition, it is refused with the rule `span-return`. A span that is a copy
   of a string is read into a local first, so the trimmed span and its slice view one copy. `Trim` of no chars trims
   white space, as in .NET.
 - **An empty value is found at the start by `IndexOf` and at the end by `LastIndexOf`**, and `Count` of it is 0, as in
@@ -235,6 +249,27 @@ a parser makes it once for its source.
 
 `Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
 to .NET's result. `CSharpFeatureTests` holds `char_span` to `MemoryExtensions` on .NET.
+
+### SearchValues of chars
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `SearchValues<char>` | `SearchValues` of the feature `search_values`, C# | the same | the same |
+| `SearchValues.Create("0123456789")`, `SearchValues.Create(['\n', '\r'])` | `new SearchValues(chars("0123456789"), 0, 10)` | `SearchValues(chars("0123456789"), 0, 10)` | `new SearchValues("0123456789".toCharArray(), 0, 10)` |
+| `values.Contains(c)` | `values.contains(c)` | the same | the same |
+| `s.IndexOfAny(values)`, `s.IndexOfAnyExcept(values)`, `s.LastIndexOfAny(values)`, `s.LastIndexOfAnyExcept(values)`, `s.ContainsAny(values)`, `s.ContainsAnyExcept(values)` | `SearchValues.indexOfAny(a, o, n, values)` | the same | the same |
+
+- **`SearchValues.Create` copies the chars of its span** into a table of the 128 ASCII chars and a list of the others,
+  which `Contains` reads. A set of chars to search for is short, so the list is searched in order. It is made where C#
+  makes it, as a static readonly field's value is made once.
+- **Each member of `MemoryExtensions` calls the static method of the feature of its name**, of the span and the set,
+  and gives .NET's index or bool.
+- **A `SearchValues` of another element, as of bytes or strings, has no lowering**, and is refused with the rule `type`,
+  and `SearchValues.Create` of another value with the rule `call`.
+
+`Samples/SpanChoices.cs` searches spans with `SearchValues` and slices them in conditionals, and its probe
+`SpanChoices.Probe` holds every target to .NET's result. `CSharpFeatureTests` holds `search_values` to
+`SearchValues<char>` on .NET.
 
 ### stackalloc
 
@@ -798,8 +833,9 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   a local, a parameter or a constant that the object's creation does not assign, as `items[i]`. Another target, as
   `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. Inside another expression, the statement
   evaluates the object once and nothing with a side effect before it, as a binding's values held in locals do in
-  [escape-hatches.md](escape-hatches.md#each-value-once-and-in-cs-order): so an object on the right of `&&`, `||` or `??`, after
-  a call in the same expression, or in a loop's condition is refused with that rule. An element of a collection
+  [escape-hatches.md](escape-hatches.md#each-value-once-and-in-cs-order). An object on the right of `&&` or `||` is
+  made inside the `if` that writes the operator as statements, as that section gives. An object on the right of `??`,
+  after a call in the same expression, or in a loop's condition is refused with that rule. An element of a collection
   expression or of a collection initializer is such an object when the elements before it have no side effect. A
   nested object initializer is refused with it too. It costs nothing.
 - **A conditional whose branch is an object with an initializer or a with expression** is a local declared before the
@@ -1813,7 +1849,9 @@ target.
   with the value it holds. So `x` is a local, a parameter, a field, an auto-property or an element of an array or a
   list, and it has no side effect, or the rule `expression` refuses it. A dictionary's entry is refused with the rule
   `expression`, because its indexer throws for a missing key in .NET before `??=` could add it. Java writes an element of
-  a list with `set`, so `??=` of one is a statement of its own there.
+  a list with `set`, so `??=` of one is a statement of its own there. A statement `x ??= y;` whose `y` reads values into
+  locals before the statement, as `id ??= Plain(Rest(text));`, is `if (x == null) { ...; x = x ?? y; }`, so `y`'s
+  locals are read only when C# evaluates `y`.
 
 `tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
 readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its

@@ -384,6 +384,16 @@
     "dart": { "template": "RangeError({0})" },
     "java": { "template": "new IndexOutOfBoundsException({0})" }
   },
+  "T:System.Text.DecoderFallbackException": {
+    "ts": { "type": "DecoderFallbackException", "feature": "exceptions" },
+    "dart": { "type": "DecoderFallbackException", "feature": "exceptions" },
+    "java": { "type": "Exceptions.DecoderFallbackException", "feature": "exceptions" }
+  },
+  "T:System.Text.EncoderFallbackException": {
+    "ts": { "type": "EncoderFallbackException", "feature": "exceptions" },
+    "dart": { "type": "EncoderFallbackException", "feature": "exceptions" },
+    "java": { "type": "Exceptions.EncoderFallbackException", "feature": "exceptions" }
+  },
   "M:System.Collections.Generic.List`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
     "ts": { "template": "{0}.slice()" },
     "dart": { "template": "List.of({0})" },

@@ -260,7 +260,11 @@ internal sealed partial class Lowerer
 		return IrType.Int;
 	}
 
-	/// <summary><c>SearchValues.Create</c> of a span of chars, as a new object of the feature's class, which copies the chars.</summary>
+	/// <summary>
+	/// <c>SearchValues.Create</c> of a span of chars, as a new object of the feature's class, which copies the chars. A
+	/// string with a side effect, as a call's, is passed whole to the feature's <c>OfText</c>, so it is evaluated once
+	/// where C# evaluates it.
+	/// </summary>
 	private Expr LowerSearchValuesCreate(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (method.Parameters is not [{ Type: var values }] || !IsCharSpan(values) || invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var argument }])
@@ -272,6 +276,12 @@ internal sealed partial class Lowerer
 		var type = Map(method.ReturnType, invocation);
 		if (SearchValuesFeature() is not { } feature)
 			return Zero;
+		if (IsText(argument) && !IsPure(argument))
+		{
+			var ofText = feature.GetMembers("OfText").OfType<IMethodSymbol>().First();
+			return new Call(null, Owner(feature, invocation), ofText.Name, [LowerValue(argument)], false, type with { Nullable = false }, Signature(ofText));
+		}
+
 		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == 1);
 		var span = SpanOf(argument);
 		return new New(Owner(feature, invocation), Signature(constructor), [span.Array, span.Offset, span.Count], type with { Nullable = false });

@@ -298,18 +298,21 @@ holds `char_span` to `MemoryExtensions` on .NET.
 |---|---|---|---|
 | `SearchValues<char>` | `SearchValues` of the feature `search_values`, C# | the same | the same |
 | `SearchValues.Create("0123456789")`, `SearchValues.Create(['\n', '\r'])` | `new SearchValues(chars("0123456789"), 0, 10)` | `SearchValues(chars("0123456789"), 0, 10)` | `new SearchValues("0123456789".toCharArray(), 0, 10)` |
+| `SearchValues.Create(Escaped("&<"))`, of a string with a side effect | `SearchValues.ofText(Escaped("&<"))` | the same | the same |
 | `values.Contains(c)` | `values.contains(c)` | the same | the same |
 | `s.IndexOfAny(values)`, `s.IndexOfAnyExcept(values)`, `s.LastIndexOfAny(values)`, `s.LastIndexOfAnyExcept(values)`, `s.ContainsAny(values)`, `s.ContainsAnyExcept(values)` | `SearchValues.indexOfAny(a, o, n, values)` | the same | the same |
 
 - **`SearchValues.Create` copies the chars of its span** into a table of the 128 ASCII chars and a list of the others,
   which `Contains` reads. A set of chars to search for is short, so the list is searched in order. It is made where C#
-  makes it, as a static readonly field's value is made once.
+  makes it, as a static readonly field's value is made once. A string with a side effect, as a call's, is passed whole
+  to the feature's `OfText`, which makes the set of its chars, so a static field's value may be such a call, where its
+  chars cannot be read into a local first.
 - **Each member of `MemoryExtensions` calls the static method of the feature of its name**, of the span and the set,
   and gives .NET's index or bool.
 - **A `SearchValues` of another element, as of bytes or strings, has no lowering**, and is refused with the rule `type`,
   and `SearchValues.Create` of another value with the rule `call`.
 
-`Samples/SpanChoices.cs` searches spans with `SearchValues` and slices them in conditionals, and its probe
+`Samples/SpanChoices.cs` searches spans with `SearchValues`, one of them made of a call's string in a static field, and slices them in conditionals, and its probe
 `SpanChoices.Probe` holds every target to .NET's result. `CSharpFeatureTests` holds `search_values` to
 `SearchValues<char>` on .NET.
 
@@ -1215,6 +1218,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
 | `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
+| `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | `HashSet<(int, int)>`, `Dictionary<Cell, int>` of a record | `Set<[number, number]>`, `Map<Cell, number>` | `Set<(int, int)>`, `Map<Cell, int>` | `java.util.LinkedHashSet<SamplesTupleIntInt>`, `java.util.LinkedHashMap<Cell, Integer>` |
 | `new HashSet<(int, int)>()`, `new Dictionary<Cell, int>()` | `new ValueSet<[number, number]>()`, `new ValueMap<Cell, number>()` of the feature `value_keys` | `<(int, int)>{}`, `<Cell, int>{}` | `new java.util.LinkedHashSet<SamplesTupleIntInt>()`, `new java.util.LinkedHashMap<Cell, Integer>()` |
 | `s.Add((v, w))`, `d[(name, side)]` | `hashSetAdd(s, [v, w])`, `dictionaryGet(d, [name, side])` | `s.add((v, w))`, `dictionaryGet<(String, int), int>(d, (name, side))` | `s.add(new SamplesTupleIntInt(v, w))`, `DictionaryGet.get(d, new SamplesTupleStringSide(name, side))` |
@@ -1224,6 +1228,9 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `FrozenSet.Create(StringComparer.Ordinal, [.. names, "g"])` | `new Set<string>([...names, "g"])` | `<String>{...names, "g"}` | `new java.util.LinkedHashSet<String>(new ListSpread<String>().addAll(names).add("g").toList())` |
 | `d.ToFrozenDictionary()`, `d.ToFrozenDictionary(StringComparer.Ordinal)` | `new Map(d)` | `Map<String, int>.of(d)` | `new java.util.LinkedHashMap<String, Integer>(d)` |
 | `f.Contains(x)`, `fd.ContainsKey(k)` | `f.has(x)`, `fd.has(k)` | `f.contains(x)`, `fd.containsKey(k)` | `f.contains(x)`, `fd.containsKey(k)` |
+| `Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>>`, `d.GetAlternateLookup<ReadOnlySpan<char>>()` | `Map<string, number>`, `d` | `Map<String, int>`, `d` | `java.util.LinkedHashMap<String, Integer>`, `d` |
+| `l.TryGetValue(span, out var v)`, `l[span]`, `l.ContainsKey(span)`, `l.Contains(span)` of a span of a string | `dictionaryTryGetValue(l, stringFromChars(a, o, n), v, 0)` of the feature `string_from_chars`, `dictionaryGet(l, …)`, `l.has(…)`, `l.has(…)` | the same with `String.fromCharCodes(a, o, o + n)` | the same with `new String(a, o, n)` |
+| `l.TryGetValue(span, out var actual, out var v)` of a dictionary, `l.TryGetValue(span, out var actual)` of a set | `let t1_f: boolean = dictionaryTryGetValue(l, k, v, 0); actual[0] = t1_f ? k : null;` before the statement, and `t1_f` | the same | the same |
 | `HashCode.Combine(x, name)` | `HashCodeCombine.combineIntInt(x, HashCodeCombine.hashString(name))` of the feature `hash_code_combine` | the same | `HashCodeCombine.combine(x, HashCodeCombine.hash(name))` |
 
 - **A key is a string, an int, a char, an enum, an object of a class of the sources, a record, a readonly struct or a
@@ -1288,6 +1295,22 @@ made once and never written. Each of them enumerates in the order of insertion. 
   a collection expression, whose spreads add the elements of a list, a set or an array, as a set's collection expression
   does. `ToFrozenDictionary` copies a dictionary, as `new Dictionary<TKey, TValue>(other)` does. Each takes no comparer,
   or one that compares keys as the target's own map and set do, as a dictionary and a set take.
+- **An alternate lookup by a span of chars is its collection, and finds a key by the span's text.**
+  `GetAlternateLookup<ReadOnlySpan<char>>()` of a `Dictionary`, a `HashSet`, a `FrozenDictionary` or a `FrozenSet` of
+  string keys gives the collection itself, and its type `AlternateLookup<ReadOnlySpan<char>>` is the collection's type,
+  so a lookup held in a field finds a key added to the dictionary after it was made, as in .NET. Its members are those
+  of the collection with the span's text as the key: `TryGetValue`, `ContainsKey`, `Contains`, the indexer, which
+  throws for a missing key and writes a key, `TryAdd`, `Add` and `Remove`, and `Dictionary` and `Set`, which give the
+  collection. The text is the string a span of a string is, as `AsSpan` gives its `Substring`, or a new string of the
+  span's chars. Every target compares a string by its UTF-16 units, as the ordinal comparer the subset takes does, so
+  each finds what .NET finds. `TryGetValue` of a dictionary with the actual key, `TryGetValue(span, out actualKey, out
+  value)`, and of a set, `TryGetValue(span, out actualValue)`, write the text as the actual key, or null when it is
+  missing. They are read into locals before their statement, as a call that returns a span is, and refused with the rule
+  `call` where that would change what runs first. The text equals the key the collection holds, and is another string
+  in Java, where `==` of two strings compares their texts too. **The cost** is a new string for each lookup by a span
+  that is not a whole string or its `AsSpan`, where .NET allocates nothing. It was not measured. Another alternate key,
+  a collection of other keys, `TryGetAlternateLookup` and the `Remove` that gives the actual key and the value are
+  refused with the rule `type` or `call`.
 - **.NET does not give the order a frozen set or dictionary enumerates in**, and it is not the order of insertion. Each
   target enumerates it in the order of insertion, which is one order .NET allows. So a loop whose result depends on the
   order gives another result in .NET, and the output does not check it. Code that enumerates a frozen collection sums,
@@ -1359,7 +1382,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
   `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
-  but a dictionary or with a selector of its keys, and `TryGetValue` and `GetAlternateLookup` of a frozen set. With the
+  but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
+  another key than a span of chars, `TryGetAlternateLookup` and `Remove(span, out actualKey, out value)` of one. With the
   rule `member`: `Keys` and `Values` of a frozen dictionary outside a `foreach`, which are `ImmutableArray<T>`s in .NET. With the rule `initializer`: a dictionary's initializer of Add, as
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
@@ -1378,6 +1402,12 @@ of ints, of lists, of strings that may be null and of tuple keys, adds with `Try
 capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
 element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
 patterns. The probe `TranspileProbe.ProbeLayoutIdioms` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/AlternateLookups.cs` finds keys of a dictionary, a set, a frozen set and a frozen
+dictionary of strings by slices of strings and of a stackalloc span through their alternate lookups: in a field made
+before the dictionary is filled, in a local that caches strings as STM's `AttributeStyles` does, with `TryGetValue` of
+the actual key as STM's `SvgWriter` does, and with `ContainsKey`, the indexer read and written, `TryAdd`, `Add`,
+`Remove` and `Dictionary`. The probe `AlternateLookups.ProbeAlternateLookups` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/FrozenLookups.cs` makes frozen sets of strings and ints with `FrozenSet.Create` of
 elements, of a collection expression with spreads and of the ordinal comparer, and frozen dictionaries of strings with
@@ -1533,6 +1563,66 @@ class's `Write`.
 empty and from a capacity, reads the written span, its counts and `ToArray`, clears and resets a writer, and throws from
 `Advance` and a capacity of 0. It indexes generic structs of bytes, ints and strings and structs whose indexer gives a
 ref, and its probe `ByteBuffers.Probe` gives .NET's results in every target.
+
+## UTF-8, Ascii and Rune
+
+`System.Text.Encoding` and `UTF8Encoding` are the class `Utf8Encoding` of the feature `utf8_encoding`, `System.Text.Ascii`
+is the class `Ascii` of the feature `ascii`, and `System.Text.Rune` is the readonly struct `Rune` of the feature `rune`,
+C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target writes in its runtime, as `CSharpFeatureTests`
+holds each to .NET's. A member is the feature's member of its name, and of its parameters where the feature declares
+more than one of the name. The encoder is C# and not each target's own, because `TextEncoder`, Dart's `utf8` and Java's
+`getBytes` do not all write .NET's bytes for a lone surrogate or .NET's text for invalid bytes.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Encoding`, `UTF8Encoding` | `Utf8Encoding` | the same | the same |
+| `Encoding.UTF8`, `new UTF8Encoding(false, true)` | `Utf8Encoding.uTF8`, `new Utf8Encoding().ofBoolBool(false, true)` | `Utf8Encoding.uTF8`, `Utf8Encoding.ofBoolBool(false, true)` | `Utf8Encoding.uTF8()`, `new Utf8Encoding(false, true)` |
+| `e.GetBytes(text)`, `e.GetBytes(chars, bytes)` | `e.getBytesString(text)`, `e.getBytesCharSpanByteSpan(c_a, c_o, c_n, b_a, b_o, b_n)` | the same | `e.getBytes(text)`, `e.getBytes(c_a, c_o, c_n, b_a, b_o, b_n)` |
+| `e.GetString(bytes)`, `e.GetString(span)` | `e.getStringByteArray(bytes)`, `e.getStringByteSpan(a, o, n)` | the same | `e.getString(bytes)`, `e.getString(a, o, n)` |
+| `e.GetByteCount(text)`, `e.GetMaxByteCount(n)`, `e.GetMaxCharCount(n)`, `e.GetPreamble()` | `e.getByteCountString(text)`, `e.getMaxByteCount(n)`, `e.getMaxCharCount(n)`, `e.getPreamble()` | the same | `e.getByteCount(text)` and so on |
+| `catch (DecoderFallbackException)`, `catch (EncoderFallbackException)` | `DecoderFallbackException`, `EncoderFallbackException` of the feature `exceptions` | the same | `Exceptions.DecoderFallbackException`, `Exceptions.EncoderFallbackException` of the feature `exceptions` |
+| `Ascii.IsValid(text)`, `Ascii.IsValid(bytes)`, `Ascii.IsValid(c)` | `Ascii.isValidCharSpan(chars(text), 0, text.length)`, `Ascii.isValidByteSpan(a, o, n)`, `Ascii.isValidChar(c)` | the same | `Ascii.isValid(...)` |
+| `Ascii.FromUtf16(text, bytes, out n)`, `Ascii.ToUtf16(bytes, chars, out n)`, `Ascii.EqualsIgnoreCase(a, b)` | `Ascii.fromUtf16(...)`, `Ascii.toUtf16(...)`, `Ascii.equalsIgnoreCase(...)`, whose status is an int | the same | the same |
+| `Rune`, `new Rune(i)`, `new Rune(c)`, `new Rune(high, low)` | `Rune`, `new Rune().ofInt(i)`, `new Rune().ofChar(c)`, `new Rune().ofCharChar(high, low)` | `Rune.ofInt(i)` and so on | `new Rune(i)` and so on |
+| `Rune.IsValid(i)`, `Rune.ReplacementChar`, `r.Value`, `r.EncodeToUtf16(chars)`, `r.EncodeToUtf8(bytes)` | `Rune.isValid(i)`, `Rune.replacementChar`, `r.value`, `r.encodeToUtf16(a, o, n)`, `r.encodeToUtf8(a, o, n)` | the same | `Rune.isValid(i)`, `Rune.replacementChar()`, `r.value()` and so on |
+| `r.ToString()`, `r < s`, `r == s`, `default`, `new Rune[n]` | `r.toUtf16String()`, `Rune.lessThan(r, s)`, `r.equals(s)`, `new Rune().ofInt(0)`, `Rune.newArray(n)` | the same, with `r == s` | the same |
+
+- **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
+  .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as
+  .NET's are. `GetBytes` into a span shorter than the text's bytes throws `ArgumentException` and writes nothing, where
+  .NET may write a part first.
+- **The decoder writes .NET's text.** Each maximal part of an invalid sequence is one U+FFFD, as the Unicode Standard
+  recommends and .NET does: a lead byte and the continuation bytes that could still begin a valid sequence, or the one
+  byte when there are none. An overlong form, a surrogate's bytes and a code point past U+10FFFF are invalid.
+- **A UTF8Encoding made with `throwOnInvalidBytes: true` throws** `DecoderFallbackException` for invalid bytes and
+  `EncoderFallbackException` for a lone surrogate. Each is bound in the built-in binding file to a class of the feature
+  `exceptions` that extends the target's `ArgumentException`, as .NET's do, so a catch of either catches it and so does a
+  catch of `ArgumentException`. Java nests them in the class `Exceptions`, because a Java file holds one public class.
+- **`Encoding.UTF8` and `new UTF8Encoding(...)` make an object each time**, which holds whether it throws and whether its
+  preamble is the byte order mark, so the feature makes no state at load. **The cost** is an allocation for each, where
+  .NET shares `Encoding.UTF8`.
+- **`Ascii`'s results are .NET's**: `FromUtf16` and `ToUtf16` copy up to the first char that is not ASCII or the end
+  of the destination, and give `Done`, `InvalidData` or `DestinationTooSmall` as .NET does. `OperationStatus` is an
+  enum, an int in the output, as [Types, members and statements](#types-members-and-statements) gives enums.
+  `EqualsIgnoreCase` gives false for a pair with a char that is not ASCII, as .NET does.
+- **A Rune is a readonly struct of the sources** as TimeSpan is: one object, compared by its value, a key, an element
+  and a field as [Records and structs](#records-and-structs) gives. Its constructors throw `ArgumentOutOfRangeException`
+  for a surrogate or a value past U+10FFFF, which is thrown as `ArgumentException`. A readonly struct of the subset
+  declares no `ToString`, so .NET's `ToString` is the struct's `ToUtf16String`. Its zero is U+0000, which `default`, a
+  field without a value and each element of `new Rune[n]` hold. **The cost** is an allocation for each Rune made.
+- **What stays refused.** With the rule `member` or `call`: a member the features do not declare, as `Encoding.ASCII`,
+  `Encoding.Unicode`, `GetString(byte[], int, int)`, whose parameters in the output are those of `GetString` of a span,
+  so it is written `GetString(bytes.AsSpan(i, n))`, `GetChars`, `GetDecoder`, `Rune.DecodeFromUtf16` and the overloads
+  of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`,
+  whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
+  `expression`: a conversion to a Rune, as `(Rune)c`, and a Rune in a string, as `$"{rune}"`, which is written
+  `rune.ToString()`.
+
+`tests/InauguralSwim.Tests/Samples/Utf8Text.cs` encodes text with lone surrogates and astral chars with
+`Encoding.UTF8` into arrays and spans, decodes it and invalid sequences again, with a UTF8Encoding that throws and a
+catch of each exception and of `ArgumentException`, copies ASCII into bytes with `Ascii.FromUtf16`, compares keywords
+with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. Its probes `Utf8Text.ProbeEncodes`,
+`ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target.
 
 ## Interfaces and inheritance
 
@@ -2010,6 +2100,7 @@ type patterns with and without locals, and `when` in switch statements and switc
 | `InvalidOperationException` | `InvalidOperationException` of the feature `exceptions` | `StateError` | `IllegalStateException` |
 | `IndexOutOfRangeException` | `IndexOutOfRangeException` of the feature `exceptions` | `RangeError` | `IndexOutOfBoundsException` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
+| `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
@@ -2028,9 +2119,11 @@ type patterns with and without locals, and `when` in switch statements and switc
   target's own**, bound in the built-in binding file, which writes their type and their constructor of a message.
   TypeScript has none of its own, so the feature `exceptions` declares a class of each that extends `Error`. Dart has no
   `KeyNotFoundException`, so the feature declares one there too. A new exception of .NET that derives from
-  one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does. Another
-  new exception of .NET is the target's error of throw, with the text of its type and its constant message, which only
-  a catch of every exception catches.
+  one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does.
+  `DecoderFallbackException` and `EncoderFallbackException`, which the feature `utf8_encoding` throws, are bound too,
+  to a class of each of the feature `exceptions` that extends the target's `ArgumentException`, as
+  [UTF-8, Ascii and Rune](#utf-8-ascii-and-rune) gives. Another new exception of .NET is the target's error of throw,
+  with the text of its type and its constant message, which only a catch of every exception catches.
 - **`ArgumentNullException.ThrowIfNull(x)` is a statement of its own**, which throws `ArgumentNullException` as a new
   exception of .NET is thrown, so a catch of `ArgumentException` catches it. It tests a reference: a value is refused
   with the rule `call`.

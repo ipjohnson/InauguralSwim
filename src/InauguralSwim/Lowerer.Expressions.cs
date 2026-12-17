@@ -685,8 +685,8 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
 				return LowerNew(creation, constructor);
-			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var count] }] } creation when IsNewTimeSpans(creation):
-				return LowerNewTimeSpans(creation, count);
+			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var count] }] } creation when NewReplacedStructs(creation) is { } element:
+				return LowerNewReplacedStructs(creation, element, count);
 			// An array of arrays gives its own length, and its elements are null until they are written.
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }, ..] } creation
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
@@ -942,6 +942,8 @@ internal sealed partial class Lowerer
 				return NullableMember(access, member);
 			if ((IsDictionary(receiver) || IsSet(receiver)) && member == "Count")
 				return new Length(LowerValue(access.Expression));
+			if (IsAlternateLookup(receiver) && member is "Dictionary" or "Set")
+				return LowerValue(access.Expression);
 			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && PairPart(access, member) is { } part)
 				return part;
 		}
@@ -1063,6 +1065,17 @@ internal sealed partial class Lowerer
 
 		if (IsDictionary(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
 			return LowerDictionaryGet(element.Expression, index);
+		if (IsAlternateLookup(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
+		{
+			if (!IsTextLookup((INamedTypeSymbol)receiver!))
+			{
+				Map(receiver, element);
+				return Zero;
+			}
+
+			var map = LowerValue(element.Expression);
+			return new Intrinsic(IntrinsicKind.DictionaryGet, [map, LookupKey(index)], ValueOf(map));
+		}
 
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
@@ -1196,13 +1209,15 @@ internal sealed partial class Lowerer
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
+		if (LowerAlternateLookup(invocation, method) is { } alternate)
+			return alternate;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
 			return LowerTryGetValue(invocation, method);
 		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)
 			return frozen;
-		if ((IsReplaced(method.ContainingType) || IsTimeSpan(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
+		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)
 			return written;
@@ -1403,7 +1418,7 @@ internal sealed partial class Lowerer
 		var kind = Primitive(parameter.Type);
 		switch (parameter.ExplicitDefaultValue)
 		{
-			case null when IsTimeSpan(parameter.Type):
+			case null when IsReplacedStruct(parameter.Type):
 				return ZeroOrRefuse(parameter.Type, at);
 			case null:
 				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });
@@ -1678,8 +1693,8 @@ internal sealed partial class Lowerer
 		if (IsLiftable(op) && (IsLifted(binary.Left) || IsLifted(binary.Right)))
 			return LowerLifted(binary, op);
 		RefuseTypeParameterEquality(binary);
-		if (op is not (BinaryOp.Equal or BinaryOp.NotEqual) && TimeSpanOperator(binary) is { } timeSpanOperator)
-			return LowerTimeSpanOperator(timeSpanOperator, binary, binary.Left, binary.Right);
+		if (op is not (BinaryOp.Equal or BinaryOp.NotEqual) && StructOperator(binary) is { } structOperator)
+			return LowerStructOperator(structOperator, binary, binary.Left, binary.Right);
 		if (op is BinaryOp.Equal or BinaryOp.NotEqual && IsTuple(_model.GetTypeInfo(binary.Left).Type) && IsTuple(_model.GetTypeInfo(binary.Right).Type))
 			return TupleEquality(binary, op == BinaryOp.Equal);
 		if (op is BinaryOp.Equal or BinaryOp.NotEqual && _model.GetSymbolInfo(binary).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } equality
@@ -1711,8 +1726,8 @@ internal sealed partial class Lowerer
 
 	private Expr LowerUnary(ExpressionSyntax unary, ExpressionSyntax operand, bool isPrefix)
 	{
-		if (TimeSpanOperator(unary) is { } timeSpanOperator)
-			return LowerTimeSpanOperator(timeSpanOperator, unary, operand);
+		if (StructOperator(unary) is { } structOperator)
+			return LowerStructOperator(structOperator, unary, operand);
 		var type = TypeOf(unary);
 		if (type.IsNullableValue && !unary.IsKind(SyntaxKind.SuppressNullableWarningExpression))
 			Report(unary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
@@ -1808,8 +1823,8 @@ internal sealed partial class Lowerer
 			return new Assign(target, new Coalesce(target, made ?? LowerCopy(assignment.Right), type, PlaceOf(assignment)), type, place);
 		}
 
-		if (TimeSpanOperator(assignment) is { } timeSpanOperator)
-			return LowerTimeSpanCompound(assignment, timeSpanOperator, target, place);
+		if (StructOperator(assignment) is { } structOperator)
+			return LowerStructCompound(assignment, structOperator, target, place);
 		var value = made ?? LowerValue(assignment.Right);
 
 		if (CompoundOperator(assignment.Kind()) is not { } op)

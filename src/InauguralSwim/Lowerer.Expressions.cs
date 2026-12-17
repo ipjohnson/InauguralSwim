@@ -46,10 +46,7 @@ internal sealed partial class Lowerer
 		if (type?.SpecialType == SpecialType.System_String && _model.GetConstantValue(syntax) is { HasValue: true, Value: string constant })
 			return new Triple(new Intrinsic(IntrinsicKind.Chars, [LowerValue(syntax)], IrType.ArrayOf(Kind.Char)), Zero, new Literal(constant.Length, IrType.Int));
 		if (type?.SpecialType == SpecialType.System_String)
-		{
-			Report(syntax, "span", "A string becomes a span in a local's declaration, where the one copy is made.");
-			return Empty(IrType.ArrayOf(Kind.Char));
-		}
+			return StringSpan(syntax);
 
 		if (!IsSpan(type))
 		{
@@ -84,13 +81,17 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
-			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax access }:
+			case IMethodSymbol { Name: "AsSpan" } asSpan when IsSystemType(asSpan.ContainingType, "MemoryExtensions")
+				&& syntax is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax access }:
 				return SpanOf(access.Expression);
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax
 			{
 				ArgumentList.Arguments: { Count: 1 or 2 } arguments, Expression: MemberAccessExpressionSyntax access,
-			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
+			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
+			case IMethodSymbol trim when IsSystemType(trim.ContainingType, "MemoryExtensions") && trim.Name is "Trim" or "TrimStart" or "TrimEnd"
+				&& syntax is InvocationExpressionSyntax trimmed:
+				return TrimmedSpan(trimmed, trim, arrayType);
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
@@ -256,10 +257,11 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The collection expression of a static property that returns a <c>ReadOnlySpan</c> of constant ints, longs, doubles,
-	/// chars or bools, as <c>static ReadOnlySpan&lt;double&gt; Table =&gt; [1.0, 0.5];</c>, or null for another property. C#
+	/// chars or bools, as <c>static ReadOnlySpan&lt;double&gt; Table =&gt; [1.0, 0.5];</c>, or the constant string of one of
+	/// chars, as <c>static ReadOnlySpan&lt;char&gt; Stops =&gt; " -";</c>, or null for another property. C#
 	/// reads such a span from the assembly's data, and the output holds it as a static readonly array of the property's name.
 	/// </summary>
-	private CollectionExpressionSyntax? StaticData(ISymbol member)
+	private ExpressionSyntax? StaticData(ISymbol member)
 	{
 		if (member is not IPropertySymbol { IsStatic: true, Type: INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments: [var element] } type } || !IsSpan(type)
 			|| Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
@@ -268,6 +270,8 @@ internal sealed partial class Lowerer
 		var arrow = declaration.ExpressionBody
 			?? (declaration.AccessorList?.Accessors is [{ RawKind: (int)SyntaxKind.GetAccessorDeclaration, ExpressionBody: { } getter }] ? getter : null);
 		var model = Model(declaration.SyntaxTree);
+		if (arrow?.Expression is { } text && element.SpecialType == SpecialType.System_Char && model.GetConstantValue(text) is { HasValue: true, Value: string })
+			return text;
 		return arrow?.Expression is CollectionExpressionSyntax collection
 			&& collection.Elements.All(item => item is ExpressionElementSyntax { Expression: var value } && model.GetConstantValue(value).HasValue)
 				? collection

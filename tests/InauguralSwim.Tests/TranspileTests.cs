@@ -599,8 +599,12 @@ public sealed partial class TranspileTests
 		("public static int Broken() => missing;", "csharp", 3),
 		("""
 			public static int Count(ReadOnlySpan<char> text) => text.Length;
-			public static int Use(string text) => Count(text);
-			""", "span", 4),
+			public static string Make() => "made";
+			public static bool Use(bool given) => given && Count(Make()) > 0;
+			""", "span", 5),
+		("public static bool Use(ReadOnlySpan<char> text, bool given) => given && text.Trim().Length > 0;", "span-return", 3),
+		("public static bool Same(ReadOnlySpan<char> text) => text.Equals(\"a\", StringComparison.CurrentCulture);", "culture", 3),
+		("public static bool Same(ReadOnlySpan<char> text) => text.SequenceEqual(\"a\", EqualityComparer<char>.Default);", "call", 3),
 		("public static bool Skip(ReadOnlySpan<char> text, int at, bool given) => given && text.Slice(at++).Length > 0;", "span", 3),
 		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
 		("""

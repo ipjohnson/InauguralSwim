@@ -144,7 +144,9 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
 `Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/SpanSearch.cs` the
-members of `MemoryExtensions` that `char_span` replaces, and `Samples/SpanChoices.cs` a `SearchValues<char>`. Every target runs them and gives .NET's results.
+members of `MemoryExtensions` that `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`,
+`Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every
+target runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset.md](subset.md#sort-indexof-resize-clone-and-empty)

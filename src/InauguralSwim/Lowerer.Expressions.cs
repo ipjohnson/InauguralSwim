@@ -819,6 +819,8 @@ internal sealed partial class Lowerer
 				return NullableMember(access, member);
 			if ((IsDictionary(receiver) || IsSet(receiver)) && member == "Count")
 				return new Length(LowerValue(access.Expression));
+			if (IsAlternateLookup(receiver) && member is "Dictionary" or "Set")
+				return LowerValue(access.Expression);
 			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && PairPart(access, member) is { } part)
 				return part;
 		}
@@ -940,6 +942,17 @@ internal sealed partial class Lowerer
 
 		if (IsDictionary(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
 			return LowerDictionaryGet(element.Expression, index);
+		if (IsAlternateLookup(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
+		{
+			if (!IsTextLookup((INamedTypeSymbol)receiver!))
+			{
+				Map(receiver, element);
+				return Zero;
+			}
+
+			var map = LowerValue(element.Expression);
+			return new Intrinsic(IntrinsicKind.DictionaryGet, [map, LookupKey(index)], ValueOf(map));
+		}
 
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
@@ -1071,6 +1084,8 @@ internal sealed partial class Lowerer
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
+		if (LowerAlternateLookup(invocation, method) is { } alternate)
+			return alternate;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
 			return LowerTryGetValue(invocation, method);
 		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))

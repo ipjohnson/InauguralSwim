@@ -256,18 +256,21 @@ to .NET's result. `CSharpFeatureTests` holds `char_span` to `MemoryExtensions` o
 |---|---|---|---|
 | `SearchValues<char>` | `SearchValues` of the feature `search_values`, C# | the same | the same |
 | `SearchValues.Create("0123456789")`, `SearchValues.Create(['\n', '\r'])` | `new SearchValues(chars("0123456789"), 0, 10)` | `SearchValues(chars("0123456789"), 0, 10)` | `new SearchValues("0123456789".toCharArray(), 0, 10)` |
+| `SearchValues.Create(Escaped("&<"))`, of a string with a side effect | `SearchValues.ofText(Escaped("&<"))` | the same | the same |
 | `values.Contains(c)` | `values.contains(c)` | the same | the same |
 | `s.IndexOfAny(values)`, `s.IndexOfAnyExcept(values)`, `s.LastIndexOfAny(values)`, `s.LastIndexOfAnyExcept(values)`, `s.ContainsAny(values)`, `s.ContainsAnyExcept(values)` | `SearchValues.indexOfAny(a, o, n, values)` | the same | the same |
 
 - **`SearchValues.Create` copies the chars of its span** into a table of the 128 ASCII chars and a list of the others,
   which `Contains` reads. A set of chars to search for is short, so the list is searched in order. It is made where C#
-  makes it, as a static readonly field's value is made once.
+  makes it, as a static readonly field's value is made once. A string with a side effect, as a call's, is passed whole
+  to the feature's `OfText`, which makes the set of its chars, so a static field's value may be such a call, where its
+  chars cannot be read into a local first.
 - **Each member of `MemoryExtensions` calls the static method of the feature of its name**, of the span and the set,
   and gives .NET's index or bool.
 - **A `SearchValues` of another element, as of bytes or strings, has no lowering**, and is refused with the rule `type`,
   and `SearchValues.Create` of another value with the rule `call`.
 
-`Samples/SpanChoices.cs` searches spans with `SearchValues` and slices them in conditionals, and its probe
+`Samples/SpanChoices.cs` searches spans with `SearchValues`, one of them made of a call's string in a static field, and slices them in conditionals, and its probe
 `SpanChoices.Probe` holds every target to .NET's result. `CSharpFeatureTests` holds `search_values` to
 `SearchValues<char>` on .NET.
 
@@ -1169,6 +1172,9 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `FrozenSet.Create(StringComparer.Ordinal, [.. names, "g"])` | `new Set<string>([...names, "g"])` | `<String>{...names, "g"}` | `new java.util.LinkedHashSet<String>(new ListSpread<String>().addAll(names).add("g").toList())` |
 | `d.ToFrozenDictionary()`, `d.ToFrozenDictionary(StringComparer.Ordinal)` | `new Map(d)` | `Map<String, int>.of(d)` | `new java.util.LinkedHashMap<String, Integer>(d)` |
 | `f.Contains(x)`, `fd.ContainsKey(k)` | `f.has(x)`, `fd.has(k)` | `f.contains(x)`, `fd.containsKey(k)` | `f.contains(x)`, `fd.containsKey(k)` |
+| `Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>>`, `d.GetAlternateLookup<ReadOnlySpan<char>>()` | `Map<string, number>`, `d` | `Map<String, int>`, `d` | `java.util.LinkedHashMap<String, Integer>`, `d` |
+| `l.TryGetValue(span, out var v)`, `l[span]`, `l.ContainsKey(span)`, `l.Contains(span)` of a span of a string | `dictionaryTryGetValue(l, stringFromChars(a, o, n), v, 0)` of the feature `string_from_chars`, `dictionaryGet(l, …)`, `l.has(…)`, `l.has(…)` | the same with `String.fromCharCodes(a, o, o + n)` | the same with `new String(a, o, n)` |
+| `l.TryGetValue(span, out var actual, out var v)` of a dictionary, `l.TryGetValue(span, out var actual)` of a set | `let t1_f: boolean = dictionaryTryGetValue(l, k, v, 0); actual[0] = t1_f ? k : null;` before the statement, and `t1_f` | the same | the same |
 | `HashCode.Combine(x, name)` | `HashCodeCombine.combineIntInt(x, HashCodeCombine.hashString(name))` of the feature `hash_code_combine` | the same | `HashCodeCombine.combine(x, HashCodeCombine.hash(name))` |
 
 - **A key is a string, an int, a char, an enum, an object of a class of the sources, a record, a readonly struct or a
@@ -1233,6 +1239,22 @@ made once and never written. Each of them enumerates in the order of insertion. 
   a collection expression, whose spreads add the elements of a list, a set or an array, as a set's collection expression
   does. `ToFrozenDictionary` copies a dictionary, as `new Dictionary<TKey, TValue>(other)` does. Each takes no comparer,
   or one that compares keys as the target's own map and set do, as a dictionary and a set take.
+- **An alternate lookup by a span of chars is its collection, and finds a key by the span's text.**
+  `GetAlternateLookup<ReadOnlySpan<char>>()` of a `Dictionary`, a `HashSet`, a `FrozenDictionary` or a `FrozenSet` of
+  string keys gives the collection itself, and its type `AlternateLookup<ReadOnlySpan<char>>` is the collection's type,
+  so a lookup held in a field finds a key added to the dictionary after it was made, as in .NET. Its members are those
+  of the collection with the span's text as the key: `TryGetValue`, `ContainsKey`, `Contains`, the indexer, which
+  throws for a missing key and writes a key, `TryAdd`, `Add` and `Remove`, and `Dictionary` and `Set`, which give the
+  collection. The text is the string a span of a string is, as `AsSpan` gives its `Substring`, or a new string of the
+  span's chars. Every target compares a string by its UTF-16 units, as the ordinal comparer the subset takes does, so
+  each finds what .NET finds. `TryGetValue` of a dictionary with the actual key, `TryGetValue(span, out actualKey, out
+  value)`, and of a set, `TryGetValue(span, out actualValue)`, write the text as the actual key, or null when it is
+  missing. They are read into locals before their statement, as a call that returns a span is, and refused with the rule
+  `call` where that would change what runs first. The text equals the key the collection holds, and is another string
+  in Java, where `==` of two strings compares their texts too. **The cost** is a new string for each lookup by a span
+  that is not a whole string or its `AsSpan`, where .NET allocates nothing. It was not measured. Another alternate key,
+  a collection of other keys, `TryGetAlternateLookup` and the `Remove` that gives the actual key and the value are
+  refused with the rule `type` or `call`.
 - **.NET does not give the order a frozen set or dictionary enumerates in**, and it is not the order of insertion. Each
   target enumerates it in the order of insertion, which is one order .NET allows. So a loop whose result depends on the
   order gives another result in .NET, and the output does not check it. Code that enumerates a frozen collection sums,
@@ -1304,7 +1326,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
   `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
-  but a dictionary or with a selector of its keys, and `TryGetValue` and `GetAlternateLookup` of a frozen set. With the
+  but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
+  another key than a span of chars, `TryGetAlternateLookup` and `Remove(span, out actualKey, out value)` of one. With the
   rule `member`: `Keys` and `Values` of a frozen dictionary outside a `foreach`, which are `ImmutableArray<T>`s in .NET. With the rule `initializer`: a dictionary's initializer of Add, as
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
@@ -1323,6 +1346,12 @@ of ints, of lists, of strings that may be null and of tuple keys, adds with `Try
 capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
 element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
 patterns. The probe `TranspileProbe.ProbeLayoutIdioms` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/AlternateLookups.cs` finds keys of a dictionary, a set, a frozen set and a frozen
+dictionary of strings by slices of strings and of a stackalloc span through their alternate lookups: in a field made
+before the dictionary is filled, in a local that caches strings as STM's `AttributeStyles` does, with `TryGetValue` of
+the actual key as STM's `SvgWriter` does, and with `ContainsKey`, the indexer read and written, `TryAdd`, `Add`,
+`Remove` and `Dictionary`. The probe `AlternateLookups.ProbeAlternateLookups` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/FrozenLookups.cs` makes frozen sets of strings and ints with `FrozenSet.Create` of
 elements, of a collection expression with spreads and of the ordinal comparer, and frozen dictionaries of strings with

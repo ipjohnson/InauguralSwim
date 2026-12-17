@@ -151,6 +151,34 @@ public sealed partial class TranspileTests
 		java.Should().Contain("FrozenLookups.Primes.contains(7) ? FrozenLookups.Primes.size() : (-1)");
 	}
 
+	/// <summary>The alternate lookups by a span of chars as docs/subset.md gives their lowering to each target.</summary>
+	[VerifyTest]
+	public void AnAlternateLookupIsItsCollectionFoundByTheSpansText()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/AlternateLookups.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/alternate_lookups.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/AlternateLookups.java"];
+
+		// The lookup is its collection, in a field as in a local.
+		ts.Should().Contain("private readonly _byClassSpan!: Map<string, number[]>;");
+		ts.Should().Contain("this._byClassSpan = this._byClass;");
+		dart.Should().Contain("late final Map<String, List<int>> _byClassSpan;");
+		java.Should().Contain("java.util.LinkedHashMap<String, Integer> lookup = counts;");
+
+		// The key is the span's text: a string's substring, or a new string of the span's chars.
+		ts.Should().Contain("dictionaryTryGetValue(this._byClassSpan, stringFromChars(name_a, name_o, name_n), rules, null)");
+		dart.Should().Contain("AlternateLookups.Functions.contains(String.fromCharCodes(chars(value), 0, open))");
+		java.Should().Contain("AlternateLookups.Functions.contains(new String(value.toCharArray(), 0, open))");
+		ts.Should().Contain("lookup.has(text.substring(8))");
+
+		// TryGetValue of the actual key finds the key before its statement, and writes it or null.
+		Regex.IsMatch(ts, @"let (t\d+_k): string = stringFromChars\(id_a, id_o, id_n\);\n\t+let (t\d+_f): boolean = dictionaryTryGetValue\(markers, \1, new Int32Array\(1\), 0\);\n\t+actual\[0\] = \2 \? \1 : null;\n\t+let name: string = \2 \? actual\[0\]! :").Should().BeTrue(ts);
+		Regex.IsMatch(java, @"boolean (t\d+_f) = lookup\.contains\((t\d+_k)\);\n\t+actual\[0\] = \1 \? \2 : null;").Should().BeTrue(java);
+	}
+
 	[VerifyTest]
 	[RowSource(nameof(RefusedCollections))]
 	public void ADictionaryOrASetOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
@@ -213,6 +241,12 @@ public sealed partial class TranspileTests
 		("public static FrozenDictionary<string, string> Copy(List<string> names) => names.ToFrozenDictionary(name => name, StringComparer.Ordinal);", "call", 1),
 		("public static bool Find(FrozenSet<string> names) => names.TryGetValue(\"a\", out _);", "call", 1),
 		("public static int Count(FrozenDictionary<string, int> counts) => counts.Keys.Length;", "member", 1),
+		("public static bool Has(Dictionary<int, int> counts) => counts.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(\"1\");", "type", 1),
+		("public static bool Has(HashSet<string> names) => names.GetAlternateLookup<string>().Contains(\"a\");", "type", 1),
+		("public static bool Has(Dictionary<string, int> counts) => counts.TryGetAlternateLookup<ReadOnlySpan<char>>(out _);", "call", 1),
+		("public static bool Take(Dictionary<string, int> counts) => counts.GetAlternateLookup<ReadOnlySpan<char>>().Remove(\"a\", out _, out _);", "call", 1),
+		("public static bool Has(Dictionary<string, int> counts) => counts.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(key: \"a\");", "call", 1),
+		("public static void Find(Dictionary<string, int> counts)\n\t{\n\t\twhile (counts.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(\"a\", out var key, out _))\n\t\t\tcounts.Remove(key);\n\t}", "call", 3),
 		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
 		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),

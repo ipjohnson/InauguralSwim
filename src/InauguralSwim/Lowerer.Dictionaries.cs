@@ -8,7 +8,7 @@ namespace InauguralSwim;
 /// The front end's part for dictionaries and sets: <c>Dictionary&lt;TKey, TValue&gt;</c>,
 /// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>, <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> and
 /// <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, the types their keys and elements take, a
-/// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c> and <c>foreach</c> over a set and over a dictionary's keys,
+/// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c>, the alternate lookups by a span of chars and <c>foreach</c> over a set and over a dictionary's keys,
 /// values and pairs. Their other members are bindings of the built-in binding file. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
@@ -61,6 +61,144 @@ internal sealed partial class Lowerer
 		method is { ReducedFrom: not null, ContainingType.Name: "CollectionExtensions" } && IsCollectionsGeneric(method.ContainingType) && IsDictionary(method.ReceiverType);
 
 	private static bool IsKeyValuePair(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "KeyValuePair" } named && IsCollectionsGeneric(named);
+
+	/// <summary>Whether a type is the <c>AlternateLookup&lt;TAlternate&gt;</c> of a Dictionary, a HashSet, a FrozenDictionary or a FrozenSet.</summary>
+	private static bool IsAlternateLookup(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "AlternateLookup", Arity: 1, ContainingType: { } owner } && HasAlternateLookup(owner);
+
+	private static bool HasAlternateLookup(INamedTypeSymbol type) =>
+		(type is { Name: "Dictionary", Arity: 2 } or { Name: "HashSet", Arity: 1 } && IsCollectionsGeneric(type))
+		|| (type is { Name: "FrozenDictionary", Arity: 2 } or { Name: "FrozenSet", Arity: 1 } && IsCollectionsFrozen(type));
+
+	/// <summary>Whether an alternate lookup finds a string key by a <c>ReadOnlySpan&lt;char&gt;</c>, the one the subset lowers.</summary>
+	private static bool IsTextLookup(INamedTypeSymbol lookup) =>
+		lookup.TypeArguments[0] is INamedTypeSymbol { Name: "ReadOnlySpan" } span && IsCharSpan(span) && lookup.ContainingType.TypeArguments[0].SpecialType == SpecialType.System_String;
+
+	/// <summary>The type of an alternate lookup by a span of chars, which is its collection's.</summary>
+	private IrType MapAlternateLookup(INamedTypeSymbol lookup, bool nullable, SyntaxNode at)
+	{
+		if (IsTextLookup(lookup))
+			return Map(lookup.ContainingType, at) with { Nullable = nullable };
+		Report(at, "type", $"The type {Display(lookup)} has no lowering. An alternate lookup finds a string key by a ReadOnlySpan<char>.");
+		return IrType.Int;
+	}
+
+	/// <summary>
+	/// <c>GetAlternateLookup&lt;ReadOnlySpan&lt;char&gt;&gt;()</c>, which is the collection itself, and a member of an alternate
+	/// lookup by a span of chars, which is the collection's member of the same name with the span's text as the key. Null
+	/// for another method.
+	/// </summary>
+	private Expr? LowerAlternateLookup(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is { Name: "GetAlternateLookup", IsStatic: false } && HasAlternateLookup(method.ContainingType))
+			return Map(method.ReturnType, invocation).Kind is Kind.Map or Kind.Set ? Receiver(invocation.Expression) : Zero;
+		if (!IsAlternateLookup(method.ContainingType))
+			return null;
+		var lookup = method.ContainingType;
+		if (!IsTextLookup(lookup))
+		{
+			Map(lookup, invocation);
+			return Zero;
+		}
+
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Any(argument => argument.NameColon is not null) || arguments.Count != method.Parameters.Length)
+		{
+			Report(invocation, "call", $"{method.Name} of an alternate lookup takes its arguments in order, without names.");
+			return Zero;
+		}
+
+		var owner = lookup.ContainingType;
+		var collection = Receiver(invocation.Expression);
+		var isSet = IsSet(owner);
+		switch (method.Name, arguments.Count)
+		{
+			case ("TryGetValue", 2) when !isSet:
+				return new Intrinsic(
+					IntrinsicKind.DictionaryTryGetValue,
+					[collection, LookupKey(arguments[0].Expression), OutArgument(arguments[1].Expression, method.Parameters[1]), AbsentOf(method.Parameters[1].Type, invocation)],
+					IrType.Bool);
+			case ("TryGetValue", 3) when !isSet:
+				return ActualKey(
+					invocation, collection, arguments[0].Expression, arguments[1].Expression, method.Parameters[1],
+					(map, key) => new Intrinsic(IntrinsicKind.DictionaryTryGetValue, [map, key, OutArgument(arguments[2].Expression, method.Parameters[2]), AbsentOf(method.Parameters[2].Type, invocation)], IrType.Bool));
+			case ("TryGetValue", 2):
+				var contains = owner.GetMembers("Contains").OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == 1);
+				if (bindings.Of(contains) is not { } containsBound)
+					break;
+				return ActualKey(invocation, collection, arguments[0].Expression, arguments[1].Expression, method.Parameters[1], (set, key) => LowerBound(invocation, contains, set, [key], containsBound, IrType.Bool));
+		}
+
+		// Contains, ContainsKey, Add, TryAdd and Remove of a key are the collection's members of a string key.
+		var same = owner.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate =>
+			!candidate.IsStatic && candidate.Parameters.Length == method.Parameters.Length && candidate.Parameters.Length > 0
+			&& candidate.Parameters[0].Type.SpecialType == SpecialType.System_String && IsCharSpan(method.Parameters[0].Type)
+			&& candidate.Parameters.Skip(1).Zip(method.Parameters.Skip(1)).All(pair => pair.First.RefKind == RefKind.None && pair.Second.RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+		if (same is null || bindings.Of(same) is not { } bound)
+		{
+			Report(invocation, "call", $"{method.Name} of an alternate lookup has no lowering.");
+			return Zero;
+		}
+
+		List<Expr> values = [LookupKey(arguments[0].Expression), .. arguments.Skip(1).Select(argument => LowerCopy(argument.Expression))];
+		return LowerBound(invocation, same, collection, values, bound, Map(same.ReturnType, invocation));
+	}
+
+	/// <summary>
+	/// The key an alternate lookup finds for a span of chars: the string of a span of a string, as <see cref="SpanText"/>
+	/// gives it, or a new string of the span's chars. A string that is null is an empty span, and its key is empty.
+	/// </summary>
+	private Expr LookupKey(ExpressionSyntax span)
+	{
+		if (SpanText(span) is { } text)
+		{
+			return IsText(span) && _model.GetTypeInfo(span).Nullability.FlowState == NullableFlowState.MaybeNull
+				? new Coalesce(text, new Literal("", IrType.String), IrType.String, PlaceOf(span))
+				: text;
+		}
+
+		var run = SpanOf(span);
+		return new Intrinsic(IntrinsicKind.StringOf, [run.Array, run.Offset, run.Count], IrType.String);
+	}
+
+	/// <summary>
+	/// <c>TryGetValue</c> of an alternate lookup that writes the key the collection holds, as <c>TryGetValue(span, out
+	/// actualKey, out value)</c> of a dictionary and <c>TryGetValue(span, out actualValue)</c> of a set. The collection, the
+	/// key and whether <paramref name="find"/> finds it are read into locals before the statement, and the key is written
+	/// as the actual key, or null when it is missing. The key equals the one the collection holds, because every target
+	/// compares a string by its UTF-16 units.
+	/// </summary>
+	private Expr ActualKey(InvocationExpressionSyntax invocation, Expr collection, ExpressionSyntax span, ExpressionSyntax actual, IParameterSymbol parameter, Func<Expr, Expr, Expr> find)
+	{
+		if (_before is null || !Hoists(invocation))
+		{
+			Report(invocation, "call", "TryGetValue of an alternate lookup that gives the actual key is read into locals before its statement, and here that would change what runs first.");
+			return Zero;
+		}
+
+		var before = _before;
+		Expr Keep(Expr value, string suffix)
+		{
+			if (IsName(value))
+				return value;
+			var held = new Name(Fresh(suffix), value.Type with { Nullable = false });
+			before.Add(new Declare(held.Identifier, held.Type, value));
+			return held;
+		}
+
+		var map = Keep(collection, "c");
+		var key = Keep(LookupKey(span), "k");
+		var box = OutArgument(actual, parameter);
+		var found = new Name(Fresh("f"), IrType.Bool);
+		before.Add(new Declare(found.Identifier, IrType.Bool, find(map, key)));
+		if (box is not NewArray)
+		{
+			var text = IrType.String with { Nullable = true };
+			before.Add(new Evaluate(new Assign(new Element(box, Zero, box.Type.ElementType()), new Conditional(found, key, new NullLiteral(text), text), box.Type.ElementType())));
+		}
+
+		return found;
+	}
 
 	private IrType MapDictionary(INamedTypeSymbol dictionary, bool nullable, SyntaxNode at)
 	{

@@ -57,6 +57,10 @@ internal sealed partial class Lowerer
 	{
 		if (IsTimeSpan(member.ContainingType))
 			return TimeSpanFeature() is { } timeSpan ? TimeSpanMember(member, timeSpan) : null;
+		if (IsSearchValues(member.ContainingType))
+			return member is IMethodSymbol { IsStatic: false } searched && SearchValuesFeature() is { } values
+				? values.GetMembers(searched.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => !candidate.IsStatic && candidate.Parameters.Length == searched.Parameters.Length)
+				: null;
 		if (!IsReplaced(member.ContainingType) || FeatureClass(member.ContainingType) is not { } feature)
 			return null;
 		return member switch

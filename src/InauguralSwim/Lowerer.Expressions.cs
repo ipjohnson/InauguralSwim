@@ -63,6 +63,8 @@ internal sealed partial class Lowerer
 			return new Triple(new ArrayLiteral([.. bytes.Select(value => (Expr)new Literal((int)value, IrType.Int))], arrayType), Zero, new Literal(bytes.Length, IrType.Int));
 		}
 
+		if (syntax is ConditionalExpressionSyntax conditional)
+			return ConditionalSpan(conditional, arrayType);
 		var hoisted = _before?.Count;
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
@@ -116,6 +118,61 @@ internal sealed partial class Lowerer
 		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
 		return Empty(arrayType);
 	}
+
+	/// <summary>
+	/// A span of a conditional, as <c>end &lt; 0 ? rest : rest[..end]</c>. When no branch reads values into locals, each of
+	/// the span's three parts is a conditional of the test, and a part that both branches share is written once. A test with
+	/// a side effect is then read into a local before the statement, because each part writes it. When a branch reads values
+	/// into locals, as <c>c ? Trim(text) : text</c>, three locals are declared before the statement, which an if statement
+	/// assigns from the branch C# takes after that branch's locals. Where neither can be read before the statement, a test
+	/// with a side effect or a branch that reads locals is refused with the rule <c>span</c>.
+	/// </summary>
+	private Triple ConditionalSpan(ConditionalExpressionSyntax conditional, IrType arrayType)
+	{
+		var branching = _before is not null && Hoists(conditional);
+		var test = LowerValue(conditional.Condition);
+		var whenTrue = new List<Stmt>();
+		var whenFalse = new List<Stmt>();
+		var first = branching ? Branch(conditional.WhenTrue, whenTrue, SpanOf) : SpanOf(conditional.WhenTrue);
+		var second = branching ? Branch(conditional.WhenFalse, whenFalse, SpanOf) : SpanOf(conditional.WhenFalse);
+		if (whenTrue.Count == 0 && whenFalse.Count == 0)
+		{
+			if (!IsPure(conditional.Condition))
+			{
+				if (!branching)
+				{
+					Report(conditional.Condition, "span", "The test of a conditional span with a side effect is read into a local before its statement, and here that would change what runs first.");
+				}
+				else
+				{
+					var held = new Name(Fresh("t"), IrType.Bool);
+					_before!.Add(new Declare(held.Identifier, IrType.Bool, test));
+					test = held;
+				}
+			}
+
+			return new Triple(Choose(test, first.Array, second.Array, arrayType), Choose(test, first.Offset, second.Offset, IrType.Int), Choose(test, first.Count, second.Count, IrType.Int));
+		}
+
+		var array = new Name(Fresh("a"), arrayType);
+		var offset = new Name(Fresh("o"), IrType.Int);
+		var count = new Name(Fresh("n"), IrType.Int);
+		foreach (var (branch, span) in new[] { (whenTrue, first), (whenFalse, second) })
+		{
+			branch.Add(new Evaluate(new Assign(array, span.Array, arrayType)));
+			branch.Add(new Evaluate(new Assign(offset, span.Offset, IrType.Int)));
+			branch.Add(new Evaluate(new Assign(count, span.Count, IrType.Int)));
+		}
+
+		_before!.Add(new Declare(array.Identifier, arrayType, null));
+		_before.Add(new Declare(offset.Identifier, IrType.Int, null));
+		_before.Add(new Declare(count.Identifier, IrType.Int, null));
+		_before.Add(new IfElse(test, new Block(whenTrue), new Block(whenFalse)));
+		return Hold(conditional, new Triple(array, offset, count));
+	}
+
+	private static Expr Choose(Expr test, Expr whenTrue, Expr whenFalse, IrType type) =>
+		whenTrue == whenFalse ? whenTrue : new Conditional(test, whenTrue, whenFalse, type);
 
 	private Triple Hold(ExpressionSyntax syntax, Triple span)
 	{
@@ -340,6 +397,10 @@ internal sealed partial class Lowerer
 			return new Root(RootKind.Any);
 		if (syntax is ElementAccessExpressionSyntax element)
 			return RootOfExpression(element.Expression, model, member, visiting);
+		if (syntax is CollectionExpressionSyntax { Elements.Count: 0 })
+			return new Root(RootKind.Any);
+		if (syntax is ConditionalExpressionSyntax conditional)
+			return Merge(RootOfExpression(conditional.WhenTrue, model, member, visiting), RootOfExpression(conditional.WhenFalse, model, member, visiting));
 		var symbol = model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
@@ -553,6 +614,8 @@ internal sealed partial class Lowerer
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TupleType(tuple, _unit.Name, conditional));
 			case ConditionalExpressionSyntax conditional when (Initialized(conditional.WhenTrue) ?? Initialized(conditional.WhenFalse)) is not null && _before is not null && Hoists(conditional):
 				return HoistedConditional(conditional, _before);
+			case ConditionalExpressionSyntax conditional when !IsSpan(_model.GetTypeInfo(conditional).Type) && _before is not null && Hoists(conditional):
+				return BranchedConditional(conditional);
 			case ConditionalExpressionSyntax conditional when !IsSpan(_model.GetTypeInfo(conditional).Type):
 				return new Conditional(LowerValue(conditional.Condition), LowerValue(conditional.WhenTrue), LowerValue(conditional.WhenFalse), TypeOf(conditional));
 			case CastExpressionSyntax cast:
@@ -630,6 +693,70 @@ internal sealed partial class Lowerer
 		_before = before;
 		before.Add(new IfElse(test, branches[0], branches[1]));
 		return holder;
+	}
+
+	/// <summary>
+	/// Lowers a branch of a conditional or the right operand of <c>&amp;&amp;</c> or <c>||</c> into <paramref name="into"/>,
+	/// the statements of an if statement before the statement, where a call in the branch reads its values into locals, so
+	/// they are read only when C# evaluates the branch.
+	/// </summary>
+	private T Branch<T>(ExpressionSyntax branch, List<Stmt> into, Func<ExpressionSyntax, T> lower)
+	{
+		var before = _before;
+		_before = into;
+		_branches.Add(branch);
+		try
+		{
+			return lower(branch);
+		}
+		finally
+		{
+			_branches.Remove(branch);
+			_before = before;
+		}
+	}
+
+	/// <summary>
+	/// A conditional that its statement can read into a local before it. When a branch reads values into locals, as
+	/// <c>c ? Trim(text).Length : 0</c>, a local is declared before the statement, which an if statement assigns from the
+	/// branch C# takes after that branch's locals, and the statement reads the local. Otherwise it is a conditional.
+	/// </summary>
+	private Expr BranchedConditional(ConditionalExpressionSyntax conditional)
+	{
+		var test = LowerValue(conditional.Condition);
+		var whenTrue = new List<Stmt>();
+		var whenFalse = new List<Stmt>();
+		var first = Branch(conditional.WhenTrue, whenTrue, LowerValue);
+		var second = Branch(conditional.WhenFalse, whenFalse, LowerValue);
+		var type = TypeOf(conditional);
+		if (whenTrue.Count == 0 && whenFalse.Count == 0)
+			return new Conditional(test, first, second, type);
+		var holder = new Name(Fresh("c"), type);
+		_before!.Add(new Declare(holder.Identifier, type, null));
+		whenTrue.Add(new Evaluate(new Assign(holder, first, type)));
+		whenFalse.Add(new Evaluate(new Assign(holder, second, type)));
+		_before.Add(new IfElse(test, new Block(whenTrue), new Block(whenFalse)));
+		return holder;
+	}
+
+	/// <summary>
+	/// <c>a &amp;&amp; b</c> or <c>a || b</c> that its statement can read into a local before it. When <c>b</c> reads values
+	/// into locals, as <c>a &amp;&amp; Trim(text).IsEmpty</c>, a bool is declared before the statement from <c>a</c>, an if
+	/// statement that tests it assigns it <c>b</c> after <c>b</c>'s locals, and the statement reads the bool. Otherwise it
+	/// is the operator.
+	/// </summary>
+	private Expr ShortCircuit(BinaryExpressionSyntax binary, BinaryOp op)
+	{
+		var left = LowerValue(binary.Left);
+		var then = new List<Stmt>();
+		var right = Branch(binary.Right, then, LowerValue);
+		if (then.Count == 0)
+			return new Binary(op, left, right, false, IrType.Bool);
+		var held = new Name(Fresh("b"), IrType.Bool);
+		_before!.Add(new Declare(held.Identifier, IrType.Bool, left));
+		then.Add(new Evaluate(new Assign(held, right, IrType.Bool)));
+		_before.Add(new IfElse(op == BinaryOp.And ? held : new Unary(UnaryOp.Not, held, false, IrType.Bool), new Block(then), null));
+		return held;
 	}
 
 	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>
@@ -950,7 +1077,7 @@ internal sealed partial class Lowerer
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)
 			return frozen;
-		if ((IsReplaced(method.ContainingType) || IsTimeSpan(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
+		if ((IsReplaced(method.ContainingType) || IsTimeSpan(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)
 			return written;
@@ -1441,6 +1568,8 @@ internal sealed partial class Lowerer
 			return op == BinaryOp.Equal ? same : new Unary(UnaryOp.Not, same, false, IrType.Bool);
 		}
 
+		if (op is BinaryOp.And or BinaryOp.Or && _before is not null && Hoists(binary))
+			return ShortCircuit(binary, op);
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		var type = TypeOf(binary);

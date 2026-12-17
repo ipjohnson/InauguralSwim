@@ -145,7 +145,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/span_index_of.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/span_index_of.dart';\n");
 		Regex.IsMatch(result.Files["dart"]["lib/samples.dart"], @"\nimport 'src/runtime/string_trim\.dart';\n(import 'src/runtime/[a-z_]+\.dart';\n)*import 'helpers\.dart';\n").Should().BeTrue();
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
@@ -605,18 +605,37 @@ public sealed partial class TranspileTests
 		("""
 			public static int Count(ReadOnlySpan<char> text) => text.Length;
 			public static string Make() => "made";
-			public static bool Use(bool given) => given && Count(Make()) > 0;
-			""", "span", 5),
-		("public static bool Use(ReadOnlySpan<char> text, bool given) => given && text.Trim().Length > 0;", "span-return", 3),
+			public static void Use(bool given)
+			{
+				while (given && Count(Make()) > 0)
+					given = false;
+			}
+			""", "span", 7),
+		("public static void Use(ReadOnlySpan<char> text, bool given)\n\t{\n\t\twhile (given && text.Trim().Length > 0)\n\t\t\tgiven = false;\n\t}", "span-return", 5),
 		("public static bool Same(ReadOnlySpan<char> text) => text.Equals(\"a\", StringComparison.CurrentCulture);", "culture", 3),
 		("public static bool Same(ReadOnlySpan<char> text) => text.SequenceEqual(\"a\", EqualityComparer<char>.Default);", "call", 3),
-		("public static bool Skip(ReadOnlySpan<char> text, int at, bool given) => given && text.Slice(at++).Length > 0;", "span", 3),
+		("public static void Skip(ReadOnlySpan<char> text, int at, bool given)\n\t{\n\t\twhile (given && text.Slice(at++).Length > 0)\n\t\t\tgiven = false;\n\t}", "span", 5),
 		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
 			public static int[] Make() => new int[2];
-			public static bool Use(bool given) => given && Count(Make()) > 0;
-			""", "span", 5),
+			public static void Use(bool given)
+			{
+				while (given && Count(Make()) > 0)
+					given = false;
+			}
+			""", "span", 7),
+		("""
+			public static int Count(ReadOnlySpan<char> text) => text.Length;
+			public static bool Next(ref int at) => at++ > 0;
+			public static void Use(string text, int at)
+			{
+				while (Count(Next(ref at) ? text : "") > 0)
+					at = 0;
+			}
+			""", "span", 7),
+		("public static int Count(System.Buffers.SearchValues<byte> values) => values.Contains(1) ? 1 : 0;", "type", 3),
+		("public static bool Has(string text) => text.AsSpan().ContainsAny(System.Buffers.SearchValues.Create([\"ab\"], StringComparison.Ordinal));", "call", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
 			public static int Use(int[] values)
@@ -637,8 +656,12 @@ public sealed partial class TranspileTests
 			""", "span-return", 3),
 		("""
 			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
-			public static bool Use(ReadOnlySpan<char> text, bool given) => given && Rest(text).Length > 0;
-			""", "span-return", 4),
+			public static void Use(ReadOnlySpan<char> text, bool given)
+			{
+				while (given && Rest(text).Length > 0)
+					given = false;
+			}
+			""", "span-return", 6),
 		("""
 			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
 			public static int Use(ReadOnlySpan<char> text)
@@ -1029,8 +1052,8 @@ public sealed partial class TranspileTests
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),
 		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is string;\n}\n", "type", 3),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given) => given && (p with { X = 1 }).X > 0;\n}\n", "initializer", 5),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Moved(Point p, bool given, bool far) => given && (far ? p with { X = 9 } : p).X > 0;\n}\n", "initializer", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Moved(Point p, bool given)\n\t{\n\t\twhile (given && (p with { X = 1 }).X > 0)\n\t\t\tgiven = false;\n\t}\n}\n", "initializer", 7),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Moved(Point p, bool given, bool far)\n\t{\n\t\twhile (given && (far ? p with { X = 9 } : p).X > 0)\n\t\t\tgiven = false;\n\t}\n}\n", "initializer", 7),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Fill(Point?[] points, int i) => points[i] = new Point(i++) { X = 1 };\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
 		("internal sealed record Ends((int, int) Pair);\n", "tuple", 1),
@@ -1627,6 +1650,38 @@ public sealed partial class TranspileTests
 			.Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
+	/// <summary>
+	/// A binding that writes its value twice, on the right of &amp;&amp;, reads its value into a local inside the if that
+	/// tests the left, so Next runs only when C# runs it.
+	/// </summary>
+	[VerifyTest]
+	public void ABindingOnTheRightOfAndReadsItsLocalsInsideTheIfThatTestsTheLeft()
+	{
+		var source = """
+			using InauguralSwim;
+
+			internal sealed class Sample
+			{
+				private int _n;
+
+				public int Next() => ++_n;
+
+				[Bind("ts", "g({0}, {0})")]
+				[Bind("dart", "g({0}, {0})")]
+				[Bind("java", "g({0}, {0})")]
+				public static int G(int a) => a;
+
+				public bool Both(bool a) => a && G(Next()) > 0;
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain(
+			"\t\tlet t2_b: boolean = a;\n\t\tif (t2_b) {\n\t\t\tlet t1_b: number = this.next();\n\t\t\tt2_b = g(t1_b, t1_b) > 0;\n\t\t}\n\t\treturn t2_b;\n");
+	}
+
 	public static readonly (string Member, int Line)[] UnwritableBindings =
 	[
 		("""
@@ -1714,7 +1769,7 @@ public sealed partial class TranspileTests
 			[Bind("ts", "g({0}, {0})")]
 			public static int G(int a) => a;
 
-			public bool Both(bool a) => a && G(Next()) > 0;
+			public int Either(int? a) => a ?? G(Next());
 			""", 12),
 		("""
 			[Bind("ts", "{1} - {0}")]

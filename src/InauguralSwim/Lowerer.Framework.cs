@@ -11,6 +11,13 @@ internal sealed partial class Lowerer
 	private const string SpanIndexOfFeature = "span_index_of";
 	private const string SpanTryCopyToFeature = "span_try_copy_to";
 	private const string HashCodeCombineFeature = "hash_code_combine";
+	private const string BinaryPrimitivesFeature = "binary_primitives";
+
+	// The reads of BinaryPrimitives that the feature binary_primitives has.
+	private static readonly HashSet<string> BinaryReads =
+	[
+		"ReadInt16LittleEndian", "ReadInt16BigEndian", "ReadUInt16LittleEndian", "ReadUInt16BigEndian", "ReadUInt32LittleEndian", "ReadUInt32BigEndian",
+	];
 
 	// The functions of Math whose results IEEE 754 does not fix, which each engine computes its own way.
 	private static readonly HashSet<string> EngineMath =
@@ -25,8 +32,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
 	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
-	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c> and
-	/// <c>double.TryParse</c>, which take a span. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
+	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
+	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
 	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast. Null for
 	/// any other member.
 	/// </summary>
@@ -53,6 +60,8 @@ internal sealed partial class Lowerer
 				return Sort(invocation, method);
 			case "Combine" when IsSystemType(owner, "HashCode"):
 				return CombineHashes(invocation, method);
+			case var _ when IsBinaryPrimitives(owner):
+				return BinaryRead(invocation, method);
 			case "Parse" or "TryParse" when owner.SpecialType == SpecialType.System_Double:
 				return ParseDouble(invocation, method);
 			case "Resize" when isArray:
@@ -243,6 +252,25 @@ internal sealed partial class Lowerer
 		var span = SpanOf(arguments[0]);
 		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(element);
 		return FeatureMethod(SpanIndexOfFeature, plain, [readOnly, element], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+	}
+
+	private static bool IsBinaryPrimitives(INamedTypeSymbol? type) =>
+		type is { Name: "BinaryPrimitives", ContainingType: null, ContainingNamespace: { Name: "Binary", ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } };
+
+	/// <summary>
+	/// A read of <c>BinaryPrimitives</c> of a short, a ushort or a uint from a span of bytes, little-endian or big-endian,
+	/// which calls the feature binary_primitives with the span.
+	/// </summary>
+	private Expr BinaryRead(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (!BinaryReads.Contains(method.Name) || invocation.ArgumentList.Arguments is not [{ Expression: var source }])
+		{
+			Report(invocation, "call", $"BinaryPrimitives.{method.Name} has no lowering. The subset reads a short, a ushort or a uint from a span of bytes, little-endian or big-endian.");
+			return Zero;
+		}
+
+		var span = SpanOf(source);
+		return FeatureMethod(BinaryPrimitivesFeature, method, [method.Parameters[0].Type], [span.Array, span.Offset, span.Count], invocation);
 	}
 
 	/// <summary>

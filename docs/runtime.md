@@ -85,6 +85,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
+| `binary_primitives`, C# | `BinaryPrimitives.ReadInt16`, `ReadUInt16` and `ReadUInt32`, little-endian and big-endian, of a span of bytes | `binary_primitives.ts`: `BinaryPrimitives` | `binary_primitives.dart`: `BinaryPrimitives` | `BinaryPrimitives.java` |
 | `utf8_encoding`, C# | `Encoding.UTF8` and `UTF8Encoding`: UTF-8 with .NET's U+FFFD for a lone surrogate and for invalid bytes, or its exceptions | `utf8_encoding.ts`: `Utf8Encoding` | `utf8_encoding.dart`: `Utf8Encoding` | `Utf8Encoding.java` |
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
 | `rune`, C# | `System.Text.Rune`, a readonly struct over an int of a code point | `rune.ts`: `Rune` | `rune.dart`: `Rune` | `Rune.java` |

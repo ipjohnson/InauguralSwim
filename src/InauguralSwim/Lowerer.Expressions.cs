@@ -408,6 +408,8 @@ internal sealed partial class Lowerer
 			{ HasValue: true, Value: int value } => new Literal(value, IrType.Int),
 			{ HasValue: true, Value: sbyte value } => new Literal((int)value, IrType.Int),
 			{ HasValue: true, Value: byte value } => new Literal((int)value, IrType.Int),
+			{ HasValue: true, Value: short value } => new Literal((int)value, IrType.Int),
+			{ HasValue: true, Value: ushort value } => new Literal((int)value, IrType.Int),
 			{ HasValue: true, Value: long value } => new Literal(value, IrType.Long),
 			{ HasValue: true, Value: uint value } => new Literal(value, IrType.UInt),
 			{ HasValue: true, Value: double value } => new Literal(value, IrType.Double),
@@ -946,6 +948,8 @@ internal sealed partial class Lowerer
 			return LowerTryGetValue(invocation, method);
 		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))
 			return LowerGetValueOrDefault(invocation, method);
+		if (LowerFrozen(invocation, method) is { } frozen)
+			return frozen;
 		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)
@@ -1160,6 +1164,10 @@ internal sealed partial class Lowerer
 			case byte value:
 				return new Literal((int)value, IrType.Int);
 			case sbyte value:
+				return new Literal((int)value, IrType.Int);
+			case short value:
+				return new Literal((int)value, IrType.Int);
+			case ushort value:
 				return new Literal((int)value, IrType.Int);
 			case int or double or bool or char or string:
 				return new Literal(parameter.ExplicitDefaultValue, kind switch

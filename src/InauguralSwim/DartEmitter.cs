@@ -564,6 +564,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Conversion.IntToChar => $"{Operand(conversion.Operand)} & 0xFFFF",
 		Conversion.IntToSByte => Operand(conversion.Operand) + ".toSigned(8)",
 		Conversion.IntToByte => $"{Operand(conversion.Operand)} & 0xFF",
+		Conversion.IntToShort => Operand(conversion.Operand) + ".toSigned(16)",
+		Conversion.IntToUShort => $"{Operand(conversion.Operand)} & 0xFFFF",
 		Conversion.LongToInt or Conversion.UIntToInt => Operand(conversion.Operand) + ".toSigned(32)",
 		Conversion.IntToUInt or Conversion.LongToUInt => Operand(conversion.Operand) + ".toUnsigned(32)",
 		_ => Expression(conversion.Operand),

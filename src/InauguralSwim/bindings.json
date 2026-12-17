@@ -114,6 +114,16 @@
     "dart": { "template": "{this}.compareTo({0})" },
     "java": { "template": "Integer.compare({this}, {0})" }
   },
+  "M:System.Int16.CompareTo(System.Int16)": {
+    "ts": { "template": "{this} - {0}" },
+    "dart": { "template": "{this} - {0}" },
+    "java": { "template": "{this} - {0}" }
+  },
+  "M:System.UInt16.CompareTo(System.UInt16)": {
+    "ts": { "template": "{this} - {0}" },
+    "dart": { "template": "{this} - {0}" },
+    "java": { "template": "{this} - {0}" }
+  },
   "M:System.BitConverter.DoubleToInt64Bits(System.Double)": {
     "ts": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
     "dart": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
@@ -653,5 +663,15 @@
     "ts": { "template": "{this}.clear()" },
     "dart": { "template": "{this}.clear()" },
     "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Frozen.FrozenSet`1.Contains(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Frozen.FrozenDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
   }
 }

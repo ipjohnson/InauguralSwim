@@ -79,7 +79,7 @@ internal sealed partial class Lowerer
 			Report(value, "expression", "An enum's text is the name of its value, which the targets do not keep. Write the text with a switch.");
 		else if (type?.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal)
 			Report(value, "format", DoubleText);
-		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Boolean)
+		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Boolean)
 			return LowerValue(value);
 		else
 			Report(value, "expression", $"A part of a string is a string, a char, an int or a bool. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");

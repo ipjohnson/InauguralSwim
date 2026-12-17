@@ -1955,7 +1955,8 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileP
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
 one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and
-the probe `TranspileProbe.ProbeFlows` gives .NET's results in every target. `Samples/SpanTables.cs` names a local function as a local is
+the probe `TranspileProbe.ProbeFlows` gives .NET's results in every target. Its probe `Flow.ProbeCapturedWrites` holds a
+lambda and a local function that assign locals only their method reads. `Samples/SpanTables.cs` names a local function as a local is
 named, passes a static one and a capturing one as delegates, and passes `string.CompareOrdinal` to `Sort`, and the
 probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. It also reads the spans that getters return as slices of an array
 field in loops' conditions and steps, and static tables as spans.

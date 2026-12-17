@@ -50,9 +50,14 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `string_trim`, C# | `string.Trim()` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_split`, C# | `string.Split(char)` | none, `split` | none, `split` | `StringSplit.java` |
 | `string_join`, C# | `string.Join` of an array | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
-| `int_parse`, C# | `int.Parse`, `int.TryParse` | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
+| `int_parse`, C# | `int.Parse`, `int.TryParse`, `uint.Parse` and `uint.TryParse`, of a string or a span of chars, with a style of the white space, the sign or the hexadecimal digits | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
+| `number_format`, C# | `TryFormat` of an int, a uint and a long into a span of chars, `ToString` of an int with `D` or `X`, and the digits of an enum's value without a name | `number_format.ts`: `NumberFormat` | `number_format.dart`: `NumberFormat` | `NumberFormat.java` |
 | `double_parse` | `double.Parse`, `double.TryParse` with `NumberStyles.Float` and the invariant culture, of a string or a span of chars | `double_parse.ts`: `doubleParse`, `doubleParseSpan`, `doubleTryParse` and `doubleTryParseSpan`, which read .NET's grammar and call `Number` | `double_parse.dart`: the same names, which call `double.parse` | `DoubleParse.java`: `parse` and `tryParse`, which call `Double.parseDouble` |
-| `math_round`, C# | `Math.Round` of `double` | `math_round.ts`: `MathRound` | `math_round.dart`: `MathRound` | none, `Math.rint` |
+| `math_round`, C# | `Math.Round` of `double`, with or without a count of digits and a `MidpointRounding` | `math_round.ts`: `MathRound` | `math_round.dart`: `MathRound` | `MathRound.java`, with digits or a mode, and none, `Math.rint`, without |
+| `math_min_max`, C# | `Math.Min` and `Math.Max` of `long` and `uint` | `math_min_max.ts`: `MathMinMax`, of `long` only | none, `math.min` and `math.max` | `MathMinMax.java`, of `uint` only |
+| `bit_count`, C# | `BitOperations.PopCount` of a `uint` | `bit_count.ts`: `BitCount` | `bit_count.dart`: `BitCount` | `BitCount.java` |
+| `double_tests`, C# | `double.IsInteger` and `Equals` of two doubles | `double_tests.ts`: `DoubleTests` | `double_tests.dart`: `DoubleTests` | `DoubleTests.java` |
+| `base64`, C# | `Convert.FromBase64String` | `base64.ts`: `Base64` | `base64.dart`: `Base64` | `Base64.java` |
 | `math_truncate`, C# | `Math.Truncate` of `double` | none, `Math.trunc` | none, `truncateToDouble` | `MathTruncate.java` |
 | `math_scale_b`, C# | `Math.ScaleB` | `math_scale_b.ts`: `MathScaleB` | `math_scale_b.dart`: `MathScaleB` | none, `Math.scalb` |
 | `math_fused_multiply_add`, C# | `Math.FusedMultiplyAdd` | `math_fused_multiply_add.ts`: `MathFusedMultiplyAdd` | `math_fused_multiply_add.dart`: `MathFusedMultiplyAdd` | none, `Math.fma` |

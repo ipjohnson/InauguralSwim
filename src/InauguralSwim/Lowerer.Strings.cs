@@ -8,7 +8,7 @@ internal sealed partial class Lowerer
 {
 	/// <summary>The text of the rule <c>format</c>, which refuses the text of a double.</summary>
 	private const string DoubleText =
-		"A double's text differs between .NET and the targets, so double.ToString and a double in a string have no lowering. Write the formatter in the subset, from the digits of ints, or bind one with Bind or a binding file.";
+		"A double's text differs between .NET and the targets, so double.ToString, double.TryFormat and a double in a string have no lowering. Write the formatter in the subset, from the digits of ints, or bind one with Bind or a binding file.";
 
 	// The object of the ?. being lowered, which a member binding such as .Length reads, and its type in C#.
 	private Expr? _conditional;

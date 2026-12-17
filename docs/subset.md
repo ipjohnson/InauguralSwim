@@ -98,7 +98,9 @@ of an array, the copy of a string's UTF-16 units, a string of a run of chars, th
 TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, the helpers of lists, dictionaries and sets, and
 `double.Parse` and `double.TryParse`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`,
 `Math.ScaleB`, `Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
-`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort`, `Array.IndexOf`, the reads of `BinaryPrimitives` and the members of `List<T>` of `list_members`, which are C# of the subset that each
+`string.Join`, `int.Parse`, `int.TryParse`, `uint.Parse`, `uint.TryParse`, `TryFormat` and `ToString` of a format of
+an integer, `BitOperations.PopCount`, `double.IsInteger`, `double.Equals`, `Convert.FromBase64String`, `Array.Sort`,
+`Array.IndexOf`, the reads of `BinaryPrimitives` and the members of `List<T>` of `list_members`, which are C# of the subset that each
 target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
@@ -378,6 +380,8 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 | `(int)d` | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `(char)i` | `i & 0xFFFF` | `i & 0xFFFF` | `(char) i` |
 | `Math.Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` | `Math.floor`, `Math.ceil` and so on | `floorToDouble`, `ceilToDouble`, `math.sqrt` and so on | `Math.floor`, `Math.ceil` and so on |
+| `Math.Min(a, b)`, `Math.Max(a, b)` of a short, a ushort, a byte, an sbyte or a uint | `Math.min(a, b)`, `Math.max(a, b)` | `math.min(a, b)`, `math.max(a, b)` | `Math.min(a, b)` of a short to an sbyte, and `MathMinMax.min` of the feature `math_min_max`, C#, of a uint |
+| `Math.Min(a, b)`, `Math.Max(a, b)` of longs | `MathMinMax.minLongLong` of the feature `math_min_max`, C# | `math.min(a, b)` | `Math.min(a, b)` |
 | `Math.Sign(i)`, `Math.Sign(d)` | `Math.sign` | `i.sign`, `d.sign.toInt()` | `Integer.signum(i)`, `(int) Math.signum(d)` |
 | `Math.Clamp(i, lo, hi)`, `Math.Clamp(d, lo, hi)` | `MathClamp.clampIntIntInt`, `MathClamp.clampDoubleDoubleDouble` of the feature `math_clamp` | `i.clamp(lo, hi)`, `MathClamp.clampDoubleDoubleDouble` | `MathClamp.clamp` of the feature `math_clamp` |
 | `double.PositiveInfinity`, `NegativeInfinity`, `NaN` | `Infinity`, `-Infinity`, `NaN` | `double.infinity`, `double.negativeInfinity`, `double.nan` | `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Double.NaN` |
@@ -385,6 +389,9 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 | `double.IsFinite(d)`, `IsInfinity(d)` | `Number.isFinite(d)`, `Math.abs(d) === Infinity` | `d.isFinite`, `d.isInfinite` | `Double.isFinite(d)`, `Double.isInfinite(d)` |
 | `double.IsPositiveInfinity(d)`, `IsNegativeInfinity(d)` | `d === Infinity`, `d === -Infinity` | `d == double.infinity`, `d == double.negativeInfinity` | `d == Double.POSITIVE_INFINITY`, `d == Double.NEGATIVE_INFINITY` |
 | `Math.Round(d)` | `MathRound.round` of the feature `math_round`, C# | the same | `Math.rint(d)` |
+| `Math.Round(d, n)`, `Math.Round(d, mode)`, `Math.Round(d, n, mode)` | `MathRound` of the feature `math_round`, C#: `Round(d, n)`, `RoundIn(d, 0, 1)` and `RoundIn(d, n, 1)` of `MidpointRounding.AwayFromZero`, whose value is 1 | the same | the same |
+| `BitOperations.PopCount(u)` | `BitCount.PopCount` of the feature `bit_count`, C# | the same | the same |
+| `double.IsInteger(d)`, `d.Equals(e)` | `DoubleTests.IsInteger(d)`, `DoubleTests.Equals(d, e)` of the feature `double_tests`, C# | the same | the same |
 | `Math.Truncate(d)` | `Math.trunc(d)` | `d.truncateToDouble()` | `MathTruncate.truncate` of the feature `math_truncate`, C# |
 | `Math.ScaleB(d, n)` | `MathScaleB.scaleB` of the feature `math_scale_b`, C# | the same | `Math.scalb(d, n)` |
 | `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
@@ -449,14 +456,25 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
   element, where .NET takes two. That was not measured.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
-  `Sign`, of `int` and `double`, `Clamp`, which only compares, and `Round`, `Truncate`, `ScaleB` and
-  `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, their
+  `Sign`, of `int` and `double`, `Min` and `Max` of the other integers but `ulong`, which only compare, `Clamp`, and
+  `Round`, `Truncate`, `ScaleB` and `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, their
   hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that differ between engines. They are
   refused with the rule `call` and a text that points to a port of the function written in the subset, as
   SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
 - **`Math.Round` of a double rounds a tie to even** and keeps the sign of a zero, as .NET does. TypeScript's
   `Math.round` and Dart's `roundToDouble` round a tie away from even, so they write the feature `math_round` of C#. Java's
-  `Math.rint` is .NET's. `Math.Round` with a number of digits or a `MidpointRounding` has no binding.
+  `Math.rint` is .NET's.
+- **`Math.Round` with a number of digits or a `MidpointRounding` is .NET's**: a value under 10^16 is multiplied by
+  10^digits, rounded in the mode and divided again, each step rounded once, and `AwayFromZero` truncates the sum of the
+  value and the double below 0.5 of its sign, as .NET computes it. So `Math.Round(2.675, 2, MidpointRounding.AwayFromZero)`
+  is 2.67, as in .NET, because the product is below 267.5. A count of digits outside 0 to 15 throws
+  `ArgumentOutOfRangeException`, which a catch of `ArgumentException` catches. Every target writes the feature
+  `math_round`, Java too. The mode is a constant, and a mode that is not is refused with the rule `call`, as
+  `Math.Round` of a decimal is. `CSharpFeatureTests` holds the feature to .NET's bits for each count of digits and each
+  mode.
+- **`BitOperations.PopCount` of a uint, `double.IsInteger` and `Equals` of two doubles are features of C#**, bindings of
+  the built-in binding file. A double equals another as `==` gives, and NaN equals NaN, as .NET's `Equals` gives.
+  TypeScript's `Object.is` and Java's `Double.equals` tell -0.0 from 0.0, so they are not used.
 - **`Math.Truncate` is each target's own**, and Java, which has none, writes the feature `math_truncate`.
 - **`Math.ScaleB` multiplies by 2^n and rounds once**, also below the least normal double. The feature `math_scale_b` is a
   port of musl's `scalbn`, which .NET's is, and Java's `Math.scalb` is specified to give the same.
@@ -532,6 +550,13 @@ compares them with `CompareTo`. It holds them in arrays, a span, a table of cons
 sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, and writes them in a string. The probe
 `Shorts.Probe` gives .NET's results in every target.
 
+`Samples/NumberMembers.cs` parses ints and uints of strings and of spans with `None`, `Integer`, `AllowLeadingSign`,
+`HexNumber` and `AllowHexSpecifier`, into an out uint too, and catches an overflow. It formats ints, uints and longs into
+spans long enough and too short, and ints with `x2`, `X8`, `D5` and `x`. It rounds ties and near ties with digits and
+each `MidpointRounding`, takes `Math.Min`, `Math.Max` and `BitOperations.PopCount` of ints, tests doubles with
+`double.IsInteger` and `Equals`, writes the text and hash of enums of int and byte, and decodes base64. The probe
+`NumberMembers.Probe` gives .NET's results in every target.
+
 ## Strings
 
 A string is a string in every target, of UTF-16 units, so an index and a length are .NET's. Its members are bindings of
@@ -545,8 +570,14 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | a bool in a string | `${b ? "True" : "False"}` | the same | `(b ? "True" : "False")` |
 | a string that may be null in a string | `${s ?? ""}` | the same | `java.util.Objects.toString(s, "")` |
 | `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
+| `l.ToString()`, `u.ToString()` of a long and a uint, with or without `CultureInfo.InvariantCulture` | `String(l)` | `l.toString()` | `Long.toString(l)`, `Integer.toUnsignedString(u)` |
 | `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
 | `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
+| `int.Parse(s, style, CultureInfo.InvariantCulture)`, `int.TryParse(span, style, CultureInfo.InvariantCulture, out v)` and the other overloads of a string or a span of chars, with or without a style, and those of `uint` | `IntParse.Parse(s, bits)`, `IntParse.TryParse(span, bits, v)`, `IntParse.ParseUInt` and `IntParse.TryParseUInt` of the feature `int_parse`, C#, with the bits of a constant `NumberStyles` | the same | the same |
+| `i.TryFormat(span, out n, default, CultureInfo.InvariantCulture)` of an int, a uint or a long | `NumberFormat.TryFormat(i, span, n)` of the feature `number_format`, C# | the same | the same |
+| `i.ToString("x2", CultureInfo.InvariantCulture)`, `i.ToString("D5")` of an int | `NumberFormat.ToHex(i, 2, false)`, `NumberFormat.ToDecimal(i, 5)` of the feature `number_format`, C# | the same | the same |
+| `e.ToString()`, `e.GetHashCode()` of an enum of the sources | `e === 100 ? "Thin" : e === 400 ? "Normal" : NumberFormat.ToDecimal(e, 0)`, `e` | the same, with `==` | the same, with `==` |
+| `Convert.FromBase64String(s)` | `Base64.FromBase64String(s)` of the feature `base64`, C# | the same | the same |
 | `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with `AllowThousands` too | `doubleParse(s, false)`, `doubleTryParse(s, false, v)`, and `doubleParseSpan(s_a, s_o, s_n, false)` of a span, of the feature `double_parse` | the same | `DoubleParse.parse(s, false)`, `DoubleParse.tryParse(s, false, v)` |
 | `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
 | `s.IndexOf(c)`, `s.IndexOf(c, i)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
@@ -591,6 +622,39 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   takes other digits, Dart's takes `0x`, white space of its own and 64 bits, and TypeScript's stops at the first char that
   is not a digit. `int.Parse` throws where .NET throws: `ArgumentException` for null, and the target's error of `throw`
   for a text it does not parse, which only a catch of every exception catches, as [Exceptions](#exceptions) gives.
+- **`int.Parse`, `int.TryParse`, `uint.Parse` and `uint.TryParse` of a style and of a span are .NET's** with the
+  invariant culture. The style is a constant of `AllowLeadingWhite`, `AllowTrailingWhite` and `AllowLeadingSign`, as
+  `None` and `Integer` are, or of the white space and `AllowHexSpecifier`, as `HexNumber` is, and the feature
+  `int_parse` reads the text as .NET does for those bits: the white space of .NET where the style allows it, one sign
+  where it allows it, the digits, or at most 8 hexadecimal digits after leading zeros, which are the bits of an int, and
+  trailing `'\0'`. A uint takes `-0` and overflows for any other negative value, as .NET's does. Another style, as
+  `AllowThousands`, `Float` or `AllowParentheses`, a style that is not a constant, and a span of UTF-8 bytes are
+  refused with the rule `call`, and a culture other than the invariant one with the rule `culture`. **The cost** of a
+  string with a style, or of a uint, is the copy of its chars that the feature's span makes. A span of a string is that
+  copy too. `CSharpFeatureTests` holds the feature to .NET for each style and each text of up to four chars of an
+  alphabet of signs, digits, letters and white space.
+- **`TryFormat` of an int, a uint or a long writes its invariant text** into a span of chars and gives true and the
+  count of chars, or writes nothing and gives false and 0 when the span is too short, as .NET does. Its format is
+  `default` or empty, and its provider is `CultureInfo.InvariantCulture`, `default` or left out. A format is refused
+  with the rule `format`, and a span of UTF-8 bytes with the rule `call`. **`TryFormat` of a double is refused with the
+  rule `format`**, as its `ToString` is: .NET writes the shortest text that reads back as the double, and the targets'
+  own formats differ from it. Java's `Double.toString` gives 4.9E-324 for the least double, where .NET's `"R"` gives
+  5E-324, so the digits differ too, not only their layout.
+- **`ToString` of an int takes the format `D` or `X`**, in either case, with a count of digits up to 99, and null or an
+  empty format, as .NET writes them with the invariant culture: `D` pads the digits after the sign with zeros, and `X`
+  writes the hexadecimal digits of the value's bits, so -1 is `ffffffff`. Another format, as `N0` or `F2`, and a format
+  that is not a constant are refused with the rule `format`.
+- **`ToString()` and `GetHashCode()` of an enum of the sources are .NET's** for an enum of int, byte or ushort. Its hash
+  is its value. Its text is the name of its value, a conditional of each name in the order the enum declares them, and
+  the digits of a value without a name. The value is read once, into a local before the statement when it is not a
+  name. An enum with `[Flags]`, whose text joins the names of its set flags, an enum with two names of one value, which
+  .NET may give either of, and an enum of another type are refused with the rule `call`. An enum in a string is still
+  refused with the rule `expression`. **The cost** is a comparison for each name before the one that matches.
+- **`Convert.FromBase64String` is .NET's**: the feature `base64` skips space, tab, carriage return and line feed
+  anywhere, reads groups of four chars of the base64 alphabet, the last of which may end with one or two `'='`, and
+  throws `FormatException` for any other text and `ArgumentNullException` for null. The result is a `byte[]`, as
+  [Numbers](#numbers) gives. `CSharpFeatureTests` holds it to .NET for each text of up to six chars of an alphabet of
+  letters, digits, padding, white space and others.
 - **`double.Parse` and `double.TryParse` are .NET's with `NumberStyles.Float` and the invariant culture**, as .NET 10
   reads a text: white space of .NET's at either end, one sign, the digits 0 to 9 with one decimal point, an exponent of
   `e` or `E` with one sign, and trailing `'\0'`. Where that does not read a number, .NET reads `Infinity`, `-Infinity`
@@ -866,10 +930,11 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 - **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
   that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
   that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
-  lowers but a tuple, a nullable value, a `uint` and a span, which are refused with the rule `out`. An int, a long, a
+  lowers but a tuple, a nullable value and a span, which are refused with the rule `out`. An int, a long, a
   double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
-  generic are in the array of their type. Any other value, as a list, a dictionary, a set, an array, a delegate, a
-  generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. Java makes no
+  generic are in the array of their type. Any other value, as a uint, a list, a dictionary, a set, an array, a delegate, a
+  generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a
+  `number[]`, a `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no
   array of a generic type, so it makes such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is
   inside the runtime. A struct that is not readonly is out only when it has a zero, as an array of it does.
 - **An out parameter of a type parameter**, as `bool TryGet(out T value)`, takes `T[]` in Java and `(T | null)[]` in

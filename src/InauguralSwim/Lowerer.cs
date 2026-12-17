@@ -1181,18 +1181,23 @@ internal sealed partial class Lowerer(
 	/// <summary>
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one. An int, a
 	/// long, a double, a char, a bool, a string, and an object of a class, an interface or a struct of the sources that is
-	/// not generic each have an array of their own. Any other type the subset lowers is in a <see cref="IrType.BoxOf"/>. With
+	/// not generic each have an array of their own. Any other type the subset lowers, a uint included, is in a
+	/// <see cref="IrType.BoxOf"/>. With
 	/// <paramref name="generic"/>, as for a local passed to an out parameter of a type parameter, an int, a long, a double, a
 	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter.
 	/// </summary>
 	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
 	{
 		var kind = Primitive(type);
-		if (IsTuple(type) || NullableValue(type) is not null || IsNullable(type) || IsSpan(type) || kind == Kind.UInt)
+		if (IsTuple(type) || NullableValue(type) is not null || IsNullable(type) || IsSpan(type))
 		{
-			Report(at, "out", $"An out value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a tuple, a nullable value, a uint and a span.");
+			Report(at, "out", $"An out value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a tuple, a nullable value and a span.");
 			return IrType.ArrayOf(Kind.Int);
 		}
+
+		// A uint has no array of its own, so its value is in an array of its type, as Java's Integer[].
+		if (kind == Kind.UInt)
+			return IrType.BoxOf(IrType.UInt);
 
 		if (kind is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
 			return generic ? IrType.BoxOf(new IrType(kind)) : IrType.ArrayOf(kind);

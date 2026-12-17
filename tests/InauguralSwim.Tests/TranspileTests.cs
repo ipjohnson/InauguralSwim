@@ -671,6 +671,76 @@ public sealed partial class TranspileTests
 			{
 				private readonly int[] _values = new int[4];
 
+				public ref int this[int at] => ref _values[at];
+
+				public void Fill() => this[0] = 3;
+
+				public int First()
+				{
+					ref var first = ref this[0];
+					return first;
+				}
+			}
+			""", "expression", 7),
+		("""
+			internal sealed class Cells
+			{
+				private readonly int[] _values = new int[4];
+
+				public ref int this[int at] => ref _values[at];
+
+				public static int Read(in int value) => value;
+
+				public int First() => Read(in this[0]);
+			}
+			""", "expression", 9),
+		("""
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal sealed class Cells
+			{
+				private readonly Cell[] _cells = new Cell[2];
+
+				public ref Cell this[int at] => ref _cells[at];
+			}
+			""", "member", 10),
+		("""
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal static class Sample
+			{
+				public static Cell[] Copy(ReadOnlySpan<Cell> cells) => cells.ToArray();
+			}
+			""", "struct-copy", 8),
+		("""
+			internal static class Sample
+			{
+				public static int Count(System.Buffers.ArrayBufferWriter<int> writer) => writer.WrittenCount;
+			}
+			""", "type", 3),
+		("""
+			internal static class Sample
+			{
+				public static int Size(System.Buffers.ArrayBufferWriter<byte> writer) => writer.GetMemory().Length;
+			}
+			""", "type", 3),
+		("""
+			internal static class Sample
+			{
+				public static void Write(System.Buffers.IBufferWriter<byte> writer) => writer.Advance(1);
+			}
+			""", "type", 3),
+		("""
+			internal sealed class Cells
+			{
+				private readonly int[] _values = new int[4];
+
 				public int this[int at]
 				{
 					get => _values[at];

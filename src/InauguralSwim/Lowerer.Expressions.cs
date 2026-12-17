@@ -66,7 +66,7 @@ internal sealed partial class Lowerer
 		var hoisted = _before?.Count;
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
-		var symbol = _model.GetSymbolInfo(syntax).Symbol;
+		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
 		switch (symbol)
 		{
 			case ILocalSymbol or IParameterSymbol:
@@ -225,7 +225,7 @@ internal sealed partial class Lowerer
 	private (Expr Packed, Expr Array)? SpanCall(ExpressionSyntax syntax)
 	{
 		syntax = Unwrap(syntax);
-		var symbol = _model.GetSymbolInfo(syntax).Symbol;
+		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
 		if (symbol is null || !IsSource(symbol))
 			return null;
 		if (syntax is InvocationExpressionSyntax invocation && symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method && IsSpan(method.ReturnType))
@@ -289,7 +289,7 @@ internal sealed partial class Lowerer
 		span = Unwrap(span);
 		if ((_before is not null && Hoists(span)) || index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })
 			return null;
-		var symbol = _model.GetSymbolInfo(span).Symbol;
+		var symbol = FeatureSymbol(_model.GetSymbolInfo(span).Symbol);
 		var receiver = span switch
 		{
 			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression,
@@ -467,6 +467,8 @@ internal sealed partial class Lowerer
 			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
 				when _model.GetTypeInfo(syntax).ConvertedType is { } type && IsSourceStruct(type):
 				return ZeroOrRefuse(type, syntax);
+			case RefExpressionSyntax { Parent: ReturnStatementSyntax or ArrowExpressionClauseSyntax, Expression: var referenced } when IsRefIndexerGetter(syntax):
+				return LowerValue(referenced);
 			case ThisExpressionSyntax:
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
@@ -767,7 +769,16 @@ internal sealed partial class Lowerer
 	{
 		var receiver = _model.GetTypeInfo(element.Expression).Type;
 		if (SourceIndexer(element) is { GetMethod: { } get } indexer)
-			return new Call(LowerValue(element.Expression), Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
+		{
+			if (indexer.SetMethod is null && (indexer.ReturnsByRef || indexer.ReturnsByRefReadonly) && IsWrittenThrough(element))
+			{
+				Report(element, "expression", $"The indexer of {indexer.ContainingType.Name} gives a ref, which the output reads as the element's value. An element of it is not written, stepped or passed by ref.");
+				return Zero;
+			}
+
+			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
+			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
+		}
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
 		{
 			Report(element, "expression", "An element access has one index, and a range gives a span.");
@@ -805,6 +816,18 @@ internal sealed partial class Lowerer
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
 	}
+
+	/// <summary>
+	/// Whether an expression is in the getter of an indexer that gives a ref, which returns <c>ref</c> of an element that the
+	/// output's getter returns the value of.
+	/// </summary>
+	private bool IsRefIndexerGetter(SyntaxNode at) =>
+		_model.GetEnclosingSymbol(at.SpanStart) is IMethodSymbol { MethodKind: MethodKind.PropertyGet, AssociatedSymbol: IPropertySymbol { IsIndexer: true } indexer }
+		&& (indexer.ReturnsByRef || indexer.ReturnsByRefReadonly) && IsLoweredIndexer(indexer);
+
+	/// <summary>Whether an element is taken by ref, as <c>ref s[i]</c> or an argument passed by ref, out or in.</summary>
+	private static bool IsWrittenThrough(ElementAccessExpressionSyntax element) =>
+		element.Parent is RefExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword or (int)SyntaxKind.InKeyword };
 
 	/// <summary>
 	/// The indexer of the sources that an element access reads or writes, when it is written as methods and the access
@@ -915,6 +938,8 @@ internal sealed partial class Lowerer
 			return new LocalCall(LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation), IsSpan(method.ReturnType) || IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
 		if (method is { Name: "ToArray", Parameters: [] } && IsListClass(method.ContainingType))
 			return LowerListToArray(invocation, method);
+		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })
+			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
@@ -923,6 +948,8 @@ internal sealed partial class Lowerer
 			return LowerGetValueOrDefault(invocation, method);
 		if ((IsReplaced(method.ContainingType) || IsTimeSpan(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
+		if (LowerBufferWrite(invocation, method) is { } written)
+			return written;
 		if (method.MethodKind == MethodKind.DelegateInvoke)
 		{
 			// d.Invoke() and d?.Invoke() call the delegate d, as d() does.
@@ -1057,6 +1084,9 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
+			if (parameter.OriginalDefinition.Type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol erased } && IsSource(erased)
+				&& _model.GetTypeInfo(value).Type is IArrayTypeSymbol { ElementType: var element } && Primitive(element) is not (Kind.Object or Kind.String))
+				Report(value, "type", $"An array of {Display(element)} is passed as an array of the type parameter {erased.Name}, which Java holds as an array of boxes. Pass an array of a class or a list.");
 			arguments.Add(parameter.RefKind == RefKind.None ? LowerCopy(value) : LowerValue(value));
 		}
 

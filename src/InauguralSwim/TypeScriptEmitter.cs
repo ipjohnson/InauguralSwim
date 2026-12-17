@@ -338,8 +338,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		var structs = fields.Where(HoldsStruct).Select(field => $"{field.Identifier}: this.{field.Identifier}.copy()").ToList();
 		Line();
-		Open($"copy(): {name}");
-		Line($"return Object.assign(Object.create({name}.prototype) as {name}, this{(structs.Count == 0 ? "" : $", {{ {string.Join(", ", structs)} }}")});");
+		Open($"copy(): {SelfType(declaration)}");
+		Line($"return Object.assign(Object.create({name}.prototype) as {SelfType(declaration)}, this{(structs.Count == 0 ? "" : $", {{ {string.Join(", ", structs)} }}")});");
 		Close();
 	}
 
@@ -630,6 +630,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.Copy or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.slice()",
+			IntrinsicKind.CopyOfRange => $"{Operand(intrinsic.Arguments[0])}.slice({RangeOf(intrinsic)})",
 			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} === {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",

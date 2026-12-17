@@ -20,5 +20,5 @@ linq 3
 member 9
 span 2
 statement 6
-type 210
-total 252
+type 209
+total 251

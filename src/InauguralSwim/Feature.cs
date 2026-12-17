@@ -38,6 +38,12 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>GetValueOrDefault</c> of a dictionary, which reads the key once.</summary>
 	public const string DictionaryGetValueOrDefault = "dictionary_get_value_or_default";
 
+	/// <summary><c>IndexOf</c> and <c>GetAt</c> of an <c>OrderedDictionary</c>, which walk the map from its first key.</summary>
+	public const string OrderedDictionary = "ordered_dictionary";
+
+	/// <summary>The pairs of a dictionary as tuples, which a spread of it adds to a list of <c>KeyValuePair</c>s.</summary>
+	public const string DictionaryPairs = "dictionary_pairs";
+
 	/// <summary><c>double.Parse</c> and <c>double.TryParse</c> with the invariant culture, of a string or a span of chars.</summary>
 	public const string DoubleParse = "double_parse";
 

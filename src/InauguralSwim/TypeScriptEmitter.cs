@@ -601,12 +601,15 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string LambdaText(Lambda lambda)
 	{
-		var emptyReturn = _emptyReturn;
+		var (emptyReturn, named) = (_emptyReturn, _named);
 		_emptyReturn = "return;";
+		// A parameter or a local of the function is read only in its own body, where another function may read one of its name.
+		_named = Names.Of(lambda.Body);
 		// An arrow function typed void returns no value, which an expression body would.
 		var body = LambdaBody(lambda, out _, evaluates: false);
-		_emptyReturn = emptyReturn;
-		return $"({Parameters(lambda.Parameters)}): {TypeName(lambda.ReturnType)} => {body}";
+		var parameters = Parameters(lambda.Parameters);
+		(_emptyReturn, _named) = (emptyReturn, named);
+		return $"({parameters}): {TypeName(lambda.ReturnType)} => {body}";
 	}
 
 	protected override string NonFiniteText(double value) => double.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity";

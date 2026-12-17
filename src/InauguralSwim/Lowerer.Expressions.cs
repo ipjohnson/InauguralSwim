@@ -60,6 +60,12 @@ internal sealed partial class Lowerer
 		var arrayType = SpanArray(type!, syntax);
 		if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax is DefaultExpressionSyntax)
 			return Empty(arrayType);
+		if (syntax is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression } utf8)
+		{
+			var bytes = System.Text.Encoding.UTF8.GetBytes(utf8.Token.ValueText);
+			return new Triple(new ArrayLiteral([.. bytes.Select(value => (Expr)new Literal((int)value, IrType.Int))], arrayType), Zero, new Literal(bytes.Length, IrType.Int));
+		}
+
 		var hoisted = _before?.Count;
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
@@ -397,6 +403,7 @@ internal sealed partial class Lowerer
 		{
 			{ HasValue: true, Value: int value } => new Literal(value, IrType.Int),
 			{ HasValue: true, Value: sbyte value } => new Literal((int)value, IrType.Int),
+			{ HasValue: true, Value: byte value } => new Literal((int)value, IrType.Int),
 			{ HasValue: true, Value: long value } => new Literal(value, IrType.Long),
 			{ HasValue: true, Value: uint value } => new Literal(value, IrType.UInt),
 			{ HasValue: true, Value: double value } => new Literal(value, IrType.Double),
@@ -848,8 +855,8 @@ internal sealed partial class Lowerer
 			value = right is not null && compound == BinaryOp.Add && type.Kind == Kind.String
 				? new Concat([read, Part(right)])
 				: new Binary(compound, read, right is null ? one : LowerValue(right), Wraps(compound, type), type);
-			if (indexer.Type.SpecialType == SpecialType.System_SByte)
-				value = new Convert(Conversion.IntToSByte, value, IrType.Int);
+			if (Narrowing(Underlying(indexer.Type)) is { } narrowing)
+				value = new Convert(narrowing, value, IrType.Int);
 		}
 
 		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, Signature(set));
@@ -1116,6 +1123,10 @@ internal sealed partial class Lowerer
 				return new Literal(value, IrType.Long);
 			case uint value:
 				return new Literal(value, IrType.UInt);
+			case byte value:
+				return new Literal((int)value, IrType.Int);
+			case sbyte value:
+				return new Literal((int)value, IrType.Int);
 			case int or double or bool or char or string:
 				return new Literal(parameter.ExplicitDefaultValue, kind switch
 				{
@@ -1423,7 +1434,7 @@ internal sealed partial class Lowerer
 				var increment = unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression;
 				if (Unwrap(operand) is ElementAccessExpressionSyntax stepElement && SourceIndexer(stepElement) is { } steppedIndexer)
 					return LowerIndexerWrite(unary, stepElement, steppedIndexer, increment ? BinaryOp.Add : BinaryOp.Subtract, null, null);
-				if (IsSByte(operand))
+				if (Narrowing(operand) is not null)
 					return Narrowed(unary, operand, LowerTarget(operand), increment ? BinaryOp.Add : BinaryOp.Subtract, new Literal(1, IrType.Int), isPrefix);
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
@@ -1511,7 +1522,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (IsSByte(assignment.Left))
+		if (Narrowing(assignment.Left) is not null)
 			return Narrowed(assignment, assignment.Left, target, op, value, isPrefix: true);
 		if (target.Type.IsNullableValue)
 			Report(assignment, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");

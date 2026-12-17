@@ -603,6 +603,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Conversion.DoubleToInt or Conversion.DoubleToUInt => $"Math.trunc({Expression(conversion.Operand)})",
 		Conversion.IntToChar => $"{Operand(conversion.Operand)} & 0xFFFF",
 		Conversion.IntToSByte => $"{Operand(conversion.Operand)} << 24 >> 24",
+		Conversion.IntToByte => $"{Operand(conversion.Operand)} & 0xFF",
 		Conversion.IntToLong or Conversion.UIntToLong => $"BigInt({Expression(conversion.Operand)})",
 		Conversion.LongToInt => $"Number(BigInt.asIntN(32, {Expression(conversion.Operand)}))",
 		Conversion.LongToUInt => $"Number(BigInt.asUintN(32, {Expression(conversion.Operand)}))",

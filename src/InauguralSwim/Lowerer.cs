@@ -296,10 +296,13 @@ internal sealed partial class Lowerer(
 		return syntax;
 	}
 
-	/// <summary>The kind of a type's values. An <c>sbyte</c> is an int, which every conversion to sbyte wraps to 8 bits.</summary>
+	/// <summary>
+	/// The kind of a type's values. An <c>sbyte</c> and a <c>byte</c> are ints, which every conversion to them wraps to 8
+	/// bits.
+	/// </summary>
 	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : type?.SpecialType switch
 	{
-		SpecialType.System_Int32 or SpecialType.System_SByte => Kind.Int,
+		SpecialType.System_Int32 or SpecialType.System_SByte or SpecialType.System_Byte => Kind.Int,
 		SpecialType.System_Int64 => Kind.Long,
 		SpecialType.System_UInt32 => Kind.UInt,
 		SpecialType.System_Double => Kind.Double,
@@ -844,14 +847,14 @@ internal sealed partial class Lowerer(
 	private ClassDecl? LowerEnum(EnumDeclarationSyntax declaration)
 	{
 		var symbol = _model.GetDeclaredSymbol(declaration)!;
-		if (symbol.EnumUnderlyingType?.SpecialType != SpecialType.System_Int32)
+		if (symbol.EnumUnderlyingType?.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Byte))
 		{
-			Report(declaration, "type", "An enum is of int, which every target holds it as.");
+			Report(declaration, "type", "An enum is of int or byte, which every target holds as an int.");
 			return null;
 		}
 
 		var constants = symbol.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue && !Has(field, DotNetOnlyAttribute))
-			.Select(field => new FieldDecl(field.Name, IrType.Int, true, true, false, new Literal((int)field.ConstantValue!, IrType.Int)));
+			.Select(field => new FieldDecl(field.Name, IrType.Int, true, true, false, new Literal(System.Convert.ToInt32(field.ConstantValue, System.Globalization.CultureInfo.InvariantCulture), IrType.Int)));
 		return new ClassDecl(Joined(symbol), true, [.. constants], [], []);
 	}
 

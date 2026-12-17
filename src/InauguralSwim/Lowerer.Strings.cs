@@ -6,6 +6,11 @@ namespace InauguralSwim;
 
 internal sealed partial class Lowerer
 {
+	private const string StringIgnoreCaseFeature = "string_ignore_case";
+	private const string StringSplitFeature = "string_split";
+	private const string StringJoinFeature = "string_join";
+	private const string StringTrimFeature = "string_trim";
+
 	/// <summary>The text of the rule <c>format</c>, which refuses the text of a double.</summary>
 	private const string DoubleText =
 		"A double's text differs between .NET and the targets, so double.ToString and a double in a string have no lowering. Write the formatter in the subset, from the digits of ints, or bind one with Bind or a binding file.";
@@ -235,6 +240,195 @@ internal sealed partial class Lowerer
 		}
 
 		return new Intrinsic(IntrinsicKind.StringOf, [chars.Array, chars.Offset, chars.Count], IrType.String);
+	}
+
+	/// <summary>
+	/// A member of <c>string</c>, <c>StringBuilder</c> or <c>StringComparer</c> that a binding cannot write: a comparison
+	/// of <c>StringComparison.OrdinalIgnoreCase</c>, <c>string.Create</c>, <c>Split</c> with options, <c>Trim</c> of a
+	/// span of chars, which <c>text.Trim(' ', '\t')</c> calls, <c>string.Join</c> of a list, <c>Append</c> of a span and
+	/// <c>StringComparer.Ordinal.GetHashCode</c>. Null for another call, which a binding writes or the caller refuses.
+	/// </summary>
+	private Expr? LowerStringMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (IsStringBuilder(method.ContainingType) && method is { Name: "Append", Parameters: [{ Type: var appended }] } && IsCharSpan(appended))
+			return LowerAppendOfSpan(invocation, method);
+		if (method is { Name: "GetHashCode", Parameters: [{ Type.SpecialType: SpecialType.System_String } hashed] } && IsSystemType(method.ContainingType, "StringComparer"))
+		{
+			if (invocation is { Expression: MemberAccessExpressionSyntax { Expression: var comparer }, ArgumentList.Arguments: [{ NameColon: null, Expression: var text }] }
+				&& _model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal" })
+				return FeatureMethod(HashCodeCombineFeature, "StringComparer.Ordinal.GetHashCode", "Hash", method.ReturnType, [hashed.Type], [LowerValue(text)], invocation);
+			Report(invocation, "call", "StringComparer.Ordinal.GetHashCode is the hash of a string's UTF-16 units. Another comparer's hash has no lowering.");
+			return Zero;
+		}
+
+		if (method.ContainingType.SpecialType != SpecialType.System_String)
+			return null;
+		if (method.Name == "Create" && method.IsStatic)
+			return LowerStringCreate(invocation, method);
+		if (method.Name == "Split")
+			return LowerSplit(invocation, method);
+		if (method is { Name: "Trim" or "TrimStart" or "TrimEnd", Parameters: [{ Type: var chars }] } && IsCharSpan(chars))
+		{
+			List<Expr> trimmed = [Receiver(invocation.Expression), .. Arguments(invocation.ArgumentList, method, invocation)];
+			return FeatureMethod(StringTrimFeature, $"string.{method.Name}", method.Name, method.ReturnType, [method.ContainingType, chars], trimmed, invocation);
+		}
+
+		if (method is { Name: "Join", IsStatic: true, Parameters: [{ Type.SpecialType: SpecialType.System_String or SpecialType.System_Char }, { Type: INamedTypeSymbol { Name: "IEnumerable", TypeArguments: [{ SpecialType: SpecialType.System_String }] } values }] })
+		{
+			var separator = method.Parameters[0].Type;
+			var arguments = Arguments(invocation.ArgumentList, method, invocation);
+			return FeatureMethod(StringJoinFeature, "string.Join", "Join", method.ReturnType, [separator, values], arguments, invocation);
+		}
+
+		return LowerIgnoreCase(invocation, method);
+	}
+
+	/// <summary>
+	/// A member of <c>string</c> with <c>StringComparison.OrdinalIgnoreCase</c>, as the method of the feature
+	/// string_ignore_case of its name and <c>IgnoreCase</c>, which takes the receiver of an instance member first and
+	/// then the other values, without the comparison. Null when the call compares otherwise.
+	/// </summary>
+	private Expr? LowerIgnoreCase(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var comparison = method.Parameters.FirstOrDefault(parameter => FixedOf(parameter) == Fixed.Comparison);
+		var arguments = invocation.ArgumentList.Arguments;
+		if (comparison is null || comparison.Ordinal >= arguments.Count
+			|| _model.GetConstantValue(arguments[comparison.Ordinal].Expression) is not { HasValue: true, Value: (int)StringComparison.OrdinalIgnoreCase })
+			return null;
+		var replaced = $"string.{method.Name}";
+		if (arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", $"{replaced} takes its values in order, without names.");
+			return Zero;
+		}
+
+		var parameters = new List<ITypeSymbol>();
+		var values = new List<Expr>();
+		if (!method.IsStatic)
+		{
+			parameters.Add(method.ContainingType);
+			values.Add(Receiver(invocation.Expression));
+		}
+
+		foreach (var parameter in method.Parameters.Where(parameter => parameter.Ordinal != comparison.Ordinal))
+		{
+			parameters.Add(parameter.Type);
+			values.Add(LowerValue(arguments[parameter.Ordinal].Expression));
+		}
+
+		return FeatureMethod(StringIgnoreCaseFeature, replaced, method.Name + "IgnoreCase", method.ReturnType, parameters, values, invocation);
+	}
+
+	/// <summary>
+	/// <c>Split</c> of a char, of chars or of a string with <c>StringSplitOptions</c>, as the method <c>Split</c> of the
+	/// feature string_split that takes the text, the separator, and whether the options remove empty parts and trim them.
+	/// Null for <c>Split(c)</c> with <c>StringSplitOptions.None</c>, which a binding writes, and for an overload without
+	/// options, which the caller refuses.
+	/// </summary>
+	private Expr? LowerSplit(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.Parameters is not [var separator, var options] || FixedOf(options) != Fixed.SplitOptions)
+			return null;
+		var arguments = invocation.ArgumentList.Arguments;
+		object? constant = arguments.Count > 1
+			? _model.GetConstantValue(arguments[1].Expression) is { HasValue: true } given ? given.Value : null
+			: options.HasExplicitDefaultValue ? options.ExplicitDefaultValue : null;
+		const int Known = (int)(StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+		if (constant is not int flags || (flags & ~Known) != 0 || arguments.Any(argument => argument.NameColon is not null) || arguments.Count == 0)
+		{
+			Report(invocation, "call", "string.Split takes its separator and a constant StringSplitOptions of None, RemoveEmptyEntries, TrimEntries or both, in order and without names.");
+			return Zero;
+		}
+
+		if (flags == 0 && separator.Type.SpecialType == SpecialType.System_Char)
+			return null;
+		var flag = Compilation.GetSpecialType(SpecialType.System_Boolean);
+		List<Expr> values =
+		[
+			Receiver(invocation.Expression), LowerValue(arguments[0].Expression),
+			new Literal((flags & (int)StringSplitOptions.RemoveEmptyEntries) != 0, IrType.Bool), new Literal((flags & (int)StringSplitOptions.TrimEntries) != 0, IrType.Bool),
+		];
+		return FeatureMethod(StringSplitFeature, "string.Split", "Split", method.ReturnType, [method.ContainingType, separator.Type, flag, flag], values, invocation);
+	}
+
+	private static bool IsStringBuilder(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "StringBuilder", ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
+
+	/// <summary>
+	/// <c>StringBuilder.Append</c> of a span of chars, as <c>Append</c> of the span's text: a string or <c>AsSpan</c> of a
+	/// string is that string or its <c>Substring</c>, and another span is <c>new string(span)</c>.
+	/// </summary>
+	private Expr LowerAppendOfSpan(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var append = method.ContainingType.GetMembers("Append").OfType<IMethodSymbol>().FirstOrDefault(other => other.Parameters is [{ Type.SpecialType: SpecialType.System_String }]);
+		if (append is null || bindings.Of(append) is not { } bound || invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var chars }])
+		{
+			Report(invocation, "call", "StringBuilder.Append of a span of chars takes one span, without a name, and appends its text as Append of a string does.");
+			return Zero;
+		}
+
+		var receiver = Receiver(invocation.Expression);
+		var text = SpanText(chars) ?? StringOfSpan(SpanOf(chars));
+		return LowerBound(invocation, append, receiver, [text], bound, Map(method.ReturnType, invocation));
+	}
+
+	/// <summary>
+	/// A read of an indexer of .NET with a binding, as <c>builder[i]</c> of a <c>StringBuilder</c>. An index from the end,
+	/// <c>builder[^1]</c>, reads the property <c>Length</c> of its binding, so the object is written twice and has no side
+	/// effect.
+	/// </summary>
+	private Expr LowerBoundIndexer(ElementAccessExpressionSyntax element, IPropertySymbol indexer, ExpressionSyntax index, IReadOnlyDictionary<string, Binding> bound)
+	{
+		if (IsWrittenThrough(element) || (element.Parent is AssignmentExpressionSyntax { Left: var written } && written == element)
+			|| element.Parent is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.PreIncrementExpression or (int)SyntaxKind.PreDecrementExpression }
+			|| element.Parent is PostfixUnaryExpressionSyntax)
+		{
+			Report(element, "binding", $"The indexer of {indexer.ContainingType.Name} has a binding, which reads an element. An element of it is not written, stepped or passed by ref.");
+			return Zero;
+		}
+
+		var receiver = LowerValue(element.Expression);
+		Expr at;
+		if (index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+		{
+			if (indexer.ContainingType.GetMembers("Length").OfType<IPropertySymbol>().FirstOrDefault() is not { } length || bindings.Of(length) is not { } lengthBound)
+			{
+				Report(element, "expression", $"An index from the end of {indexer.ContainingType.Name} reads its Length, which has no binding.");
+				return Zero;
+			}
+
+			if (!IsPure(element.Expression))
+				Report(element.Expression, "expression", "The collection of an index from the end is written twice in the output, so it has no side effect.");
+			at = Subtract(LowerBound(element, length, receiver, [], lengthBound, IrType.Int), LowerValue(fromEnd.Operand));
+		}
+		else
+		{
+			at = LowerValue(index);
+		}
+
+		return LowerBound(element, indexer, receiver, [at], bound, Map(indexer.Type, element));
+	}
+
+	private static Intrinsic StringOfSpan(Triple span) => new(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
+
+	/// <summary>
+	/// <c>string.Create(CultureInfo.InvariantCulture, $"...")</c>, which is the interpolated string. Its holes are those of
+	/// any interpolation. <c>string.Create</c> of a <c>SpanAction</c> or of a buffer is refused.
+	/// </summary>
+	private Expr LowerStringCreate(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.Parameters is [var provider, { RefKind: RefKind.Ref }] && FixedOf(provider) == Fixed.Provider
+			&& invocation.ArgumentList.Arguments is [{ NameColon: null, Expression: var culture }, { NameColon: null, Expression: var text }]
+			&& Unwrap(text) is InterpolatedStringExpressionSyntax interpolation)
+		{
+			CheckFixed(method, provider, culture, invocation);
+			return LowerInterpolation(interpolation);
+		}
+
+		Report(
+			invocation, "call",
+			"string.Create takes CultureInfo.InvariantCulture and an interpolated string. Its SpanAction writes the chars through a span that a lambda takes, which has no lowering, and so does a buffer of its own. Write the string with a StringBuilder, new string of an array of chars, or an interpolation.");
+		return Zero;
 	}
 
 	/// <summary>

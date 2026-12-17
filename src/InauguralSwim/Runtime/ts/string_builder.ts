@@ -11,6 +11,15 @@ export class StringBuilder {
 		return this;
 	}
 
+	clear(): StringBuilder {
+		this.text = "";
+		return this;
+	}
+
+	charCodeAt(index: number): number {
+		return this.text.charCodeAt(index);
+	}
+
 	get length(): number {
 		return this.text.length;
 	}

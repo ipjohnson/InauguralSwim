@@ -29,12 +29,14 @@ public sealed partial class CSharpFeatureTests
 		{
 			var expected = System.Buffers.SearchValues.Create(set);
 			var actual = new InauguralSwim.Features.SearchValues(set);
+			var ofText = InauguralSwim.Features.SearchValues.OfText(set);
 			for (var c = 0; c < 0x10000; c++)
 				Check("Contains", ((char)c).ToString(), set, actual.Contains((char)c), expected.Contains((char)c));
 			foreach (var text in SpanTexts.Concat(SearchedSets).Append("x\n\u2028y0\u0080"))
 			{
 				var s = text.AsSpan();
 				Check("IndexOfAny", text, set, InauguralSwim.Features.SearchValues.IndexOfAny(s, actual), s.IndexOfAny(expected));
+				Check("IndexOfAny of OfText", text, set, InauguralSwim.Features.SearchValues.IndexOfAny(s, ofText), s.IndexOfAny(expected));
 				Check("IndexOfAnyExcept", text, set, InauguralSwim.Features.SearchValues.IndexOfAnyExcept(s, actual), s.IndexOfAnyExcept(expected));
 				Check("LastIndexOfAny", text, set, InauguralSwim.Features.SearchValues.LastIndexOfAny(s, actual), s.LastIndexOfAny(expected));
 				Check("LastIndexOfAnyExcept", text, set, InauguralSwim.Features.SearchValues.LastIndexOfAnyExcept(s, actual), s.LastIndexOfAnyExcept(expected));

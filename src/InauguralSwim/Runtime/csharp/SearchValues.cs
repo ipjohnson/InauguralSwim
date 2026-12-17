@@ -33,6 +33,12 @@ internal sealed class SearchValues
 		}
 	}
 
+	/// <summary>
+	/// The set of the chars of a string, which <c>SearchValues.Create</c> of a string that is not a name gives where its
+	/// chars cannot be read into a local first, as in a static field's value.
+	/// </summary>
+	public static SearchValues OfText(string values) => new SearchValues(values);
+
 	public bool Contains(char value)
 	{
 		if (value < 128)

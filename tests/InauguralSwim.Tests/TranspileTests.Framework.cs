@@ -166,8 +166,57 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A double's text calls Format of the feature double_to_string: ToString() and "R" in the invariant culture, and a
+	/// double in an interpolated string and in +. TryFormat into a span of chars calls its TryFormat with the span's array,
+	/// offset and length, and the out value's array. The feature reads the digits of String in TypeScript, toString in Dart
+	/// and Double.toString in Java, and calls double_parse.
+	/// </summary>
+	[VerifyTest]
+	public void ADoublesTextCallsTheFeatureDoubleToString()
+	{
+		const string source = """
+			using System.Globalization;
+
+			internal static class Sample
+			{
+				public static string Plain(double value) => value.ToString();
+
+				public static string Round(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+				public static string Pair(double x, double y) => $"{x},{y}";
+
+				public static string Pixels(double value) => value + "px";
+
+				public static bool Write(double value, Span<char> text, out int written) => value.TryFormat(text, out written, provider: CultureInfo.InvariantCulture);
+			}
+
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("import { DoubleToString } from '../runtime/double_to_string.ts';");
+		ts.Should().Contain("return DoubleToString.format(value);");
+		ts.Should().Contain("${DoubleToString.format(x)},${DoubleToString.format(y)}");
+		ts.Should().Contain("DoubleToString.tryFormat(value, text_a, text_o, text_n, written)");
+		result.Files["ts"]["runtime/double_to_string.ts"].Should().Contain("String(magnitude)");
+		result.Files["ts"].Keys.Should().Contain("runtime/double_parse.ts");
+		result.Files["dart"]["code.dart"].Should().Contain("import 'runtime/double_to_string.dart';");
+		dart.Should().Contain("return DoubleToString.format(value);");
+		result.Files["dart"]["runtime/double_to_string.dart"].Should().Contain("magnitude.toString()");
+		java.Should().Contain("import swim.runtime.DoubleToString;");
+		java.Should().Contain("return DoubleToString.format(value);");
+		java.Should().Contain("DoubleToString.tryFormat(value, text_a, text_o, text_n, written)");
+		result.Files["java"]["swim/runtime/DoubleToString.java"].Should().Contain("Double.toString(magnitude)");
+	}
+
+	/// <summary>
 	/// double.Parse and double.TryParse of another style, of another culture, of the current culture, with named
-	/// arguments or of UTF-8 bytes are refused at their line, and so are the text of a double and TryFormat.
+	/// arguments or of UTF-8 bytes are refused at their line, and so are a double's text in another format or culture and
+	/// TryFormat into UTF-8 bytes.
 	/// </summary>
 	[VerifyTest]
 	[RowSource(nameof(RefusedDoubleParses))]
@@ -191,8 +240,9 @@ public sealed partial class TranspileTests
 		("\tpublic static double Of(string text, NumberStyles style) => double.Parse(text, style, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static double Of(string text) => double.Parse(provider: CultureInfo.InvariantCulture, s: text);", "call"),
 		("\tpublic static double Of(ReadOnlySpan<byte> text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);", "call"),
-		("\tpublic static string Of(double value) => value.ToString(CultureInfo.InvariantCulture);", "format"),
-		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, \"F2\", CultureInfo.InvariantCulture);", "format"),
+		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.CurrentCulture);", "culture"),
+		("\tpublic static bool Of(double value, Span<byte> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static bool Of(int value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
 	];
 

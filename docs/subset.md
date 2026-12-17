@@ -1227,7 +1227,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
   `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
-  but a dictionary or with a selector of its keys, and `TryGetValue` and `GetAlternateLookup` of a frozen set. With the rule `initializer`: a dictionary's initializer of Add, as
+  but a dictionary or with a selector of its keys, and `TryGetValue` and `GetAlternateLookup` of a frozen set. With the
+  rule `member`: `Keys` and `Values` of a frozen dictionary outside a `foreach`, which are `ImmutableArray<T>`s in .NET. With the rule `initializer`: a dictionary's initializer of Add, as
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 

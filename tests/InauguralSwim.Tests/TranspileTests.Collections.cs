@@ -212,6 +212,7 @@ public sealed partial class TranspileTests
 		("public static FrozenDictionary<string, int> Copy(Dictionary<string, int> counts) => counts.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static FrozenDictionary<string, string> Copy(List<string> names) => names.ToFrozenDictionary(name => name, StringComparer.Ordinal);", "call", 1),
 		("public static bool Find(FrozenSet<string> names) => names.TryGetValue(\"a\", out _);", "call", 1),
+		("public static int Count(FrozenDictionary<string, int> counts) => counts.Keys.Length;", "member", 1),
 		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
 		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),

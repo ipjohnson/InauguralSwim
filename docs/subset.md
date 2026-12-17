@@ -1047,7 +1047,8 @@ probe `TranspileProbe.ProbeGatherings` gives .NET's results in every target.
 
 `Dictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>` and `OrderedDictionary<TKey, TValue>` are each target's
 own map, and `HashSet<T>` is its own set: a `Map` and a `Set` in TypeScript and Dart, and a `java.util.LinkedHashMap`
-and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
+and a `java.util.LinkedHashSet` in Java. `FrozenDictionary<TKey, TValue>` and `FrozenSet<T>` are the same map and set,
+made once and never written. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
 `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the indexer, `Count`,
 `TryGetValue`, `foreach` and a collection expression, which no template can say.
 
@@ -1086,6 +1087,11 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
 | `new HashSet<(int, int)>()`, `new Dictionary<Cell, int>()` | `new ValueSet<[number, number]>()`, `new ValueMap<Cell, number>()` of the feature `value_keys` | `<(int, int)>{}`, `<Cell, int>{}` | `new java.util.LinkedHashSet<SamplesTupleIntInt>()`, `new java.util.LinkedHashMap<Cell, Integer>()` |
 | `s.Add((v, w))`, `d[(name, side)]` | `hashSetAdd(s, [v, w])`, `dictionaryGet(d, [name, side])` | `s.add((v, w))`, `dictionaryGet<(String, int), int>(d, (name, side))` | `s.add(new SamplesTupleIntInt(v, w))`, `DictionaryGet.get(d, new SamplesTupleStringSide(name, side))` |
 | `foreach (var (a, b) in s)`, `foreach (var t in s)` of tuples | `for (const t1_e of s)`, then `let a: number = t1_e[0];` | `for (final (int, int) t1_e in s)`, then `int a = t1_e.$1;` | `for (SamplesTupleIntInt t1_e : s)`, then `int a = t1_e.item1;` |
+| `FrozenSet<string>`, `FrozenDictionary<string, int>` | `Set<string>`, `Map<string, number>` | `Set<String>`, `Map<String, int>` | `java.util.LinkedHashSet<String>`, `java.util.LinkedHashMap<String, Integer>` |
+| `FrozenSet.Create(StringComparer.Ordinal, "a", x)`, `FrozenSet.Create(["a", x])` | `new Set<string>(["a", x])` | `<String>{"a", x}` | `new java.util.LinkedHashSet<String>(java.util.Arrays.<String>asList("a", x))` |
+| `FrozenSet.Create(StringComparer.Ordinal, [.. names, "g"])` | `new Set<string>([...names, "g"])` | `<String>{...names, "g"}` | `new java.util.LinkedHashSet<String>(new ListSpread<String>().addAll(names).add("g").toList())` |
+| `d.ToFrozenDictionary()`, `d.ToFrozenDictionary(StringComparer.Ordinal)` | `new Map(d)` | `Map<String, int>.of(d)` | `new java.util.LinkedHashMap<String, Integer>(d)` |
+| `f.Contains(x)`, `fd.ContainsKey(k)` | `f.has(x)`, `fd.has(k)` | `f.contains(x)`, `fd.containsKey(k)` | `f.contains(x)`, `fd.containsKey(k)` |
 | `HashCode.Combine(x, name)` | `HashCodeCombine.combineIntInt(x, HashCodeCombine.hashString(name))` of the feature `hash_code_combine` | the same | `HashCodeCombine.combine(x, HashCodeCombine.hash(name))` |
 
 - **A key is a string, an int, a char, an enum, an object of a class of the sources, a record, a readonly struct or a
@@ -1143,8 +1149,22 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   holds keeps the key's place. Its creation, indexer, `Count`, `ContainsKey`, `Add`, `Remove`, `Clear`, `TryGetValue`,
   and `foreach` over it, its `Keys` and its `Values` are those of a dictionary. Its members by index, as `GetAt`,
   `SetAt`, `IndexOf`, `Insert` and `RemoveAt`, are refused with the rule `call`, because no target's map has them.
+- **A frozen set or dictionary is made once and read after**, as a dictionary or a set is read: `Count`, `Contains`,
+  `ContainsKey`, the indexer, which throws for a missing key, `TryGetValue`, `GetValueOrDefault` and `foreach` over it,
+  its `Keys` and its `Values`. C# has no member that writes one, so the output writes none. A static field or property may
+  hold one, as it may an `ImmutableArray<T>`. `FrozenSet.Create` makes a set of the elements it is given one by one or as
+  a collection expression, whose spreads add the elements of a list, a set or an array, as a set's collection expression
+  does. `ToFrozenDictionary` copies a dictionary, as `new Dictionary<TKey, TValue>(other)` does. Each takes no comparer,
+  or one that compares keys as the target's own map and set do, as a dictionary and a set take.
+- **.NET does not give the order a frozen set or dictionary enumerates in**, and it is not the order of insertion. Each
+  target enumerates it in the order of insertion, which is one order .NET allows. So a loop whose result depends on the
+  order gives another result in .NET, and the output does not check it. Code that enumerates a frozen collection sums,
+  counts or tests what it reads, or sorts it first.
 - **`StringComparer.Ordinal` is the comparer of a dictionary or a set of string keys**, as `new()` with no comparer is:
-  every target compares a string by its UTF-16 units. Another comparer is refused with the rule `call`.
+  every target compares a string by its UTF-16 units. Another comparer is refused with the rule `call`. So is
+  `StringComparer.OrdinalIgnoreCase` of a frozen set or dictionary, by design: each target's set and map compare a string
+  by its UTF-16 units, and a set that ignores case would hash each key by .NET's own case mapping in a feature of each
+  target. Code that needs it keeps its keys in lower case and lowers what it looks up, as `ToLowerInvariant` does.
 - **Each target enumerates in the order of insertion, and .NET does until a key is removed**, for every key above. .NET's `Dictionary` and
   `HashSet` put the next new key in the place of the last key removed. So after `Remove` and then `Add`, .NET enumerates
   the new key where the removed one was, and each target enumerates it last. The output does not check it. A removal
@@ -1205,10 +1225,11 @@ and a `java.util.LinkedHashSet` in Java. Each of them enumerates in the order of
   `KeyValuePair` other than the pair of a `foreach`, and a dictionary or a set where C# converts it to `IEnumerable<T>`,
   because every target writes that as its list. With the rule `call`: a member without a binding, such as
   `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
-  `GetValueOrDefault` called as a static method or with named arguments, and a constructor with another comparer or of
-  other arguments. With the rule `initializer`: a dictionary's initializer of Add, as
-  `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set,
-  which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
+  `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
+  other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
+  but a dictionary or with a selector of its keys, and `TryGetValue` and `GetAlternateLookup` of a frozen set. With the rule `initializer`: a dictionary's initializer of Add, as
+  `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
+  that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
 `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
@@ -1224,6 +1245,13 @@ of ints, of lists, of strings that may be null and of tuple keys, adds with `Try
 capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
 element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
 patterns. The probe `TranspileProbe.ProbeLayoutIdioms` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/FrozenLookups.cs` makes frozen sets of strings and ints with `FrozenSet.Create` of
+elements, of a collection expression with spreads and of the ordinal comparer, and frozen dictionaries of strings with
+`ToFrozenDictionary` of a dictionary, holds them in static and instance fields, reads them with `Contains`,
+`ContainsKey`, `Count`, the indexer and its `KeyNotFoundException`, `TryGetValue` and `GetValueOrDefault`, and sums what
+`foreach` over a set, over pairs, over `Keys` and over `Values` reads. The probe `FrozenLookups.ProbeFrozenLookups` gives
+.NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
 of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe `TranspileProbe.ProbeOutsAndQueues` gives

@@ -946,6 +946,8 @@ internal sealed partial class Lowerer
 			return LowerTryGetValue(invocation, method);
 		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))
 			return LowerGetValueOrDefault(invocation, method);
+		if (LowerFrozen(invocation, method) is { } frozen)
+			return frozen;
 		if ((IsReplaced(method.ContainingType) || IsTimeSpan(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)

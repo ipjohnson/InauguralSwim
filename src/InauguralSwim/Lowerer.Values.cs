@@ -757,17 +757,33 @@ internal sealed partial class Lowerer
 		};
 	}
 
-	/// <summary>The conversion that wraps an int to an <c>sbyte</c> or a <c>byte</c>, or null for another type.</summary>
+	/// <summary>
+	/// The conversion that wraps an int to an <c>sbyte</c>, a <c>byte</c>, a <c>short</c> or a <c>ushort</c>, or null for
+	/// another type.
+	/// </summary>
 	private static Conversion? Narrowing(ITypeSymbol? type) => type?.SpecialType switch
 	{
 		SpecialType.System_SByte => Conversion.IntToSByte,
 		SpecialType.System_Byte => Conversion.IntToByte,
+		SpecialType.System_Int16 => Conversion.IntToShort,
+		SpecialType.System_UInt16 => Conversion.IntToUShort,
+		_ => null,
+	};
+
+	/// <summary>The least and the greatest value of an integer type an int holds, or null for another type.</summary>
+	private static (int Min, int Max)? IntRange(ITypeSymbol? type) => type?.SpecialType switch
+	{
+		SpecialType.System_SByte => (sbyte.MinValue, sbyte.MaxValue),
+		SpecialType.System_Byte => (byte.MinValue, byte.MaxValue),
+		SpecialType.System_Int16 => (short.MinValue, short.MaxValue),
+		SpecialType.System_UInt16 => (ushort.MinValue, ushort.MaxValue),
+		SpecialType.System_Int32 => (int.MinValue, int.MaxValue),
 		_ => null,
 	};
 
 	/// <summary>
-	/// The conversion that wraps an int to the type of the value, an <c>sbyte</c>, a <c>byte</c> or an enum of byte, or
-	/// null.
+	/// The conversion that wraps an int to the type of the value, an <c>sbyte</c>, a <c>byte</c>, a <c>short</c>, a
+	/// <c>ushort</c> or an enum of byte, or null.
 	/// </summary>
 	private Conversion? Narrowing(ExpressionSyntax syntax) => Narrowing(Underlying(_model.GetTypeInfo(syntax).Type));
 
@@ -775,14 +791,14 @@ internal sealed partial class Lowerer
 	private static ITypeSymbol? Underlying(ITypeSymbol? type) => type is INamedTypeSymbol { EnumUnderlyingType: { } underlying } ? underlying : type;
 
 	/// <summary>
-	/// <c>++</c>, <c>--</c> or a compound assignment of an sbyte or a byte, which C# computes as an int and wraps to 8
-	/// bits: an assignment of the wrapped value, which reads the target again, so it has no side effect. Its value is the
+	/// <c>++</c>, <c>--</c> or a compound assignment of an sbyte, a byte, a short or a ushort, which C# computes as an int
+	/// and wraps to 8 or 16 bits: an assignment of the wrapped value, which reads the target again, so it has no side effect. Its value is the
 	/// value assigned, so a postfix step is a statement of its own.
 	/// </summary>
 	private Expr Narrowed(ExpressionSyntax syntax, ExpressionSyntax targetSyntax, Expr target, BinaryOp op, Expr value, bool isPrefix)
 	{
 		if (!isPrefix && !IsEffect(syntax))
-			Report(syntax, "expression", "x++ and x-- of an sbyte or a byte are a statement of their own, or ++x and --x, because the output assigns the wrapped value.");
+			Report(syntax, "expression", "x++ and x-- of an sbyte, a byte, a short or a ushort are a statement of their own, or ++x and --x, because the output assigns the wrapped value.");
 		if (!IsPure(targetSyntax))
 			Report(targetSyntax, "expression", "The target of this assignment is written twice in the output, so it has no side effect.");
 		var wrapped = new Convert(Narrowing(targetSyntax)!.Value, new Binary(op, target, value, false, IrType.Int), IrType.Int);
@@ -809,13 +825,14 @@ internal sealed partial class Lowerer
 		var target = Primitive(castType);
 		if (Narrowing(Underlying(castType)) is { } narrowing)
 		{
-			if (Narrowing(Underlying(_model.GetTypeInfo(cast.Expression).Type)) == narrowing)
+			// An int of a type whose values the cast's type holds, as a byte cast to a short, is the same int.
+			if (IntRange(Underlying(_model.GetTypeInfo(cast.Expression).Type)) is { } from && IntRange(Underlying(castType)) is { } to && from.Min >= to.Min && from.Max <= to.Max)
 				return operand;
 			return operand.Type.Kind switch
 			{
 				Kind.Int or Kind.Char or Kind.UInt => new Convert(narrowing, operand, IrType.Int),
 				Kind.Long => new Convert(narrowing, new Convert(Conversion.LongToInt, operand, IrType.Int), IrType.Int),
-				Kind.Double when narrowing == Conversion.IntToByte => new Convert(Conversion.DoubleToInt, operand, IrType.Int),
+				Kind.Double when narrowing != Conversion.IntToSByte => new Convert(Conversion.DoubleToInt, operand, IrType.Int),
 				_ => Refused(),
 			};
 		}

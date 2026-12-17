@@ -98,7 +98,7 @@ of an array, the copy of a string's UTF-16 units, a string of a run of chars, th
 TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, the helpers of lists, dictionaries and sets, and
 `double.Parse` and `double.TryParse`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`,
 `Math.ScaleB`, `Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
-`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort`, `Array.IndexOf` and the members of `List<T>` of `list_members`, which are C# of the subset that each
+`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort`, `Array.IndexOf`, the reads of `BinaryPrimitives` and the members of `List<T>` of `list_members`, which are C# of the subset that each
 target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
@@ -107,15 +107,15 @@ features and where each target writes them.
 ## Spans
 
 A span is three values in the output: its array, its offset into the array and its length. No target allocates for
-one. Its element is `char`, `int`, `sbyte`, `byte`, `double`, `long`, `bool`, `string`, or a class, an interface or a
-struct of the sources that is not generic, and its array is the array the target writes for that element, as
+one. Its element is `char`, `int`, `sbyte`, `byte`, `short`, `ushort`, `double`, `long`, `bool`, `string`, or a class,
+an interface or a struct of the sources that is not generic, and its array is the array the target writes for that element, as
 [Types, members and statements](#types-members-and-statements) gives arrays.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `ReadOnlySpan<char> s`, `Span<char> s` | `s_a: Uint16Array`, `s_o`, `s_n` | `Uint16List s_a`, `s_o`, `s_n` | `char[] s_a`, `s_o`, `s_n` |
 | `Span<int>`, `Span<double>` | `Int32Array`, `Float64Array` | `Int32List`, `Float64List` | `int[]`, `double[]` |
-| `Span<byte>`, `Span<sbyte>` | `Int32Array` | `Int32List` | `int[]` |
+| `Span<byte>`, `Span<sbyte>`, `Span<short>`, `Span<ushort>` | `Int32Array` | `Int32List` | `int[]` |
 | `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
 | `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
 | `s[i]` | `s_a[s_o + i]` | the same | the same |
@@ -185,7 +185,7 @@ it passed.
 ### Static data as a span
 
 `private static ReadOnlySpan<double> Table => [0.5, -0.25];` is the C# idiom for a table of constants in the assembly.
-A static property that returns a `ReadOnlySpan` of ints, bytes, longs, doubles, chars or bools, whose body is a collection
+A static property that returns a `ReadOnlySpan` of ints, bytes, shorts, ushorts, longs, doubles, chars or bools, whose body is a collection
 expression of constants, is a static readonly array of its name in the output, which each target makes once, when the
 class is loaded, as a static readonly field's array. `private static ReadOnlySpan<char> Stops => " -";` of a constant
 string is the array of its chars, `chars(" -")` or `" -".toCharArray()`. `Table[i]`, `Table.Length` and `foreach` read the array, so a
@@ -267,6 +267,26 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 - **A start or a length given to `Array.Fill`, `Array.Clear` or `Array.Copy` has no side effect**, because the output
   writes it twice, as a slice's argument.
 
+### BinaryPrimitives
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `BinaryPrimitives.ReadInt16LittleEndian(s)`, `ReadInt16BigEndian(s)` | `BinaryPrimitives.readInt16LittleEndian(a, o, n)` of the feature `binary_primitives`, C# | the same | the same |
+| `BinaryPrimitives.ReadUInt16LittleEndian(s)`, `ReadUInt16BigEndian(s)` | `BinaryPrimitives.readUInt16LittleEndian(a, o, n)` | the same | the same |
+| `BinaryPrimitives.ReadUInt32LittleEndian(s)`, `ReadUInt32BigEndian(s)` | `BinaryPrimitives.readUInt32LittleEndian(a, o, n)` | the same | the same |
+
+- **A read of `BinaryPrimitives` is a call of the feature `binary_primitives`** with the span of bytes, a slice, an
+  array as a span or a table of constant bytes, as any span is passed. It reads the first two or four bytes, in the byte
+  order of its name, and gives a short, a ushort or a uint as [Numbers](#numbers) holds them. A span shorter than the
+  value throws `ArgumentOutOfRangeException`, which is thrown as `ArgumentException`, as .NET's does. Its other members,
+  the reads of other types, the writes and `ReverseEndianness`, are refused with the rule `call`. `CSharpFeatureTests`
+  holds each read to .NET's at each offset of random bytes and of the edges of each value. **The cost** is a call and
+  the shifts of two or four bytes, where .NET reads them at once. That was not measured.
+
+`Samples/Shorts.cs` reads each of these at each offset of a table of constant bytes, of an array, of a slice and of a
+span field of a ref struct, and catches the throw of a span too short. Its probe `Shorts.Probe` gives .NET's results in
+every target.
+
 ### Sort, IndexOf, Resize, Clone and Empty
 
 | C# | TypeScript | Dart | Java |
@@ -332,6 +352,7 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 | `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
 | `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
 | `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
+| `s.CompareTo(t)` of shorts or of ushorts | `s - t` | the same | the same |
 | `char.IsAsciiDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
 | `char.IsWhiteSpace(c)` | `CharIsWhiteSpace` of the feature `char_is_white_space`, C# | the same | the same |
 | `BitConverter.DoubleToInt64Bits(d)`, `Int64BitsToDouble(l)` | `doubleToInt64Bits(d)`, `int64BitsToDouble(l)` of the feature `bit_converter` | the same | `Double.doubleToRawLongBits(d)`, `Double.longBitsToDouble(l)` |
@@ -353,6 +374,12 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 | `(byte)d` of a double from 0 to 255 | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `b++`, `b += i` of a byte | `b = (b + 1) & 0xFF` | the same | the same |
 | `e++`, `e += i` of an enum of byte | `e = (e + 1) & 0xFF` | the same | the same |
+| `short`, `ushort`, `new short[n]`, `new ushort[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `(short)i`, `(short)l`, `(short)u`, `(short)c` | `i << 16 >> 16` | `i.toSigned(16)` | `(int) (short) i` |
+| `(ushort)i`, `(ushort)l`, `(ushort)u`, `(ushort)c` | `i & 0xFFFF` | the same | the same |
+| `(short)d`, `(ushort)d` of a double in range | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
+| `(short)b`, `(ushort)b`, `(int)s` of a value the type holds | `b` | the same | the same |
+| `s++`, `s += i` of a short, `u++`, `u += i` of a ushort | `s = (s + 1) << 16 >> 16`, `u = (u + 1) & 0xFFFF` | `s = (s + 1).toSigned(16)`, `u = (u + 1) & 0xFFFF` | `s = (int) (short) (s + 1)`, `u = (u + 1) & 0xFFFF` |
 | a long as a double, `(long)d` | `Number(l)`, `BigInt(Math.trunc(d))` | `l.toDouble()`, `d.toInt()` | `(double) l`, `(long) d` |
 
 - **Int arithmetic wraps to 32 bits only inside `unchecked`.** Outside it the C# does not overflow, and the output is
@@ -374,6 +401,14 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
   sbyte's steps above hold for a byte. A cast from a double is of a value in range, as a cast from a double to an int
   is, and truncates it without a wrap. **The cost** is an `& 0xFF` at each conversion, and a `byte[]` takes
   four bytes for each element, where .NET takes one. That was not measured.
+- **A `short` and a `ushort` are ints that every conversion to them wraps to 16 bits**, a short with a shift pair, a
+  call of `toSigned(16)` or Java's `(short)`, and a ushort with `& 0xFFFF`, as a byte is wrapped: a cast from an int, a
+  char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A cast from a type
+  whose values the cast's type holds, as a byte to a short, writes nothing. Their arrays, spans, lists, tuples, keys,
+  parts of a string, constants and default values are an int's, and the rules of a byte's steps and casts from a double
+  above hold for them. Java's own `short` is not used. `CompareTo` of two shorts or two ushorts is their difference, as
+  .NET gives it, and not -1, 0 or 1. **The cost** is a wrap at each conversion, and an array takes four bytes for each
+  element, where .NET takes two. That was not measured.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
   `Sign`, of `int` and `double`, `Clamp`, which only compares, and `Round`, `Truncate`, `ScaleB` and
@@ -437,8 +472,7 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
   holds it exactly.
 - **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
   TypeScript's bigint and Dart.
-- **`ulong`, `short`, `float` and the other integer types are refused** with the rule `type`, and so is a
-  `long?`.
+- **`ulong`, `float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`.
 - **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
   `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
   list of boxed ints where the VM may not unbox them. That was not measured.
@@ -452,6 +486,13 @@ negative int, a long, a uint, a char, an sbyte and a double to byte and a byte t
 steps an enum of byte past 255 and below 0, holds one in a record with a default byte, and reads a table of constant
 bytes, an array of bytes as a span, a slice and a UTF-8 string literal, with a list and a dictionary of bytes. The probe
 `Bytes.Probe` gives .NET's results in every target.
+
+`Samples/Shorts.cs` casts an int, a negative int, a long, a uint, a char and a double to short and to ushort, each to
+the other and to sbyte, byte, char and uint, and widens them to a long, a double and a uint. It steps and
+compound-assigns short and ushort locals, fields and elements past their bounds, computes with them as ints and
+compares them with `CompareTo`. It holds them in arrays, a span, a table of constant ushorts, lists, a list of tuples
+sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, and writes them in a string. The probe
+`Shorts.Probe` gives .NET's results in every target.
 
 ## Strings
 
@@ -1915,7 +1956,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, and `Message` of an exception of .NET.
-- A span of `uint` or of a generic type, and `ulong` and the integer types other than `sbyte` and `byte`.
+- A span of `uint` or of a generic type, and `ulong`, `nint` and `nuint`.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, and an out
   value of a tuple.
 

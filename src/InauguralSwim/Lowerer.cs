@@ -297,12 +297,12 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// The kind of a type's values. An <c>sbyte</c> and a <c>byte</c> are ints, which every conversion to them wraps to 8
-	/// bits.
+	/// The kind of a type's values. An <c>sbyte</c>, a <c>byte</c>, a <c>short</c> and a <c>ushort</c> are ints, which
+	/// every conversion to them wraps to 8 or 16 bits.
 	/// </summary>
 	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : type?.SpecialType switch
 	{
-		SpecialType.System_Int32 or SpecialType.System_SByte or SpecialType.System_Byte => Kind.Int,
+		SpecialType.System_Int32 or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 => Kind.Int,
 		SpecialType.System_Int64 => Kind.Long,
 		SpecialType.System_UInt32 => Kind.UInt,
 		SpecialType.System_Double => Kind.Double,

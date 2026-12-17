@@ -63,6 +63,10 @@ internal sealed partial class Lowerer
 	{
 		if (IsReplacedStruct(member.ContainingType))
 			return StructFeature(member.ContainingType) is { } replaced ? StructMember(member, replaced) : null;
+		if (IsSearchValues(member.ContainingType))
+			return member is IMethodSymbol { IsStatic: false } searched && SearchValuesFeature() is { } values
+				? values.GetMembers(searched.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => !candidate.IsStatic && candidate.Parameters.Length == searched.Parameters.Length)
+				: null;
 		if (!IsReplaced(member.ContainingType) || FeatureClass(member.ContainingType) is not { } feature)
 			return null;
 		return member switch

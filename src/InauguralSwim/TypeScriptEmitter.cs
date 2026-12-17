@@ -403,6 +403,19 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Line(Expression(value) + ";");
 	}
 
+	/// <summary>
+	/// An assignment statement of a local the member never reads is not written, because the local is not declared, as a
+	/// part of a span that an if assigns before its statement and the statement does not read. A value that may do
+	/// something is still evaluated.
+	/// </summary>
+	protected override void EvaluateStatement(Evaluate evaluate)
+	{
+		if (evaluate.Expression is not Assign { Target: Name target, Value: var value } || _named.Contains(target.Identifier))
+			base.EvaluateStatement(evaluate);
+		else if (!Names.IsPure(value))
+			Line(Expression(value) + ";");
+	}
+
 	protected override string Declaration(Declare declaration) => declaration.Value is null
 		? $"let {declaration.Identifier}: {TypeName(declaration.Type)}"
 		: $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value)}";
@@ -652,13 +665,41 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// <summary>The identifiers a body names, read or written, with those of its lambdas.</summary>
 	private static class Names
 	{
+		/// <summary>
+		/// The identifiers a body reads. The value of a local's declaration or of an assignment statement of a local is read
+		/// only when the local is read, or when the value may do something, because the output writes no other.
+		/// </summary>
 		public static HashSet<string> Of(IReadOnlyList<Stmt> body, Expr? expression = null)
 		{
-			var names = new HashSet<string>(StringComparer.Ordinal);
+			var names = new Found();
 			foreach (var statement in body)
 				Add(statement, names);
 			Add(expression, names);
-			return names;
+			for (var added = true; added;)
+			{
+				var read = names.Pending.Where(pending => names.Contains(pending.Local)).ToList();
+				names.Pending.RemoveAll(read.Contains);
+				added = read.Count > 0;
+				foreach (var (_, value) in read)
+					Add(value, names);
+			}
+
+			return [.. names];
+		}
+
+		/// <summary>The identifiers read so far, and the values of locals that are read only if their local is.</summary>
+		private sealed class Found() : HashSet<string>(StringComparer.Ordinal)
+		{
+			public List<(string Local, Expr Value)> Pending { get; } = [];
+		}
+
+		/// <summary>A value of a local that is read only if the local is, or that is read now when it may do something.</summary>
+		private static void AddValue(string local, Expr value, HashSet<string> names)
+		{
+			if (names is Found found && IsPure(value))
+				found.Pending.Add((local, value));
+			else
+				Add(value, names);
 		}
 
 		/// <summary>Whether evaluating the expression in TypeScript does nothing but give its value.</summary>
@@ -679,8 +720,11 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			switch (statement)
 			{
-				case Declare declaration:
-					Add(declaration.Value, names);
+				case Declare { Value: { } value } declaration:
+					AddValue(declaration.Identifier, value, names);
+					break;
+				case Evaluate { Expression: Assign { Target: Name target, Value: var value } }:
+					AddValue(target.Identifier, value, names);
 					break;
 				case Evaluate evaluate:
 					Add(evaluate.Expression, names);
@@ -704,7 +748,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case ForLoop loop:
 					foreach (var declaration in loop.Declarations)
-						Add(declaration, names);
+						Add(declaration.Value, names);
 					AddAll(loop.Initializers, names);
 					Add(loop.Test, names);
 					AddAll(loop.Incrementors, names);

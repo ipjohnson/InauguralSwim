@@ -86,6 +86,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The branches of conditionals and the right operands of && and || that are being lowered into statements of their own,
+	// before the statement and inside an if statement, where a call in them reads its values into locals.
+	private readonly HashSet<ExpressionSyntax> _branches = [];
+
 	// The span of an array or of a call that a statement reads into locals, by its expression, with the statements they are
 	// declared in, so a span that is lowered twice is read once.
 	private readonly Dictionary<ExpressionSyntax, (List<Stmt> Before, Triple Span)> _heldSpans = [];
@@ -382,6 +386,8 @@ internal sealed partial class Lowerer(
 			return MapReplaced((INamedTypeSymbol)type!, nullable, at);
 		if (IsReplacedStruct(type))
 			return MapReplacedStruct(type!, at);
+		if (IsSearchValues(type))
+			return MapSearchValues((INamedTypeSymbol)type!, nullable, at);
 		if (FunctionName(type) is not null)
 			return MapFunction((INamedTypeSymbol)type!, nullable, at);
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } function && IsSource(function))
@@ -411,6 +417,7 @@ internal sealed partial class Lowerer(
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| StructFeature(type) is not null
+		|| (IsSearchValues(type) && ((INamedTypeSymbol)type!).TypeArguments[0].SpecialType == SpecialType.System_Char && SearchValuesFeature() is not null)
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
 		|| bindings.TypeOf(type) is not null;
@@ -1520,10 +1527,33 @@ internal sealed partial class Lowerer(
 				Report(assignment.Left, "initializer", "C# evaluates this target before the object and its initializer, and the output makes the object first. The target is a local, a parameter, a field or a property of this or of a type, or an element of a local or a parameter at a local, a parameter or a constant that the object's creation does not assign.");
 			into.Add(new Evaluate(LowerAssignment(assignment, Made(creation, into))));
 		}
+		else if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceAssignmentExpression } coalesced)
+		{
+			LowerCoalesceStatement(coalesced, into);
+		}
 		else
 		{
 			into.Add(new Evaluate(Effect(LowerValue(expression))));
 		}
+	}
+
+	/// <summary>
+	/// <c>x ??= y;</c> as a statement. When <c>y</c> reads values into locals, as <c>x ??= Plain(Rest(text))</c>, it is
+	/// <c>if (x == null)</c> around those locals and the assignment, so they are read only when C# evaluates <c>y</c>.
+	/// </summary>
+	private void LowerCoalesceStatement(AssignmentExpressionSyntax coalesced, List<Stmt> into)
+	{
+		var then = new List<Stmt>();
+		var value = Effect(Branch(coalesced.Right, then, _ => LowerValue(coalesced)));
+		if (then.Count == 0 || value is not Assign { Target: var target })
+		{
+			into.AddRange(then);
+			into.Add(new Evaluate(value));
+			return;
+		}
+
+		then.Add(new Evaluate(value));
+		into.Add(new IfElse(new Binary(BinaryOp.Equal, target, new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool), new Block(then), null));
 	}
 
 	private bool IsDiscard(ExpressionSyntax target) => _model.GetSymbolInfo(target).Symbol is IDiscardSymbol;

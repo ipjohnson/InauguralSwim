@@ -231,7 +231,7 @@ internal abstract class Emitter
 				DeclareStatement(declaration);
 				break;
 			case Evaluate evaluate:
-				Line(Expression(evaluate.Expression) + ";");
+				EvaluateStatement(evaluate);
 				break;
 			case IfElse branch:
 				Open($"if ({Expression(branch.Test)})");
@@ -328,6 +328,8 @@ internal abstract class Emitter
 	}
 
 	protected virtual void DeclareStatement(Declare declaration) => Line(Declaration(declaration) + ";");
+
+	protected virtual void EvaluateStatement(Evaluate evaluate) => Line(Expression(evaluate.Expression) + ";");
 
 	/// <summary>The header of a loop over a set or a dictionary, as <c>for (const k of m.keys())</c>.</summary>
 	protected abstract string ForEachHeader(ForEachLoop loop);

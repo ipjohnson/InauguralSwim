@@ -6,6 +6,7 @@ namespace InauguralSwim;
 internal sealed partial class Lowerer
 {
 	private const string CharSpanFeature = "char_span";
+	private const string SearchValuesFeatureName = "search_values";
 
 	private static bool IsCharSpan(ITypeSymbol type) =>
 		IsSpan(type) && ((INamedTypeSymbol)type).TypeArguments[0].SpecialType == SpecialType.System_Char;
@@ -24,6 +25,7 @@ internal sealed partial class Lowerer
 		return plain.Name switch
 		{
 			"IndexOf" when plain.Parameters is [_, { Type.SpecialType: SpecialType.System_Char }] => null,
+			"LastIndexOfAny" or "LastIndexOfAnyExcept" when plain.Parameters is [_, { Type: var values }] && IsSearchValues(values) => plain.Name,
 			"Equals" => "SequenceEqual",
 			"StartsWith" or "EndsWith" or "SequenceEqual" or "IndexOf" or "LastIndexOf" or "IndexOfAny" or "IndexOfAnyExcept" or "Contains" or "ContainsAny"
 				or "ContainsAnyExcept" or "Count" => plain.Name,
@@ -51,6 +53,8 @@ internal sealed partial class Lowerer
 		var given = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			given.Insert(0, access.Expression);
+		if (plain.Parameters is [{ Type: var spanned }, { Type: var values }] && IsCharSpan(spanned) && IsSearchValues(values) && given.Count == 2)
+			return SearchValuesCall(invocation, plain, first ?? SpanOf(given[0]), given[1]);
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		var name = member;
 		var parameters = new List<ITypeSymbol>();
@@ -161,5 +165,64 @@ internal sealed partial class Lowerer
 		_before.Add(new Declare(offset.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
 		_before.Add(new Declare(count.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
 		return Hold(invocation, new Triple(first.Array, offset, count));
+	}
+
+	/// <summary>Whether a type is <c>System.Buffers.SearchValues&lt;T&gt;</c>.</summary>
+	private static bool IsSearchValues(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "SearchValues", Arity: 1, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
+
+	/// <summary>The class of the feature <c>search_values</c>, or null when the run has no such feature.</summary>
+	private INamedTypeSymbol? SearchValuesFeature() =>
+		_featureUnits.ContainsKey(SearchValuesFeatureName) ? Compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(SearchValuesFeatureName)}") : null;
+
+	/// <summary>The type of a <c>SearchValues&lt;char&gt;</c>, the feature's class, or a refusal for another element or a run without the feature.</summary>
+	private IrType MapSearchValues(INamedTypeSymbol type, bool nullable, SyntaxNode at)
+	{
+		if (type.TypeArguments[0].SpecialType != SpecialType.System_Char)
+		{
+			Report(at, "type", $"The type {Display(type)} has no lowering. The subset's SearchValues holds chars.");
+			return IrType.Int;
+		}
+
+		if (SearchValuesFeature() is { } feature)
+			return new IrType(Kind.Object, Reference: Owner(feature, at), Nullable: nullable);
+		Report(at, "type", $"The type {Display(type)} has no lowering, because the run has no feature {SearchValuesFeatureName}.");
+		return IrType.Int;
+	}
+
+	/// <summary><c>SearchValues.Create</c> of a span of chars, as a new object of the feature's class, which copies the chars.</summary>
+	private Expr LowerSearchValuesCreate(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.Parameters is not [{ Type: var values }] || !IsCharSpan(values) || invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var argument }])
+		{
+			Report(invocation, "call", "SearchValues.Create takes one span of chars, which may be a string.");
+			return Zero;
+		}
+
+		var type = Map(method.ReturnType, invocation);
+		if (SearchValuesFeature() is not { } feature)
+			return Zero;
+		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == 1);
+		var span = SpanOf(argument);
+		return new New(Owner(feature, invocation), Signature(constructor), [span.Array, span.Offset, span.Count], type with { Nullable = false });
+	}
+
+	/// <summary>
+	/// A member of <c>MemoryExtensions</c> of a span of chars and a <c>SearchValues&lt;char&gt;</c>, as the static method of
+	/// the feature <c>search_values</c> of its name, which takes the span and the feature's object.
+	/// </summary>
+	private Expr SearchValuesCall(InvocationExpressionSyntax invocation, IMethodSymbol plain, Triple span, ExpressionSyntax values)
+	{
+		_ = Map(plain.Parameters[1].Type, values);
+		if (SearchValuesFeature() is not { } feature)
+			return Zero;
+		var method = feature.GetMembers(plain.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic && candidate.Parameters.Length == 2);
+		if (method is null)
+		{
+			Report(invocation, "call", $"MemoryExtensions.{plain.Name} of a SearchValues has no method in the feature {SearchValuesFeatureName}.");
+			return Zero;
+		}
+
+		return new Call(null, Owner(feature, invocation), method.Name, [span.Array, span.Offset, span.Count, LowerValue(values)], false, Map(method.ReturnType, invocation), Signature(method));
 	}
 }

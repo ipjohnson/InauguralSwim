@@ -11,6 +11,7 @@ internal sealed class SpanChoices
 {
 	private static readonly SearchValues<char> Digits = SearchValues.Create("0123456789");
 	private static readonly SearchValues<char> LineEnds = SearchValues.Create(['\n', '\r', (char)0x2028, (char)0x2029]);
+	private static readonly SearchValues<char> Escapes = SearchValues.Create(Escaped("&<>\r"));
 	private readonly SearchValues<char> _stops;
 	private int _calls;
 
@@ -26,6 +27,9 @@ internal sealed class SpanChoices
 	public static int Mix(int sum, int value) => unchecked(sum * 31 + value);
 
 	public static int Bit(bool value) => value ? 1 : 0;
+
+	/// <summary>The chars a writer escapes and every char it rejects, as STM's SvgWriter makes its sets.</summary>
+	private static string Escaped(string markup) => markup + "\u0000\u0001";
 
 	/// <summary>The rest of a span after its leading spaces, a slice of its parameter.</summary>
 	private static ReadOnlySpan<char> Skip(ReadOnlySpan<char> text)
@@ -126,6 +130,7 @@ internal sealed class SpanChoices
 		sum = Mix(sum, Searched("", Digits));
 		sum = Mix(sum, Searched("x\u2028y", LineEnds));
 		sum = Mix(sum, Searched("\u00E9;#", SearchValues.Create("\u00E9;")));
+		sum = Mix(sum, Searched("a<b\u0001", Escapes));
 		sum = Mix(sum, choices.Lines("one;\ntwo\r\nthree#\u2029"));
 		sum = Mix(sum, choices.Lines("solo"));
 		sum = Mix(sum, Chosen(" ab , cd ", 4));

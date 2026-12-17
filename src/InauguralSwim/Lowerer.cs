@@ -382,6 +382,8 @@ internal sealed partial class Lowerer(
 			return MapDictionary((INamedTypeSymbol)type!, nullable, at);
 		if (IsSet(type))
 			return MapSet((INamedTypeSymbol)type!, nullable, at);
+		if (IsAlternateLookup(type))
+			return MapAlternateLookup((INamedTypeSymbol)type!, nullable, at);
 		if (IsReplaced(type))
 			return MapReplaced((INamedTypeSymbol)type!, nullable, at);
 		if (IsReplacedStruct(type))
@@ -415,6 +417,7 @@ internal sealed partial class Lowerer(
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
+		|| (IsAlternateLookup(type) && IsTextLookup((INamedTypeSymbol)type!) && Lowers(type!.ContainingType))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| StructFeature(type) is not null
 		|| (IsSearchValues(type) && ((INamedTypeSymbol)type!).TypeArguments[0].SpecialType == SpecialType.System_Char && SearchValuesFeature() is not null)

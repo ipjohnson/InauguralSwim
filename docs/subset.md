@@ -1442,7 +1442,7 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
 | `a + b`, `a - b`, `-a`, `a / 2`, `a += b` | `TimeSpan.addition(a, b)`, `TimeSpan.subtraction(a, b)`, `TimeSpan.unaryNegation(a)`, `TimeSpan.division(a, 2.0)`, `a = TimeSpan.addition(a, b)` | the same | the same |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | `TimeSpan.lessThan(a, b)` and so on | the same | the same |
 | `a == b`, `a != b`, `a.Equals(b)`, `a.CompareTo(b)`, `a.Duration()` | `a.equals(b)`, `!(a.equals(b))`, `a.equals(b)`, `a.compareTo(b)`, `a.duration()` | `a == b`, `!(a == b)` and so on | `a.equals(b)` and so on |
-| `default`, a field `TimeSpan _t;`, `TimeSpan t = default` of a parameter | `new TimeSpan(0n)` | `TimeSpan(0)` | `new TimeSpan(0L)` |
+| `default`, a field `TimeSpan _t;`, `TimeSpan t = default` of a parameter | `new TimeSpan()` | `TimeSpan()` | `new TimeSpan()` |
 | `new TimeSpan[n]` | `TimeSpan.newArray(n)` | the same | the same |
 
 - **A TimeSpan is a readonly struct of the sources**, as [Records and structs](#records-and-structs) gives: one object,
@@ -1459,8 +1459,10 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
   [Exceptions](#exceptions) gives. `TotalMilliseconds` is held to a long's milliseconds as .NET's is.
 - **Its zero is a TimeSpan of no ticks**, which `default`, a field without a value, an auto-property without one, a
   parameter whose default is `default`, the out value of a `TryGetValue` that finds nothing and each element of
-  `new TimeSpan[n]` hold, as .NET's zero. The struct has a constructor, so the zero is made by the transpiler, and a
-  `new TimeSpan[n]` is the feature's `NewArray`, which writes one zero to each element.
+  `new TimeSpan[n]` hold, as .NET's zero. The struct has a constructor, so the zero is the constructor without
+  parameters that [Records and structs](#records-and-structs) gives it, and a `new TimeSpan[n]` is the feature's
+  `NewArray`, which writes one zero to each element. Its constructor of ticks is `new TimeSpan().ofLong(t)` in
+  TypeScript and `TimeSpan.ofLong(t)` in Dart, because the struct has two constructors.
 - **The constants of TimeSpan**, as `TimeSpan.TicksPerSecond`, are folded by Roslyn and written as literals.
 - **What stays refused.** With the rule `member`: a property or a field the struct does not declare, as `TotalDays` or
   `MinValue`. With the rule `call`: a method it does not declare, as `Parse`, `ToString` or `FromMinutes`. With the rule
@@ -1530,7 +1532,7 @@ more than one of the name. The encoder is C# and not each target's own, because 
 | `Ascii.FromUtf16(text, bytes, out n)`, `Ascii.ToUtf16(bytes, chars, out n)`, `Ascii.EqualsIgnoreCase(a, b)` | `Ascii.fromUtf16(...)`, `Ascii.toUtf16(...)`, `Ascii.equalsIgnoreCase(...)`, whose status is an int | the same | the same |
 | `Rune`, `new Rune(i)`, `new Rune(c)`, `new Rune(high, low)` | `Rune`, `new Rune().ofInt(i)`, `new Rune().ofChar(c)`, `new Rune().ofCharChar(high, low)` | `Rune.ofInt(i)` and so on | `new Rune(i)` and so on |
 | `Rune.IsValid(i)`, `Rune.ReplacementChar`, `r.Value`, `r.EncodeToUtf16(chars)`, `r.EncodeToUtf8(bytes)` | `Rune.isValid(i)`, `Rune.replacementChar`, `r.value`, `r.encodeToUtf16(a, o, n)`, `r.encodeToUtf8(a, o, n)` | the same | `Rune.isValid(i)`, `Rune.replacementChar()`, `r.value()` and so on |
-| `r.ToString()`, `r < s`, `r == s`, `default`, `new Rune[n]` | `r.toUtf16String()`, `Rune.lessThan(r, s)`, `r.equals(s)`, `new Rune().ofInt(0)`, `Rune.newArray(n)` | the same, with `r == s` | the same |
+| `r.ToString()`, `r < s`, `r == s`, `default`, `new Rune[n]` | `r.toUtf16String()`, `Rune.lessThan(r, s)`, `r.equals(s)`, `new Rune()`, `Rune.newArray(n)` | the same, with `r == s` | the same |
 
 - **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
   .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as
@@ -1732,6 +1734,7 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `var b = a;`, `M(a)`, `return _field;`, `x = items[i];` of such a struct | `let b = a.copy();`, `m(a.copy())`, `return this._field.copy();`, `x = items[i].copy();` | the same | the same |
 | `M(ref a)`, `var b = new S();`, `var b = Make();` | `m(a)`, `let b = new S();`, `let b = make();` | the same | the same |
 | `default(S)`, a local `S s;`, a field `S _s;` | `new S()` | `S()` | `new S()` |
+| `struct S { int _n = 5; public S(int n) { ... } }` | `constructor() {}`, `ofInt(n: number): S { this._n = 5; ...; return this; }`, `new S().ofInt(n)` | `S() {}`, `S.ofInt(int n) { this._n = 5; ... }`, `S.ofInt(n)` | `public S() {}`, `public S(int n) { this._n = 5; ... }`, `new S(n)` |
 | `class Meter(string text, int seed) : Gauge(seed)`, with `int _first = seed * 10;` and `Text => text;` | a class with a field `_text`, whose constructor calls `super(seed)` and assigns `this._text = text;` and `this._first = seed * 10;` | the same, with `: super(seed)` | the same |
 | `new S[n]` | `Array.from({ length: n }, (): S => new S())` | `List<S>.generate(n, (_) => S(), growable: false)` | `java.util.stream.Stream.generate(S::new).limit(n).toArray(S[]::new)` |
 
@@ -1779,18 +1782,36 @@ type parameter is a type parameter in each, and the output writes each type argu
   which would share each struct with the array, so copy the list into an array in a loop; and a copy of a type
   parameter's value, as [Generics](#generics) gives. A member whose name in the output is `copy` is refused with the
   rule `member`. Such a struct has no equality and no with expression.
-- **A struct without constructors has a zero, `new S()`**, whose fields hold their zeros, as .NET's zero struct does. So
-  `default`, a local of it without a value, an element of `new S[n]` and an instance field of it without a value hold a
-  new zero of their own. A struct with constructors has no zero in the output, so a local of it without a value,
-  `default` and `new S()` of it, and `new S[n]` of a struct that is not readonly are refused with the rule `struct`. An
-  instance field of such a struct holds no value until it is assigned, where .NET holds the zero struct, and a copy of
-  the object that holds it before then fails. As with an index, .NET's tests hold it. A readonly field that holds a zero
-  is not readonly in the output, so a constructor may assign it in Dart.
+- **A struct has a zero, `new S()`**, whose fields hold their zeros, as .NET's zero struct does. So `default`, `new S()`
+  without arguments, a local of it without a value, an element of `new S[n]` of a struct that is not readonly and an
+  instance field of such a struct without a value hold a new zero of their own. A readonly field that holds a zero is
+  not readonly in the output, so a constructor may assign it in Dart.
+- **A struct with constructors has a constructor without parameters of its own in the output**, a primary one or a
+  record struct's included. Its body is empty, so its fields hold their zeros, and it has no name in TypeScript and Dart,
+  where the struct's other constructors are named as [Types, members and statements](#types-members-and-statements) gives. The struct's instance fields are not
+  readonly in the output, because the zero assigns none of them. An initializer of an instance field or an
+  auto-property of such a struct is an assignment at the start of each of its constructors that calls no other, in the
+  initializers' order, as C# runs it there and not for the zero. `: this()` of the struct's implicit constructor is no
+  call, and the constructor runs the initializers after it, as C# does. A struct that declares a constructor without
+  parameters, `S()` or a primary `struct S()`, has no zero in the output, because `new S()` runs that constructor. So a
+  local of it without a value, `default` of it and `new S[n]` of it when it is not readonly are refused with the rule
+  `struct`, and an instance field of it holds no value until it is assigned.
+- **A field that holds no value until it is assigned**, of a readonly struct, of a struct without a zero or of a
+  reference type that is not nullable, is not .NET's zero. A copy of the object that holds it before then fails, and a
+  read of it gives `undefined` in TypeScript, throws in Dart and gives null in Java. As with an index, .NET's tests hold
+  it.
 
 `tests/InauguralSwim.Tests/Samples/Structs.cs` copies a struct that is not readonly by assignment, by an argument, by a
 return of a field and of an element, into an interface, in `foreach`, out of a tuple local and into a list, changes each
 copy and reads the original. It holds a struct in a struct, structs in a class's fields, in an array and in a list, a readonly field whose struct a call does not
 change, and a generic method constrained to `struct`, and the probe `TranspileProbe.ProbeStructCopies` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/StructZeros.cs` reads `default`, `new()` and a local of a struct with constructors
+and field initializers, one whose constructor calls `this()` and one that calls another, a readonly struct's, a readonly
+record struct's and the zero of a struct with a primary constructor whose initializers read its parameter. It fills a
+new array of one, changes an element and a copy of it, reads the zero a struct with constructors holds in its field,
+and a class's field and array of one, and the probe `StructZeros.ProbeStructZeros` gives .NET's results in every
+target.
 - **A positional record's parameter is its property**, which the record does not declare again. A field or property
   initializer that reads the parameter is an assignment in the record's constructor, after the parameters', because the
   targets run an initializer before the constructor, where its parameters are not.
@@ -1801,8 +1822,8 @@ change, and a generic method constrained to `struct`, and the probe `TranspilePr
   `Text` has `text`. The constructor assigns those fields, and then the initializers that read a parameter, in their
   order. Another initializer stays where it is, as the targets run it before the constructor, which changes nothing
   that C# can see, because an initializer reads no member. A field whose name both choices take is refused with the
-  rule `member`. A struct with a primary constructor has constructors, so `default` of it and a new array of it are
-  refused with the rule `struct`.
+  rule `member`. A struct with a primary constructor has constructors, so its zero is the constructor without
+  parameters that [Records and structs](#records-and-structs) gives, and its initializers do not run for the zero.
 
 `tests/InauguralSwim.Tests/Samples/Primaries.cs` holds a class whose primary constructor's parameters initializers read
 and methods read and write, one whose field is `_text`, a derived class whose primary constructor calls its base's, an

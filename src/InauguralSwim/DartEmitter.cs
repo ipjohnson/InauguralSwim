@@ -252,6 +252,12 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		foreach (var constructor in declaration.Constructors)
 		{
 			Line();
+			if (constructor.IsZero)
+			{
+				Line($"{declaration.Identifier}();");
+				continue;
+			}
+
 			var body = constructor.Body;
 			var initializer = "";
 			if (body is [BaseCall call, ..])

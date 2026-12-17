@@ -655,7 +655,14 @@ internal sealed record MethodDecl(
 /// a span as <c>IntSpan</c>, an <c>out</c> parameter as <c>OutInt</c>, and any other type by its own name. <see cref="Name"/> is null until a pass names the
 /// constructor for a target without constructor overloads.
 /// </summary>
-internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null);
+internal sealed record ConstructorDecl(IReadOnlyList<Parameter> Parameters, IReadOnlyList<string> Signature, IReadOnlyList<Stmt> Body, Place Place, string? Name = null)
+{
+	/// <summary>
+	/// The zero of a struct with constructors, without parameters and with an empty body, so its fields hold their zeros.
+	/// It has no <see cref="Name"/> in any target, so <c>new S()</c> makes it as it makes a struct without constructors.
+	/// </summary>
+	public bool IsZero { get; init; }
+}
 
 /// <summary>A member of <c>object</c> that a method of a class of the sources overrides.</summary>
 internal enum ObjectMember

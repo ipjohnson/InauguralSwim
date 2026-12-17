@@ -95,7 +95,7 @@ internal sealed partial class Lowerer
 	{
 		if (key.NullableAnnotation == NullableAnnotation.Annotated)
 			return false;
-		if (key.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Char || key.TypeKind == TypeKind.Enum)
+		if (key.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char || key.TypeKind == TypeKind.Enum)
 			return true;
 		if (key is INamedTypeSymbol { IsTupleType: true } tuple)
 			return tuple.TupleElements.All(element => IsTupleKeyElement(element.Type));

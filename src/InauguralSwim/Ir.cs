@@ -243,6 +243,12 @@ internal enum Conversion
 
 	/// <summary>An int to C#'s <c>byte</c>, which keeps its low 8 bits as a number from 0 to 255, held as an int.</summary>
 	IntToByte,
+
+	/// <summary>An int to C#'s <c>short</c>, which keeps its low 16 bits as a signed number, held as an int.</summary>
+	IntToShort,
+
+	/// <summary>An int to C#'s <c>ushort</c>, which keeps its low 16 bits as a number from 0 to 65535, held as an int.</summary>
+	IntToUShort,
 }
 
 internal enum IntrinsicKind

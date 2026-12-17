@@ -85,6 +85,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
+| `binary_primitives`, C# | `BinaryPrimitives.ReadInt16`, `ReadUInt16` and `ReadUInt32`, little-endian and big-endian, of a span of bytes | `binary_primitives.ts`: `BinaryPrimitives` | `binary_primitives.dart`: `BinaryPrimitives` | `BinaryPrimitives.java` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a

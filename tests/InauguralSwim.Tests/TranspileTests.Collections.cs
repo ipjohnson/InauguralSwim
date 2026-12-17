@@ -18,12 +18,12 @@ public sealed partial class TranspileTests
 		var dartProbe = result.Files["dart"]["lib/src/probe/transpile_probe.dart"];
 		var javaProbe = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
 
-		// A list and each of its interfaces is an array, a List and an ArrayList, and a capacity is Java's only.
+		// A list and each of its interfaces is an array, a List and a java.util.List made as an ArrayList, and a capacity is Java's only.
 		ts.Should().Contain("static squares(count: number): number[] {\n\t\tlet squares: number[] = [];");
 		dart.Should().Contain("static List<int> squares(int count) {\n\t\tList<int> squares = <int>[];");
-		java.Should().Contain("java.util.ArrayList<Integer> squares = new java.util.ArrayList<Integer>(count);");
+		java.Should().Contain("java.util.List<Integer> squares = new java.util.ArrayList<Integer>(count);");
 		ts.Should().Contain("static weighted(values: number[]): number {");
-		java.Should().Contain("public static void rotate(java.util.ArrayList<Integer> values) {");
+		java.Should().Contain("public static void rotate(java.util.List<Integer> values) {");
 
 		// Java reads an element with get, unboxed where it is compared, and writes it with set.
 		java.Should().Contain("int first = (int) values.get(0);");
@@ -56,6 +56,47 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("let triangle: (Int32Array | null)[] = new Array<Int32Array | null>(rows).fill(null);");
 		dart.Should().Contain("List<Int32List?> triangle = List<Int32List?>.filled(rows, null);");
 		java.Should().Contain("int[][] triangle = new int[rows][];");
+	}
+
+	/// <summary>
+	/// An array as a list and a list as a list of a base type of its elements, as docs/subset.md gives their lowering to each
+	/// target: the array itself in TypeScript and Dart, a view of it in Java, and the list itself or a read-only view.
+	/// </summary>
+	[VerifyTest]
+	public void AnArrayIsAListAndAListIsAListOfItsBaseWithoutACopy()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/ArraysAsLists.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/arrays_as_lists.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/ArraysAsLists.java"];
+
+		// TypeScript asserts the type of a typed array or of an array whose elements may be null, and passes any other as it is.
+		ts.Should().Contain("let list: number[] = values as unknown as number[];");
+		ts.Should().Contain("let list: Peak[] = peaks as unknown as Peak[];");
+		ts.Should().Contain("let flagList: boolean[] = flags;");
+		ts.Should().Contain("let nothing: number[] | null = none as unknown as number[] | null;");
+		ts.Should().Contain("let copy: number[] = Array.from(values as unknown as number[]);");
+
+		// Dart's typed list is a List, and a list of elements that may be null is cast with a view.
+		dart.Should().Contain("List<int> list = values;");
+		dart.Should().Contain("List<Peak> list = peaks.cast<Peak>();");
+		dart.Should().Contain("List<List<int>> grid = rows.cast<List<int>>();");
+
+		// Java's list type is java.util.List, and an array is a view of the feature list_views.
+		java.Should().Contain("java.util.List<Integer> list = ListViews.of(values);");
+		java.Should().Contain("java.util.List<Peak> list = ListViews.<Peak>of(peaks);");
+		java.Should().Contain("java.util.List<Panel> fromArray = ListViews.<Panel>of(array);");
+		java.Should().Contain("import example.swim.runtime.ListViews;");
+
+		// By variance, the list itself in TypeScript and Dart, and a read-only view in Java.
+		ts.Should().Contain("let panels: Panel[] = glass;");
+		dart.Should().Contain("List<Panel> panels = glass;");
+		java.Should().Contain("java.util.List<Panel> panels = ListViews.<Panel>readOnly(glass);");
+
+		result.Files["ts"].Keys.Where(key => key.Contains("list_views", StringComparison.Ordinal)).Should().BeEmpty();
+		result.Files["dart"].Keys.Where(key => key.Contains("list_views", StringComparison.Ordinal)).Should().BeEmpty();
 	}
 
 	[VerifyTest]

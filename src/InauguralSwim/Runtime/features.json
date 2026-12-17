@@ -38,6 +38,7 @@
   "bit_converter": { "needs": [] },
   "generic_array": { "needs": [] },
   "list_spread": { "needs": [] },
+  "list_views": { "needs": [] },
   "throw_expression": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },
   "stack": { "needs": [], "sources": ["Stack.cs"] },

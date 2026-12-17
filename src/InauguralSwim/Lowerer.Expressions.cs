@@ -500,7 +500,7 @@ internal sealed partial class Lowerer
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
 		RefuseErasedArray(info, syntax);
-		RefuseListConversion(info, syntax);
+		result = ConvertToList(result, info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
 	}
 

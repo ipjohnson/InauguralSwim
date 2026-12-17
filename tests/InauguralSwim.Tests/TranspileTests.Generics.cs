@@ -94,10 +94,10 @@ public sealed partial class TranspileTests
 		dart.Keys.Where(key => key.Contains("runtime/generic_array", StringComparison.Ordinal)).Should().BeEmpty();
 
 		var arrays = java[$"{javaSamples}/GenericArrays.java"];
-		arrays.Should().Contain("java.util.ArrayList<Integer>[] result = GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, maxRank + 1);");
+		arrays.Should().Contain("java.util.List<Integer>[] result = GenericArray.<java.util.List<Integer>>of(java.util.List.class, maxRank + 1);");
 		arrays.Should().Contain("java.util.LinkedHashMap<Integer, Integer>[] byLength = GenericArray.<java.util.LinkedHashMap<Integer, Integer>>of(java.util.LinkedHashMap.class, 2);");
-		arrays.Should().Contain("GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, new Object[] {new java.util.ArrayList<Integer>(");
-		arrays.Should().Contain("rows.toArray(GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 0))");
+		arrays.Should().Contain("GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {new java.util.ArrayList<Integer>(");
+		arrays.Should().Contain("rows.toArray(GenericArray.<java.util.List<Integer>>of(java.util.List.class, 0))");
 		arrays.Should().Contain("Bins<String>[] shelves = GenericArray.<Bins<String>>of(Bins.class, new Object[] {slots, new Bins<String>(2)});");
 		arrays.Should().Contain("SamplesTupleDoubleDouble[] centers = new SamplesTupleDoubleDouble[count];");
 		java[$"{javaSamples}/Bins.java"].Should().Contain("this._items = GenericArray.<T>of(Object.class, capacity);");

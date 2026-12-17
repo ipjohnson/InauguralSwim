@@ -395,7 +395,7 @@
     "java": { "type": "Exceptions.EncoderFallbackException", "feature": "exceptions" }
   },
   "M:System.Collections.Generic.List`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
-    "ts": { "template": "{0}.slice()" },
+    "ts": { "template": "Array.from({0})" },
     "dart": { "template": "List.of({0})" },
     "java": { "template": "new java.util.ArrayList<>({0})" }
   },

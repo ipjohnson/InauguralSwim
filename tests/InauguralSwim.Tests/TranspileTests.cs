@@ -470,7 +470,7 @@ public sealed partial class TranspileTests
 		("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3),
 		("public static int Count(params HashSet<int> values) => values.Count;", "member", 3),
 		("public static T Last<T>(params T[] items) => items[0];\n\tpublic static int Use() => Last(4, 5);", "call", 4),
-		("public static int Sum(int[] values) => Total(values);\n\tpublic static int Total(IEnumerable<int> items) => 0;", "type", 3),
+		("public static int Sum(int[][] rows) => Total(rows);\n\tpublic static int Total(IEnumerable<IEnumerable<int>> rows) => 0;", "type", 3),
 		("public static int Text(string text) => Count(text);\n\tpublic static int Count(IEnumerable<char> items) => 0;", "type", 3),
 		("public static void Order(List<double> values) => values.Sort();", "call", 3),
 		("public static void Order(List<string> values) => values.Sort();", "call", 3),
@@ -1062,7 +1062,7 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
-		("internal class Shape\n{\n}\n\ninternal sealed class Circle : Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Count(IEnumerable<Shape> shapes) => 0;\n\n\tpublic static int Circles(List<Circle> circles) => Count(circles);\n}\n", "type", 13),
+		("internal static class Sample\n{\n\tpublic static int Count(IEnumerable<IReadOnlyList<int>> rows) => 0;\n\n\tpublic static int Rows(List<int[]> rows) => Count(rows);\n}\n", "type", 5),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Has(List<Point> points) => points.Contains(new Point(1));\n}\n", "call", 5),
 	];
 

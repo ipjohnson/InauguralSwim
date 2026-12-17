@@ -66,12 +66,12 @@ internal abstract class Emitter
 	/// <summary>A type as a type argument, which Java writes boxed.</summary>
 	protected virtual string TypeArgumentName(IrType type) => TypeName(type);
 
-	/// <summary>The type parameters of a declaration in angle brackets, each with the interface it extends, or nothing.</summary>
 	/// <summary>A class's name with its type parameters as its type arguments, as its own members name it.</summary>
 	protected static string SelfType(ClassDecl declaration) => declaration.TypeParameters.Count == 0
 		? declaration.Identifier
 		: $"{declaration.Identifier}<{string.Join(", ", declaration.TypeParameters.Select(parameter => parameter.Name))}>";
 
+	/// <summary>The type parameters of a declaration in angle brackets, each with the interface it extends, or nothing.</summary>
 	protected string TypeParameters(IReadOnlyList<TypeParameter> parameters) => parameters.Count == 0
 		? ""
 		: "<" + string.Join(", ", parameters.Select(parameter => parameter.Constraint is { } constraint ? $"{parameter.Name} extends {TypeName(constraint)}" : parameter.Name)) + ">";

@@ -9,6 +9,15 @@ internal abstract class Emitter
 	/// <summary>A packed span is its offset times this plus its length. Both stay under 2^53, which a double holds.</summary>
 	protected const string PackFactor = "67108864";
 
+	// The words Java or Dart reserves, which neither takes as a member's name.
+	private static readonly HashSet<string> MemberKeywords =
+	[
+		"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum",
+		"extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "in", "instanceof", "int", "interface", "is", "long",
+		"native", "new", "null", "package", "private", "protected", "public", "rethrow", "return", "short", "static", "strictfp", "super", "switch",
+		"synchronized", "this", "throw", "throws", "transient", "true", "try", "var", "void", "volatile", "while", "with",
+	];
+
 	private readonly StringBuilder _text = new();
 	private int _depth;
 	private Module? _module;
@@ -190,7 +199,7 @@ internal abstract class Emitter
 	internal static string Camel(string name)
 	{
 		var camel = char.ToLowerInvariant(name[0]) + name[1..];
-		return camel is "new" or "default" or "switch" or "is" or "in" or "do" or "for" or "if" ? camel + "_" : camel;
+		return MemberKeywords.Contains(camel) ? camel + "_" : camel;
 	}
 
 	/// <summary>

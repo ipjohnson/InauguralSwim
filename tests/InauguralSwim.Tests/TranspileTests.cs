@@ -2099,6 +2099,34 @@ public sealed partial class TranspileTests
 		result.Files["java"]["swim/code/Reader.java"].Should().Contain("return book.countAll() + book.total;");
 	}
 
+	/// <summary>A member whose camel case name Java or Dart reserves takes a <c>_</c> in every target, where it is declared and where it is used.</summary>
+	[VerifyTest]
+	public void AMemberWhoseNameATargetReservesTakesAnUnderscore()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal sealed class Sample
+			{
+				public int Class { get; set; }
+
+				public int Return => Class + 1;
+
+				public static int Throws(Sample sample) => sample.Return + sample.Class;
+			}
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var files = new[] { result.Files["ts"]["code/Sample.ts"], result.Files["dart"]["code/sample.dart"], result.Files["java"]["swim/code/Sample.java"] };
+		foreach (var file in files)
+		{
+			file.Should().Contain("throws_(");
+			file.Should().Contain("sample.return_");
+			file.Should().Contain("sample.class_");
+			file.Should().NotContain(" throws(");
+		}
+	}
+
 	[VerifyTest]
 	public void TwoTypesOfOneNameInATargetsOutputAreRefused()
 	{

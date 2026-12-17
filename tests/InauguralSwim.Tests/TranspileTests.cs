@@ -467,7 +467,11 @@ public sealed partial class TranspileTests
 		("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3),
 		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
-		("public static void Split(int value, ref int high) { high = value >> 16; }", "member", 3),
+		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }", "span", 3),
+		("public static void Bump(ref int at) => at++;\n\tprivate static int _at;\n\tpublic static void Use() => Bump(ref _at);", "out", 5),
+		("public static void Bump(ref int at) => at++;\n\tpublic static void Use(int[] values) => Bump(ref values[0]);", "out", 4),
+		("public static void Bump(ref int at) => at++;\n\tpublic static void Use(int at) => Bump(ref at);", "out", 4),
+		("public static void Bump(ref int? at) => at = 1;", "out", 3),
 		("public static int Count(params HashSet<int> values) => values.Count;", "member", 3),
 		("public static T Last<T>(params T[] items) => items[0];\n\tpublic static int Use() => Last(4, 5);", "call", 4),
 		("public static int Sum(int[] values) => Total(values);\n\tpublic static int Total(IEnumerable<int> items) => 0;", "type", 3),
@@ -1474,7 +1478,7 @@ public sealed partial class TranspileTests
 	[VerifyTest]
 	[Row(
 		"internal enum Side\n{\n\tNorth,\n}\n\ninternal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(Side side) => 1;\n}\n",
-		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int, an out parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
+		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
 	[Row(
 		"internal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(double value) => 1;\n\n\tpublic static int PickInt() => 2;\n}\n",
 		"ts", 3, "overload", "The overload PickInt of Sample has the name of another member in the output.")]

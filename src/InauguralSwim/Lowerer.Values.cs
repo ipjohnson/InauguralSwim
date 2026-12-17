@@ -621,8 +621,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The receiver of a call of a member of a struct that is not readonly. C# calls a member that is not readonly on a copy
-	/// of a struct that it cannot change: a readonly field, the loop's local of foreach, <c>this</c> in a readonly member, or
-	/// the value of an auto-property, which the output holds as a field. So does the output.
+	/// of a struct that it cannot change: a readonly field, the loop's local of foreach, an <c>in</c> or <c>ref readonly</c>
+	/// parameter, <c>this</c> in a readonly member, or the value of an auto-property, which the output holds as a field. So
+	/// does the output.
 	/// </summary>
 	private Expr Receiving(ExpressionSyntax syntax, Expr? receiver, ISymbol member)
 	{
@@ -657,6 +658,8 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol local:
 				return local.IsForEach || local.IsUsing;
+			case IParameterSymbol parameter:
+				return parameter.RefKind is RefKind.In or RefKind.RefReadOnlyParameter;
 			case IPropertySymbol property:
 				return IsAuto(property) || (property.IsIndexer && IsListMember(property));
 			case IFieldSymbol { IsStatic: true } field:
@@ -698,7 +701,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private void RefuseRefAssignment(AssignmentExpressionSyntax assignment)
 	{
-		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is IParameterSymbol { RefKind: RefKind.Ref } parameter && IsSourceStruct(parameter.Type))
+		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is IParameterSymbol { RefKind: RefKind.Ref } parameter && !IsBoxedParameter(parameter))
 			Report(assignment, "struct-copy", $"This assigns the whole struct of the ref parameter {parameter.Name}, which the output has no lowering of. Assign its fields.");
 	}
 

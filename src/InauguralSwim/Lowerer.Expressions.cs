@@ -864,7 +864,7 @@ internal sealed partial class Lowerer
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol local:
 				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
-			case IParameterSymbol { RefKind: RefKind.Out, Type: var type }:
+			case IParameterSymbol { Type: var type } parameter when IsBoxedParameter(parameter):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
 			case IParameterSymbol { Type: var type }:
 				return new Name(Rename(symbol.Name), Map(type, syntax));
@@ -893,7 +893,7 @@ internal sealed partial class Lowerer
 		return Zero;
 	}
 
-	/// <summary>The value an out parameter or a local passed as one holds, the one element of its array.</summary>
+	/// <summary>The value an out or ref parameter or a local passed as one holds, the one element of its array.</summary>
 	private static Element Unboxed(Name box) => new(box, Zero, box.Type.ElementType());
 
 	private Expr LowerElement(ElementAccessExpressionSyntax element)
@@ -1215,7 +1215,7 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
-			if (parameter.RefKind == RefKind.Out)
+			if (IsBoxedParameter(parameter))
 			{
 				arguments.Add(OutArgument(value, parameter));
 				continue;
@@ -1327,8 +1327,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The array that an out argument passes: of a local that <c>out var</c> declares or that is passed as out, of an out
-	/// parameter of the method, or a new one for a discard. An out parameter of a type parameter takes an int, a long, a
+	/// The array that an out argument or a ref one of <see cref="IsBoxedParameter"/> passes: of a local that <c>out var</c>
+	/// declares or that is passed as out or ref, of an out or ref parameter of the method, or a new one for a discard. An out parameter of a type parameter takes an int, a long, a
 	/// double, a char or a bool in a <see cref="IrType.BoxOf"/>, which a local passed to it is, and which a local passed to
 	/// another out parameter and an out parameter of the method are not, so those are refused with the rule <c>out</c>.
 	/// </summary>
@@ -1352,13 +1352,16 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol local:
 				return OutLocal(local, value, generic);
-			case IParameterSymbol { RefKind: RefKind.Out } outer:
+			case IParameterSymbol outer when IsBoxedParameter(outer):
 				if (generic && Primitive(outer.Type) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
-					Report(value, "out", $"The out parameter {outer.Name} of {Display(outer.Type)} is passed to an out parameter of a type parameter, whose array holds the value boxed in Java. Pass a local, and assign {outer.Name} from it.");
+					Report(value, "out", $"The {outer.RefKind.ToString().ToLowerInvariant()} parameter {outer.Name} of {Display(outer.Type)} is passed to an out or ref parameter of a type parameter, whose array holds the value boxed in Java. Pass a local, and assign {outer.Name} from it.");
 				return new Name(Rename(outer.Name), BoxOf(outer.Type, value));
 		}
 
-		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		if (parameter.RefKind == RefKind.Ref)
+			Report(value, "out", "A ref argument is a local or an out or ref parameter of the method. Copy a field or an element to a local, pass the local, and assign it back.");
+		else
+			Report(value, "out", "An out argument is a local, an out or ref parameter of the method or a discard.");
 		return Zero;
 	}
 
@@ -1366,7 +1369,7 @@ internal sealed partial class Lowerer
 	private Name OutLocal(ILocalSymbol local, ExpressionSyntax value, bool generic)
 	{
 		if (!generic && PassesToTypeParameter(local) && Primitive(local.Type) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
-			Report(value, "out", $"{local.Name} is passed to an out parameter of a type parameter and to this one of {Display(local.Type)}, whose arrays differ in Java. Pass a local of its own to each.");
+			Report(value, "out", $"{local.Name} is passed to an out or ref parameter of a type parameter and to this one of {Display(local.Type)}, whose arrays differ in Java. Pass a local of its own to each.");
 		return new Name(Rename(local.Name), LocalBox(local, value));
 	}
 

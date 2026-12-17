@@ -345,4 +345,17 @@ internal static class Flow
 			return -log[1];
 		}
 	}
+
+	/// <summary>A lambda and a local function that assign locals of the method around them, which only the method reads.</summary>
+	public static int ProbeCapturedWrites()
+	{
+		var count = 0;
+		var last = -1;
+		Action set = () => { count = 5; };
+		set();
+		Note(7);
+		return count * 100 + last;
+
+		void Note(int value) => last = value;
+	}
 }

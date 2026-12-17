@@ -189,11 +189,11 @@ public sealed partial class CommandTests
 			  "type": "module",
 			  "sideEffects": false,
 			  "exports": {
-			    "./array_copy": {
-			      "types": "./dist/array_copy.d.ts",
-			      "default": "./dist/array_copy.js"
+			    "./array_buffer_writer": {
+			      "types": "./dist/array_buffer_writer.d.ts",
+			      "default": "./dist/array_buffer_writer.js"
 			    },
-			    "./array_empty": {
+			    "./array_copy": {
 			""");
 		folder.Read("ts/package.json").Should().Contain("\"./string_chars\": {");
 		folder.Read("ts/package.json").Should().NotContain("\"dependencies\"");

@@ -4,40 +4,54 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace InauguralSwim;
 
 /// <summary>
-/// The front end's part for <c>Queue&lt;T&gt;</c> and <c>Stack&lt;T&gt;</c>, which the classes <c>Queue&lt;T&gt;</c> and
-/// <c>Stack&lt;T&gt;</c> of the features <c>queue</c> and <c>stack</c>, C# of the subset, replace in every target: their
-/// types, their creation, their members, which are the class's members of the same names, and <c>foreach</c> over them.
-/// docs/subset.md gives the lowering of each.
+/// The front end's part for <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c> and <c>ArrayBufferWriter&lt;byte&gt;</c>, which
+/// the classes of the features <c>queue</c>, <c>stack</c> and <c>array_buffer_writer</c>, C# of the subset, replace in
+/// every target: their types, their creation, their members, which are the class's members of the same names, and
+/// <c>foreach</c> over a queue or a stack. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
-	/// <summary>The feature whose class replaces a collection of .NET, <c>queue</c> or <c>stack</c>, or null for another type.</summary>
+	/// <summary>
+	/// The feature whose class replaces a type of .NET, <c>queue</c>, <c>stack</c> or <c>array_buffer_writer</c>, or null for
+	/// another type. The buffer writer is of bytes only, because the subset has no span of a type parameter.
+	/// </summary>
 	private static string? ReplacingFeature(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 1 } named && IsCollectionsGeneric(named)
+		type is INamedTypeSymbol { Arity: 1 } named
 			? named.Name switch
 			{
-				"Queue" => "queue",
-				"Stack" => "stack",
+				"Queue" when IsCollectionsGeneric(named) => "queue",
+				"Stack" when IsCollectionsGeneric(named) => "stack",
+				"ArrayBufferWriter" when IsSystemBuffers(named) && named.TypeArguments[0].SpecialType == SpecialType.System_Byte => "array_buffer_writer",
 				_ => null,
 			}
 			: null;
 
-	/// <summary>Whether a type is <c>Queue&lt;T&gt;</c> or <c>Stack&lt;T&gt;</c> of .NET, which a class of a feature replaces.</summary>
+	private static bool IsSystemBuffers(INamedTypeSymbol type) =>
+		type is { ContainingType: null, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
+
+	/// <summary>
+	/// Whether a type is <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c> or <c>ArrayBufferWriter&lt;byte&gt;</c> of .NET, which a
+	/// class of a feature replaces.
+	/// </summary>
 	private static bool IsReplaced(ITypeSymbol? type) => ReplacingFeature(type) is not null;
 
 	/// <summary>
-	/// The class of the feature that replaces a collection, of the collection's type argument, or null when the run has no
-	/// such feature. Its unit is the feature's, so <see cref="Owner"/> names it as a class of the feature.
+	/// The class of the feature that replaces a type, of the type's type argument when the class is generic, or null when
+	/// the run has no such feature. Its unit is the feature's, so <see cref="Owner"/> names it as a class of the feature.
 	/// </summary>
-	private INamedTypeSymbol? FeatureClass(INamedTypeSymbol collection) =>
-		ReplacingFeature(collection) is { } name && _featureUnits.ContainsKey(name)
-		&& Compilation.GetTypeByMetadataName($"InauguralSwim.Features.{Feature.ClassName(name)}`1") is { } feature
-			? feature.Construct(collection.TypeArguments[0])
-			: null;
+	private INamedTypeSymbol? FeatureClass(INamedTypeSymbol replaced)
+	{
+		if (ReplacingFeature(replaced) is not { } name || !_featureUnits.ContainsKey(name))
+			return null;
+		var className = $"InauguralSwim.Features.{Feature.ClassName(name)}";
+		return Compilation.GetTypeByMetadataName(className + "`1") is { } generic
+			? generic.Construct(replaced.TypeArguments[0])
+			: Compilation.GetTypeByMetadataName(className);
+	}
 
 	/// <summary>
-	/// The member of the feature's class that replaces a member of a replaced collection, the one of its name and kind, or
-	/// null for a member of another type and for one the class does not declare, which is refused as a member of .NET.
+	/// The member of the feature's class that replaces a member of a replaced type, the one of its name and kind, or null
+	/// for a member of another type and for one the class does not declare, which is refused as a member of .NET.
 	/// </summary>
 	private ISymbol? FeatureMember(ISymbol member)
 	{
@@ -54,7 +68,23 @@ internal sealed partial class Lowerer
 		};
 	}
 
-	/// <summary>The type of a replaced collection, the feature's class, or a refusal when the run has no such feature.</summary>
+	/// <summary>
+	/// <c>w.Write(bytes)</c>, <c>BuffersExtensions.Write</c> of a replaced buffer writer, as a call of the feature's
+	/// <c>Write</c>, or null for another call.
+	/// </summary>
+	private Expr? LowerBufferWrite(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { MethodKind: MethodKind.ReducedExtension, Name: "Write", ContainingType: { Name: "BuffersExtensions" } extensions } || !IsSystemBuffers(extensions)
+			|| invocation.Expression is not MemberAccessExpressionSyntax { Expression: var writer } || _model.GetTypeInfo(writer).Type is not INamedTypeSymbol type
+			|| !IsReplaced(type) || FeatureClass(type)?.GetMembers("Write").OfType<IMethodSymbol>().FirstOrDefault() is not { } write)
+			return null;
+		return CallOf(invocation, write, IrType.Void);
+	}
+
+	/// <summary>The member of a feature that replaces a symbol, or the symbol itself.</summary>
+	private ISymbol? FeatureSymbol(ISymbol? symbol) => symbol is not null && FeatureMember(symbol) is { } replaced ? replaced : symbol;
+
+	/// <summary>The type of a replaced type, the feature's class, or a refusal when the run has no such feature.</summary>
 	private IrType MapReplaced(INamedTypeSymbol collection, bool nullable, SyntaxNode at)
 	{
 		if (FeatureClass(collection) is { } feature)
@@ -64,7 +94,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A call of a member of a replaced collection, as a call of the feature's member. <c>TryDequeue</c>, <c>TryPop</c> and
+	/// A call of a member of a replaced type, as a call of the feature's member. <c>TryDequeue</c>, <c>TryPop</c> and
 	/// <c>TryPeek</c> take .NET's default of the element type after their out value, which the feature writes when the
 	/// collection is empty, because the subset has no default of a type parameter.
 	/// </summary>
@@ -72,6 +102,14 @@ internal sealed partial class Lowerer
 	{
 		if (FeatureMember(method) is not IMethodSymbol member)
 			return null;
+		if (IsSpan(member.ReturnType))
+		{
+			if (invocation.Parent is ExpressionStatementSyntax)
+				return CallOf(invocation, member, IrType.Packed);
+			Report(invocation, "span-return", "A call that returns a span is a statement, or a span that the output reads into locals before its statement.");
+			return Zero;
+		}
+
 		if (member.Parameters is not [{ RefKind: RefKind.Out }, _])
 			return CallOf(invocation, member, ReturnType(member, invocation));
 		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var value }])

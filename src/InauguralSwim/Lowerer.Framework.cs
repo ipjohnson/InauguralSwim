@@ -117,6 +117,22 @@ internal sealed partial class Lowerer
 		return new Intrinsic(IntrinsicKind.Clone, [array], array.Type with { Nullable = false });
 	}
 
+	/// <summary>
+	/// <c>s.ToArray()</c> of a span, a new array of its elements. An element of a struct that is not readonly is refused,
+	/// because the new array would share each struct with the span's.
+	/// </summary>
+	private Expr LowerSpanToArray(InvocationExpressionSyntax invocation, ExpressionSyntax span, ITypeSymbol element)
+	{
+		if (IsCopiedStruct(element))
+		{
+			Report(invocation, "struct-copy", $"ToArray of a span of the struct {element.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			return Zero;
+		}
+
+		var copied = SpanOf(span);
+		return new Intrinsic(IntrinsicKind.CopyOfRange, [copied.Array, copied.Offset, copied.Count], copied.Array.Type with { Nullable = false });
+	}
+
 	/// <summary>Whether two references are of one object: of a class, an interface, a delegate or an array, or null.</summary>
 	private Expr ReferenceEquality(InvocationExpressionSyntax invocation)
 	{

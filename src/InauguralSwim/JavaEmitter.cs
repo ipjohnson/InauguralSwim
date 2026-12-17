@@ -259,16 +259,19 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		var name = declaration.Identifier;
 		var fields = ValueFields(declaration);
 		var structs = fields.Where(HoldsStruct).ToList();
+		var self = SelfType(declaration);
 		Line();
-		Open($"public {name} copy()");
+		if (declaration.TypeParameters.Count > 0)
+			Line("@SuppressWarnings(\"unchecked\")");
+		Open($"public {self} copy()");
 		Open("try");
 		if (structs.Count == 0)
 		{
-			Line($"return ({name}) super.clone();");
+			Line($"return ({self}) super.clone();");
 		}
 		else
 		{
-			Line($"{name} copied = ({name}) super.clone();");
+			Line($"{self} copied = ({self}) super.clone();");
 			foreach (var field in structs)
 				Line($"copied.{field.Identifier} = this.{field.Identifier}.copy();");
 			Line("return copied;");
@@ -616,6 +619,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.EmptyArray when FeatureOf(intrinsic) is not null => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",
 			IntrinsicKind.EmptyArray => $"new {ElementName(intrinsic.Type)}[0]",
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.clone()",
+			IntrinsicKind.CopyOfRange => $"java.util.Arrays.copyOfRange({Expression(intrinsic.Arguments[0])}, {RangeOf(intrinsic)})",
 			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} == {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",

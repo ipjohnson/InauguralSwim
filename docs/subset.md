@@ -276,6 +276,7 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
 | `s.IndexOf(v)` of a span of int, double or char | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
+| `s.ToArray()` of a span | `a.slice(o, o + n)` | `a.sublist(o, o + n)` | `java.util.Arrays.copyOfRange(a, o, o + n)` |
 | `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
@@ -295,11 +296,16 @@ Its element is `char`, `int` or `double`, and another is refused with the rule `
   an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first.
 - **`Clone` of an array is the operand of a cast to the array's own type**, as `(int[])a.Clone()`, and copies the
   elements once. Another use is refused with the rule `call`.
+- **`ToArray` of a span is a new array of its run**, of the array the target writes for its element, as .NET's is.
+  `ToArray` of a span of a struct that is not readonly is refused with the rule `struct-copy`, because the new array
+  would share each struct with the span's array.
 - **`Array.Empty` of an int, a double or a char is the runtime's one empty array**, so two of them are one object, as
   in .NET. Of another type it is a new array of no elements.
 
-`Samples/FrameworkCalls.cs` calls each row of these tables, and the members of `Math`, `double`, `char` and
-`string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds every target to .NET's bits of each.
+`Samples/FrameworkCalls.cs` calls each row of these tables but `ToArray`, and the members of `Math`, `double`, `char`
+and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds every target to .NET's bits of each.
+`Samples/ByteBuffers.cs` calls `ToArray` of a span of bytes and of a slice, and its probe `ByteBuffers.Probe` gives
+.NET's results in every target.
 
 ## Numbers
 
@@ -669,6 +675,7 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 | `_ = Take(x);`, `_ = box.Size;` of an auto-property, `_ = f ? A() : B();` | `take(x);`, `box.size;`, `if (f) { a(); } else { b(); }` | the same | `take(x);`, `int t1_discard = box.size;`, the same `if` |
 | a getter with a body | `get name()` | `get name` | `name()` |
 | a method `Name` | `name` | `name` | `name` |
+| a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](#exceptions) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
@@ -731,8 +738,14 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   and the value, in every target, since TypeScript and Java have no indexer of their own. An element of it is a call of
   the one, and an assignment to it a call of the other, which gives no value, so the assignment is a statement of its
   own. A compound assignment and a step call both, so the object and the indexes have no side effect. Each accessor has a
-  body. An abstract, virtual or override indexer, one of a struct that is not readonly, and one that takes or gives a
-  span or a ref are refused with the rule `member`, and an element of one with `^n` or a range, as before. `??=` of an
+  body. An indexer of a struct that is not readonly is called on a copy where C# copies the struct, as its other members
+  are, unless its getter is readonly. An abstract, virtual or override indexer, and one that takes a span or a ref or
+  gives a span, are refused with the rule `member`, and an element of one with `^n` or a range, as before.
+- **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
+  returns the element's value, which is what a read of the element gives in C#. Its element is not a struct that is
+  not readonly, which C# changes in place through the ref, or it is refused with the rule `member`. An assignment, a
+  step or a compound assignment of its element is refused with the rule `expression`, as of an indexer without a
+  setter, and so are `ref s[i]` and an argument passed by `ref`, `out` or `in`. `??=` of an
   element and an assignment whose value is read are refused with the rule `expression`, and a type with another member
   named `getItem` or `setItem` in the output with the rule `member`. A native type's indexer is refused with the rule
   `native`. It costs a call, as .NET's indexer is.
@@ -1324,6 +1337,42 @@ subtracts, negates and compares them, reads their ticks and seconds, holds them 
 arrays, records, record structs, a dictionary and a set, halves them, and throws from each overflow, and the probe `Durations.Probe`
 gives .NET's results in every target.
 
+## Buffer writers
+
+`System.Buffers.ArrayBufferWriter<byte>` is the class `ArrayBufferWriter` of the feature `array_buffer_writer`, C# of the
+subset in `src/InauguralSwim/Runtime/csharp/ArrayBufferWriter.cs`, which every target writes as `array_buffer_writer.ts`,
+`array_buffer_writer.dart` and `ArrayBufferWriter.java` in its runtime, as `CSharpFeatureTests` holds it to .NET's
+`ArrayBufferWriter<byte>`. Each member is the class's member of its name, and `BuffersExtensions.Write` of one is the
+class's `Write`.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `ArrayBufferWriter<byte>`, `new ArrayBufferWriter<byte>()`, `new(256)` | `ArrayBufferWriter`, `new ArrayBufferWriter().of()`, `new ArrayBufferWriter().ofInt(256)` | `ArrayBufferWriter`, `ArrayBufferWriter.of()`, `ArrayBufferWriter.ofInt(256)` | `ArrayBufferWriter`, `new ArrayBufferWriter()`, `new ArrayBufferWriter(256)` |
+| `w.Write(bytes)` | `w.write(a, o, n)` | the same | the same |
+| `var s = w.GetSpan(n);`, `w.Advance(n)` | `let s_p = w.getSpan(n);`, `s_a = w.Buffer`, then `w.advance(n)` | the same | `long s_p = w.getSpan(n);`, `int[] s_a = w.Buffer`, then the same |
+| `w.WrittenSpan` | `w.writtenSpan`, of the array `w.Buffer` | the same | `w.writtenSpan()`, of the array `w.Buffer` |
+| `w.WrittenCount`, `w.Capacity`, `w.FreeCapacity` | `w.writtenCount`, `w.capacity`, `w.freeCapacity` | the same | `w.writtenCount()`, `w.capacity()`, `w.freeCapacity()` |
+| `w.Clear()`, `w.ResetWrittenCount()` | `w.clear()`, `w.resetWrittenCount()` | the same | the same |
+
+- **The writer grows as .NET's does**: by the larger of the size asked and its length, and to 256 bytes from empty, so
+  `Capacity` and `FreeCapacity` are .NET's after each call. `Write` fills the free span and asks for one more byte
+  until the value is written, as `BuffersExtensions.Write` does.
+- **`GetSpan` and `WrittenSpan` return a slice of the field `Buffer`**, as [a span that a method
+  returns](#a-span-that-a-method-returns) gives, so the caller reads the array after the call, and nothing is allocated
+  for the span. The field has no underscore, because Dart would make it private to the feature's library.
+- **Each exception is .NET's**: `ArgumentException` for a capacity under 1, a negative count of `Advance` and a negative
+  size of `GetSpan`, and `InvalidOperationException` for `Advance` past the array's end. Past an array of 0x7FFFFFC7
+  bytes, where .NET throws `OutOfMemoryException`, the feature throws `InvalidOperationException`.
+- **What stays refused.** With the rule `type`: `ArrayBufferWriter<T>` of another element, because the subset has no span
+  of a type parameter; `IBufferWriter<byte>` as a type, a base or an interface, because a span that a call through an
+  interface returns has no array a caller can read, as a span returned by a class's own field has; `Memory<T>`, so
+  `GetMemory` and `WrittenMemory` too; and `ArrayPool<T>`.
+
+`tests/InauguralSwim.Tests/Samples/ByteBuffers.cs` writes bytes through `Write` and through `GetSpan` and `Advance`, from
+empty and from a capacity, reads the written span, its counts and `ToArray`, clears and resets a writer, and throws from
+`Advance` and a capacity of 0. It indexes generic structs of bytes, ints and strings and structs whose indexer gives a
+ref, and its probe `ByteBuffers.Probe` gives .NET's results in every target.
+
 ## Interfaces and inheritance
 
 A class of the sources may extend a class of the sources and implement interfaces of the sources, and an interface may
@@ -1437,6 +1486,12 @@ type parameter is a type parameter in each, and the output writes each type argu
   and `T?` hold null. Dart gives a type parameter one bound, so two interfaces are refused. `unmanaged`, `new()`,
   `allows ref struct`, a class, a type parameter and an interface of .NET as a constraint are refused with the rule
   `type`.
+- **A struct may be generic**, as `struct GrownList<T>` is, and so may a struct that is not readonly, whose `copy`
+  makes one of the same type arguments. A generic record and a generic ref struct are refused with the rule `type`.
+- **An array of an int, a long, a uint, a double, a char, a bool or an enum is not passed as an array of a type
+  parameter of the sources**, as `new GrownList<byte>(new byte[4])` would pass it for a `T[]`. Java holds such an
+  array as `int[]` and a `T[]` of it as `Integer[]`, so the argument is refused with the rule `type`. Pass an array of a
+  class or a list.
 - **A struct that is not readonly is the type argument of a type parameter constrained to `struct` only**, as
   `Run<TCurve>(TCurve curve) where TCurve : struct, ICurve` takes one. Generic code does not know the struct's type, so
   it has no `copy` to call, and a copy of a value of such a type parameter is refused with the rule `struct-copy`:
@@ -1465,8 +1520,8 @@ type parameter is a type parameter in each, and the output writes each type argu
   generic type; and a new array of a count, `Array.Resize` and `Array.Clear` of an array of a type parameter that is not
   constrained to `class`. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
   of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter read as an array
-  of its type argument or constrained to an interface, as [Types, members and statements](#types-members-and-statements) gives; and a generic struct or
-  record. With the rule `member`: a static member reached through a type
+  of its type argument or constrained to an interface, as [Types, members and statements](#types-members-and-statements) gives; and a generic record or
+  ref struct. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
 
 ## Records and structs

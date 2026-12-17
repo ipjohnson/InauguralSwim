@@ -9,6 +9,15 @@ internal abstract class Emitter
 	/// <summary>A packed span is its offset times this plus its length. Both stay under 2^53, which a double holds.</summary>
 	protected const string PackFactor = "67108864";
 
+	// The words Java or Dart reserves, which neither takes as a member's name.
+	private static readonly HashSet<string> MemberKeywords =
+	[
+		"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum",
+		"extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "in", "instanceof", "int", "interface", "is", "long",
+		"native", "new", "null", "package", "private", "protected", "public", "rethrow", "return", "short", "static", "strictfp", "super", "switch",
+		"synchronized", "this", "throw", "throws", "transient", "true", "try", "var", "void", "volatile", "while", "with",
+	];
+
 	private readonly StringBuilder _text = new();
 	private int _depth;
 	private Module? _module;
@@ -65,6 +74,11 @@ internal abstract class Emitter
 
 	/// <summary>A type as a type argument, which Java writes boxed.</summary>
 	protected virtual string TypeArgumentName(IrType type) => TypeName(type);
+
+	/// <summary>A class's name with its type parameters as its type arguments, as its own members name it.</summary>
+	protected static string SelfType(ClassDecl declaration) => declaration.TypeParameters.Count == 0
+		? declaration.Identifier
+		: $"{declaration.Identifier}<{string.Join(", ", declaration.TypeParameters.Select(parameter => parameter.Name))}>";
 
 	/// <summary>The type parameters of a declaration in angle brackets, each with the interface it extends, or nothing.</summary>
 	protected string TypeParameters(IReadOnlyList<TypeParameter> parameters) => parameters.Count == 0
@@ -185,7 +199,7 @@ internal abstract class Emitter
 	internal static string Camel(string name)
 	{
 		var camel = char.ToLowerInvariant(name[0]) + name[1..];
-		return camel is "new" or "default" or "switch" or "is" or "in" or "do" or "for" or "if" ? camel + "_" : camel;
+		return MemberKeywords.Contains(camel) ? camel + "_" : camel;
 	}
 
 	/// <summary>
@@ -475,7 +489,7 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
-			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone }
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone or IntrinsicKind.CopyOfRange }
 			|| (expression is Intrinsic { Function: IntrinsicKind.EmptyArray } && !text.Contains(' '))
 			|| (expression is Concat && ConcatIsTerm)
 			|| expression is TupleNew or TupleItem or LocalCall or MessageOf;
@@ -483,6 +497,14 @@ internal abstract class Emitter
 	}
 
 	protected string List(IReadOnlyList<Expr> arguments) => string.Join(", ", arguments.Select(Expression));
+
+	/// <summary>The start and the end of the run of <see cref="IntrinsicKind.CopyOfRange"/>, from its offset and its length.</summary>
+	protected string RangeOf(Intrinsic copy)
+	{
+		var (offset, length) = (copy.Arguments[1], copy.Arguments[2]);
+		var end = offset is Literal { Value: 0 } ? length : new Binary(BinaryOp.Add, offset, length, false, IrType.Int);
+		return $"{Expression(offset)}, {Expression(end)}";
+	}
 
 	protected virtual string LiteralText(Literal literal) => literal.Value switch
 	{

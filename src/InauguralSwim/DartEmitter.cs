@@ -331,13 +331,13 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		}
 
 		Line();
-		Open($"{name}._copy({name} other)");
+		Open($"{name}._copy({SelfType(declaration)} other)");
 		foreach (var field in fields.Where(field => !(field.IsReadOnly && field.Initializer is not null)))
 			Line($"this.{field.Identifier} = other.{field.Identifier}{(HoldsStruct(field) ? ".copy()" : "")};");
 		Close();
 		Line();
-		Open($"{name} copy()");
-		Line($"return {name}._copy(this);");
+		Open($"{SelfType(declaration)} copy()");
+		Line($"return {SelfType(declaration)}._copy(this);");
 		Close();
 		if (!declaration.IsValue)
 			return;
@@ -589,6 +589,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => "empty" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.EmptyArray => $"const <{ElementText(intrinsic.Type)}>[]",
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.sublist(0)",
+			IntrinsicKind.CopyOfRange => $"{Operand(intrinsic.Arguments[0])}.sublist({RangeOf(intrinsic)})",
 			IntrinsicKind.Same => $"identical({arguments})",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",

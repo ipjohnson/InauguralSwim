@@ -671,6 +671,76 @@ public sealed partial class TranspileTests
 			{
 				private readonly int[] _values = new int[4];
 
+				public ref int this[int at] => ref _values[at];
+
+				public void Fill() => this[0] = 3;
+
+				public int First()
+				{
+					ref var first = ref this[0];
+					return first;
+				}
+			}
+			""", "expression", 7),
+		("""
+			internal sealed class Cells
+			{
+				private readonly int[] _values = new int[4];
+
+				public ref int this[int at] => ref _values[at];
+
+				public static int Read(in int value) => value;
+
+				public int First() => Read(in this[0]);
+			}
+			""", "expression", 9),
+		("""
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal sealed class Cells
+			{
+				private readonly Cell[] _cells = new Cell[2];
+
+				public ref Cell this[int at] => ref _cells[at];
+			}
+			""", "member", 10),
+		("""
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal static class Sample
+			{
+				public static Cell[] Copy(ReadOnlySpan<Cell> cells) => cells.ToArray();
+			}
+			""", "struct-copy", 8),
+		("""
+			internal static class Sample
+			{
+				public static int Count(System.Buffers.ArrayBufferWriter<int> writer) => writer.WrittenCount;
+			}
+			""", "type", 3),
+		("""
+			internal static class Sample
+			{
+				public static int Size(System.Buffers.ArrayBufferWriter<byte> writer) => writer.GetMemory().Length;
+			}
+			""", "type", 3),
+		("""
+			internal static class Sample
+			{
+				public static void Write(System.Buffers.IBufferWriter<byte> writer) => writer.Advance(1);
+			}
+			""", "type", 3),
+		("""
+			internal sealed class Cells
+			{
+				private readonly int[] _values = new int[4];
+
 				public int this[int at]
 				{
 					get => _values[at];
@@ -2027,6 +2097,34 @@ public sealed partial class TranspileTests
 		result.Files["dart"]["code/reader.dart"].Should().Contain("return book.CountAll() + book.Sum;");
 		result.Files["java"]["swim/code/Ledger.java"].Should().Contain("\tpublic int total;");
 		result.Files["java"]["swim/code/Reader.java"].Should().Contain("return book.countAll() + book.total;");
+	}
+
+	/// <summary>A member whose camel case name Java or Dart reserves takes a <c>_</c> in every target, where it is declared and where it is used.</summary>
+	[VerifyTest]
+	public void AMemberWhoseNameATargetReservesTakesAnUnderscore()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal sealed class Sample
+			{
+				public int Class { get; set; }
+
+				public int Return => Class + 1;
+
+				public static int Throws(Sample sample) => sample.Return + sample.Class;
+			}
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var files = new[] { result.Files["ts"]["code/Sample.ts"], result.Files["dart"]["code/sample.dart"], result.Files["java"]["swim/code/Sample.java"] };
+		foreach (var file in files)
+		{
+			file.Should().Contain("throws_(");
+			file.Should().Contain("sample.return_");
+			file.Should().Contain("sample.class_");
+			file.Should().NotContain(" throws(");
+		}
 	}
 
 	[VerifyTest]

@@ -223,6 +223,18 @@ public sealed partial class TranspileTests
 			}
 			""", "type", 3),
 		("internal ref struct Pair<T>\n{\n}\n", "type", 1),
+		("internal readonly record struct Pair<T>(T First, T Second);\n", "type", 1),
+		("""
+			internal sealed class Holder<T>
+			{
+				public int Count(T[] items) => items.Length;
+			}
+
+			internal static class Sample
+			{
+				public static int Run() => new Holder<byte>().Count(new byte[2]);
+			}
+			""", "type", 8),
 		("""
 			internal interface IHolder<T>
 			{

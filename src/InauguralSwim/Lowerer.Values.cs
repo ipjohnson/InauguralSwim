@@ -639,6 +639,7 @@ internal sealed partial class Lowerer
 		var target = Unwrap(syntax) switch
 		{
 			MemberAccessExpressionSyntax access => access.Expression,
+			ElementAccessExpressionSyntax element => element.Expression,
 			_ => null,
 		};
 		return IsUnchangeable(target, syntax) ? CopyCall(receiver) : receiver;

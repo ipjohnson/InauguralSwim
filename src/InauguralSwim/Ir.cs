@@ -263,6 +263,9 @@ internal enum IntrinsicKind
 	/// <summary>A new array of the elements of an array, which <c>Array.Clone</c> makes.</summary>
 	Clone,
 
+	/// <summary>A new array of a run of an array, which <c>ToArray</c> of a span makes: the array, the offset and the length.</summary>
+	CopyOfRange,
+
 	/// <summary>Whether two references are of one object, which <c>object.ReferenceEquals</c> tests.</summary>
 	Same,
 	Pack,

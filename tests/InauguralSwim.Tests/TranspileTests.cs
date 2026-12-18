@@ -685,6 +685,24 @@ public sealed partial class TranspileTests
 				return scratch.Length + values.Length;
 			}
 			""", "span", 5),
+		("public static int Size(string text) => text.AsMemory().Length;", "type", 3),
+		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
+		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
+		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
+		("public static bool Write(Span<char> buffer, int n) => buffer.TryWrite(System.Globalization.CultureInfo.CurrentCulture, $\"{n}\", out _);", "culture", 3),
+		("""
+			public static bool Next(int[] at) => at[0]++ > 0;
+			public static void Use(ReadOnlySpan<char> text, int[] at)
+			{
+				while ((at[0] switch { 0 when Next(at) => text, _ => text[1..] }).Length > 0)
+					at[0] = 0;
+			}
+			""", "span", 6),
+		("""
+			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
+			public static int Next(int[] at) => at[0]++;
+			public static string Use(ReadOnlySpan<char> text, int[] at) => $"{Next(at)}{Rest(text)}";
+			""", "span-return", 5),
 	];
 
 	[VerifyTest]
@@ -700,6 +718,31 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
+		("""
+			internal sealed class Sample
+			{
+				private readonly int[] _values = new int[4];
+
+				public int Use()
+				{
+					return Head().Length;
+
+					ReadOnlySpan<int> Head() => _values.AsSpan(1);
+				}
+			}
+			""", "span-return", 9),
+		("""
+			internal sealed class Sample
+			{
+				private readonly char[] _chars = new char[4];
+
+				public ReadOnlySpan<char> this[int index]
+				{
+					get => _chars.AsSpan(index);
+					set => value.CopyTo(_chars);
+				}
+			}
+			""", "member", 5),
 		("""
 			internal sealed class Cells
 			{
@@ -1048,11 +1091,11 @@ public sealed partial class TranspileTests
 		(StructSample("public static T Same<T>(T value) => value;\n\n\tpublic static int Count() => Same(new Counter()).Count;"), "struct-copy", 10),
 		(StructSample("public static void Fill(Counter[] counters) => Array.Fill(counters, new Counter());"), "struct-copy", 8),
 		(StructSample("public static Counter[] Listed(List<Counter> counters) => counters.ToArray();"), "struct-copy", 8),
-		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter(int count) => Count = count;"), "struct", 10),
-		(StructSample("public static Counter Zero() => default;", "\n\n\tpublic Counter(int count) => Count = count;"), "struct", 10),
+		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter() => Count = 1;"), "struct", 10),
+		(StructSample("public static Counter Zero() => default;", "\n\n\tpublic Counter() => Count = 1;"), "struct", 10),
 		(StructSample("public static int Count() => 1;", "\n\n\tpublic Counter Copy() => this;"), "member", 5),
-		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair(1);\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15),
-		("internal readonly struct Pair\n{\n\tpublic Pair(int a)\n\t{\n\t\tA = a;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => new Pair().A;\n}\n", "struct", 13),
+		("internal readonly struct Pair\n{\n\tpublic Pair()\n\t{\n\t\tA = 1;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair();\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15),
+		("internal readonly struct Pair\n{\n\tpublic Pair()\n\t{\n\t\tA = 1;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => default(Pair).A;\n}\n", "struct", 13),
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),

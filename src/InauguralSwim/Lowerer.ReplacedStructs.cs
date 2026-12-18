@@ -80,21 +80,13 @@ internal sealed partial class Lowerer
 				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
 
 	/// <summary>
-	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the struct
-	/// made by its constructor of the one parameter of its field's type, with zero, which is no ticks of a TimeSpan and
-	/// U+0000 of a Rune, or by its constructor without parameters, of a struct that declares none, as the feature's HashCode.
+	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the
+	/// feature's struct made by its constructor without parameters, which is the one the output gives a struct with
+	/// constructors, as TimeSpan and Rune, or the implicit one of a struct that declares none, as the feature's HashCode.
+	/// Its field holds zero, which is no ticks of a TimeSpan and U+0000 of a Rune.
 	/// </summary>
-	private New? StructZero(ITypeSymbol type, SyntaxNode at)
-	{
-		if (StructFeature(type) is not { } feature)
-			return null;
-		if (feature.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared))
-			return new New(Owner(feature, at), [], [], MapReplacedStruct(type, at));
-		var field = feature.GetMembers().OfType<IFieldSymbol>().First(member => !member.IsStatic && !member.IsConst);
-		var constructor = feature.InstanceConstructors.First(made => made.Parameters is [var only] && SymbolEqualityComparer.Default.Equals(only.Type, field.Type));
-		Expr zero = field.Type.SpecialType == SpecialType.System_Int64 ? new Literal(0L, IrType.Long) : Zero;
-		return new New(Owner(feature, at), Signature(constructor), [zero], MapReplacedStruct(type, at));
-	}
+	private New? StructZero(ITypeSymbol type, SyntaxNode at) =>
+		StructFeature(type) is { } feature ? new New(Owner(feature, at), [], [], MapReplacedStruct(type, at)) : null;
 
 	/// <summary>
 	/// A binary or a unary operator of a replaced struct other than <c>==</c> and <c>!=</c>, as a call of the feature's

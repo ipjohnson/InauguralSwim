@@ -100,7 +100,10 @@ internal static class CollectionViews
 
 	private static int Marked(IReadOnlySet<string>? marked, string id) => marked is not null && marked.Contains(id) ? 1 : 0;
 
-	/// <summary>AddRange of spans of strings, ints and records, of a slice, of a local and of a call that returns a span.</summary>
+	/// <summary>
+	/// AddRange of spans of strings, ints and records, of a slice, of a local and of a call that returns a span, and after
+	/// ?. of a list that is null and of one that is not.
+	/// </summary>
 	private static int Ranges()
 	{
 		var sum = 0;
@@ -115,6 +118,10 @@ internal static class CollectionViews
 		int[] numbers = [5, 6, 7];
 		ints.AddRange(numbers.AsSpan());
 		ints.AddRange(Tail(numbers));
+		List<int>? none = null;
+		none?.AddRange(numbers.AsSpan());
+		List<int>? some = ints;
+		some?.AddRange(numbers.AsSpan(2));
 		foreach (var number in ints)
 			sum = Mix(sum, number);
 		var remarks = new List<Remark>();

@@ -94,7 +94,7 @@ internal sealed partial class Lowerer
 			case "AsReadOnly" when isArray && invocation.ArgumentList.Arguments is [{ Expression: var array }]:
 				return ArrayAsReadOnly(array, method, invocation);
 			case "AddRange" when IsSpanAddRange(method):
-				Report(invocation, "call", "AddRange of a span is a statement of its own, whose list is not read with ?.");
+				Report(invocation, "call", "AddRange of a span is a statement of its own.");
 				return Zero;
 			case var name when ThrowIfTest(method) is not null:
 				Report(invocation, "call", $"{owner.Name}.{name} is a statement of its own.");

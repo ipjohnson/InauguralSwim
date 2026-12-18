@@ -111,9 +111,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `addAll` copies its argument first. Dart writes the feature `list_reverse`, because Dart's `reversed` is a view that a copy would allocate.
 - **`AddRange` of a span adds each of its elements with the list's `Add`**, in a loop over the span's array from its
   offset, as `CollectionExtensions.AddRange` does. The list, the span's array, its offset and its length are read into
-  locals once, before the first `Add`, so the call is a statement of its own. One whose list is read with `?.` is
-  refused with the rule `call`, and one of a struct that is not readonly with the rule `struct-copy`, because C# copies
-  the structs into the list.
+  locals once, before the first `Add`, so the call is a statement of its own. After `?.`, as
+  `period?.Events.AddRange(span);`, the loop is in an `if` of the object not being null, which is read twice, so it has
+  no side effect. One of a struct that is not readonly is refused with the rule `struct-copy`, because C# copies the
+  structs into the list.
 - **A collection initializer is a collection expression**: `new List<int> { a, b }` adds its values in order, as
   `[a, b]` does, so it is written as `[a, b]` is. An element that is itself an initializer, as `{ { a } }`, is refused
   with the rule `initializer`.

@@ -1486,7 +1486,8 @@ internal sealed partial class Lowerer(
 				LowerEffect(assignment, into);
 				break;
 			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
-				into.Add(LowerConditionalEffect(access));
+				if (!LowerConditionalSpanAddRange(access, into))
+					into.Add(LowerConditionalEffect(access));
 				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left):

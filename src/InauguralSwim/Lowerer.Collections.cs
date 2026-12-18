@@ -211,16 +211,17 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// <c>list.AddRange(span)</c> of <c>CollectionExtensions</c>, a statement of its own, as a loop that adds each element
 	/// of the span in its order with the list's Add. The list, the span's array, its offset and its length are read into
-	/// locals once, as C# reads them, before the first Add.
+	/// locals once, as C# reads them, before the first Add. <paramref name="read"/> is the list of <c>list?.AddRange(span)</c>,
+	/// which the <c>?.</c> has read.
 	/// </summary>
-	private void LowerSpanAddRange(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into)
+	private void LowerSpanAddRange(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into, Expr? read = null)
 	{
 		var plain = method.ReducedFrom?.Construct([.. method.TypeArguments]) ?? method;
 		var arguments = invocation.ArgumentList.Arguments;
 		List<ExpressionSyntax> given = [.. arguments.Select(argument => argument.Expression)];
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			given.Insert(0, access.Expression);
-		if (given.Count != 2 || arguments.Any(argument => argument.NameColon is not null))
+		if (given.Count != (read is null ? 2 : 1) || arguments.Any(argument => argument.NameColon is not null))
 		{
 			Report(invocation, "call", "AddRange of a span takes the list and the span in order, without names.");
 			return;
@@ -250,9 +251,9 @@ internal sealed partial class Lowerer
 			return held;
 		}
 
-		var lowered = LowerValue(given[0]);
+		var lowered = read ?? LowerValue(given[0]);
 		var list = Local(lowered.Type.Nullable ? new NonNull(lowered, lowered.Type with { Nullable = false }) : lowered, "l");
-		var span = SpanOf(given[1]);
+		var span = SpanOf(given[^1]);
 		var array = Local(span.Array, "a");
 		var offset = Local(span.Offset, "o");
 		var count = Local(span.Count, "n");
@@ -265,6 +266,29 @@ internal sealed partial class Lowerer
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
 			[new Step(index, true, false, IrType.Int)], new Block([body])));
+	}
+
+	/// <summary>
+	/// <c>a?.AddRange(span);</c> and <c>a?.List.AddRange(span);</c>, a statement whose object may be null, as the loop of
+	/// <see cref="LowerSpanAddRange"/> in an <c>if</c> of the object not being null. The object is read twice, so it has no
+	/// side effect. False for another statement.
+	/// </summary>
+	private bool LowerConditionalSpanAddRange(ConditionalAccessExpressionSyntax access, List<Stmt> into)
+	{
+		if (access.WhenNotNull is not InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax or MemberAccessExpressionSyntax } invocation
+			|| _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method || !IsSpanAddRange(method))
+			return false;
+		if (!IsPure(access.Expression))
+			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
+		var receiver = LowerValue(access.Expression);
+		var present = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
+		var body = new List<Stmt>();
+		var (outer, outerType) = (_conditional, _conditionalType);
+		(_conditional, _conditionalType) = (present, _model.GetTypeInfo(access.Expression).Type);
+		LowerSpanAddRange(invocation, method, body, invocation.Expression is MemberBindingExpressionSyntax ? present : null);
+		(_conditional, _conditionalType) = (outer, outerType);
+		into.Add(new IfElse(new Binary(BinaryOp.NotEqual, receiver, new NullLiteral(receiver.Type with { Nullable = true }), false, IrType.Bool), new Block(body), null));
+		return true;
 	}
 
 	/// <summary>

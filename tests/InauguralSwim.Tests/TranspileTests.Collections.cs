@@ -413,7 +413,6 @@ public sealed partial class TranspileTests
 		("public static ICollection<int> View(HashSet<int> values) => values;", "type", 1),
 		("public static IReadOnlySet<int> View(SortedSet<int> values) => values;", "type", 1),
 		("public static void Grow(List<Mutable> values, Mutable[] more) => values.AddRange(more.AsSpan());", "struct-copy", 1),
-		("public static void Grow(List<int>? values, int[] more)\n\t{\n\t\tvalues?.AddRange(more.AsSpan());\n\t}", "call", 3),
 		("public static void Put(LinkedList<int> values, LinkedListNode<int> node) => values.AddFirst(node);", "call", 1),
 		("public static bool Drop(LinkedList<int> values) => values.Remove(1);", "call", 1),
 		("private static readonly LinkedList<int> Pending = new();", "static-state", 1),

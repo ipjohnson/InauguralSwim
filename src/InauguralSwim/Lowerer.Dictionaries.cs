@@ -62,6 +62,14 @@ internal sealed partial class Lowerer
 
 	private static bool IsKeyValuePair(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "KeyValuePair" } named && IsCollectionsGeneric(named);
 
+	private static bool IsOrderedDictionary(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 2, Name: "OrderedDictionary" } named && IsCollectionsGeneric(named);
+
+	/// <summary>
+	/// The tuple of two that a <c>KeyValuePair&lt;TKey, TValue&gt;</c> is in the output, of the key's type and the value's.
+	/// <c>Key</c> is its first element and <c>Value</c> its second.
+	/// </summary>
+	private INamedTypeSymbol PairTuple(ITypeSymbol pair) => Compilation.CreateTupleTypeSymbol([.. ((INamedTypeSymbol)pair).TypeArguments]);
+
 	/// <summary>Whether a type is the <c>AlternateLookup&lt;TAlternate&gt;</c> of a Dictionary, a HashSet, a FrozenDictionary or a FrozenSet.</summary>
 	private static bool IsAlternateLookup(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "AlternateLookup", Arity: 1, ContainingType: { } owner } && HasAlternateLookup(owner);
@@ -344,7 +352,7 @@ internal sealed partial class Lowerer
 		if (at is not ExpressionSyntax expression || at.SyntaxTree != _model.SyntaxTree)
 			return;
 		var symbol = _model.GetSymbolInfo(expression).Symbol;
-		if (symbol is IMethodSymbol { ReturnType.IsTupleType: true } method && IsWholeTuple(expression))
+		if (symbol is IMethodSymbol method && (IsTuple(method.ReturnType) || IsKeyValuePair(method.ReturnType)) && IsWholeTuple(expression))
 		{
 			Report(at, "tuple", $"{method.Name} returns a tuple of its own unit, which Java makes a class of that unit, and here it is one value. Deconstruct it or read it into a local first.");
 			return;
@@ -354,7 +362,10 @@ internal sealed partial class Lowerer
 		{
 			IFieldSymbol field => [field.Type],
 			IPropertySymbol property => [property.Type],
-			IMethodSymbol called => [.. IsTuple(called.ReturnType) || NullableTuple(called.ReturnType) is not null ? [] : new[] { called.ReturnType }, .. called.Parameters.Select(parameter => parameter.Type)],
+			IMethodSymbol called => [
+				.. IsTuple(called.ReturnType) || IsKeyValuePair(called.ReturnType) || NullableTuple(called.ReturnType) is not null ? [] : new[] { called.ReturnType },
+				.. called.Parameters.Select(parameter => parameter.Type),
+			],
 			_ => [],
 		};
 		if (types.Any(HoldsTuple))
@@ -362,7 +373,7 @@ internal sealed partial class Lowerer
 	}
 
 	private static bool HoldsTuple(ITypeSymbol type) =>
-		IsTuple(type) || (type is INamedTypeSymbol named && named.TypeArguments.Any(HoldsTuple)) || (type is IArrayTypeSymbol array && HoldsTuple(array.ElementType));
+		IsTuple(type) || IsKeyValuePair(type) || (type is INamedTypeSymbol named && named.TypeArguments.Any(HoldsTuple)) || (type is IArrayTypeSymbol array && HoldsTuple(array.ElementType));
 
 	/// <summary>
 	/// Whether the tuple a call gives is read as one value, and not deconstructed, read by its elements, held in a tuple
@@ -581,6 +592,16 @@ internal sealed partial class Lowerer
 		syntax.Parent is MemberAccessExpressionSyntax access && access.Expression == syntax && access.Parent is InvocationExpressionSyntax
 		&& _model.GetSymbolInfo(access).Symbol is IMethodSymbol method && IsToFrozenDictionary(method) && IsDictionary(_model.GetTypeInfo(syntax).Type);
 
+	/// <summary>
+	/// Whether an expression is the dictionary that the constructor of a dictionary copies, which C# converts to its pairs
+	/// as an <c>IEnumerable&lt;KeyValuePair&lt;TKey, TValue&gt;&gt;</c> when it is not an <c>IDictionary</c>, as an
+	/// <c>IReadOnlyDictionary</c>, and the output copies as a map.
+	/// </summary>
+	private bool IsCopiedByDictionaryConstructor(ExpressionSyntax syntax) =>
+		syntax.Parent is ArgumentSyntax { NameColon: null, Parent: ArgumentListSyntax { Parent: BaseObjectCreationExpressionSyntax creation } list } argument
+		&& list.Arguments[0] == argument && _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsDictionaryClass(constructor.ContainingType)
+		&& IsDictionary(_model.GetTypeInfo(syntax).Type);
+
 	private const string FrozenComparer =
 		"A frozen set or dictionary is made with no comparer, with StringComparer.Ordinal of string keys or with ReferenceEqualityComparer.Instance of keys of a class compared by reference. "
 		+ "Another comparer, as StringComparer.OrdinalIgnoreCase, has no lowering, because each target's set and map compare a string by its UTF-16 units.";
@@ -768,6 +789,109 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>dictionary.Remove(key, out value)</c> of a dictionary or an OrderedDictionary, which is <c>TryGetValue</c> of the
+	/// key and then <c>Remove</c> of it when it was found: it writes the value, or .NET's default of the value's type, and
+	/// gives whether it removed the key. The output reads the dictionary and the key twice, so they have no side effect.
+	/// </summary>
+	private Expr LowerRemoveValue(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var key }, { NameColon: null, Expression: var value }]
+			|| invocation.Expression is not MemberAccessExpressionSyntax { Expression: var dictionary }
+			|| method.ContainingType.GetMembers("Remove").OfType<IMethodSymbol>().FirstOrDefault(other => other.Parameters.Length == 1) is not { } remove
+			|| bindings.Of(remove) is not { } bound)
+		{
+			Report(invocation, "call", "Remove with an out value is called on a dictionary with its key and its out value in order, without names.");
+			return Zero;
+		}
+
+		if (!IsPure(dictionary) || !IsPure(key))
+		{
+			Report(invocation, "expression", "Remove with an out value reads the dictionary and the key twice in the output, so they have no side effect.");
+			return Zero;
+		}
+
+		var map = LowerValue(dictionary);
+		var found = new Intrinsic(IntrinsicKind.DictionaryTryGetValue, [map, LowerValue(key), OutArgument(value, method.Parameters[1]), AbsentOf(method.Parameters[1].Type, invocation)], IrType.Bool);
+		return new Binary(BinaryOp.And, found, LowerBound(invocation, remove, map, [LowerValue(key)], bound, IrType.Bool), false, IrType.Bool);
+	}
+
+	/// <summary>
+	/// <c>IndexOf</c> and <c>GetAt</c> of an <c>OrderedDictionary</c>, which call the feature ordered_dictionary: the index
+	/// of a key in the order of insertion, and a new tuple of the key and the value at an index. Each walks the map from its
+	/// first key, because no target's map has an index. IndexOf of a key that .NET compares by value is refused, because
+	/// TypeScript's map holds an object that equals the key and not the key. Null for another member.
+	/// </summary>
+	private Expr? LowerOrderedMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (!IsOrderedDictionary(method.ContainingType) || method is not { Name: "IndexOf" or "GetAt", Parameters.Length: 1 })
+			return null;
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var argument }])
+		{
+			Report(invocation, "call", $"{method.Name} of an OrderedDictionary takes its argument without a name.");
+			return Zero;
+		}
+
+		var map = Receiver(invocation.Expression);
+		if (method.Name == "GetAt")
+			return new Intrinsic(IntrinsicKind.OrderedDictionaryGetAt, [map, LowerValue(argument)], Map(method.ReturnType, invocation) with { Nullable = false });
+		if (KeyOf(map).IsComparedByValue)
+		{
+			Report(
+				invocation, "call",
+				$"IndexOf of an OrderedDictionary of {Display(method.ContainingType.TypeArguments[0])} keys has no lowering, because TypeScript's map holds an object equal to the key, which it compares by reference.");
+			return Zero;
+		}
+
+		return new Intrinsic(IntrinsicKind.OrderedDictionaryIndexOf, [map, LowerValue(argument)], IrType.Int);
+	}
+
+	/// <summary>
+	/// A new <c>KeyValuePair</c>, of <c>new KeyValuePair&lt;TKey, TValue&gt;(key, value)</c>, <c>new(key, value)</c> or
+	/// <c>KeyValuePair.Create(key, value)</c>: a new tuple of the key and the value, which are read in order.
+	/// </summary>
+	private Expr LowerNewPair(BaseArgumentListSyntax? arguments, ITypeSymbol pair, SyntaxNode at)
+	{
+		if (arguments?.Arguments is not [{ NameColon: null, Expression: var key }, { NameColon: null, Expression: var value }])
+		{
+			Report(at, "call", "A KeyValuePair is made of its key and its value in order, without names.");
+			return Zero;
+		}
+
+		return new TupleNew([LowerCopy(key), LowerCopy(value)], Map(pair, at) with { Nullable = false });
+	}
+
+	/// <summary>A value that C# has found not null, which a spread reads, asserted so where its type may be null.</summary>
+	private static Expr Present(Expr value) => value.Type.Nullable ? new NonNull(value, value.Type with { Nullable = false }) : value;
+
+	/// <summary>Whether a method is <c>KeyValuePair.Create</c>.</summary>
+	private static bool IsPairCreate(IMethodSymbol method) =>
+		method is { Name: "Create", ContainingType: { Name: "KeyValuePair", Arity: 0 } owner } && IsCollectionsGeneric(owner);
+
+	/// <summary>
+	/// What a spread of a dictionary adds to a collection of <paramref name="element"/>: its keys of <c>.. d.Keys</c>, its
+	/// values of <c>.. d.Values</c>, or its pairs of <c>.. d</c>, each in the dictionary's order, or null for a spread of
+	/// another collection or of another element type.
+	/// </summary>
+	private Intrinsic? DictionarySpread(ExpressionSyntax spread, ITypeSymbol element)
+	{
+		if (Unwrap(spread) is MemberAccessExpressionSyntax { Expression: var owner } access
+			&& _model.GetSymbolInfo(access).Symbol is IPropertySymbol { Name: "Keys" or "Values" } part && IsDictionary(part.ContainingType))
+		{
+			var keys = part.Name == "Keys";
+			if (!IsSameInOutput(((INamedTypeSymbol)part.ContainingType).TypeArguments[keys ? 0 : 1], element))
+				return null;
+			var map = Present(LowerValue(owner));
+			return new Intrinsic(keys ? IntrinsicKind.DictionaryKeys : IntrinsicKind.DictionaryValues, [map], IrType.ListOf(keys ? KeyOf(map) : ValueOf(map)));
+		}
+
+		if (_model.GetTypeInfo(spread).Type is not INamedTypeSymbol dictionary || !IsDictionary(dictionary) || !IsKeyValuePair(element)
+			|| !dictionary.TypeArguments.Zip(((INamedTypeSymbol)element).TypeArguments).All(pair => SymbolEqualityComparer.Default.Equals(pair.First, pair.Second)))
+			return null;
+		var pairs = Present(LowerValue(spread));
+		return new Intrinsic(IntrinsicKind.DictionaryPairs, [pairs], IrType.ListOf(Map(element, spread) with { Nullable = false }));
+	}
+
+	/// <summary>
 	/// .NET's default of a type, which a TryGetValue or a TryDequeue that finds nothing writes to its out value: 0, false,
 	/// <c>'\0'</c>, the zero of a struct, or null.
 	/// </summary>
@@ -824,10 +948,18 @@ internal sealed partial class Lowerer
 			.Where(name => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, item))
 			.Select(name => name.Parent is MemberAccessExpressionSyntax read && read.Expression == name ? read.Name.Identifier.Text : null)
 			.ToHashSet();
-		var key = reads.Contains("Key") ? new Name(Fresh("k"), KeyOf(dictionary)) : null;
-		var value = reads.Contains("Value") ? new Name(Fresh("v"), ValueOf(dictionary)) : null;
+		// A pair the body reads whole, as list.Add(pair), is a new tuple of the entry's key and value.
+		var whole = reads.Contains(null);
+		var key = whole || reads.Contains("Key") ? new Name(Fresh("k"), KeyOf(dictionary)) : null;
+		var value = whole || reads.Contains("Value") ? new Name(Fresh("v"), ValueOf(dictionary)) : null;
 		_pairs[item] = (key, value);
 		var pairBody = new List<Stmt>();
+		if (whole)
+		{
+			var pairType = Map(item.Type, loop) with { Nullable = false };
+			pairBody.Add(new Declare(Rename(item.Name), pairType, new TupleNew([key!, value!], pairType)));
+		}
+
 		LowerStatement(loop.Statement, pairBody);
 		_pairs.Remove(item);
 		into.Add(new ForEachLoop(

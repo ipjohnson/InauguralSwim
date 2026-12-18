@@ -639,6 +639,21 @@
     "dart": { "template": "{this}.clear()" },
     "java": { "template": "{this}.clear()" }
   },
+  "P:System.Collections.ObjectModel.ReadOnlyCollection`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "M:System.Collections.ObjectModel.ReadOnlyCollection`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.ObjectModel.ReadOnlyCollection`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
   "M:System.Collections.Generic.List`1.Contains(`0)": {
     "ts": { "template": "{this}.includes({0})" },
     "dart": { "template": "{this}.contains({0})" },
@@ -695,6 +710,11 @@
     "java": { "template": "{this}.stream().allMatch({0})" }
   },
   "M:System.Collections.Generic.List`1.Find(System.Predicate{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.FindLast(System.Predicate{`0})": {
     "ts": { "feature": "list_members" },
     "dart": { "feature": "list_members" },
     "java": { "feature": "list_members" }

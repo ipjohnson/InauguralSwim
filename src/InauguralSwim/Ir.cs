@@ -347,6 +347,30 @@ internal enum IntrinsicKind
 	/// <summary>A new dictionary of the keys and values of another, in its order: the dictionary.</summary>
 	DictionaryCopy,
 
+	/// <summary>The keys of a dictionary in its order, the collection a <see cref="Spread"/> adds: the dictionary.</summary>
+	DictionaryKeys,
+
+	/// <summary>The values of a dictionary in its order, the collection a <see cref="Spread"/> adds: the dictionary.</summary>
+	DictionaryValues,
+
+	/// <summary>
+	/// The key and the value of each entry of a dictionary in its order, each a new tuple of two, the collection a
+	/// <see cref="Spread"/> adds: the dictionary.
+	/// </summary>
+	DictionaryPairs,
+
+	/// <summary>
+	/// <c>IndexOf</c> of an <c>OrderedDictionary</c>, the index of a key in the order of insertion or -1: the dictionary and
+	/// the key.
+	/// </summary>
+	OrderedDictionaryIndexOf,
+
+	/// <summary>
+	/// <c>GetAt</c> of an <c>OrderedDictionary</c>, a new tuple of the key and the value at an index in the order of
+	/// insertion, which throws for an index outside the dictionary: the dictionary and the index.
+	/// </summary>
+	OrderedDictionaryGetAt,
+
 	/// <summary>
 	/// <c>double.Parse</c> with the invariant culture, which throws as .NET's does: the string, or the array, the offset and
 	/// the length of a span of chars, then whether the style takes <c>AllowThousands</c>.

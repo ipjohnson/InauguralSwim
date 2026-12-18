@@ -2,7 +2,8 @@ namespace InauguralSwim.Features;
 
 /// <summary>
 /// The members of <c>List&lt;T&gt;</c> that a target has no member of its own for, as .NET has them: each searches from
-/// the first element and calls its predicate once for each element it reaches, and a range outside the list throws
+/// the first element, or <c>FindLast</c> from the last, and calls its predicate once for each element it reaches, and a
+/// range outside the list throws
 /// <c>ArgumentOutOfRangeException</c> or <c>ArgumentException</c>. Each member's type parameter is the list's.
 /// </summary>
 internal static class ListMembers
@@ -12,6 +13,19 @@ internal static class ListMembers
 	{
 		var count = list.Count;
 		for (var i = 0; i < count; i++)
+		{
+			if (match(list[i]))
+				return list[i];
+		}
+
+		return null;
+	}
+
+	/// <summary>Searches from the last element back to the first.</summary>
+	public static T? FindLast<T>(List<T> list, Predicate<T> match)
+		where T : class?
+	{
+		for (var i = list.Count - 1; i >= 0; i--)
 		{
 			if (match(list[i]))
 				return list[i];

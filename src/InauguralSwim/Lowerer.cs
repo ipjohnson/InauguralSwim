@@ -359,6 +359,8 @@ internal sealed partial class Lowerer(
 			return TupleObjectType(tuple, at) with { Nullable = true };
 		if (IsTuple(type))
 			return TupleObjectType((INamedTypeSymbol)type!, at);
+		if (IsKeyValuePair(type))
+			return TupleObjectType(PairTuple(type!), at);
 
 		var primitive = Primitive(type);
 		var nullable = type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };
@@ -414,6 +416,7 @@ internal sealed partial class Lowerer(
 		|| (NullableTuple(type) is { } nullableTuple && Lowers(nullableTuple))
 		|| (IsTuple(type) && ((INamedTypeSymbol)type!).TupleElements is { Length: <= 7 } elements
 			&& elements.All(element => !IsTuple(element.Type) && !IsSpan(element.Type) && element.Type is not ITypeParameterSymbol && Lowers(element.Type)))
+		|| (IsKeyValuePair(type) && Lowers(PairTuple(type!)))
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))

@@ -897,8 +897,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   a char of a string, the value of a dictionary's key, which throws for a missing key as `d[k]` does, and a call of the
   getter of an indexer of the sources, of one index or more. An index from the end, `a?[^1]`, reads the length of `a`.
   `a?[i]` follows the rules of `?.`: `a` has no side effect, and an `a?[i]` that gives a struct, as an int or a char, is
-  the left of `??`. A range in `?[]` of an array or a string is a new array or string, as `a[i..j]` is, and of another
-  collection is refused with the rule `expression`.
+  the left of `??`. A range in `?[]` of an array or a string is a new array or string, as `a[i..j]` is, and of a list
+  or another collection is refused with the rule `expression`.
 - **A chain of `?.` and `?[]` on the left of `??` is one conditional for each link**, as `a?[i]?.b ?? c` is `a == null ?
   c : a[i] == null ? c : a[i].b`, when the last member gives a struct or C# knows it is not null. The output writes `c`
   once for each link, so it has no side effect, and one that may is refused with the rule `expression`. The links
@@ -1242,8 +1242,10 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   runs first, as in the condition of a loop, either is refused with the rule `span` or `expression`. A range of an array
   of structs that are not readonly is refused with the rule `struct-copy`, because the new array would share each struct
   with the old. As with an index, the output does not check a range: TypeScript's `slice` and `substring` clamp a run
-  past the end where .NET throws, and Java's `copyOfRange` pads it. A range of a list or of another collection is
-  refused with the rule `expression`.
+  past the end where .NET throws, and Java's `copyOfRange` pads it. A range of a `List<T>` is its `GetRange`, as
+  [Lists](#lists) gives. A range of a span of chars that a switch or a pattern tests is refused with the rule `span`, as
+  a switch over the span is. A range of another collection, as an `ImmutableArray<T>`, is refused with the rule
+  `expression`.
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
   where C# knows it is not null. It costs nothing more than the arrays it holds.
@@ -1274,10 +1276,10 @@ of nullable lists, of dictionaries, of a type parameter, of a generic class and 
 element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
 `Discards.Probe` gives .NET's results in every target.
 
-`tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings and spans, from the start, to the end and
-from the end, of a call's array and with a bound of a call, and in `?[]`, writes the originals after and reads the
-slices. It reads indexes that choose between the start and the end, as `part[atStart ? 0 : ^1]`, and `^1` of a value C#
-is told is not null, as `a![^1]`. The probe `Ranges.Probe` gives .NET's results in every target.
+`tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings, lists and spans, from the start, to the
+end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the
+slices. It reads indexes that choose between the start and the end, as `part[atStart ? 0 : ^1]`, and `^1` of a value
+C# is told is not null, as `a![^1]`. The probe `Ranges.Probe` gives .NET's results in every target.
 
 ## Lists
 
@@ -1308,6 +1310,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
+| `l[i..j]`, `l[..^1]` of a `List<T>` | `ListMembers.getRange<number>(l, i, j - i)`, `getRange(l, 0, l.length - 1)` of the feature `list_members` | the same | `ListMembers.<Integer>getRange(l, i, j - i)` and so on |
 | `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
 | `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |

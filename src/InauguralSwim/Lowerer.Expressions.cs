@@ -1046,9 +1046,18 @@ internal sealed partial class Lowerer
 		}
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
-		if (element.ArgumentList.Arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
+		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
 		{
-			Report(element, "expression", "An element access has one index, and a range gives a span.");
+			Report(element, "expression", "An element access of more than one index has no lowering.");
+			return Zero;
+		}
+
+		if (index is RangeExpressionSyntax)
+		{
+			if (IsSpan(receiver))
+				Report(element, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
+			else if (!RefuseTypeOf(element.Expression, element))
+				Report(element, "expression", $"A range of {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 			return Zero;
 		}
 
@@ -1170,25 +1179,32 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Whether an element access is a range of an array or a string, whose collection <see cref="LowerRangeCopy"/> reads
-	/// into a local before the statement when a bound is read into one.
+	/// Whether an element access is a range of an array, a string or a <c>List&lt;T&gt;</c>, whose collection
+	/// <see cref="LowerRangeCopy"/> reads into a local before the statement when a bound is read into one.
 	/// </summary>
 	private bool IsRangeCopy(ElementAccessExpressionSyntax element) =>
 		element.ArgumentList.Arguments is [{ Expression: RangeExpressionSyntax }]
-		&& _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
+		&& _model.GetTypeInfo(element.Expression).Type switch
+		{
+			IArrayTypeSymbol or { SpecialType: SpecialType.System_String } => true,
+			var type => IsListClass(type),
+		};
 
 	/// <summary>
-	/// <c>a[x..y]</c> of an array, a new array of the run, or of a string, a new string of it. A bound with a side effect
+	/// <c>a[x..y]</c> of an array, a new array of the run, of a string, a new string of it, and of a <c>List&lt;T&gt;</c>, a
+	/// new list of it, which C#'s <c>Slice</c> and <c>GetRange</c> make alike. A bound with a side effect
 	/// is read into a local before the statement, because the output writes the start twice. A collection with a side
 	/// effect is too, when the range reads its length, as a range without an end or with an index from the end does, or
 	/// when a bound is read before it. An array of structs that are not readonly is refused, because the new array would
-	/// share each struct with the old.
+	/// share each struct with the old. A list's is too.
 	/// </summary>
 	private Expr LowerRangeCopy(ElementAccessExpressionSyntax element, RangeExpressionSyntax range, ITypeSymbol receiver)
 	{
-		if (receiver is IArrayTypeSymbol { ElementType: var item } && IsCopiedStruct(item))
+		var list = receiver as INamedTypeSymbol is { Name: "List" } named ? named : null;
+		var item = receiver is IArrayTypeSymbol array ? array.ElementType : list?.TypeArguments[0];
+		if (item is not null && IsCopiedStruct(item))
 		{
-			Report(element, "struct-copy", $"A range of an array of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			Report(element, "struct-copy", $"A range of a collection of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
 			return Zero;
 		}
 
@@ -1211,6 +1227,12 @@ internal sealed partial class Lowerer
 		}
 
 		var run = Slice(new Triple(collection, Zero, new Length(collection)), range.LeftOperand, range.RightOperand, isEnd: true);
+		if (list is not null)
+		{
+			var getRange = list.GetMembers("GetRange").OfType<IMethodSymbol>().Single();
+			return LowerBound(element, getRange, run.Array, [run.Offset, run.Count], bindings.Of(getRange)!, Map(receiver, element));
+		}
+
 		var isText = receiver.SpecialType == SpecialType.System_String;
 		return new Intrinsic(isText ? IntrinsicKind.Substring : IntrinsicKind.CopyOfRange, [run.Array, run.Offset, run.Count], isText ? IrType.String : collection.Type with { Nullable = false });
 	}

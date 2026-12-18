@@ -254,9 +254,15 @@ internal sealed partial class Lowerer
 			return new Intrinsic(isText ? IntrinsicKind.Substring : IntrinsicKind.CopyOfRange, [run.Array, run.Offset, run.Count], isText ? IrType.String : receiver.Type with { Nullable = false });
 		}
 
-		if (arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
+		if (arguments is not [{ Expression: { } index }])
 		{
-			Report(binding, "expression", "An element access has one index, and a range gives a span.");
+			Report(binding, "expression", "An element access of more than one index has no lowering.");
+			return Zero;
+		}
+
+		if (index is RangeExpressionSyntax)
+		{
+			Report(binding, "expression", $"A range in ?[] of {type?.ToDisplayString() ?? "?"} has no lowering. One of an array or a string is.");
 			return Zero;
 		}
 

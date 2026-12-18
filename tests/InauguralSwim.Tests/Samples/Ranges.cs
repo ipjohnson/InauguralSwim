@@ -1,9 +1,9 @@
 namespace InauguralSwim.Tests.Samples;
 
 /// <summary>
-/// Ranges of arrays, strings and spans, with indexes from the end and indexes that choose between the start and the
-/// end. A range of an array is a new array and a range of a string a new string, so a later write to the original does
-/// not reach them. A range of a span views the same array.
+/// Ranges of arrays, strings, lists and spans, with indexes from the end and indexes that choose between the start and
+/// the end. A range of an array, a string or a list is a new one, so a later write to the original does not reach it. A
+/// range of a span views the same array.
 /// </summary>
 internal static class Ranges
 {
@@ -92,6 +92,7 @@ internal static class Ranges
 		var cut = inner[..^2];
 		var lineEnd = -1;
 		var line = inner[2..(lineEnd < 0 ? inner.Length : lineEnd)];
+		var between = inner[(inner.IndexOf('u') + 1)..inner.IndexOf(' ')];
 		text = "other";
 		var sum = Text(inner);
 		sum = Mix(sum, Text(first));
@@ -99,6 +100,7 @@ internal static class Ranges
 		sum = Mix(sum, Text(end));
 		sum = Mix(sum, Text(cut));
 		sum = Mix(sum, Text(line));
+		sum = Mix(sum, Text(between));
 		sum = Mix(sum, Text(text));
 		sum = Mix(sum, inner[^1]);
 		string? maybe = inner;
@@ -126,6 +128,24 @@ internal static class Ranges
 		sum = Mix(sum, Text(word.ToString()));
 		sum = Mix(sum, Text(rest.ToString()));
 		return Mix(sum, chars[^1]);
+	}
+
+	/// <summary>Ranges of a list, which copy, written after.</summary>
+	public static int Lists()
+	{
+		List<string> words = ["a", "bb", "ccc", "dddd"];
+		var head = words[..^1];
+		var middle = words[1..3];
+		words[1] = "changed";
+		words.Add("e");
+		var sum = head.Count;
+		foreach (var word in head)
+			sum = Mix(sum, word.Length);
+		foreach (var word in middle)
+			sum = Mix(sum, word.Length);
+		sum = Mix(sum, string.Join(", ", words[..^1]).Length);
+		head.Add("f");
+		return Mix(Mix(sum, words.Count), head.Count);
 	}
 
 	private static int Edge(ReadOnlySpan<char> part, bool atStart) => part[atStart ? 0 : ^1];
@@ -164,5 +184,5 @@ internal static class Ranges
 		}
 	}
 
-	public static int Probe() => Mix(Mix(Mix(Mix(Arrays(), Calls()), Strings()), Spans()), Mix(Indexes(true), Indexes(false)));
+	public static int Probe() => Mix(Mix(Mix(Mix(Mix(Arrays(), Calls()), Strings()), Spans()), Lists()), Mix(Indexes(true), Indexes(false)));
 }

@@ -41,6 +41,8 @@
   "throw_expression": { "needs": [] },
   "queue": { "needs": [], "sources": ["Queue.cs"] },
   "stack": { "needs": [], "sources": ["Stack.cs"] },
+  "sorted_set": { "needs": [], "sources": ["SortedSet.cs"] },
+  "sorted_dictionary": { "needs": [], "sources": ["SortedDictionary.cs"] },
   "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
   "value_keys": { "needs": [] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] },

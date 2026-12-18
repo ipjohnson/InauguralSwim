@@ -25,8 +25,10 @@ internal sealed partial class Lowerer
 			"Queue" when IsCollectionsGeneric(named) => "queue",
 			"Stack" when IsCollectionsGeneric(named) => "stack",
 			"ArrayBufferWriter" when IsSystemBuffers(named) && named.TypeArguments[0].SpecialType == SpecialType.System_Byte => "array_buffer_writer",
+			"SortedSet" when IsCollectionsGeneric(named) => "sorted_set",
 			_ => null,
 		},
+		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
 		_ => null,
@@ -49,8 +51,8 @@ internal sealed partial class Lowerer
 		if (ReplacingFeature(replaced) is not { } name || !_featureUnits.ContainsKey(name))
 			return null;
 		var className = $"InauguralSwim.Features.{Feature.ClassName(name)}";
-		return Compilation.GetTypeByMetadataName(className + "`1") is { } generic
-			? generic.Construct(replaced.TypeArguments[0])
+		return replaced.Arity > 0 && Compilation.GetTypeByMetadataName($"{className}`{replaced.Arity}") is { } generic
+			? generic.Construct([.. replaced.TypeArguments])
 			: Compilation.GetTypeByMetadataName(className);
 	}
 
@@ -75,6 +77,7 @@ internal sealed partial class Lowerer
 			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? only
 				: feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic == method.IsStatic && SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } property => feature.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(),
+			IPropertySymbol { IsIndexer: true } indexer => feature.GetMembers(WellKnownMemberNames.Indexer).OfType<IPropertySymbol>().FirstOrDefault(made => made.Parameters.Length == indexer.Parameters.Length),
 			_ => null,
 		};
 	}
@@ -98,6 +101,8 @@ internal sealed partial class Lowerer
 	/// <summary>The type of a replaced type, the feature's class, or a refusal when the run has no such feature.</summary>
 	private IrType MapReplaced(INamedTypeSymbol collection, bool nullable, SyntaxNode at)
 	{
+		if (IsSorted(collection))
+			RefuseSortedKey(collection, at);
 		if (FeatureClass(collection) is { } feature)
 			return new IrType(Kind.Object, Reference: Owner(feature, at), Nullable: nullable);
 		Report(at, "type", $"The type {Display(collection)} has no lowering, because the run has no feature {ReplacingFeature(collection)}.");
@@ -105,9 +110,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A call of a member of a replaced type, as a call of the feature's member. <c>TryDequeue</c>, <c>TryPop</c> and
-	/// <c>TryPeek</c> take .NET's default of the element type after their out value, which the feature writes when the
-	/// collection is empty, because the subset has no default of a type parameter.
+	/// A call of a member of a replaced type, as a call of the feature's member. <c>TryDequeue</c>, <c>TryPop</c>,
+	/// <c>TryPeek</c> and <c>TryGetValue</c> take .NET's default of the type of their out value after it, which the feature
+	/// writes when the collection holds no such element, because the subset has no default of a type parameter.
 	/// </summary>
 	private Expr? LowerReplacedCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -121,17 +126,20 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (member.Parameters is not [{ RefKind: RefKind.Out }, _])
+		if (method.Parameters is not [.., { RefKind: RefKind.Out } outValue] || member.Parameters.Length != method.Parameters.Length + 1)
 			return CallOf(invocation, member, ReturnType(member, invocation));
-		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var value }])
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Count != method.Parameters.Length || arguments.Any(argument => argument.NameColon is not null))
 		{
-			Report(invocation, "call", $"{member.Name} takes its out value without a name.");
+			Report(invocation, "call", $"{member.Name} takes its arguments in order, without names.");
 			return Zero;
 		}
 
 		var receiver = Receiving(invocation.Expression, Receiver(invocation.Expression), member);
-		var box = OutArgument(value, member.Parameters[0]);
-		return new Call(receiver, Owner(member.ContainingType, invocation), member.Name, [box, AbsentOf(method.ContainingType.TypeArguments[0], invocation)], false, IrType.Bool, Signature(member));
+		List<Expr> lowered = [.. arguments.SkipLast(1).Select(argument => LowerCopy(argument.Expression))];
+		lowered.Add(OutArgument(arguments[^1].Expression, member.Parameters[^2]));
+		lowered.Add(AbsentOf(outValue.Type, invocation));
+		return new Call(receiver, Owner(member.ContainingType, invocation), member.Name, lowered, false, IrType.Bool, Signature(member));
 	}
 
 	/// <summary>
@@ -144,6 +152,12 @@ internal sealed partial class Lowerer
 		if (FeatureClass(collection) is not { } feature)
 		{
 			MapReplaced(collection, false, loop.Expression);
+			return;
+		}
+
+		if (IsSortedDictionary(collection))
+		{
+			LowerSortedPairForEach(loop, item, collection, feature, into);
 			return;
 		}
 

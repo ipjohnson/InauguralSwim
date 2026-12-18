@@ -1172,7 +1172,9 @@ internal sealed partial class Lowerer(
 
 			if (parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && IsSourceStruct(parameter.Type)))
 				Report(at, "member", $"The parameter {parameter.Name} is {parameter.RefKind.ToString().ToLowerInvariant()}, which has no lowering. A ref parameter is of a ref struct.");
-			parameters.Add(new Parameter(name, Map(parameter.Type, at)));
+			// A parameter of T? without class takes .NET's default of T, which is null for a type argument of a reference type.
+			var type = Map(parameter.Type, at);
+			parameters.Add(new Parameter(name, parameter.Type is ITypeParameterSymbol { NullableAnnotation: NullableAnnotation.Annotated } ? type with { Nullable = true } : type));
 		}
 
 		return parameters;

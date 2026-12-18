@@ -81,6 +81,8 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
 | `stack`, C# | `Stack<T>`, a list whose end is the top | `stack.ts`: `Stack` | `stack.dart`: `Stack` | `Stack.java` |
+| `sorted_set`, C# | `SortedSet<T>`, a sorted list ordered by .NET's default comparer of its element type | `sorted_set.ts`: `SortedSet` | `sorted_set.dart`: `SortedSet` | `SortedSet.java` |
+| `sorted_dictionary`, C# | `SortedDictionary<TKey, TValue>`, sorted lists of keys and values ordered by .NET's default comparer of the key type | `sorted_dictionary.ts`: `SortedDictionary` | `sorted_dictionary.dart`: `SortedDictionary` | `SortedDictionary.java` |
 | `hash_code_combine`, C# | `HashCode.Combine`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
@@ -146,7 +148,8 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
-`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs`
+`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/SortedWork.cs` a `SortedSet<T>` and a
+`SortedDictionary<TKey, TValue>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs`
 `Encoding.UTF8`, `Ascii` and `Rune`, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that `char_span`
 replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and
 `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives .NET's results.

@@ -558,6 +558,8 @@ internal sealed partial class Lowerer
 				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when creation != _madeBeforeInitializer && IsDictionaryInitializer(creation):
 				return HoistedInitializer(creation);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } sorted && IsSorted(sorted.ContainingType):
+				return LowerNewSorted(creation, sorted);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
@@ -972,11 +974,11 @@ internal sealed partial class Lowerer
 		element.Parent is RefExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword or (int)SyntaxKind.InKeyword };
 
 	/// <summary>
-	/// The indexer of the sources that an element access reads or writes, when it is written as methods and the access
-	/// gives no index from the end and no range, or null.
+	/// The indexer of the sources that an element access reads or writes, or the one of a feature's class that replaces an
+	/// indexer of .NET, when it is written as methods and the access gives no index from the end and no range, or null.
 	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
-		_model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+		FeatureSymbol(_model.GetSymbolInfo(element).Symbol) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
 		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
 			? indexer
 			: null;

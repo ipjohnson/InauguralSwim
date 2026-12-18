@@ -929,14 +929,25 @@ internal sealed partial class Lowerer
 		}
 
 		var parts = DeconstructedParts(loop.Variable);
-		if (!IsDictionary(type) || parts is not { Count: 2 })
+		var sorted = IsSortedDictionary(type);
+		if (!(IsDictionary(type) || sorted) || parts is not { Count: 2 })
 		{
 			Report(loop, "statement", Deconstructs);
 			return;
 		}
 
-		var dictionary = LowerValue(loop.Expression);
 		var arguments = ((INamedTypeSymbol)type!).TypeArguments;
+		var feature = sorted ? FeatureClass((INamedTypeSymbol)type!) : null;
+		if (sorted && feature is null)
+		{
+			Map(type, loop.Expression);
+			return;
+		}
+
+		// A sorted dictionary is read once by the loop that SortedPairLoop writes, after its body is lowered.
+		var dictionary = sorted ? null : LowerValue(loop.Expression);
+		var keyType = dictionary is null ? MapKey(arguments[0], loop.Expression) : KeyOf(dictionary);
+		var valueType = dictionary is null ? Map(arguments[1], loop.Expression) : ValueOf(dictionary);
 		var declared = new List<ILocalSymbol>();
 		var body = new List<Stmt>();
 
@@ -974,11 +985,14 @@ internal sealed partial class Lowerer
 			return new Parameter(Rename(local.Name), irType);
 		}
 
-		var keyLocal = Local(parts[0], arguments[0], KeyOf(dictionary));
-		var valueLocal = Local(parts[1], arguments[1], ValueOf(dictionary));
+		var keyLocal = Local(parts[0], arguments[0], keyType);
+		var valueLocal = Local(parts[1], arguments[1], valueType);
 		LowerStatement(loop.Statement, body);
 		foreach (var local in declared)
 			_aliases.Remove(local);
-		into.Add(new ForEachLoop(dictionary, Iterated.Entries, keyLocal, valueLocal, Fresh("e"), new Block(body)));
+		if (dictionary is null)
+			SortedPairLoop(loop.Expression, feature!, keyLocal, valueLocal, body, into);
+		else
+			into.Add(new ForEachLoop(dictionary, Iterated.Entries, keyLocal, valueLocal, Fresh("e"), new Block(body)));
 	}
 }

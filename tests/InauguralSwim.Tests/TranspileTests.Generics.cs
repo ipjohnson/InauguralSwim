@@ -258,7 +258,7 @@ public sealed partial class TranspileTests
 	[VerifyTest]
 	[Row(
 		"internal interface IShape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Size<T>(T item)\n\t\twhere T : IShape => 1;\n\n\tpublic static int Size(IShape item) => 2;\n}\n",
-		"java", 10, "overload", "Two overloads of Sample.Size take the same types in the output, where an enum is an int, an out parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
+		"java", 10, "overload", "Two overloads of Sample.Size take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
 	public void AConstructOfGenericsOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text) =>
 		AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(source, target, line, rule, text);
 

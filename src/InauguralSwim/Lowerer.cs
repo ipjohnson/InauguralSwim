@@ -86,6 +86,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The places that the call being lowered takes by ref through an array of one element of their own, each with its
+	// array, which the call writes back after it returns, or null outside a call.
+	private List<(Expr Place, Name Box)>? _writeBacks;
+
 	// The branches of conditionals and the right operands of && and || that are being lowered into statements of their own,
 	// before the statement and inside an if statement, where a call in them reads its values into locals.
 	private readonly HashSet<ExpressionSyntax> _branches = [];
@@ -761,7 +765,7 @@ internal sealed partial class Lowerer(
 	{
 		var declared = Declared(method);
 		var unit = IsSource(declared.ContainingType) ? UnitOf(declared.ContainingType) : _unit?.Name ?? "";
-		return [.. declared.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : "") + TypeWord(parameter.Type, unit))];
+		return [.. declared.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : IsBoxedParameter(parameter) ? "Ref" : "") + TypeWord(parameter.Type, unit))];
 	}
 
 	/// <summary>A constructor, whose body starts with a <see cref="ThisCall"/> when it calls another with <c>: this(...)</c>.</summary>
@@ -1161,20 +1165,20 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.HasExplicitDefaultValue)
 					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
+				if (parameter.RefKind == RefKind.Ref)
+					Report(at, "span", $"The span parameter {parameter.Name} is ref, which has no lowering. A span parameter is passed by value, by in or by ref readonly.");
 				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
 				continue;
 			}
 
-			if (parameter.RefKind == RefKind.Out)
+			if (IsBoxedParameter(parameter))
 			{
 				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)));
 				continue;
 			}
 
-			if (parameter.RefKind != RefKind.None && !(parameter.RefKind == RefKind.Ref && IsSourceStruct(parameter.Type)))
-				Report(at, "member", $"The parameter {parameter.Name} is {parameter.RefKind.ToString().ToLowerInvariant()}, which has no lowering. A ref parameter is of a ref struct.");
 			// A parameter of T? without class takes .NET's default of T, which is null for a type argument of a reference type.
 			var type = Map(parameter.Type, at);
 			parameters.Add(new Parameter(name, parameter.Type is ITypeParameterSymbol { NullableAnnotation: NullableAnnotation.Annotated } ? type with { Nullable = true } : type));
@@ -1184,7 +1188,17 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one. An int, a
+	/// Whether a parameter is an array of one element, which the callee writes and the caller reads: an <c>out</c>
+	/// parameter, and a <c>ref</c> parameter of a type other than a struct of the sources that is not readonly and a span.
+	/// Such a struct is one object in the output, which a ref parameter of it holds, and a ref span is refused where it is
+	/// declared. An <c>in</c> and a <c>ref readonly</c> parameter, which the callee does not write, are values.
+	/// </summary>
+	private static bool IsBoxedParameter(IParameterSymbol parameter) =>
+		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type) && !IsSpan(parameter.Type));
+
+	/// <summary>
+	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a
+	/// <c>ref</c> parameter that <see cref="IsBoxedParameter"/>. An int, a
 	/// long, a double, a char, a bool, a string, and an object of a class, an interface or a struct of the sources that is
 	/// not generic each have an array of their own. Any other type the subset lowers is in a <see cref="IrType.BoxOf"/>. With
 	/// <paramref name="generic"/>, as for a local passed to an out parameter of a type parameter, an int, a long, a double, a
@@ -1195,7 +1209,7 @@ internal sealed partial class Lowerer(
 		var kind = Primitive(type);
 		if (IsTuple(type) || NullableValue(type) is not null || IsNullable(type) || IsSpan(type) || kind == Kind.UInt)
 		{
-			Report(at, "out", $"An out value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a tuple, a nullable value, a uint and a span.");
+			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a tuple, a nullable value, a uint and a span.");
 			return IrType.ArrayOf(Kind.Int);
 		}
 
@@ -1228,13 +1242,22 @@ internal sealed partial class Lowerer(
 	private IrType LocalBox(ILocalSymbol local, SyntaxNode at) => BoxOf(local.Type, at, PassesToTypeParameter(local));
 
 	/// <summary>
-	/// Whether the out parameter of a call is a type parameter where its method is declared, as <c>out T</c> of a method of
-	/// the sources or of a feature of C#. Such a parameter's array is a <see cref="IrType.BoxOf"/> of the type parameter.
+	/// Whether the out or ref parameter of a call is a type parameter where its method is declared, as <c>out T</c> of a
+	/// method of the sources or of a feature of C#. Such a parameter's array is a <see cref="IrType.BoxOf"/> of the type
+	/// parameter.
 	/// </summary>
 	private static bool TakesGenericBox(IParameterSymbol parameter) =>
 		parameter.ContainingSymbol is IMethodSymbol method && IsSource(method) && Declared(method).Parameters[parameter.Ordinal].Type is ITypeParameterSymbol;
 
-	/// <summary>Whether a local is passed as <c>out</c> to a parameter that <see cref="TakesGenericBox"/>.</summary>
+	/// <summary>
+	/// Whether an argument passes the array of a local: <c>out</c>, or <c>ref</c> to a parameter of the sources that
+	/// <see cref="IsBoxedParameter"/>. A ref argument of a method of .NET, as of <c>Array.Resize</c>, is lowered by the call.
+	/// </summary>
+	private bool PassesBox(ArgumentSyntax argument, SemanticModel model) =>
+		argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
+		|| (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) && OutParameterOf(argument, model) is { } parameter && IsSource(parameter.ContainingSymbol) && IsBoxedParameter(parameter));
+
+	/// <summary>Whether a local is passed as <c>out</c> or <c>ref</c> to a parameter that <see cref="TakesGenericBox"/>.</summary>
 	private bool PassesToTypeParameter(ILocalSymbol local)
 	{
 		if (_genericOutLocals.TryGetValue(local, out var passes))
@@ -1243,7 +1266,7 @@ internal sealed partial class Lowerer(
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
 		var model = Model(declaration.SyntaxTree);
 		passes = member.DescendantNodes().OfType<ArgumentSyntax>()
-			.Where(argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
+			.Where(argument => PassesBox(argument, model))
 			.Where(argument => argument.Expression is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }
 				? SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(single), local)
 				: SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, local))
@@ -1252,7 +1275,7 @@ internal sealed partial class Lowerer(
 		return passes;
 	}
 
-	/// <summary>The parameter an out argument is passed to, of the feature's member where a feature of C# replaces the call's.</summary>
+	/// <summary>The parameter an out or ref argument is passed to, of the feature's member where a feature of C# replaces the call's.</summary>
 	private IParameterSymbol? OutParameterOf(ArgumentSyntax argument, SemanticModel model)
 	{
 		if (model.GetOperation(argument) is not IArgumentOperation { Parameter: { } parameter })
@@ -1541,7 +1564,9 @@ internal sealed partial class Lowerer(
 		}
 		else
 		{
-			into.Add(new Evaluate(Effect(LowerValue(expression))));
+			var value = Effect(LowerValue(expression));
+			if (!ReferenceEquals(value, WrittenBackVoid))
+				into.Add(new Evaluate(value));
 		}
 	}
 
@@ -1725,8 +1750,8 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// Whether a local is passed as an <c>out</c> argument in its member, which makes it an array of one element for its
-	/// whole life, as an out parameter is.
+	/// Whether a local is passed as an <c>out</c> argument in its member, or as a <c>ref</c> one that
+	/// <see cref="PassesBox"/>, which makes it an array of one element for its whole life, as such a parameter is.
 	/// </summary>
 	private bool IsBoxed(ILocalSymbol local)
 	{
@@ -1736,7 +1761,7 @@ internal sealed partial class Lowerer(
 		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
 		var model = Model(declaration.SyntaxTree);
 		boxed = declaration is SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax { Parent: ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.OutKeyword } } }
-			|| member.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)
+			|| member.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => PassesBox(argument, model)
 				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, local));
 		_boxedLocals[local] = boxed;
 		return boxed;
@@ -1826,21 +1851,34 @@ internal sealed partial class Lowerer(
 		return new ReturnValue(new Intrinsic(IntrinsicKind.Pack, [span.Offset, span.Count], IrType.Packed));
 	}
 
+	/// <summary>
+	/// A for statement. When a local it declares is passed as out or ref, which makes it an array of one element, its locals
+	/// are declared before the loop, in a block of their own that ends with the loop.
+	/// </summary>
 	private void LowerFor(ForStatementSyntax loop, List<Stmt> into)
 	{
+		var variables = loop.Declaration?.Variables ?? [];
+		var boxed = variables.Any(variable => IsBoxed((ILocalSymbol)_model.GetDeclaredSymbol(variable)!));
 		var declarations = new List<Declare>();
-		foreach (var variable in loop.Declaration?.Variables ?? [])
+		var before = new List<Stmt>();
+		foreach (var variable in variables)
 		{
 			var local = (ILocalSymbol)_model.GetDeclaredSymbol(variable)!;
-			if (IsSpan(local.Type) || variable.Initializer is null || IsBoxed(local))
-				Report(variable, "statement", "A for statement declares locals that are not spans, have initializers and are not passed as out.");
+			if (IsSpan(local.Type) || variable.Initializer is null)
+				Report(variable, "statement", "A for statement declares locals that are not spans and have initializers.");
+			else if (boxed)
+				LowerLocal(variable, before);
 			else
 				declarations.Add(new Declare(Rename(local.Name), LocalType(local, variable), LowerValue(variable.Initializer.Value)) { Held = IsHeld(local) ? PlaceOf(variable) : null });
 		}
 
-		into.Add(new ForLoop(
+		var lowered = new ForLoop(
 			declarations, [.. loop.Initializers.Select(initializer => Effect(LowerValue(initializer)))], loop.Condition is null ? null : LowerValue(loop.Condition),
-			[.. loop.Incrementors.Select(incrementor => Effect(LowerValue(incrementor)))], Single(loop.Statement)));
+			[.. loop.Incrementors.Select(incrementor => Effect(LowerValue(incrementor)))], Single(loop.Statement));
+		if (boxed)
+			into.Add(new Block([.. before, lowered]));
+		else
+			into.Add(lowered);
 	}
 
 	private void LowerForEach(ForEachStatementSyntax loop, List<Stmt> into)

@@ -33,10 +33,12 @@ makes, so `Stream`, `TextWriter` and `TextReader` are their classes, as `Encodin
 | `json.WriteBoolean("a", b)`, `WriteBooleanValue(b)`, `WriteNull("a")`, `WriteNullValue()` | `json.writeBoolean("a", b)`, ... | the same | the same |
 | `json.Flush()`, `json.BytesPending`, `json.BytesCommitted`, `json.CurrentDepth` | `json.flush()`, `json.bytesPending`, ... | the same | `json.flush()`, `json.bytesPending()`, ... |
 
-- **The writer writes UTF-8 into an array of its own**, which `Flush` and `Dispose` write to its output, as .NET's
-  does. So the output holds nothing until then, and `BytesPending` and `BytesCommitted` are .NET's. The capacity of an
-  `ArrayBufferWriter<byte>` after a flush can differ from .NET's, because .NET's writer asks the buffer writer for its
-  memory and the feature writes its bytes with `Write`.
+- **The writer writes UTF-8 into an array of its own**, which `Flush` and `Dispose` write to its output. Into a
+  stream, .NET's writer does the same, so `BytesPending`, `BytesCommitted` and the stream are .NET's after each call.
+  Into an `ArrayBufferWriter<byte>`, .NET's writer also commits each time the memory it took from the buffer writer
+  runs out, so before `Flush` its `BytesPending`, its `BytesCommitted` and the buffer writer's bytes can differ from the
+  feature's, and their sum is the same. After `Flush` and `Dispose` each is .NET's, but the buffer writer's capacity,
+  which grows by what .NET's writer asks of it.
 - **Strings and property names are escaped as the options' encoder escapes them**, `JavaScriptEncoder.Default` when
   the options have none. `Default` keeps the printable ASCII chars but `"&'+<>\` and the backtick.
   `UnsafeRelaxedJsonEscaping` keeps every char but `"`, `\`, U+FEFF, the spaces but U+0020, and the controls, the

@@ -37,6 +37,8 @@ internal sealed class MemoryStream : IDisposable
 		ArgumentNullException.ThrowIfNull(buffer);
 		_buffer = buffer;
 		_length = buffer.Length;
+		_expandable = false;
+		_exposable = false;
 	}
 
 	public bool CanRead => _open;
@@ -99,7 +101,7 @@ internal sealed class MemoryStream : IDisposable
 	{
 		CheckRange(buffer, offset, count);
 		EnsureOpen();
-		var end = _position + count;
+		var end = unchecked(_position + count);
 		if (end < 0)
 			throw new IOException("The stream is longer than the largest stream.");
 		if (end > _length)
@@ -121,7 +123,7 @@ internal sealed class MemoryStream : IDisposable
 		EnsureOpen();
 		if (_position >= _length)
 		{
-			var end = _position + 1;
+			var end = unchecked(_position + 1);
 			var mustZero = _position > _length;
 			if (end > _buffer.Length && Grow(end))
 				mustZero = false;
@@ -156,7 +158,7 @@ internal sealed class MemoryStream : IDisposable
 		return value;
 	}
 
-	/// <summary>Writes the bytes from the position to the end into <paramref name="destination"/>, and moves the position to the end.</summary>
+	/// <summary>Writes the bytes from the position to the end into <paramref name="destination"/>, and moves the position to the end when it is before it.</summary>
 	public void CopyTo(MemoryStream destination)
 	{
 		ArgumentNullException.ThrowIfNull(destination);
@@ -164,9 +166,10 @@ internal sealed class MemoryStream : IDisposable
 		destination.EnsureOpen();
 		var start = _position;
 		var count = _length - start;
+		if (count <= 0)
+			return;
 		_position = _length;
-		if (count > 0)
-			destination.Write(_buffer, start, count);
+		destination.Write(_buffer, start, count);
 	}
 
 	public void Flush()

@@ -28,8 +28,8 @@ public sealed partial class CSharpFeatureTests
 	/// <summary>
 	/// The feature utf8_json_writer writes what Utf8JsonWriter writes for runs of random calls of each member, under
 	/// options of each encoder, indented or not, without validation and of a max depth, into an ArrayBufferWriter&lt;byte&gt;
-	/// and into a stream, with its BytesPending, BytesCommitted and CurrentDepth and its output after each, and throws
-	/// .NET's exceptions with .NET's messages.
+	/// and into a stream, with the bytes it wrote and its CurrentDepth after each, its BytesPending, BytesCommitted and
+	/// output after each into a stream and after each Flush, and throws .NET's exceptions with .NET's messages.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureUtf8JsonWriterWritesWhatUtf8JsonWriterWrites()
@@ -59,8 +59,11 @@ public sealed partial class CSharpFeatureTests
 				var flag = random.Next(2) == 0;
 				var want = JsonOutcome(() => JsonCall(expected, call, name!, text, number, wide, real, flag));
 				var got = JsonOutcome(() => JsonCall(actual, call, name!, text, number, wide, real, flag));
-				want += $" {expected.BytesPending} {expected.BytesCommitted} {expected.CurrentDepth}: {Written()}";
-				got += $" {actual.BytesPending} {actual.BytesCommitted} {actual.CurrentDepth}: {WrittenByFeature()}";
+				// .NET's writer commits to a buffer writer whenever the memory it took runs out, and the feature's at Flush, so
+				// their counts and output are held equal for a buffer writer after Flush and at the end.
+				var compared = toStream || call == 19;
+				want += $" {expected.BytesPending + expected.BytesCommitted} {expected.CurrentDepth}" + (compared ? $" {expected.BytesPending} {expected.BytesCommitted}: {Written()}" : "");
+				got += $" {actual.BytesPending + actual.BytesCommitted} {actual.CurrentDepth}" + (compared ? $" {actual.BytesPending} {actual.BytesCommitted}: {WrittenByFeature()}" : "");
 				if (got != want)
 					differ.Add($"Seed {seed}, step {step}, call {call}: the feature gives {got}\nand Utf8JsonWriter gives {want}");
 			}
@@ -163,8 +166,9 @@ public sealed partial class CSharpFeatureTests
 				1 => new F.MemoryStream(capacity),
 				_ => new F.MemoryStream((byte[])start.Clone()),
 			});
-			if (expectedMade.Text != actualMade.Text)
-				differ.Add($"Seed {seed}: the feature's constructor gives {actualMade.Text}, and MemoryStream's gives {expectedMade.Text}.");
+			var (wantMade, gotMade) = (expectedMade.Value is null ? expectedMade.Text : "made", actualMade.Value is null ? actualMade.Text : "made");
+			if (gotMade != wantMade)
+				differ.Add($"Seed {seed}: the feature's constructor gives {gotMade}, and MemoryStream's gives {wantMade}.");
 			if (expectedMade.Value is not System.IO.MemoryStream expected || actualMade.Value is not F.MemoryStream actual)
 				continue;
 			var expectedOther = new System.IO.MemoryStream();
@@ -185,7 +189,9 @@ public sealed partial class CSharpFeatureTests
 					< 21 => (StreamOutcome(() => expected.Read(into, offset % (into.Length + 1), count % 50)).Text + System.Convert.ToHexString(into), StreamOutcome(() => actual.Read(actualInto, offset % (into.Length + 1), count % 50)).Text + System.Convert.ToHexString(actualInto)),
 					< 25 => (StreamOutcome(expected.ReadByte).Text, StreamOutcome(actual.ReadByte).Text),
 					< 32 => (StreamOutcome(() => { expected.Position = position; return 0; }).Text, StreamOutcome(() => { actual.Position = position; return 0; }).Text),
-					< 34 => (StreamOutcome(() => { expected.Position = (long)int.MaxValue + position; return 0; }).Text, StreamOutcome(() => { actual.Position = (long)int.MaxValue + position; return 0; }).Text),
+					// A position near the largest is moved back, because a write there makes .NET allocate the largest array.
+					< 34 => (StreamOutcome(() => FarPosition(expected.CanSeek, value => expected.Position = value, () => expected.Position, position)).Text,
+						StreamOutcome(() => FarPosition(actual.CanSeek, value => actual.Position = value, () => actual.Position, position)).Text),
 					< 37 => (StreamOutcome(() => { expected.CopyTo(expectedOther); return expectedOther.Length; }).Text + System.Convert.ToHexString(expectedOther.ToArray()), StreamOutcome(() => { actual.CopyTo(actualOther); return actualOther.Length; }).Text + System.Convert.ToHexString(actualOther.ToArray())),
 					37 => (StreamOutcome(() => System.Convert.ToHexString(expected.GetBuffer())).Text, StreamOutcome(() => System.Convert.ToHexString(actual.GetBuffer())).Text),
 					38 => (StreamOutcome(() => { expected.Flush(); return 0; }).Text, StreamOutcome(() => { actual.Flush(); return 0; }).Text),
@@ -342,6 +348,21 @@ public sealed partial class CSharpFeatureTests
 			case 17: writer.WriteNull(name); break;
 			case 18: writer.WriteNullValue(); break;
 			default: writer.Flush(); break;
+		}
+	}
+
+	/// <summary>Sets a stream's position to <paramref name="past"/> less one past int.MaxValue, reads it, and sets it back to 0.</summary>
+	private static long FarPosition(bool open, Action<long> set, Func<long> get, int past)
+	{
+		try
+		{
+			set((long)int.MaxValue + past - 1);
+			return get();
+		}
+		finally
+		{
+			if (open)
+				set(0);
 		}
 	}
 

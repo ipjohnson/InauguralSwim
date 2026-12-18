@@ -4,8 +4,9 @@ namespace InauguralSwim.Features;
 
 /// <summary>
 /// <c>System.Text.Json.Utf8JsonWriter</c> as .NET has it, into an <c>ArrayBufferWriter&lt;byte&gt;</c> or a stream of the
-/// feature memory_stream. It writes UTF-8 into an array of its own, which Flush and Dispose write to its output, so the
-/// output holds nothing until then and BytesPending and BytesCommitted are .NET's. Strings are escaped as the options'
+/// feature memory_stream. It writes UTF-8 into an array of its own, which Flush and Dispose write to its output. .NET's
+/// writer does the same into a stream, and into a buffer writer it also commits when the memory it took runs out, so
+/// there its BytesPending and BytesCommitted before Flush can differ from the feature's, and their sum is .NET's. Strings are escaped as the options'
 /// encoder escapes them, <c>JavaScriptEncoder.Default</c> when it has none, and a lone surrogate is written as an escaped
 /// U+FFFD. Doubles are written as double.ToString writes them, and indented JSON indents by two spaces and ends a line
 /// with <c>"\n"</c>. It validates what it writes, as .NET's does, unless SkipValidation is set, and throws .NET's
@@ -57,6 +58,7 @@ internal sealed class Utf8JsonWriter : IDisposable
 	{
 		ArgumentNullException.ThrowIfNull(bufferWriter);
 		_output = bufferWriter;
+		_stream = null;
 		_encoder = options.Encoder ?? JavaScriptEncoder.Default;
 		_indented = options.Indented;
 		_skipValidation = options.SkipValidation;
@@ -73,6 +75,7 @@ internal sealed class Utf8JsonWriter : IDisposable
 		ArgumentNullException.ThrowIfNull(utf8Json);
 		if (!utf8Json.CanWrite)
 			throw new ArgumentException("The stream is not writable.");
+		_output = null;
 		_stream = utf8Json;
 		_encoder = options.Encoder ?? JavaScriptEncoder.Default;
 		_indented = options.Indented;

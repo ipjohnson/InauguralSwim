@@ -396,10 +396,14 @@ public static class Transpiler
 		return reader.ReadToEnd();
 	}
 
-	private static List<MetadataReference> References() =>
+	private static List<MetadataReference> References() => SystemReferences.Value;
+
+	// CreateFromFile reads each assembly into native memory, and Roslyn reuses the symbols of a reference object across
+	// compilations, so one list serves every run of the process.
+	private static readonly Lazy<List<MetadataReference>> SystemReferences = new(() =>
 	[
 		.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
 			.Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal))
 			.Select(path => MetadataReference.CreateFromFile(path)),
-	];
+	]);
 }

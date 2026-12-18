@@ -112,7 +112,8 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature array_sort sorts double and long keys with their int items as Array.Sort and MemoryExtensions.Sort do,
-	/// with ties, NaNs, -0.0 and 0.0, and throws ArgumentException for items of another length where .NET does.
+	/// with ties, NaNs, -0.0 and 0.0, sorts longs alone as Array.Sort does, and throws ArgumentException for items of
+	/// another length where .NET does.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureArraySortSortsKeysWithTheirItemsAsArraySortDoes()
@@ -144,6 +145,14 @@ public sealed partial class CSharpFeatureTests
 			ArraySort.Sort(longKeys.AsSpan(), sortedItems.AsSpan(), true);
 			if (!sortedItems.SequenceEqual(longItems) || !longKeys.SequenceEqual(longs))
 				differ.Add($"Seed {seed}: Sort of long keys gives {string.Join(',', sortedItems)}, and MemoryExtensions.Sort gives {string.Join(',', longItems)}.");
+
+			var sortedLongs = (long[])longs.Clone();
+			Array.Reverse(sortedLongs);
+			var wantedLongs = (long[])sortedLongs.Clone();
+			Array.Sort(wantedLongs);
+			ArraySort.Sort(sortedLongs.AsSpan());
+			if (!sortedLongs.SequenceEqual(wantedLongs))
+				differ.Add($"Seed {seed}: Sort of longs gives {string.Join(',', sortedLongs)}, and Array.Sort gives {string.Join(',', wantedLongs)}.");
 		}
 
 		var shortItems = new int[1];

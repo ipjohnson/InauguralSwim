@@ -304,7 +304,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
 | `foreach (var r in s.Split(','))`, `s.SplitAny(' ', '\t')`, `s.SplitAny(" ;")` | `let t1_s = 0; let t2_e = CharSpan.splitEnd(a, o, n, t1_s, 44); for (; t1_s <= n; t1_s = t2_e + 1, t2_e = CharSpan.splitEnd(...))`, `CharSpan.splitAnyEnd(a, o, n, t1_s, b, p, m)` | the same | the same |
-| `s[r]`, `text.AsSpan(r)`, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
+| `s[r]`, `text.AsSpan(r)`, `text[r]` of a string, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, the substring of `text` from `t1_s` of length `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
   `SequenceEqual`. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
@@ -336,8 +336,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   `SplitAnyEnd` of `char_span` gives the end of the part that starts at an index, the next separator or the span's
   length, and the next part starts after it. So an empty span gives one empty part, and a separator at the end gives
   an empty part after it, as in .NET. `SplitAny` of no separators splits at white space, as in .NET. The loop's
-  `Range` is the start and the end of its part, two ints, so it is read only as the index of a span, as the argument
-  of `AsSpan` of a string, or by `GetOffset` or `Value` of its `Start` or `End`, which are the start and the end
+  `Range` is the start and the end of its part, two ints, so it is read only as the index of a span or of a string,
+  whose substring it gives, as the argument of `AsSpan` of a string, or by `GetOffset` or `Value` of its `Start` or `End`, which are the start and the end
   counted from the span's start. Another use of it is refused with the rule `expression`, as is a `GetOffset` whose
   length has a side effect, because the output does not read the length. `Split` by a span of chars and `SplitAny` by
   a `SearchValues<char>` are refused with the rule `statement`. **The cost** is a call of the feature for each part,
@@ -442,7 +442,7 @@ every target.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int, long or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
 | `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
 | `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
 | `Array.Sort(names, StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
@@ -459,7 +459,7 @@ every target.
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's
-  own sort gives. It sorts ints and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
+  own sort gives. It sorts ints, longs and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
   ints, strings, or classes, records and readonly structs of the sources, as .NET's `ArraySortHelper<T>` sorts by one,
   so elements that the comparison finds equal end in .NET's order. `StringComparer.Ordinal` is the comparison of
   `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. Double keys and spans of long keys sort

@@ -686,7 +686,7 @@ internal sealed partial class Lowerer
 			case InvocationExpressionSyntax or MemberAccessExpressionSyntax when SplitRangePart(syntax) is { } part:
 				return part;
 			case IdentifierNameSyntax when SplitRange(syntax) is not null:
-				Report(syntax, "expression", "The Range of a loop over Split of a span is the index of a span, the argument of AsSpan, or the GetOffset or Value of its Start or End.");
+				Report(syntax, "expression", "The Range of a loop over Split of a span is the index of a span or a string, the argument of AsSpan, or the GetOffset or Value of its Start or End.");
 				return Zero;
 			case TupleExpressionSyntax or IdentifierNameSyntax or InvocationExpressionSyntax or MemberAccessExpressionSyntax
 				when syntax != _convertingTuple && NullableTupleOf(syntax) is { } converted:
@@ -1094,6 +1094,8 @@ internal sealed partial class Lowerer
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
 			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
 		}
+		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: var partIndex }] && SplitRange(partIndex) is { } part)
+			return new Intrinsic(IntrinsicKind.Substring, [LowerValue(element.Expression), part.Start, Subtract(part.End, part.Start)], IrType.String);
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])

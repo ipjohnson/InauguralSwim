@@ -377,7 +377,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>Array.Sort</c> and <c>Sort</c> of a span, which call the feature array_sort as .NET sorts: an array or a span of
-	/// int or double, whole or a run of an array, by the order of its elements; any of them by a comparison or by
+	/// int, long or double, whole or a run of an array, by the order of its elements; any of them by a comparison or by
 	/// <c>StringComparer.Ordinal</c>; and long or double keys with int items.
 	/// </summary>
 	private Expr Sort(InvocationExpressionSyntax invocation, IMethodSymbol method)
@@ -395,7 +395,7 @@ internal sealed partial class Lowerer
 		var last = plain.Parameters[^1].Type;
 		if (plain.TypeArguments.Length == 1 && (plain.Parameters.Length == 1 || (plain.Parameters.Length == 3 && isRun)))
 		{
-			if (Primitive(element) is not (Kind.Int or Kind.Double))
+			if (Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double))
 				return RefusedSort(invocation);
 			return FeatureMethod(ArraySortFeature, plain, [span.Construct(element)], [keys.Array, keys.Offset, keys.Count], invocation);
 		}
@@ -441,7 +441,7 @@ internal sealed partial class Lowerer
 
 	private Expr RefusedSort(InvocationExpressionSyntax invocation)
 	{
-		Report(invocation, "call", "Sort sorts an array or a span of int or double, or a run of an array, by the order of its elements, any of them by a comparison or StringComparer.Ordinal, or long or double keys with int items.");
+		Report(invocation, "call", "Sort sorts an array or a span of int, long or double, or a run of an array, by the order of its elements, any of them by a comparison or StringComparer.Ordinal, or long or double keys with int items.");
 		return Zero;
 	}
 

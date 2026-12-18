@@ -107,7 +107,7 @@ internal static class Enumerables
 		return sum;
 	}
 
-	/// <summary>The ends of the parts of a string's span, and AsSpan of the string by each part.</summary>
+	/// <summary>The ends of the parts of a string's span, and AsSpan and the substring of the string by each part.</summary>
 	private static int Offsets(string text)
 	{
 		var sum = 0;
@@ -115,6 +115,7 @@ internal static class Enumerables
 		{
 			sum = Mix(sum, range.End.GetOffset(text.Length));
 			sum = Mix(sum, text.AsSpan(range).Length);
+			sum = Mix(sum, text[range].Length > 0 ? text[range][0] : -1);
 		}
 
 		return sum;
@@ -240,7 +241,10 @@ internal static class Enumerables
 		return sum;
 	}
 
-	/// <summary>Double and long keys sorted with their int items, with ties and a NaN, which .NET moves to the front.</summary>
+	/// <summary>
+	/// Double and long keys sorted with their int items, with ties and a NaN, which .NET moves to the front, and an array
+	/// of longs sorted by their order.
+	/// </summary>
 	private static int SortedKeys(int count)
 	{
 		var at = new double[count];
@@ -266,6 +270,10 @@ internal static class Enumerables
 		indexes.Sort(items);
 		foreach (var item in items)
 			sum = Mix(sum, item);
+		long[] longs = [5, -1, 3, 3, 0, long.MaxValue, long.MinValue];
+		Array.Sort(longs);
+		foreach (var value in longs)
+			sum = Mix(sum, (int)(value % 1000));
 		return sum;
 	}
 

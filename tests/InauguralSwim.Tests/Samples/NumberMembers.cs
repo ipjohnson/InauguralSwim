@@ -163,7 +163,7 @@ internal static class NumberMembers
 		int[] values = [0, 1, 0xFF, 0x3, 0x55, -1, int.MinValue];
 		foreach (var value in values)
 		{
-			sum = Mix(sum, BitOperations.PopCount((uint)value & 0xFF));
+			sum = Mix(sum, BitOperations.PopCount(unchecked((uint)value) & 0xFF));
 			sum = Mix(sum, BitOperations.PopCount(unchecked((uint)value)));
 			sum = Mix(sum, Math.Min(value, 7));
 			sum = Mix(sum, Math.Max(value, -7));

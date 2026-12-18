@@ -22,6 +22,8 @@
   "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
   "array_index_of": { "needs": [], "sources": ["ArrayIndexOf.cs"] },
   "char_is_white_space": { "needs": [], "sources": ["CharIsWhiteSpace.cs"] },
+  "char_category": { "needs": [], "sources": ["CharCategory.cs", "CharCategory.Table.cs"] },
+  "char_surrogate": { "needs": [], "sources": ["CharSurrogate.cs"] },
   "span_index_of": { "needs": [], "sources": ["SpanIndexOf.cs"] },
   "span_try_copy_to": { "needs": [], "sources": ["SpanTryCopyTo.cs"] },
   "char_span": { "needs": [], "sources": ["CharSpan.cs"] },

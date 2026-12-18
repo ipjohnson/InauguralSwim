@@ -35,6 +35,7 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
+		INamedTypeSymbol { Name: "JsonDocument", Arity: 0, ContainingType: null } document when IsSystemTextJson(document) => "json_document",
 		_ => null,
 	};
 

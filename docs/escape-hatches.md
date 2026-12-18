@@ -307,9 +307,10 @@ import.
 - **An id matches a symbol of the compilation**, the sources with the framework and the assemblies of `references`.
   An id that matches none is refused with its text, as `M:System.Math.Nope matches no symbol of the compilation.`
 - **An id is not of a symbol of the sources**, which Bind binds.
-- **An id starts with `M:`, `P:` or `T:`**, and names a method, a constructor, a property that is not an indexer, or a
-  class that is not generic or static. A getter is bound by the id of its property. The keys `features` and
-  `featureFolder` are not ids.
+- **An id starts with `M:`, `P:` or `T:`**, and names a method, a constructor, a property, an indexer of .NET, or a
+  class that is not generic or static. A getter is bound by the id of its property, and an indexer by the id of its
+  property `Item`, as `P:System.Text.StringBuilder.Item(System.Int32)`, whose template writes a read of an element: an
+  element that is written is refused. The keys `features` and `featureFolder` are not ids.
 - **A target is one of `ts`, `dart` and `java`**, with the keys of the table above and no other, each a string.
 - **An id is bound once.** A file that binds an id twice, and two files of swim.json that bind one id, are refused at
   the second.

@@ -673,23 +673,35 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `Convert.FromBase64String(s)` | `Base64.FromBase64String(s)` of the feature `base64`, C# | the same | the same |
 | `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with `AllowThousands` too | `doubleParse(s, false)`, `doubleTryParse(s, false, v)`, and `doubleParseSpan(s_a, s_o, s_n, false)` of a span, of the feature `double_parse` | the same | `DoubleParse.parse(s, false)`, `DoubleParse.tryParse(s, false, v)` |
 | `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
-| `s.IndexOf(c)`, `s.IndexOf(c, i)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
+| `s.IndexOf(c)`, `s.IndexOf(c, i)`, `s.IndexOf(c, StringComparison.Ordinal)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
 | `s.IndexOf(t, StringComparison.Ordinal)`, `s.IndexOf(t, i, StringComparison.Ordinal)` | `s.indexOf(t, i)` | the same | the same |
 | `s.StartsWith(t, StringComparison.Ordinal)`, `s.EndsWith(...)` | `s.startsWith(t)`, `s.endsWith(t)` | the same | the same |
 | `s.StartsWith(c)`, `s.EndsWith(c)` | `s.startsWith(String.fromCharCode(c))` | the same | `s.startsWith(String.valueOf(c))` |
-| `s.Contains(t)`, `s.Contains(t, StringComparison.Ordinal)`, `s.Contains(c)` | `s.includes(t)` | `s.contains(t)` | `s.contains(t)`, `s.indexOf(c) >= 0` |
-| `s.Trim()` | `StringTrim` of the feature `string_trim`, C# | the same | the same |
+| `s.Contains(t)`, `s.Contains(t, StringComparison.Ordinal)`, `s.Contains(c)`, `s.Contains(c, StringComparison.Ordinal)` | `s.includes(t)` | `s.contains(t)` | `s.contains(t)`, `s.indexOf(c) >= 0` |
+| `s.Equals(t, StringComparison.OrdinalIgnoreCase)`, `string.Equals(a, b, ...)`, and `StartsWith`, `EndsWith`, `IndexOf(t)`, `IndexOf(t, i)` and `Contains(t)` with it | `StringIgnoreCase` of the feature `string_ignore_case`, C# | the same | the same |
+| `s.Trim()`, `s.Trim(c)`, `s.Trim(c1, c2)`, `s.Trim([c1, c2])`, `s.Trim(chars)`, and `TrimStart` and `TrimEnd` of each | `StringTrim` of the feature `string_trim`, C# | the same | the same |
 | `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
-| `string.Join(t, parts)`, `string.Join(c, parts)` | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `s.Split(c, options)`, `s.Split([c1, c2], options)`, `s.Split((char[]?)null, options)`, `s.Split(t, options)` | `StringSplit` of the feature `string_split`, C#, with whether the options remove empty parts and trim them | the same | the same |
+| `string.Join(t, parts)`, `string.Join(c, parts)`, of an array or a list | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `s.Replace(a, b)`, `s.Replace(a, b, StringComparison.Ordinal)`, `s.Replace(c, d)` | `StringReplace` of the feature `string_replace`, C# | the same | the same |
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)` | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `string.IsNullOrWhiteSpace(s)` | `CharIsWhiteSpace.isNullOrWhiteSpace(s)` of the feature `char_is_white_space`, C# | the same | the same |
 | `string.Equals(a, b)`, `string.Equals(a, b, StringComparison.Ordinal)` | `a === b` | `a == b` | `java.util.Objects.equals(a, b)` |
+| `s.Equals(t, StringComparison.Ordinal)` | `s === t` | `s == t` | `s.equals(t)` |
+| `string.Empty` | `""` | `""` | `""` |
+| `string.Create(CultureInfo.InvariantCulture, $"...")` | the interpolated string | the same | the same |
+| `StringComparer.Ordinal.GetHashCode(s)` | `HashCodeCombine` of the feature `hash_code_combine`, C# | the same | the same |
 | `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
-| `new StringBuilder()` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
+| `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
+| `b.Append(span)` | `b.append(text)` of the span's text, as `b.Append(s)` | the same | the same |
+| `b.Append(c, n)` | `StringBuilderAppend` of the feature `string_builder_append`, C# | the same | the same |
+| `b.Append(other)` of a `StringBuilder` | `b.append(other?.toString() ?? null)` | `(b..write(other ?? ""))` | `b.append(java.util.Objects.<CharSequence>requireNonNullElse(other, ""))` |
+| `b.Clear()` | `b.clear()` | `(b..clear())` | `b.delete(0, Integer.MAX_VALUE)` |
+| `b[i]`, `b[^1]` | `b.charCodeAt(i)`, `b.charCodeAt(b.length - 1)` | `b.toString().codeUnitAt(i)` | `b.charAt(i)` |
 | `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
 | `string[]`, `new string[n]` | `(string \| null)[]`, `new Array<string \| null>(n).fill(null)` | `List<String?>`, `List<String?>.filled(n, null)` | `String[]`, `new String[n]` |
 | `switch (s)`, `s switch { "a" => ... }` | an `if` chain of `===` | an `if` chain of `==` | an `if` chain of `java.util.Objects.equals` |
@@ -787,21 +799,37 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   **The cost:** a parse reads its text twice, once in the feature and once in the target's parser, and makes a string
   of the significant digits. A span that is not a string's is copied into a string first, and Java's `double.Parse`
   makes the array of one element it reads the value from. That was not measured.
-- **A culture other than the invariant one and a comparison other than the ordinal one are refused with the rule
-  `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, and where
-  it takes an `IFormatProvider`, `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
+- **A culture other than the invariant one and a comparison other than the ordinal ones are refused with the rule
+  `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, or
+  `OrdinalIgnoreCase` to a member of `string` below, and where it takes an `IFormatProvider`,
+  `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
   current culture, as `StartsWith(string)` and `IndexOf(string)` do, is refused with a text that names the ordinal one.
   `ToUpper`, `ToLower`, `CompareTo` and `string.Compare` have no binding and are refused with the rule `call`.
 - **`string.Concat` joins two to four strings or spans of chars** as `+` joins them, so a string that is null is empty.
   A span that is a string, or `AsSpan` of a string with a start and a length, is that string or its `Substring`, so
   nothing is copied into chars, and the string is not null. Another span of chars is `new string(span)`. `Concat` of
   objects, of an array or of more than four parts is refused with the rule `call`.
-- **`Split` splits on one char with `StringSplitOptions.None`**, and keeps every empty part, as .NET does. Another
-  option is refused with the rule `call`. Java's own split takes a regular expression and drops the empty parts at the
-  end, so Java writes the feature `string_split`.
+- **`OrdinalIgnoreCase` compares as the feature char_span does for spans**: a char by `char.ToUpperInvariant`, except
+  U+017F, which .NET keeps, and a surrogate pair by its code point's upper case, so `"\U00010428"` equals
+  `"\U00010400"`. `Equals`, `StartsWith`, `EndsWith`, `IndexOf` of a string, from the start or from an index, and
+  `Contains` of a string call the method of the feature `string_ignore_case` of their name and `IgnoreCase`, which
+  `CSharpFeatureTests` holds to .NET's. Two strings that are null are equal, and null equals no string. A member that
+  the feature has no method for, as `LastIndexOf` and `IndexOf` of a char with `OrdinalIgnoreCase`, is refused with the
+  rule `call`. **The cost:** each char that differs is mapped by the table of the feature `invariant_case`, and a
+  surrogate pair makes two strings of two chars. That was not timed.
+- **`Split` of one char with `StringSplitOptions.None`** keeps every empty part, as .NET does. Java's own split takes a
+  regular expression and drops the empty parts at the end, so Java writes the feature `string_split`.
+- **`Split` with `RemoveEmptyEntries`, `TrimEntries` or both, or of chars or of a string,** calls the feature
+  `string_split` in every target. `TrimEntries` trims each part of .NET's white space, and `RemoveEmptyEntries` then
+  leaves out each part that is empty. Chars that are null or none, as `Split((char[]?)null, options)`, split on .NET's
+  white space, and a string that is null or empty is no separator. The options are a constant. An overload with a count,
+  and options that are not a constant, are refused with the rule `call`.
 - **`Trim` takes .NET's white space**, the chars of Unicode's White_Space, which no target's own trim takes: TypeScript's
   and Dart's take U+FEFF, TypeScript's leaves U+0085, and Java's takes each char up to U+0020. So every target writes the
-  feature `string_trim`.
+  feature `string_trim`. `Trim`, `TrimStart` and `TrimEnd` of a char or of chars take those chars, and of chars that
+  are null or none, .NET's white space. `text.Trim(' ', '\t')` and `text.Trim([' ', '\t'])` call .NET's overload of a
+  span of chars, which the feature takes as the span's array, offset and length. A text that loses no char is itself,
+  as in .NET.
 - **`string.CompareOrdinal` gives .NET's number**, not only its sign: null before every string, the difference of the
   first UTF-16 units that differ, and otherwise the difference of the lengths. .NET compares the units in pairs, reading
   0 past the shorter string's end, so `""` against `"\0a"` gives -97, and the feature does the same.
@@ -819,8 +847,22 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   by a binary search of about 8 steps. A string's mapping makes an array of its length, and a new string when a unit
   changes. That was not timed.
 - **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
-  joins do not all do, so every target writes the feature `string_join`. Its array is passed whole. Elements given one by
-  one are refused with the rule `call`.
+  joins do not all do, so every target writes the feature `string_join`. Its array or its list of strings is passed
+  whole. Elements given one by one, and a list of another type, are refused with the rule `call`.
+- **`Replace` replaces each run of the old value that does not overlap one before it**, from the start, and a new value
+  that is null is empty, as in .NET. An empty old value throws `ArgumentException`. TypeScript's `replace` of a string
+  replaces the first run only and writes null as `null`, and Java's `replaceAll` takes a regular expression, so every
+  target writes the feature `string_replace`. `Replace` with `StringComparison.Ordinal` is the same. With
+  `OrdinalIgnoreCase` it is refused with the rule `call`, and with another comparison with the rule `culture`.
+- **`string.Empty` is `""`.**
+- **`string.Create(CultureInfo.InvariantCulture, $"...")` is its interpolated string**, whose holes are those of any
+  interpolation, so a hole with a format, as `{r:x2}`, is refused with the rule `format`. **`string.Create` of a
+  `SpanAction` is refused by design with the rule `call`**: its lambda writes the chars through a span it is given,
+  which no target has a form of. A string is built with a `StringBuilder`, `new string` of an array of chars, or an
+  interpolation.
+- **`StringComparer.Ordinal.GetHashCode(s)` is the hash of `s`'s UTF-16 units of the feature `hash_code_combine`**,
+  which `HashCode.Combine` gives a string. .NET seeds a string's hash at random in each process, so no program depends
+  on its value. The hash of another comparer, as `StringComparer.OrdinalIgnoreCase`, is refused with the rule `call`.
 - **A template that writes a value twice reads it into a local first**, as [escape-hatches.md](escape-hatches.md) gives:
   `s.Substring(i, n)` writes `i` twice, so an `i` that is not a name is a local of its own, and in a loop's condition
   it is refused with the rule `binding`.
@@ -830,9 +872,17 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   where C# knows it is not null. `Split` gives Dart a `List<String>`, which a `List<String?>` holds. `foreach` over an
   array that is not a name, as `text.Split(',')`, reads it into a local once.
 - **`StringBuilder` is the target's own**, `StringBuffer` and `StringBuilder`, and in TypeScript the class of the
-  feature `string_builder` over a string, which appends with `+=`. `Append` of null appends nothing. An `Append` gives the
+  feature `string_builder` over a string, which appends with `+=`. `Append` of null, a string or a builder, appends nothing. An `Append` gives the
   builder, so calls chain: Dart writes a cascade. `Length` is read and not assigned, and an assignment to it is refused
-  with the rule `binding`.
+  with the rule `binding`. `Append` of a span of chars appends the span's text: a string or `AsSpan` of a string is that
+  string or its `Substring`, and another span is `new string(span)`. `Append(c, n)` appends `c` `n` times with the
+  feature `string_builder_append`, which throws `ArgumentException` for a negative `n` in every target, where Dart's
+  own repeat is empty. `Clear` empties the builder and gives it. `b[i]` reads a char, and `b[^1]` reads `Length`, so `b`
+  has no side effect. An element of a builder that is written is refused with the rule `binding`. `new
+  StringBuilder(capacity)` is a new builder, and the output does not keep the capacity or check that it is not
+  negative. **`Capacity` is refused by design with the rule `member`**, because it is .NET's allocation, which no target
+  has. **The cost:** Dart's `StringBuffer` has no index, so Dart's `b[i]` makes the builder's string, of its whole
+  length, at each read. That was not timed.
 - **`new string` of chars copies the run once**, as .NET does. TypeScript reads it 4096 units at a time with
   `String.fromCharCode`, and a lone surrogate stays as it is in every target.
 - **A switch over a string compares ordinally**, and a case may be `null`.
@@ -868,6 +918,12 @@ digits, subnormal, overflowing, symbols and every malformed form. The probes `Tr
 `TranspileProbe.ProbeParsedMalformed`, `TranspileProbe.ProbeParsedGrouped` and `TranspileProbe.ProbeParsedHalves` give
 .NET's results for them in every target, and `TranspileProbe.ProbeParsedWhiteSpace` for each UTF-16 unit before and
 after a number and around `NaN`.
+`Samples/StringMembers.cs` compares strings with `Ordinal` and `OrdinalIgnoreCase` over cases, a surrogate pair, U+017F,
+the dotless i and null, hashes them with `StringComparer.Ordinal`, makes strings with `string.Empty` and
+`string.Create`, splits them with each option and separator, trims chars from them, joins lists, replaces runs and
+chars, and appends slices, repeats and spans to a `StringBuilder` that it reads by index and clears. The probes
+`StringMembers.ProbeStringComparisons`, `ProbeStringCreates`, `ProbeStringSplits`, `ProbeStringTrims`,
+`ProbeStringJoins`, `ProbeStringReplaces` and `ProbeStringBuilders` give .NET's results in every target.
 `Samples/DoubleText.cs` writes the text of doubles at each bound of the layout without an exponent, of powers of ten,
 of subnormals, of integers above 2^53, of zeros of each sign, of NaN and of the infinities, in each form above, and its
 probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `DoubleText.ProbeDoubleTextSubnormals`,

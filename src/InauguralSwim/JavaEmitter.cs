@@ -206,14 +206,16 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			ClassKind.Abstract => "abstract ",
 			_ => "final ",
 		};
-		// An exception of the sources is unchecked, as every exception of C# is, and serializable, as Throwable is.
+		// An exception of the sources is unchecked, as every exception of C# is, and serializable, as Throwable is. Its fields
+		// are transient, because a type of the sources is not serializable.
 		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : declaration.IsException ? " extends RuntimeException" : "";
 		Open($"public {modifier}class {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
 		if (declaration.IsException)
 			Line("private static final long serialVersionUID = 1L;");
 		foreach (var field in declaration.Fields)
 		{
-			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "");
+			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "")
+				+ (declaration.IsException && !field.IsStatic ? "transient " : "");
 			var value = field.Initializer is null ? "" : " = " + Expression(field.Initializer);
 			Line($"{modifiers}{TypeName(field.Type)} {field.Identifier}{value};");
 		}

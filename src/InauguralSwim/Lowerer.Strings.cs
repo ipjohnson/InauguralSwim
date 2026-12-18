@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -18,6 +19,7 @@ internal sealed partial class Lowerer
 		"The text of a float or a decimal differs between .NET and the targets, so it has no lowering. Write the value as a double, whose text the subset takes.";
 
 	private const string DoubleToStringFeature = "double_to_string";
+	private const string DoubleFormatFeature = "double_format";
 
 	// The object of the ?. being lowered, which a member binding such as .Length reads, and its type in C#.
 	private Expr? _conditional;
@@ -136,8 +138,9 @@ internal sealed partial class Lowerer
 	/// <c>ToString</c> and <c>TryFormat</c> of a double, with no format, <c>"R"</c> or <c>"G"</c>, which give the shortest
 	/// text that reads back, and with no culture or <c>CultureInfo.InvariantCulture</c>. Each calls the feature
 	/// double_to_string. TryFormat passes its span of chars as the array, offset and length, and its out value as an array
-	/// of one element. Another format has the rule <c>format</c>, another culture the rule <c>culture</c>, and a span of
-	/// UTF-8 bytes the rule <c>call</c>.
+	/// of one element. <c>ToString</c> with a format of <see cref="DoubleFormatOf"/> calls the feature double_format.
+	/// Another format has the rule <c>format</c>, another culture the rule <c>culture</c>, and a span of UTF-8 bytes the
+	/// rule <c>call</c>.
 	/// </summary>
 	private Expr FormatDouble(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -157,6 +160,8 @@ internal sealed partial class Lowerer
 			last = ordinal;
 		}
 
+		var receiver = Receiver(invocation.Expression);
+		(string Method, Expr Digits)? formatted = null;
 		foreach (var parameter in method.Parameters)
 		{
 			var value = given[parameter.Ordinal];
@@ -167,14 +172,25 @@ internal sealed partial class Lowerer
 			}
 			else if (parameter.Name == "format" && !IsShortestFormat(value))
 			{
-				Report(
-					(SyntaxNode?)value ?? invocation, "format",
-					$"{name} takes no format, \"R\" or \"G\", which write the shortest text that reads back as the double. Another format has no lowering. Write the formatter in the subset.");
-				return Zero;
+				formatted = method.Name == "ToString" && value is not null ? DoubleFormatOf(value) : null;
+				if (formatted is null)
+				{
+					Report(
+						(SyntaxNode?)value ?? invocation, "format",
+						$"{name} takes no format, \"R\" or \"G\", which write the shortest text that reads back as the double, F or G and a count of digits, as \"F2\" and \"G6\", \"F\" + an int's text, or 0 and # after the point, as \"0.##\". Another format has no lowering. Write the formatter in the subset.");
+					return Zero;
+				}
 			}
 		}
 
-		var receiver = Receiver(invocation.Expression);
+		if (formatted is { } format)
+		{
+			var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+			return FeatureMethod(
+				DoubleFormatFeature, name, format.Method, Compilation.GetSpecialType(SpecialType.System_String), [Compilation.GetSpecialType(SpecialType.System_Double), intType],
+				[receiver, format.Digits], invocation);
+		}
+
 		if (method.Name == "ToString")
 			return DoubleText(receiver, invocation);
 		if (method.Parameters[0].Type is not INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Char }] } || given[0] is not { } written || given[1] is not { } count)
@@ -188,6 +204,36 @@ internal sealed partial class Lowerer
 		return FeatureMethod(
 			DoubleToStringFeature, method, [Compilation.GetSpecialType(SpecialType.System_Double), method.Parameters[0].Type, method.Parameters[1].Type],
 			[receiver, destination.Array, destination.Offset, destination.Count, charsWritten], invocation);
+	}
+
+	/// <summary>
+	/// The method of the feature double_format of a format of a double, and its count of digits: <c>Fixed</c> of <c>F</c>
+	/// and up to two digits, or of <c>"F" + n.ToString()</c> of an int, which the output does not check is from 0 to 99,
+	/// <c>General</c> of <c>G</c> and one or two digits other than 0, and <c>Places</c> of <c>0</c> and of <c>0.</c> and
+	/// <c>#</c>s. Null for another format.
+	/// </summary>
+	private (string Method, Expr Digits)? DoubleFormatOf(ExpressionSyntax format)
+	{
+		if (_model.GetConstantValue(format) is { HasValue: true, Value: string text })
+		{
+			static bool AreDigits(string digits) => digits.Length <= 2 && digits.All(char.IsAsciiDigit);
+			if (text is ['F' or 'f', .. var places] && AreDigits(places))
+				return ("Fixed", new Literal(places.Length == 0 ? 2 : int.Parse(places, CultureInfo.InvariantCulture), IrType.Int));
+			if (text is ['G', .. var precision] && precision.Length > 0 && AreDigits(precision) && int.Parse(precision, CultureInfo.InvariantCulture) > 0)
+				return ("General", new Literal(int.Parse(precision, CultureInfo.InvariantCulture), IrType.Int));
+			if (text == "0" || (text.StartsWith("0.", StringComparison.Ordinal) && text.Length > 2 && text[2..].All(c => c == '#')))
+				return ("Places", new Literal(Math.Max(0, text.Length - 2), IrType.Int));
+			return null;
+		}
+
+		if (Unwrap(format) is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression, Left: var letter, Right: var count }
+			&& _model.GetConstantValue(letter) is { HasValue: true, Value: "F" or "f" }
+			&& Unwrap(count) is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var digits } } call
+			&& _model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: "ToString", ContainingType.SpecialType: SpecialType.System_Int32 } toString
+			&& (toString.Parameters.Length == 0 || (toString.Parameters is [var provider] && FixedOf(provider) == Fixed.Provider && call.ArgumentList.Arguments is [{ Expression: var culture }]
+				&& _model.GetSymbolInfo(culture).Symbol is IPropertySymbol { Name: "InvariantCulture" })))
+			return ("Fixed", LowerValue(digits));
+		return null;
 	}
 
 	/// <summary>Whether a format of a double is none, empty, <c>"R"</c> or <c>"G"</c>, in either case, which .NET writes as ToString() does.</summary>

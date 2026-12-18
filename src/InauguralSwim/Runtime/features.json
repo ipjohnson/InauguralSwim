@@ -22,6 +22,7 @@
   "dictionary_pairs": { "needs": [] },
   "dictionary_remove": { "needs": [] },
   "dictionary_try_get_value": { "needs": [] },
+  "double_format": { "needs": [], "sources": ["DoubleFormat.cs"] },
   "double_parse": { "needs": ["exceptions", "string_from_chars"] },
   "double_tests": { "needs": [], "sources": ["DoubleTests.cs"] },
   "double_to_string": { "needs": [], "sources": ["DoubleToString.cs"] },

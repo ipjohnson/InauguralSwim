@@ -7,7 +7,7 @@ namespace InauguralSwim.Tests.Samples;
 /// The members of string and StringBuilder that SplashTheMusical's diagrams call to build and search text: new string of a
 /// char and a count, LastIndexOf, IndexOfAny and Remove, ToLowerInvariant of spans, Concat and Join of strings given one by one or as a list, longs
 /// and formatted holes in interpolations, the runs, joins, removals and replacements of a StringBuilder, char? and uint?,
-/// and double.TryParse with the styles of SplashTheMusical's parsers.
+/// double.TryParse with the styles of SplashTheMusical's parsers, and double.ToString with the formats they write.
 /// </summary>
 internal static class StringBuilding
 {
@@ -216,6 +216,21 @@ internal static class StringBuilding
 			{
 				sum = Mix(sum, -3);
 			}
+		}
+
+		return sum;
+	}
+
+	public static int ProbeDoubleFormats()
+	{
+		var sum = 0;
+		var decimals = 2;
+		foreach (var value in new[] { 0.0, -0.0, 0.5, 1.5, 2.5, -2.5, 0.125, 1.0005, 2.0005, 1e20, 1e-7, 123.456, 999999.5, -0.0001, 1234567890123455, 1.0 / 3.0, double.NaN, double.NegativeInfinity })
+		{
+			sum = Text(sum, value.ToString("0.###", CultureInfo.InvariantCulture) + " " + value.ToString("0.######", CultureInfo.InvariantCulture) + " " + value.ToString("0.###############", CultureInfo.InvariantCulture));
+			sum = Text(sum, value.ToString("0.##", CultureInfo.InvariantCulture) + " " + value.ToString("0", CultureInfo.InvariantCulture) + " " + value.ToString("G6", CultureInfo.InvariantCulture) + " " + value.ToString("G15", CultureInfo.InvariantCulture));
+			sum = Text(sum, value.ToString("F0", CultureInfo.InvariantCulture) + " " + value.ToString("F3", CultureInfo.InvariantCulture) + " " + value.ToString("F", CultureInfo.InvariantCulture));
+			sum = Text(sum, value.ToString("F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
 		}
 
 		return sum;

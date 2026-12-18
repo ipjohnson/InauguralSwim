@@ -166,6 +166,56 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty();
 	}
 
+	/// <summary>
+	/// The feature double_format gives ToString of F and G with counts of digits and of 0 and #s after the point, of the
+	/// invariant culture, for doubles at the halfway points of each rounding, at the bounds of the layouts, of each sign
+	/// and of random bits and magnitudes.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureDoubleFormatGivesTheTextOfEachFormat()
+	{
+		var culture = CultureInfo.InvariantCulture;
+		var random = new Random(7);
+		List<double> values =
+		[
+			0.0, -0.0, 0.5, 1.5, 2.5, -2.5, 0.125, 0.375, 1.0005, 2.0005, 1e20, 1e-7, 123.456, 1e15, 1e16, 9.9999999999999995e-5, 1e-5, 1e-4,
+			double.MaxValue, double.Epsilon, -double.Epsilon, 1234567890123455, 1234567890123445, 123456789012344.5, 999999.5, 99999.95,
+			0.000123456789, double.NaN, double.PositiveInfinity, double.NegativeInfinity, 2.225e-308, 0.1, 0.2, 0.3, 1.0 / 3.0, -0.0001,
+		];
+		for (var i = 0; i < 2000; i++)
+		{
+			values.Add(BitConverter.Int64BitsToDouble(random.NextInt64()));
+			values.Add(Math.Round(random.NextDouble() * 1000, random.Next(0, 6)) * (random.Next(2) == 0 ? 1 : -1));
+			values.Add(random.Next(-100000, 100000) / 8.0);
+			values.Add(random.NextDouble() * Math.Pow(10, random.Next(-20, 25)));
+		}
+
+		var differ = new List<string>();
+		foreach (var value in values)
+		{
+			foreach (var digits in new[] { 0, 1, 2, 3, 6, 15, 20 })
+			{
+				if (DoubleFormat.Fixed(value, digits) != value.ToString("F" + digits, culture))
+					differ.Add($"F{digits} of {value:R}");
+			}
+
+			foreach (var precision in new[] { 1, 2, 6, 10, 15, 17 })
+			{
+				if (DoubleFormat.General(value, precision) != value.ToString("G" + precision, culture))
+					differ.Add($"G{precision} of {value:R}");
+			}
+
+			foreach (var places in new[] { 0, 1, 2, 3, 4, 6, 15, 20 })
+			{
+				var format = places == 0 ? "0" : "0." + new string('#', places);
+				if (DoubleFormat.Places(value, places) != value.ToString(format, culture))
+					differ.Add($"{format} of {value:R}");
+			}
+		}
+
+		differ.Should().BeEmpty();
+	}
+
 	/// <summary>The text a call gives, or "ArgumentException" for any ArgumentException it throws, as the features throw that kind of each.</summary>
 	private static string TextOrThrown(Func<string> call)
 	{

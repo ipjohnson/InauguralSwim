@@ -93,7 +93,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
   of a NaN therefore finds no entry in Dart. The output does not check it.
 - **A class that overrides `Equals(object)` and `GetHashCode`** is a key, and so is a class that derives from one. Its
   `Equals` takes the `object` it compares, which is `unknown` in TypeScript and `Object` in Dart and Java, and tests it
-  with `is` or `as`, the only `object` of the subset. Each target names it `equals`, so the class declares no other
+  with `is` or `as`, as [Types, members and statements](types-members-and-statements.md) gives an `object`. Each target names it `equals`, so the class declares no other
   `Equals` but the `Equals(T)` of its `IEquatable<T>` of itself, with the rule `member`. `GetHashCode` is `hashCode` in TypeScript and Java and `getHashCode` in Dart, whose
   `hashCode` is a getter of every object. Dart's class gets `operator ==` and the getter `hashCode`, which call them.
   `==` of two of its objects compares their references, as in C#, and is `identical` in Dart. `Contains` and `IndexOf`

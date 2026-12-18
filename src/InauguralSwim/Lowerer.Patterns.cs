@@ -159,15 +159,17 @@ internal sealed partial class Lowerer
 		var tested = _model.GetTypeInfo(type).Type;
 		if (IsSameType(input, tested))
 			return input!.IsValueType && !IsNullable(input) ? True : new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool);
+		if (IsObject(input))
+			return ObjectTest(value, tested, at) ?? False;
 		return TestedType(input, tested, at) is { } reference ? new TypeTest(value, reference, PlaceOf(at)) : False;
 	}
 
-	/// <summary>The class or interface of the sources that a test names, when the value's type is one too, or null after a refusal.</summary>
+	/// <summary>The class or interface of the sources that a test names, when the value's type is one too or object, or null after a refusal.</summary>
 	private TypeReference? TestedType(ITypeSymbol? input, ITypeSymbol? tested, SyntaxNode at)
 	{
-		if (IsHierarchyType(tested) && (IsHierarchyType(input) || IsEqualsParameter(input)))
+		if (IsHierarchyType(tested) && (IsHierarchyType(input) || IsObject(input)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		Report(at, "expression", "A type pattern is of a class or an interface of the sources, on a value of one or on the object an override of Equals takes.");
+		Report(at, "expression", IsObject(input) ? ObjectTestRule : "A type pattern is of a class or an interface of the sources, on a value of one or on an object.");
 		return null;
 	}
 
@@ -185,6 +187,8 @@ internal sealed partial class Lowerer
 		if (designation is not null and not (SingleVariableDesignationSyntax or DiscardDesignationSyntax))
 			Report(designation, "expression", "A pattern declares one local.");
 		var nonNull = value.Type.Nullable ? new NonNull(value, value.Type with { Nullable = false }) : value;
+		if (!isSame && IsObject(input) && ObjectTestOf(tested) is { } kind)
+			return ObjectDeclared(value, kind, tested!, pattern, local, source);
 		if (local is null || !IsRead(local))
 		{
 			if (isSame)
@@ -198,10 +202,8 @@ internal sealed partial class Lowerer
 		{
 			if (!isSame)
 				Report(pattern, "expression", "A pattern's local of a value is of the type of the value it tests.");
-			else if (Changes(local))
-				Report(pattern, "expression", $"{local.Name} is the value the pattern tests in the output, so it does not change.");
-			else if (source is not null && !(Unwrap(source) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is ILocalSymbol or IParameterSymbol && !Changes(_model.GetSymbolInfo(name).Symbol!)))
-				Report(pattern, "expression", $"{local.Name} is the value the pattern tests in the output, which is a local or a parameter that does not change.");
+			else
+				RefuseAliasOf(local, pattern, source);
 			_aliases[local] = value.Type.Nullable && !IsNullable(local.Type) ? nonNull : value;
 			return (type is null ? True : TypeOnly(value, input, type, pattern), _aliases[local]);
 		}
@@ -230,6 +232,34 @@ internal sealed partial class Lowerer
 
 		var test = new Binary(BinaryOp.NotEqual, new Assign(held, assigned, localType), new NullLiteral(localType), false, IrType.Bool);
 		return (test, new NonNull(held, localType with { Nullable = false }));
+	}
+
+	/// <summary>
+	/// Refuses a pattern's local that the output reads as the value the pattern tests, when the local changes, or when the
+	/// value is not a local or a parameter that does not change.
+	/// </summary>
+	private void RefuseAliasOf(ILocalSymbol local, SyntaxNode pattern, ExpressionSyntax? source)
+	{
+		if (Changes(local))
+			Report(pattern, "expression", $"{local.Name} is the value the pattern tests in the output, so it does not change.");
+		else if (source is not null && !(Unwrap(source) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is ILocalSymbol or IParameterSymbol && !Changes(_model.GetSymbolInfo(name).Symbol!)))
+			Report(pattern, "expression", $"{local.Name} is the value the pattern tests in the output, which is a local or a parameter that does not change.");
+	}
+
+	/// <summary>
+	/// A pattern of a string, a bool or a double on an object, with or without a local: the test of the object, and the
+	/// cast of it, which the local is read as.
+	/// </summary>
+	private (Expr Test, Expr Receiver) ObjectDeclared(Expr value, IntrinsicKind kind, ITypeSymbol tested, SyntaxNode pattern, ILocalSymbol? local, ExpressionSyntax? source)
+	{
+		var cast = new Cast(value, Map(tested, pattern));
+		if (local is not null && IsRead(local))
+		{
+			RefuseAliasOf(local, pattern, source);
+			_aliases[local] = cast;
+		}
+
+		return (new Intrinsic(kind, [value], IrType.Bool), cast);
 	}
 
 	/// <summary>

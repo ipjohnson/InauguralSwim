@@ -37,8 +37,6 @@ internal sealed partial class Lowerer(
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
 	private readonly List<OutputName> _names = [];
 
-	/// <summary>Whether the method being lowered overrides <c>Equals(object)</c>, whose parameter is the one <c>object</c> of the subset.</summary>
-	private bool _inEqualsOverride;
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<ILocalSymbol, bool> _genericOutLocals = new(SymbolEqualityComparer.Default);
 
@@ -369,7 +367,7 @@ internal sealed partial class Lowerer(
 
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
-		if (type?.SpecialType == SpecialType.System_Object && _inEqualsOverride)
+		if (type is { SpecialType: SpecialType.System_Object })
 			return new IrType(Kind.Any, Nullable: type.NullableAnnotation == NullableAnnotation.Annotated);
 		if (NullableValue(type) is { } value)
 			return new IrType(value, Nullable: true);
@@ -390,6 +388,8 @@ internal sealed partial class Lowerer(
 			return new IrType(primitive);
 		if (type is ITypeParameterSymbol parameter)
 			return MapParameter(parameter, nullable);
+		if (type is IArrayTypeSymbol { Rank: > 1 } matrix)
+			return MapMatrix(matrix, nullable, at);
 		if (type is IArrayTypeSymbol { Rank: 1 } array && HasArray(array.ElementType))
 			return ArrayType(array.ElementType, at) with { Nullable = nullable };
 		if (type is IArrayTypeSymbol { Rank: 1 } held && (held.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(held.ElementType)))
@@ -430,6 +430,7 @@ internal sealed partial class Lowerer(
 	/// <summary>Whether <see cref="Map"/> lowers the type without a problem.</summary>
 	private bool Lowers(ITypeSymbol? type) =>
 		Primitive(type) != Kind.Object
+		|| IsObject(type)
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
 		|| NullableStruct(type) is not null
@@ -443,6 +444,7 @@ internal sealed partial class Lowerer(
 		|| (IsAlternateLookup(type) && IsTextLookup((INamedTypeSymbol)type!) && Lowers(type!.ContainingType))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| StructFeature(type) is not null
+		|| MatrixFeature(type) is not null
 		|| (IsSearchValues(type) && ((INamedTypeSymbol)type!).TypeArguments[0].SpecialType == SpecialType.System_Char && SearchValuesFeature() is not null)
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
@@ -513,6 +515,7 @@ internal sealed partial class Lowerer(
 		var constructors = new List<ConstructorDecl>();
 		var parts = symbol.DeclaringSyntaxReferences.Select(reference => (TypeDeclarationSyntax)reference.GetSyntax()).ToList();
 		var isInterface = symbol.TypeKind == TypeKind.Interface;
+		var cloned = IsCloned(symbol);
 		_primary = PrimaryConstructor(symbol);
 		_primaryBody = _primary is null ? null : [];
 		_structInitializers = HasConstructors(symbol) ? [] : null;
@@ -559,6 +562,8 @@ internal sealed partial class Lowerer(
 
 				if (IsValueType(symbol) || IsCopiedStruct(symbol))
 					RefuseValueMember(member);
+				else if (cloned)
+					RefuseClonedMember(member);
 				if (isInterface && !IsAbstractMember(member))
 				{
 					Report(member, "member", "An interface's member is a method or a property without a body. A default body, a static member and any other member have no lowering.");
@@ -641,6 +646,7 @@ internal sealed partial class Lowerer(
 			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
 			IsValue = IsValueType(symbol),
 			IsStruct = IsCopiedStruct(symbol),
+			IsCloned = cloned,
 		};
 	}
 
@@ -1028,10 +1034,8 @@ internal sealed partial class Lowerer(
 		_tupleReturn = IsTuple(method.ReturnType) ? ((INamedTypeSymbol)method.ReturnType, TupleType((INamedTypeSymbol)method.ReturnType, _unit.Name, declaration.ReturnType)) : null;
 		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
 		var overrides = ObjectOverride(method, declaration);
-		_inEqualsOverride = overrides == ObjectMember.Equals;
 		var parameters = Parameters(method, declaration);
 		var body = Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
-		_inEqualsOverride = false;
 		return new MethodDecl(method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, body, Signature: Signature(method), Place: PlaceOf(declaration))
 		{
 			IsAbstract = method.IsAbstract,
@@ -1908,7 +1912,7 @@ internal sealed partial class Lowerer(
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var single in designations)
 		{
-			if (_model.GetDeclaredSymbol(single) is not ILocalSymbol { Type.IsReferenceType: true } local || !IsRead(local))
+			if (_model.GetDeclaredSymbol(single) is not ILocalSymbol { Type.IsReferenceType: true } local || !IsRead(local) || IsObjectPatternLocal(single))
 				continue;
 			var name = Rename(local.Name);
 			for (var i = 2; !names.Add(name); i++)

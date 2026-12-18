@@ -49,6 +49,7 @@ in the document of its area, and a new document is a new area.
 - [Queues and stacks](subset/queues-and-stacks.md)
 - [Sorted sets and dictionaries](subset/sorted-sets-and-dictionaries.md)
 - [TimeSpan](subset/timespan.md)
+- [Index and Range](subset/index-and-range.md)
 - [Buffer writers](subset/buffer-writers.md)
 - [UTF-8, Ascii and Rune](subset/utf-8-ascii-and-rune.md)
 - [Interfaces and inheritance](subset/interfaces-and-inheritance.md)

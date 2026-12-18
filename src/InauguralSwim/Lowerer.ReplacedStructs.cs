@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace InauguralSwim;
@@ -7,8 +8,10 @@ namespace InauguralSwim;
 /// The front end's part for the structs of .NET that a struct of a feature of C# of the subset replaces in every target:
 /// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
 /// which the readonly struct of the feature <c>rune</c> replaces, and <c>System.HashCode</c>, which the struct of the
-/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it, and
-/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces. It gives their type, their
+/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it,
+/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces, and
+/// <c>System.Index</c> and <c>System.Range</c>, which those of the features <c>index</c> and <c>range</c> replace, with
+/// <c>a..b</c> as a value, a string's run of a range and <c>AsMemory</c> of one. It gives their type, their
 /// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
 /// HashCode, and their operators, which are the struct's static methods named after them. <c>==</c> and <c>!=</c> compare
 /// the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
@@ -22,6 +25,8 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
+		INamedTypeSymbol { Name: "Index" } index when IsSystemType(index, "Index") => "index",
+		INamedTypeSymbol { Name: "Range" } range when IsSystemType(range, "Range") => "range",
 		_ => null,
 	};
 
@@ -72,14 +77,16 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Whether a method of a feature takes the parameters of a member of .NET it replaces: of the same types and kinds, where
-	/// the replaced type itself is the feature's.
+	/// the replaced type itself is the feature's, and another replaced struct, as the Index of a Range, is its feature's.
 	/// </summary>
 	private static bool SameParameters(IMethodSymbol candidate, IMethodSymbol method, INamedTypeSymbol feature) =>
 		candidate.Parameters.Length == method.Parameters.Length
 		&& candidate.Parameters.Zip(method.Parameters).All(pair => pair.First.RefKind == pair.Second.RefKind
 			&& (SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType) || SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType.OriginalDefinition)
 				? SymbolEqualityComparer.Default.Equals(pair.First.Type, feature)
-				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+				: ReplacingStructFeature(pair.Second.Type) is { } replaced
+					? pair.First.Type is INamedTypeSymbol { ContainingNamespace: { Name: "Features", ContainingNamespace.Name: "InauguralSwim" } } replacing && replacing.Name == Feature.ClassName(replaced)
+					: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
 
 	/// <summary>
 	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the
@@ -186,10 +193,13 @@ internal sealed partial class Lowerer
 		}
 
 		var arguments = invocation.ArgumentList.Arguments;
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax { Expression: var ranged } && arguments is [{ NameColon: null, Expression: var range }]
+			&& IsSystemRange(method.Parameters[0].Type))
+			return RangeOfString(ranged, range, "MemoryOf", invocation);
 		if (method.ReducedFrom is null || invocation.Expression is not MemberAccessExpressionSyntax { Expression: var text } || arguments.Any(argument => argument.NameColon is not null)
 			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32))
 		{
-			Report(invocation, "call", "AsMemory is called on its string, with an int start and length in order and without names. An Index or a Range has no lowering.");
+			Report(invocation, "call", "AsMemory is called on its string, with an int start and length, or a Range, in order and without names. An Index has no lowering.");
 			return Zero;
 		}
 
@@ -203,4 +213,90 @@ internal sealed partial class Lowerer
 		&& _model.GetTypeInfo(creation).Type is IArrayTypeSymbol { ElementType: var element } && IsReplacedStruct(element)
 			? element
 			: null;
+
+	// Index and Range
+
+	private static bool IsSystemRange(ITypeSymbol? type) => type is INamedTypeSymbol named && IsSystemType(named, "Range");
+
+	/// <summary>
+	/// <c>a..b</c> as a value, which is not the index of an element access: the feature's Range of the Index of each
+	/// operand. An operand left out is the start or the end, <c>^x</c> is the index <c>x</c> from the end, an int is the
+	/// index from the start, and an Index is itself.
+	/// </summary>
+	private Expr LowerRangeValue(RangeExpressionSyntax range)
+	{
+		var type = _model.GetTypeInfo(range).Type;
+		if (StructFeature(type) is not { } feature || StructFeature(Compilation.GetTypeByMetadataName("System.Index")) is not { } index)
+		{
+			MapReplacedStruct(type!, range);
+			return Zero;
+		}
+
+		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == 2);
+		return new New(Owner(feature, range), Signature(constructor), [IndexValue(range.LeftOperand, false, index, range), IndexValue(range.RightOperand, true, index, range)], MapReplacedStruct(type!, range));
+	}
+
+	/// <summary><c>^x</c> as a value, which is not the index of an element access: the feature's Index of x from the end.</summary>
+	private Expr LowerFromEnd(PrefixUnaryExpressionSyntax fromEnd)
+	{
+		var type = _model.GetTypeInfo(fromEnd).Type;
+		if (StructFeature(type) is not { } index)
+		{
+			MapReplacedStruct(type!, fromEnd);
+			return Zero;
+		}
+
+		return NewIndex(LowerValue(fromEnd.Operand), true, index, fromEnd);
+	}
+
+	/// <summary>An operand of a range as the feature's Index, as <see cref="LowerRangeValue"/> gives it.</summary>
+	private Expr IndexValue(ExpressionSyntax? operand, bool isEnd, INamedTypeSymbol index, SyntaxNode at) => (operand is null ? null : Unwrap(operand)) switch
+	{
+		null => NewIndex(new Literal(0, IrType.Int), isEnd, index, at),
+		PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd => NewIndex(LowerValue(fromEnd.Operand), true, index, at),
+		var value when _model.GetTypeInfo(value).Type?.SpecialType == SpecialType.System_Int32 => NewIndex(LowerValue(value), false, index, at),
+		var value => LowerValue(value),
+	};
+
+	private New NewIndex(Expr value, bool fromEnd, INamedTypeSymbol index, SyntaxNode at)
+	{
+		var constructor = index.InstanceConstructors.First(made => made.Parameters.Length == 2);
+		return new New(Owner(index, at), Signature(constructor), [value, new Literal(fromEnd, IrType.Bool)], new IrType(Kind.Object, Reference: Owner(index, at)));
+	}
+
+	/// <summary>
+	/// An int that C# converts to an Index where it is not an operand of a range, as the feature's Index of it from the
+	/// start, or the value as it is.
+	/// </summary>
+	private Expr ConvertToIndex(Expr value, TypeInfo info, ExpressionSyntax syntax)
+	{
+		if (info.Type?.SpecialType != SpecialType.System_Int32 || info.ConvertedType is not INamedTypeSymbol converted || !IsSystemType(converted, "Index"))
+			return value;
+		var parent = syntax.Parent;
+		while (parent is ParenthesizedExpressionSyntax)
+			parent = parent.Parent;
+		if (parent is RangeExpressionSyntax || StructFeature(converted) is not { } index)
+			return value;
+		return NewIndex(value, false, index, syntax);
+	}
+
+	/// <summary>
+	/// <c>text[range]</c> or <c>text.AsMemory(range)</c> of a Range that is a value, as the feature's <c>SliceOf</c> or
+	/// <c>MemoryOf</c> of the string. The output evaluates the range first, so the string and the range do not both have a
+	/// side effect.
+	/// </summary>
+	private Expr RangeOfString(ExpressionSyntax text, ExpressionSyntax range, string member, SyntaxNode at)
+	{
+		var type = _model.GetTypeInfo(range).Type;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type!, at);
+			return Zero;
+		}
+
+		if (!IsPure(text) && !IsPure(range))
+			Report(at, "expression", "The output reads the range before the string, so the string and the range do not both have a side effect.");
+		var method = feature.GetMembers(member).OfType<IMethodSymbol>().First();
+		return new Call(LowerValue(range), Owner(feature, at), method.Name, [LowerValue(text)], false, Map(method.ReturnType, at), Signature(method));
+	}
 }

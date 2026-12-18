@@ -50,6 +50,12 @@ internal sealed partial class Lowerer
 		{
 			case "ReferenceEquals" when owner.SpecialType == SpecialType.System_Object:
 				return ReferenceEquality(invocation);
+			case "Equals" when owner.SpecialType == SpecialType.System_Object && method is { IsStatic: true, Parameters.Length: 2 }:
+				return LowerObjectEquals(invocation);
+			case "MemberwiseClone" when owner.SpecialType == SpecialType.System_Object:
+				return LowerMemberwiseClone(invocation);
+			case "GetLength" when isArray && LowerMatrixGetLength(invocation) is { } length:
+				return length;
 			case "Empty" when isArray && method.IsGenericMethod:
 				var type = Map(method.ReturnType, invocation);
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);

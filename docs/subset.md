@@ -1131,7 +1131,8 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
   of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
   time such a local is declared.
-- **An out or ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
+- **An out or ref argument of a field, an element of an array or a span, or a parameter passed by value is copied in and
+  out.** No array
   of one element holds such a place for its whole life, so the output reads the object and the index that name it into
   locals, copies the place into a new array of one element, and runs the call before its statement in a `try` whose
   `finally` writes the element back to the place. So the place holds what the callee wrote when the call returns, and
@@ -1159,8 +1160,8 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   `RefParameters.ProbeInts`, `RefParameters.ProbePlaces`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs`
   give .NET's results in every target. `ProbePlaces` passes fields, elements of an array and a parameter by ref, and a
   callee that writes its ref parameter and throws.
-- **An out argument is a local, an out or ref parameter of the method, a field, an element of an array, a parameter
-  passed by value or a discard**, and `out var` in a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
+- **An out argument is a local, an out or ref parameter of the method, a field, an element of an array or a span, a
+  parameter passed by value or a discard**, and `out var` in a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
   element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
   JIT may remove the array when it inlines the call, and that was not measured.
 - **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
@@ -2383,11 +2384,11 @@ parameters, fields, a property, elements of a list and values of a dictionary, a
 whole assignments and deconstructions, a copy of a tuple field written apart from it, `==` and `!=` of tuples, and swaps
 of two properties of a local and of two elements of an array. The probes `TranspileProbe.ProbeTuples` and `Placed.Probe` give .NET's results in every
 target. `Samples/TuplePlaces.cs` reads tuples from `TryGetValue`, found, not found and in a lambda's expression, passes
-out tuples of a method on, reads, deconstructs and captures them, passes elements of an array and fields as out
-arguments, reads tuple members of the unit `helpers`, compares records and a readonly struct with tuple fields that hold
+out tuples of a method on, reads, deconstructs and captures them, passes elements of an array and of spans and fields as
+out arguments, reads tuple members of the unit `helpers`, compares records and a readonly struct with tuple fields that hold
 NaN, converts tuples element by element, deconstructs a record and into fields of a call's object and an element at a
 call's index, and calls local functions that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`,
-`ProbeTupleOutParts`, `ProbeOutElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`,
+`ProbeTupleOutParts`, `ProbeOutElements`, `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`,
 `ProbeDeconstructions` and `ProbeLocalTupleReturns` give .NET's results in every target.
 
 ## Nullable values

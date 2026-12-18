@@ -59,6 +59,27 @@ internal sealed class DigitReader
 		Digit('9', out _last);
 		return numbers[0] + numbers[1] * 10 + numbers[2] * 1000 + count * 100000 + (both ? 1 : 0) + memo.Count * 1000000 + _last * 10000000 + Calls * 100000000;
 	}
+
+	/// <summary>Out arguments of elements of a span local and of a span parameter.</summary>
+	public int ReadSpans()
+	{
+		Span<int> digits = stackalloc int[3];
+		Digit('2', out digits[1]);
+		return Fill("736", digits) + digits[1] * 1000;
+	}
+
+	private int Fill(string text, Span<int> into)
+	{
+		var read = 0;
+		for (var i = 0; i < text.Length && i < into.Length; i++)
+		{
+			if (!Digit(text[i], out into[i]))
+				return -1;
+			read += into[i] * (i + 1);
+		}
+
+		return read;
+	}
 }
 
 /// <summary>Counts the calls that the places of a deconstruction make.</summary>
@@ -144,6 +165,9 @@ internal static class TuplePlaces
 
 	/// <summary>Out arguments of an element of an array and of fields.</summary>
 	public static int ProbeOutElements() => new DigitReader().Read();
+
+	/// <summary>Out arguments of elements of spans.</summary>
+	public static int ProbeOutSpanElements() => new DigitReader().ReadSpans();
 
 	/// <summary>A tuple of another unit's method read whole, and another unit's members whose types hold tuples.</summary>
 	public static int ProbeSharedTuples()

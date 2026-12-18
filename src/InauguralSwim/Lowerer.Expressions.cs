@@ -1506,8 +1506,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The array of one element of an out or ref argument that is a field, an element of an array or a parameter passed by
-	/// value, none of which an array holds for its whole life. The place is read into the array before the statement, after the
+	/// The array of one element of an out or ref argument that is a field, an element of an array or a span or a parameter
+	/// passed by value, none of which an array holds for its whole life. The place is read into the array before the statement, after the
 	/// values that name it, as an object or an array and an index, are read into locals. The call is read into a local
 	/// before the statement too, in a <c>try</c> whose <c>finally</c> writes the array's element back to the place, as
 	/// <see cref="LowerWritingBack"/> gives.
@@ -1516,7 +1516,7 @@ internal sealed partial class Lowerer
 	{
 		if (!IsCopiedPlace(value))
 		{
-			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a discard.");
+			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a span, or a discard.");
 			return Zero;
 		}
 
@@ -1539,7 +1539,7 @@ internal sealed partial class Lowerer
 		};
 		if (place is not (FieldRef or Element or Name))
 		{
-			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a discard.");
+			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a span, or a discard.");
 			return Zero;
 		}
 
@@ -1551,12 +1551,15 @@ internal sealed partial class Lowerer
 		return box;
 	}
 
-	/// <summary>Whether an out or ref argument is a place that <see cref="CopiedRef"/> copies: a field, an element of an array or a parameter passed by value.</summary>
+	/// <summary>
+	/// Whether an out or ref argument is a place that <see cref="CopiedRef"/> copies: a field, an element of an array or a
+	/// span, or a parameter passed by value.
+	/// </summary>
 	private bool IsCopiedPlace(ExpressionSyntax value)
 	{
 		var symbol = _model.GetSymbolInfo(value).Symbol;
 		var isPlace = symbol is IFieldSymbol or IParameterSymbol { RefKind: RefKind.None }
-			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol);
+			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is var type && (type is IArrayTypeSymbol || IsSpan(type)));
 		return isPlace && !IsPrimaryParameter(symbol);
 	}
 

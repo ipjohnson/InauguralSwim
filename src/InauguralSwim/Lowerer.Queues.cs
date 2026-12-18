@@ -8,7 +8,7 @@ namespace InauguralSwim;
 /// <c>Encoding</c> and <c>UTF8Encoding</c>, and <c>Ascii</c>, which the classes of the features <c>queue</c>,
 /// <c>stack</c>, <c>array_buffer_writer</c>, <c>utf8_encoding</c> and <c>ascii</c>, C# of the subset, replace in every
 /// target: their types, their creation, their members, which are the class's members of the same names, and
-/// <c>foreach</c> over a queue or a stack. docs/subset.md gives the lowering of each.
+/// <c>foreach</c> over a queue or a stack. docs/subset/queues-and-stacks.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {

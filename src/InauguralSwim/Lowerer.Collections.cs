@@ -8,7 +8,7 @@ namespace InauguralSwim;
 /// The front end's part for lists: <c>List&lt;T&gt;</c> and the interfaces of it that the subset takes, their creation,
 /// their indexer, <c>foreach</c> over them and <c>ToArray</c>, and the refusals of what makes a list of another value or
 /// of a member whose binding its element type does not suit. The other members of a list are bindings of the built-in
-/// binding file. docs/subset.md gives the lowering of each.
+/// binding file. docs/subset/lists.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {

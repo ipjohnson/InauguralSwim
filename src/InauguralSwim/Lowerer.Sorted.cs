@@ -8,7 +8,7 @@ namespace InauguralSwim;
 /// the features <c>sorted_set</c> and <c>sorted_dictionary</c>, C# of the subset, replace: the keys they take, their
 /// creation with the comparison of .NET's default comparer of the key type, and <c>foreach</c> over the pairs of a sorted
 /// dictionary. Their members, their indexer and <c>foreach</c> over a sorted set are those of
-/// <see cref="FeatureMember"/> and <see cref="LowerReplacedForEach"/>. docs/subset.md gives the lowering of each.
+/// <see cref="FeatureMember"/> and <see cref="LowerReplacedForEach"/>. docs/subset/sorted-sets-and-dictionaries.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {

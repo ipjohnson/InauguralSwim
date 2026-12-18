@@ -585,8 +585,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 - **A double's text is .NET's in the invariant culture**: `ToString()`, with `CultureInfo.InvariantCulture`, with the
   format `"R"`, `"G"` or an empty one, a double in a string, and `TryFormat` into a span of chars. .NET Core 3.0 and
   later write the shortest digits that read back as the double, and of those the closest to it. The text has no
-  exponent when the decimal point falls from 3 zeros before the first digit to the 15th digit or the last digit,
-  whichever is further, as `0.0001`, `123456789012345` and `1234567890123456.8`, and is `1E-05`, `1E+15` and
+  exponent when the decimal point falls from 3 zeros before the first digit to the 17th digit or the last digit,
+  whichever is further, as `0.0001`, `10000000000000000` and `99999999999999980`, and is `1E-05`, `1E+17` and
   `1.2345678901234568E+19` otherwise. A zero is `0` or `-0`, and the others are `NaN`, `Infinity` and `-Infinity`.
   The feature `double_to_string`, C#, takes the shortest digits from the target's own text, `String(d)` in TypeScript,
   `d.toString()` in Dart and `Double.toString(d)` in Java, which each write them in a layout of their own, such as
@@ -594,8 +594,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   and of a subnormal it may write two digits where one reads back, as `4.9E-324` of `double.Epsilon`. The feature
   then takes the one digit that reads back, as .NET does, which it checks with `double_parse`. `TryFormat` writes
   nothing and gives false and 0 when the span is too short, as .NET's does. `ToString()` and a double in a string read
-  the current culture in .NET, whose decimal separator is `,` in some cultures, and the output writes the invariant
-  culture's text. Another format, as `"F2"` or `"0.##"`, and a format of a hole, as `{d:R}`, are refused with the rule
+  the current culture in .NET, which writes `∞` for an infinity in many cultures and `,` as the decimal separator in
+  some, and the output writes the invariant culture's text. Another format, as `"F2"` or `"0.##"`, and a format of a hole, as `{d:R}`, are refused with the rule
   `format`, a culture other than the invariant one with the rule `culture`, and `TryFormat` into a span of UTF-8 bytes
   and `StringBuilder.Append(d)` with the rule `call`. A `float` and a `decimal` in a string are refused with the rule
   `format`. **The cost** of a text is the target's own text of the double, a scan of it and an array of 32 chars, and

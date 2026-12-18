@@ -160,15 +160,16 @@ public sealed partial class CSharpFeatureTests
 		if (digits.Length != 1 || magnitude >= 2.2250738585072014E-308)
 			return (digits, scale);
 		var units = BigInteger.Parse(digits, CultureInfo.InvariantCulture);
+		var least = scale - 3;
 		var (best, bestPower) = (units, scale - 1);
-		var bestDistance = Distance(magnitude, best, bestPower);
+		var bestDistance = Distance(magnitude, best, bestPower, least);
 		for (var power = scale - 3; power <= scale - 1; power++)
 		{
 			for (var c = 10; c <= 99; c++)
 			{
 				if (double.Parse($"{c}e{power}", CultureInfo.InvariantCulture) != magnitude)
 					continue;
-				var distance = Distance(magnitude, c, power);
+				var distance = Distance(magnitude, c, power, least);
 				if (distance < bestDistance || (distance == bestDistance && c % 2 == 0))
 					(best, bestPower, bestDistance) = (c, power, distance);
 			}
@@ -178,9 +179,12 @@ public sealed partial class CSharpFeatureTests
 		return (text, bestPower + best.ToString(CultureInfo.InvariantCulture).Length);
 	}
 
-	/// <summary>The distance from a subnormal to units times 10^power, which is negative, in units of 2^-1074 times 10^-power.</summary>
-	private static BigInteger Distance(double subnormal, BigInteger units, int power) =>
-		BigInteger.Abs((units << 1074) - (BitConverter.DoubleToInt64Bits(subnormal) * BigInteger.Pow(10, -power)));
+	/// <summary>
+	/// The distance from a subnormal to units times 10^power, in units of 2^-1074 times 10^-least, where least is negative
+	/// and at most power, so distances of each power are compared at one scale.
+	/// </summary>
+	private static BigInteger Distance(double subnormal, BigInteger units, int power, int least) =>
+		BigInteger.Abs((units * BigInteger.Pow(10, power - least) << 1074) - (BitConverter.DoubleToInt64Bits(subnormal) * BigInteger.Pow(10, -least)));
 
 	/// <summary>The text of Number.prototype.toString of the ECMAScript specification, from the digits and the scale.</summary>
 	private static string ScriptText(string digits, int n)

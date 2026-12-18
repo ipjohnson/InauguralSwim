@@ -5,7 +5,7 @@ namespace InauguralSwim.Features;
 /// <summary>
 /// The text of a <c>double</c> as .NET Core 3.0 and later write it with <c>ToString()</c> and <c>"R"</c> in the invariant
 /// culture: the shortest digits that read back as the double, and of those the closest to it. The text has no exponent
-/// when the decimal point falls from 3 zeros before the first digit to the 15th digit or the last digit, whichever is
+/// when the decimal point falls from 3 zeros before the first digit to the 17th digit or the last digit, whichever is
 /// further, and is <c>d.dddE+XX</c> otherwise. A zero is <c>0</c> or <c>-0</c>, and the others are <c>NaN</c>,
 /// <c>Infinity</c> and <c>-Infinity</c>. Each target's own text gives the digits in a layout of its own: TypeScript's
 /// <c>String</c>, Dart's <c>toString</c> and Java's <c>Double.toString</c> from JDK 19 on, which this class reads.
@@ -124,7 +124,7 @@ internal static class DoubleToString
 			length++;
 		}
 
-		var most = count > 15 ? count : 15;
+		var most = count > 17 ? count : 17;
 		if (scale > most || scale < -3)
 		{
 			text[length] = digits[0];

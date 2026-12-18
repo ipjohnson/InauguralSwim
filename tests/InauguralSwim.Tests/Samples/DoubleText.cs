@@ -10,11 +10,11 @@ namespace InauguralSwim.Tests.Samples;
 /// </summary>
 internal static class DoubleText
 {
-	/// <summary>The bounds of the layout without an exponent, from 1E-05 to 1E+15, and the doubles beside them.</summary>
+	/// <summary>The bounds of the layout without an exponent, from 0.0001 to 1E+17, and the doubles beside them.</summary>
 	public static int ProbeDoubleTextBounds() => Texts(
 	[
 		0.0001, 0.00001, 0.000099999999999999991, 0.00012345, 0.0000123456789, 1e14, 1e15, 1e16, 999999999999999.9, 123456789012345.6,
-		1234567890123456.7, 12345678901234567.0, 100000000000000.5, 1.0, 10.0, 100.0, 0.1, 0.5, 1.5, -2.25, 1e21, 1e-7, 1e-5,
+		1234567890123456.7, 12345678901234567.0, 99999999999999984.0, 1e17, 123456789012345680.0, 100000000000000.5, 1.0, 10.0, 100.0, 0.1, 0.5, 1.5, -2.25, 1e21, 1e-7, 1e-5,
 	]);
 
 	/// <summary>Powers of ten from 1E-324 to 1E+308 by sevens, and their negatives.</summary>
@@ -52,7 +52,10 @@ internal static class DoubleText
 		double.NegativeInfinity, 1.0 / 3.0, 2.0 / 3.0, 0.1 + 0.2,
 	]);
 
-	/// <summary>Each way to write a double's text, which all write the same text, and TryFormat into a short and a long span.</summary>
+	/// <summary>
+	/// Each way to write a double's text, which all write the same text, and TryFormat into a short and a long span. The
+	/// ways that read the current culture in .NET take finite values only.
+	/// </summary>
 	public static int ProbeDoubleTextForms()
 	{
 		var sum = 0;
@@ -61,14 +64,19 @@ internal static class DoubleText
 		Span<char> narrow = stackalloc char[4];
 		foreach (var value in values)
 		{
-			var text = value.ToString();
-			sum = Mix(sum, Same(text, value.ToString(CultureInfo.InvariantCulture)));
+			var text = value.ToString(CultureInfo.InvariantCulture);
 			sum = Mix(sum, Same(text, value.ToString("R", CultureInfo.InvariantCulture)));
 			sum = Mix(sum, Same(text, value.ToString("G", CultureInfo.InvariantCulture)));
-			sum = Mix(sum, Same(text, $"{value}"));
-			sum = Mix(sum, Same("x" + text, "x" + value));
-			sum = Mix(sum, Same(text + "px", value + "px"));
-			sum = Mix(sum, Same($"({text}, {text})", $"({value}, {value})"));
+			// .NET reads the current culture in these, whose infinity is ∞ in many cultures.
+			if (double.IsFinite(value))
+			{
+				sum = Mix(sum, Same(text, value.ToString()));
+				sum = Mix(sum, Same(text, $"{value}"));
+				sum = Mix(sum, Same("x" + text, "x" + value));
+				sum = Mix(sum, Same(text + "px", value + "px"));
+				sum = Mix(sum, Same($"({text}, {text})", $"({value}, {value})"));
+			}
+
 			var fits = value.TryFormat(wide, out var written, "R", CultureInfo.InvariantCulture);
 			sum = Mix(Mix(sum, fits ? written : -1), Same(text, new string(wide[..written])));
 			fits = value.TryFormat(narrow, out written, default, CultureInfo.InvariantCulture);

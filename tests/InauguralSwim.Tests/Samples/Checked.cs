@@ -40,7 +40,7 @@ internal sealed class FontTable
 
 	public int Byte(int offset) => offset < _data.Length ? _data[offset] : throw Invalid($"ends at byte {_data.Length}");
 
-	public InvalidDataException Invalid(string problem) => new($"The font's {Tag} table {problem}.");
+	private InvalidDataException Invalid(string problem) => new($"The font's {Tag} table {problem}.");
 }
 
 /// <summary>

@@ -204,6 +204,10 @@ public sealed partial class TranspileTests
 
 		// A KeyValuePair is made and read as a tuple.
 		ts.Should().Contain("pairs.push([\"wwww\", 40]);");
+
+		// A pair of a foreach over a dictionary that the body reads whole is a new tuple of the entry.
+		Regex.IsMatch(ts, @"for \(const \[(t\d+_k), (t\d+_v)\] of entries\) \{\n\t+let pair: \[string, number\] = \[\1, \2\];\n\t+\{\n\t+held\.push\(pair\);\n\t+sum = OrderedPairs\.mix\(sum, \2\);").Should().BeTrue(ts);
+		java.Should().Contain("held.add(pair);");
 		java.Should().Contain("pairs.add(new SamplesTupleStringInt(\"vvvvv\", 50));");
 		dart.Should().Contain("sum = OrderedPairs.mix(sum, pair.$2 - pair.$1.length);");
 

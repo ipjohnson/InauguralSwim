@@ -947,10 +947,18 @@ internal sealed partial class Lowerer
 			.Where(name => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, item))
 			.Select(name => name.Parent is MemberAccessExpressionSyntax read && read.Expression == name ? read.Name.Identifier.Text : null)
 			.ToHashSet();
-		var key = reads.Contains("Key") ? new Name(Fresh("k"), KeyOf(dictionary)) : null;
-		var value = reads.Contains("Value") ? new Name(Fresh("v"), ValueOf(dictionary)) : null;
+		// A pair the body reads whole, as list.Add(pair), is a new tuple of the entry's key and value.
+		var whole = reads.Contains(null);
+		var key = whole || reads.Contains("Key") ? new Name(Fresh("k"), KeyOf(dictionary)) : null;
+		var value = whole || reads.Contains("Value") ? new Name(Fresh("v"), ValueOf(dictionary)) : null;
 		_pairs[item] = (key, value);
 		var pairBody = new List<Stmt>();
+		if (whole)
+		{
+			var pairType = Map(item.Type, loop) with { Nullable = false };
+			pairBody.Add(new Declare(Rename(item.Name), pairType, new TupleNew([key!, value!], pairType)));
+		}
+
 		LowerStatement(loop.Statement, pairBody);
 		_pairs.Remove(item);
 		into.Add(new ForEachLoop(

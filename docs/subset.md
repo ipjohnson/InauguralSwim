@@ -1367,8 +1367,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
   of it has no `TryGetValue`, which the rule `struct` refuses.
 - **`foreach` runs over a set, over a dictionary's `Keys` or `Values`, or over a dictionary's pairs**, as the target's own
   loop. A pair is read as `pair.Key` and `pair.Value` or deconstructed as `var (key, value)`, and the output declares only
-  what the body reads. The body does not add or
-  remove, as .NET requires of a set and of an add to a dictionary. .NET lets a loop over a dictionary remove, where Dart
+  what the body reads. A pair the body reads whole, as `list.Add(pair)`, is a new KeyValuePair of the entry's key and
+  value, declared at the start of the body. The body does not add or remove, as .NET requires of a set and of an add to a dictionary. .NET lets a loop over a dictionary remove, where Dart
   and Java throw and TypeScript goes on, so the body does not remove either. The output does not check it. **The cost** is
   TypeScript's array of two for each pair, which was not measured.
 - **Java holds keys and values boxed**, as a list's elements, and reads a value of an int, a double, a char or a bool as

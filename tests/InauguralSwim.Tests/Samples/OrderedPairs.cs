@@ -91,6 +91,14 @@ internal sealed class OrderedPairs
 		var sum = 0;
 		foreach (var (key, value) in entries)
 			sum = Mix(sum, key.Length + value);
+		var held = new List<KeyValuePair<string, int>>();
+		foreach (var pair in entries)
+		{
+			held.Add(pair);
+			sum = Mix(sum, pair.Value);
+		}
+
+		sum = Mix(sum, held[2].Key.Length * 10 + held.Count);
 		List<KeyValuePair<string, int>> pairs = [.. entries];
 		pairs.Add(KeyValuePair.Create("wwww", 40));
 		pairs.Add(new KeyValuePair<string, int>("vvvvv", 50));

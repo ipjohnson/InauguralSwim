@@ -15,6 +15,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
 | `l.ToString()`, `u.ToString()` of a long and a uint, with or without `CultureInfo.InvariantCulture` | `String(l)` | `l.toString()` | `Long.toString(l)`, `Integer.toUnsignedString(u)` |
 | a double in a string, `d.ToString()`, `d.ToString(CultureInfo.InvariantCulture)`, `d.ToString("R", CultureInfo.InvariantCulture)`, `d.ToString("G")` | `DoubleToString.format(d)` of the feature `double_to_string`, C# | the same | the same |
+| `d.ToString("F2", CultureInfo.InvariantCulture)`, `d.ToString("F" + n.ToString(CultureInfo.InvariantCulture), ...)`, `d.ToString("G6", ...)`, `d.ToString("0.###", ...)` | `DoubleFormat.Fixed(d, 2)`, `DoubleFormat.Fixed(d, n)`, `DoubleFormat.General(d, 6)`, `DoubleFormat.Places(d, 3)` of the feature `double_format`, C# | the same | the same |
 | `d.TryFormat(span, out n)`, `d.TryFormat(span, out n, "R", CultureInfo.InvariantCulture)` | `DoubleToString.tryFormat(d, span_a, span_o, span_n, n)` of the feature `double_to_string`, C# | the same | the same |
 | `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
 | `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
@@ -97,11 +98,32 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   then takes the one digit that reads back, as .NET does, which it checks with `double_parse`. `TryFormat` writes
   nothing and gives false and 0 when the span is too short, as .NET's does. `ToString()` and a double in a string read
   the current culture in .NET, which writes `∞` for an infinity in many cultures and `,` as the decimal separator in
-  some, and the output writes the invariant culture's text. Another format, as `"F2"` or `"0.##"`, and a hole of another format, as `{d:F2}`, are refused with the rule
+  some, and the output writes the invariant culture's text. A format of the next item is the feature `double_format`'s.
+  Another format, as `"N2"` or `"0.00"`, and a hole of another format, as `{d:F2}`, are refused with the rule
   `format`, a culture other than the invariant one with the rule `culture`, and `TryFormat` into a span of UTF-8 bytes
   and `StringBuilder.Append(d)` with the rule `call`. A `float` and a `decimal` in a string are refused with the rule
   `format`. **The cost** of a text is the target's own text of the double, a scan of it and an array of 32 chars, and
   the parse of one digit for a subnormal of two.
+- **`ToString` of a double with `F` or `G` and a count of digits, or with `0` and `#`s after the point, is .NET's**
+  with the invariant culture. `F` and up to two digits, and `F` alone, which is `F2`, write the digits to that many places
+  after the point, padded with zeros. `"F" + n.ToString(CultureInfo.InvariantCulture)` of an int `n` is `F` and `n`, and
+  the output does not check that `n` is from 0 to 99, where .NET reads another text as a custom format. `G` and one or two
+  digits other than 0 write that many significant digits without zeros at the end, with an exponent of `E`, a sign and
+  at least two digits, as `1.23457E+15`, when the first digit is at or past the precision's place or more than 4 zeros
+  after the point. `"0"`, and `"0."` and `#`s, as `"0.###"`, write the digits to as many places as `#`s, without zeros at
+  the end and without the point when none are left. .NET rounds the exact value of the double halfway to the even digit
+  for `F` and `G`, so `2.5` is `2` with `F0` and `0.125` is `0.12` with `F2`. For `0` and `#`s, it rounds the exact value
+  so to 15 significant digits, and then rounds those digits halfway up, so `0.125` is `0.13` with `"0.##"` and
+  `1234567890123455` is `1234567890123460` with `"0"`. A negative value keeps its sign when it rounds to zero, as
+  `-0.00` and `-0`, and so does -0. NaN and the infinities are `NaN`, `Infinity` and `-Infinity`. The feature
+  `double_format`, C#, reads the exact decimal digits of the double, an integer below 2^53 times a power of two, which no
+  target's own text gives, and rounds them as .NET does. `CSharpFeatureTests` holds it to .NET for each format over
+  doubles at the halfway points, at the bounds of the layouts and of random bits and magnitudes. Another custom format,
+  as `"0.00"`, `G0` and `g` with a count, a format that is not a constant of these, and a format of a hole, are refused
+  with the rule `format`. **The cost:** the digits of a double are up to 767, which the feature computes in limbs of four
+  digits, a multiplication of each limb for each 6 powers of five or 13 powers of two of its exponent, and the doubling
+  or halving that finds the exponent. A double near 1 takes a few dozen steps, and the least subnormal about 40,000. That
+  was not timed.
 - **An int's text is its invariant text**: `-` and the digits 0 to 9. .NET writes the current culture's negative sign
   for `ToString()` and in a string, which is `-` in the invariant culture and in most cultures.
 - **`int.Parse` and `int.TryParse` are .NET's with `NumberStyles.Integer` and the invariant culture**: white space of
@@ -326,11 +348,12 @@ of subnormals, of integers above 2^53, of zeros of each sign, of NaN and of the 
 probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `DoubleText.ProbeDoubleTextSubnormals`,
 `DoubleText.ProbeDoubleTextIntegers` and `DoubleText.ProbeDoubleTextForms` give .NET's results in every target.
 `Samples/StringBuilding.cs` makes strings of a char and a count, searches and cuts them with `LastIndexOf`, `IndexOfAny`
-and `Remove`, joins them with `Concat` and `Join` of each form above, writes longs and formatted holes, uses the
-`StringBuilder` members above with their throws, reads `char?` and `uint?`, and parses doubles with each style
-SplashTheMusical's parsers pass, and its probes `StringBuilding.ProbeRepeatedStrings`, `ProbeStringSearches`,
-`ProbeConcatsAndJoins`, `ProbeFormattedHoles`, `ProbeBuilderMembers`, `ProbeNullableCharsAndUInts` and
-`ProbeParsedStyles` give .NET's results in every target.
+and `Remove`, maps spans with `ToLowerInvariant` and `ToUpperInvariant`, joins strings with `Concat` and `Join` of each
+form above, writes longs and formatted holes, uses the `StringBuilder` members above with their throws, reads `char?`
+and `uint?`, parses doubles with each style SplashTheMusical's parsers pass, and writes doubles with each format above
+at the halfway points, and its probes `StringBuilding.ProbeRepeatedStrings`, `ProbeStringSearches`,
+`ProbeConcatsAndJoins`, `ProbeFormattedHoles`, `ProbeBuilderMembers`, `ProbeNullableCharsAndUInts`,
+`ProbeParsedStyles` and `ProbeDoubleFormats` give .NET's results in every target.
 `Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
 and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
 `?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.

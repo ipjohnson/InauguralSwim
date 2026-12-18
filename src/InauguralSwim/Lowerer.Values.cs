@@ -51,6 +51,8 @@ internal sealed partial class Lowerer
 	{
 		if (IsTuple(method.ReturnType) && IsSource(method))
 			return TupleType((INamedTypeSymbol)method.ReturnType, UnitOf(method.ContainingType), at);
+		if (IsKeyValuePair(method.ReturnType) && IsSource(method))
+			return TupleType(PairTuple(method.ReturnType), UnitOf(method.ContainingType), at);
 		if (NullableTuple(method.ReturnType) is not null && IsSource(method) && UnitOf(method.ContainingType) != _unit.Name)
 			Report(at, "tuple", $"{method.Name} returns a nullable tuple, which is read in its own unit, {UnitOf(method.ContainingType)}.");
 		return Map(method.ReturnType, at);
@@ -106,7 +108,8 @@ internal sealed partial class Lowerer
 			case IdentifierNameSyntax when IsTupleLocal(syntax) && _model.GetSymbolInfo(syntax).Symbol is ILocalSymbol { Type: INamedTypeSymbol shape } local:
 				SameShape(shape, target, syntax);
 				return [.. shape.TupleElements.Select((element, i) => Copied(element.Type, new Name(ElementName(local, i), Map(element.Type, syntax)), syntax))];
-			case not TupleExpressionSyntax when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol { IsTupleType: true } whole:
+			case not TupleExpressionSyntax when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol given && (given.IsTupleType || IsKeyValuePair(given)):
+				var whole = given.IsTupleType ? given : PairTuple(given);
 				SameShape(whole, target, syntax);
 				var tuple = LowerValue(syntax);
 				if (tuple.Type is not { Kind: Kind.Tuple, Elements: { } elements } || elements.Count != count)
@@ -134,8 +137,8 @@ internal sealed partial class Lowerer
 	/// <summary>Refuses a tuple field of a record or a readonly struct, whose equality TypeScript would write by the tuple's reference.</summary>
 	private void RefuseValueTuple(ITypeSymbol type, SyntaxNode at)
 	{
-		if (IsTuple(type) && IsValueType(_type))
-			Report(at, "tuple", $"{_type.Name} is compared by value, and a tuple field of it has no lowering, because TypeScript compares a tuple by its reference.");
+		if ((IsTuple(type) || IsKeyValuePair(type)) && IsValueType(_type))
+			Report(at, "tuple", $"{_type.Name} is compared by value, and a tuple or KeyValuePair field of it has no lowering, because TypeScript compares a tuple by its reference.");
 	}
 
 	/// <summary>A tuple local, which is a local for each element, and not the local of a pattern that holds a tuple object.</summary>
@@ -260,9 +263,9 @@ internal sealed partial class Lowerer
 	private void Deconstruct(AssignmentExpressionSyntax assignment, List<Stmt> into)
 	{
 		if (_model.GetTypeInfo(assignment.Left).Type is not INamedTypeSymbol { IsTupleType: true } target
-			|| (Unwrap(assignment.Right) is not TupleExpressionSyntax && !IsTuple(_model.GetTypeInfo(assignment.Right).Type)))
+			|| (Unwrap(assignment.Right) is not TupleExpressionSyntax && !IsTuple(_model.GetTypeInfo(assignment.Right).Type) && !IsKeyValuePair(_model.GetTypeInfo(assignment.Right).Type)))
 		{
-			Report(assignment, "tuple", "A deconstruction takes a tuple. The Deconstruct of a record or of another type has no lowering.");
+			Report(assignment, "tuple", "A deconstruction takes a tuple or a KeyValuePair. The Deconstruct of a record or of another type has no lowering.");
 			return;
 		}
 

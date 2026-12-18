@@ -220,6 +220,55 @@ public sealed partial class TranspileTests
 		Regex.IsMatch(java, @"boolean (t\d+_f) = lookup\.contains\((t\d+_k)\);\n\t+actual\[0\] = \1 \? \2 : null;").Should().BeTrue(java);
 	}
 
+	/// <summary>An OrderedDictionary by index, a KeyValuePair as a tuple, and the spreads of a dictionary as docs/subset.md gives them.</summary>
+	[VerifyTest]
+	public void AnOrderedDictionaryIsReadByIndexAndAKeyValuePairIsATuple()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/OrderedPairs.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/ordered_pairs.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/OrderedPairs.java"];
+
+		// IndexOf and GetAt call the feature ordered_dictionary, and GetAt gives a tuple of the unit.
+		ts.Should().Contain("entryAt(index: number): [string, number] {\n\t\treturn orderedDictionaryGetAt(this._entries, index);");
+		dart.Should().Contain("(String, int) entryAt(int index) {\n\t\treturn orderedDictionaryGetAt<String, int>(this._entries, index);");
+		java.Should().Contain("public SamplesTupleStringInt entryAt(int index) {\n\t\treturn OrderedDictionary.getAt(this._entries, index, SamplesTupleStringInt::new);");
+		ts.Should().Contain("return orderedDictionaryIndexOf(this._entries, key);");
+		java.Should().Contain("return OrderedDictionary.indexOf(this._entries, key);");
+
+		// Remove with an out value is TryGetValue and then Remove.
+		ts.Should().Contain("(dictionaryTryGetValue(counts, 2, name, null)) && counts.delete(2)");
+		dart.Should().Contain("(dictionaryTryGetValue<int, String>(counts, 2, name, null)) && dictionaryRemove(counts, 2)");
+		java.Should().Contain("(DictionaryTryGetValue.tryGetValue(counts, 2, name)) && counts.keySet().remove(2)");
+
+		// A KeyValuePair is made and read as a tuple.
+		ts.Should().Contain("pairs.push([\"wwww\", 40]);");
+
+		// A pair of a foreach over a dictionary that the body reads whole is a new tuple of the entry.
+		Regex.IsMatch(ts, @"for \(const \[(t\d+_k), (t\d+_v)\] of entries\) \{\n\t+let pair: \[string, number\] = \[\1, \2\];\n\t+\{\n\t+held\.push\(pair\);\n\t+sum = OrderedPairs\.mix\(sum, \2\);").Should().BeTrue(ts);
+		java.Should().Contain("held.add(pair);");
+		java.Should().Contain("pairs.add(new SamplesTupleStringInt(\"vvvvv\", 50));");
+		dart.Should().Contain("sum = OrderedPairs.mix(sum, pair.$2 - pair.$1.length);");
+
+		// A spread of a dictionary adds its pairs, its keys or its values.
+		ts.Should().Contain("let pairs: ([string, number])[] = [...(entries)];");
+		dart.Should().Contain("List<(String, int)> pairs = <(String, int)>[...(dictionaryPairs<String, int>(entries))];");
+		java.Should().Contain("new ListSpread<SamplesTupleStringInt>().addAll(DictionaryPairs.pairs(entries, SamplesTupleStringInt::new)).toList()");
+		ts.Should().Contain("let keys: string[] = [...(entries.keys()), \"end\"];");
+		java.Should().Contain("new ListSpread<String>().addAll(entries.keySet()).add(\"end\").toList()");
+
+		// A dictionary read as an IReadOnlyDictionary is copied, and a ReadOnlyCollection is the list it wraps.
+		ts.Should().Contain("let ordered: Map<string, number> = new Map(pairs.entries);");
+		ts.Should().Contain("let wrapped: string[] = names;\n\t\tlet made: string[] = names;");
+
+		// BinarySearch calls the feature array_binary_search, of an int array for shorts and ushorts.
+		ts.Should().Contain("ArrayBinarySearch.binarySearchIntArrayIntIntInt(seconds, 3, 3, 9)");
+		java.Should().Contain("ArrayBinarySearch.binarySearch(names, \"default\")");
+		ts.Should().Contain("ListMembers.findLast<OrderedPairsLeg>(legs, ");
+	}
+
 	[VerifyTest]
 	[RowSource(nameof(RefusedCollections))]
 	public void ADictionaryOrASetOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
@@ -261,9 +310,12 @@ public sealed partial class TranspileTests
 		("public static bool Any(HashSet<int> values) => values.Any();", "linq", 1),
 		("public static int Get(Dictionary<string, int> counts) => CollectionExtensions.GetValueOrDefault(counts, \"a\");", "call", 1),
 		("public static int Get(Dictionary<string, int> counts) => counts.GetValueOrDefault(key: \"a\");", "call", 1),
-		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(\"a\", out _);", "call", 1),
+		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(Next(), out _);\n\tpublic static string Next() => \"a\";", "expression", 1),
+		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(value: out _, key: \"a\");", "call", 1),
 		("public static int Name(Dictionary<int, int?> values) => values.TryGetValue(1, out var value) ? 1 : 0;", "out", 1),
-		("public static int Find(OrderedDictionary<string, int> counts) => counts.IndexOf(\"a\");", "call", 1),
+		("public static int Find(OrderedDictionary<(int, int), int> counts) => counts.IndexOf((1, 2));", "call", 1),
+		("public static void Put(OrderedDictionary<string, int> counts) => counts.SetAt(0, 1);", "call", 1),
+		("public static void Put(OrderedDictionary<string, int> counts) => counts.Insert(0, \"a\", 1);", "call", 1),
 		("public static bool Peek(Queue<int> values) => values.TryPeek(out _);", "call", 1),
 		("private static readonly Queue<int> Pending = new();", "static-state", 1),
 		("public static bool Has(Stack<int> values) => values.Contains(1);", "call", 1),
@@ -283,7 +335,13 @@ public sealed partial class TranspileTests
 		("public static bool Any(SortedSet<int> values) => values.Any();", "linq", 1),
 		("public static System.Collections.Immutable.ImmutableArray<int> More(System.Collections.Immutable.ImmutableArray<int> values) => values.Add(1);", "call", 1),
 		("public static Dictionary<string, int> Make() => new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);", "call", 1),
-		("public static int Size(KeyValuePair<string, int> pair) => pair.Value;", "type", 1),
+		("public static int Size(KeyValuePair<string, int>? pair) => pair?.Value ?? 0;", "type", 1),
+		("public static bool Same(KeyValuePair<string, int> pair, KeyValuePair<string, int> other) => pair.Equals(other);", "call", 1),
+		("public static int Size(KeyValuePair<(int, int), int> pair) => pair.Value;", "tuple", 1),
+		("public static bool Has(List<KeyValuePair<string, int>> pairs) => pairs.Contains(new(\"a\", 1));", "call", 1),
+		("public sealed record Entry(KeyValuePair<string, int> Pair);", "tuple", 1),
+		("public static List<long> Keys(Dictionary<int, int> counts) => [.. counts.Keys];", "expression", 1),
+		("public static IEnumerable<string> Names(Dictionary<string, int> counts) => counts.Keys;", "type", 1),
 		("public static int Count(Dictionary<string, int> counts) => counts.Keys.Count;", "type", 1),
 		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other, StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static HashSet<Point> Same() => new HashSet<Point>(ReferenceEqualityComparer.Instance);", "call", 1),
@@ -309,6 +367,12 @@ public sealed partial class TranspileTests
 		("public static List<Mutable> Big(List<Mutable> values) => values.FindAll(value => value.X > 1);", "struct-copy", 1),
 		("public static bool Drop(List<Point> values, Point point) => values.Remove(point);", "call", 1),
 		("public static Mutable? First(List<Mutable> values) => values.Find(value => value.X > 1);", "call", 1),
+		("public static int Last(List<int> values) => values.FindLast(value => value > 1);", "call", 1),
+		("public static IReadOnlyList<int> Wrap(int[] values) => Array.AsReadOnly(values);", "call", 1),
+		("public static int Find(double[] values) => Array.BinarySearch(values, 1.5);", "call", 1),
+		("public static int Find(string[] names) => Array.BinarySearch(names, \"a\");", "call", 1),
+		("public static int Find(string[] names) => Array.BinarySearch(names, \"a\", StringComparer.OrdinalIgnoreCase);", "call", 1),
+		("public static int Find(List<int> values) => values.BinarySearch(1);", "call", 1),
 		("""
 			public static int Count(HashSet<string> names)
 				{

@@ -83,6 +83,9 @@ internal sealed class TuplesAsClasses : Pass
 			return new New(type.Reference!, Signature(elements), [.. node.Elements.Select(Expression)], type);
 		}
 
+		/// <summary>An intrinsic that makes tuples, as GetAt of an OrderedDictionary does, makes objects of the class.</summary>
+		public override Expr Rewrite(Intrinsic node) => ((Intrinsic)base.Rewrite(node)) with { Type = Rewrite(node.Type) };
+
 		public override Expr Rewrite(TupleItem node)
 		{
 			var tuple = Expression(node.Tuple);

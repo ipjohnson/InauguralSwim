@@ -116,6 +116,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr? LowerReplacedCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
+		if (method is { Name: "Add", IsStatic: false } && IsSystemType(method.ContainingType, "HashCode"))
+			return LowerHashAdd(invocation, method);
 		if (FeatureMember(method) is not IMethodSymbol member)
 			return null;
 		if (IsSpan(member.ReturnType))

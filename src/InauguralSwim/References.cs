@@ -253,7 +253,7 @@ internal sealed class References : Rewriter
 	public override Expr Rewrite(Intrinsic node)
 	{
 		_intrinsics.Add(node);
-		if (node.Function is IntrinsicKind.ListToArray or IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf)
+		if (node.Function is IntrinsicKind.ListToArray or IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf or IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList)
 			Write(node.Type);
 		return base.Rewrite(node);
 	}

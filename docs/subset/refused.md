@@ -1,0 +1,16 @@
+# Refused
+
+- A static field that changes, which is global mutable state.
+- `MemoryMarshal`, `Unsafe`, pointers, and `ref` locals and returns.
+- A `ref` parameter of a type that is not a ref struct, a `params` parameter of a type that is not an array, a span
+  or a list, and a static constructor, with the rule `member`.
+- Reflection, `dynamic` and regex.
+- A double's text in a format other than the shortest one, a format of a hole of an interpolation, and the text of a
+  float or a decimal, with the rule `format`, and a culture other than the invariant one or a comparison other than the
+  ordinal one, with the rule `culture`, as [Strings](strings.md) gives.
+- A `Math` function whose results differ between engines, as [Numbers](numbers.md) lists them, with a text that points to
+  a port in the subset. A binding file may bind one to each target's own, and a member with a binding may call one on
+  .NET and the target's own in each target, as [escape-hatches.md](../escape-hatches.md) gives it.
+- LINQ: the methods of `System.Linq` and query syntax. The owner decided on 2026-12-14: "we don't need to support linq
+  it's out". The sources write loops. The transpiler refuses a call of a member of `System.Linq` and a query
+  expression with the rule `linq`.

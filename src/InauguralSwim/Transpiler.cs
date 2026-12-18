@@ -146,8 +146,9 @@ public static class Transpiler
 			return new TranspileResult(problems, files);
 
 		// The features of C# take the built-in bindings, which are those they call. A binding file's ids may name the
-		// assemblies of its swim.json's references, which the runtime package does not compile against.
-		var csharp = features.Values.Where(feature => feature.IsCSharp).ToList();
+		// assemblies of its swim.json's references, which the runtime package does not compile against. They are lowered in
+		// the order of their names, as a build lowers them, because the names of temporaries count across features.
+		var csharp = features.Values.Where(feature => feature.IsCSharp).OrderBy(feature => feature.Name, StringComparer.Ordinal).ToList();
 		var compilations = Compile([], [.. csharp.SelectMany(feature => feature.Sources)], [], problems);
 		if (problems.Count > 0)
 			return new TranspileResult(problems, files);

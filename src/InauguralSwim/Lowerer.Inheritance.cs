@@ -8,7 +8,7 @@ namespace InauguralSwim;
 /// <summary>
 /// The front end's part for interfaces and inheritance: what a type extends and implements, the members a derived type
 /// may declare, the call of a base constructor, and <c>is</c>, <c>as</c> and casts of the sources' types.
-/// docs/subset.md gives the lowering of each and what is refused.
+/// docs/subset/interfaces-and-inheritance.md gives the lowering of each and what is refused.
 /// </summary>
 internal sealed partial class Lowerer
 {

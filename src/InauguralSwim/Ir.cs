@@ -19,7 +19,7 @@ internal enum Kind
 	Char,
 	String,
 
-	/// <summary>A returned span: its offset and its length in one number. docs/subset.md gives the packing.</summary>
+	/// <summary>A returned span: its offset and its length in one number. docs/subset/spans.md gives the packing.</summary>
 	Packed,
 	Array,
 	Object,

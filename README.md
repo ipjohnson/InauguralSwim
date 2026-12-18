@@ -19,8 +19,8 @@ line and a rule, and then writes nothing. It does not carry the .NET base class 
 It refuses reflection, `dynamic`, regex, async code, LINQ, pointers, `Unsafe`, `MemoryMarshal`, a static field that
 changes, and a `Math` function whose result IEEE 754 does not fix. `ulong`, string formatting, and the collections of
 .NET other than `List<T>`, `Dictionary<TKey, TValue>` and `HashSet<T>` are refused until the subset gives them a lowering.
-[docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset and the lowering
-of each construct to every target.
+[docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset, and the
+documents it lists give the lowering of each construct to every target.
 
 What does not port stays in C# behind an escape hatch. A member marked `[Bind]` is written as each target's own
 expression, a class marked `[Native]` is written by hand in each target, a type or a member marked `[DotNetOnly]` is left
@@ -69,7 +69,7 @@ dotnet build -t:SwimBuild
 ## Documents
 
 - [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md): the subset of C#, and the
-  lowering of each construct to TypeScript, Dart and Java.
+  documents of the lowering of each construct to TypeScript, Dart and Java.
 - [docs/config.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/config.md): `swim.json`, the command and
   InauguralSwim.Build.
 - [docs/escape-hatches.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/escape-hatches.md): the

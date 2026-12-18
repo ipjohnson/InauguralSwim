@@ -84,7 +84,7 @@ sources and the public types of those units. A unit grants each unit that uses i
 that use them compiles as its units do. A unit does not see the internal members of a unit that it uses only through
 another.
 
-[subset.md](subset.md) says what a unit may hold and how the units are written in each target.
+[subset/units.md](subset/units.md) says what a unit may hold and how the units are written in each target.
 
 ### `targets`
 

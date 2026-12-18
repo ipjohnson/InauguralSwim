@@ -91,7 +91,7 @@ public static class Luhn
 ```
 
 A span parameter is three in every target: the array, the offset into it and the length. A caller passes a string's
-UTF-16 units. [docs/subset.md](../../docs/subset.md#spans) gives the lowering of each construct.
+UTF-16 units. [docs/subset/spans.md](../../docs/subset/spans.md) gives the lowering of each construct.
 
 `out/ts/src/logic/Luhn.ts`:
 

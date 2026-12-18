@@ -1050,6 +1050,8 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),
+		("internal sealed class Tile : IEquatable<Tile>\n{\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic bool Equals(int other) => other > 0;\n\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 7),
+		("internal sealed class Tile : IEquatable<string>\n{\n\tpublic bool Equals(string? other) => other is not null;\n}\n", "type", 1),
 		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is string;\n}\n", "type", 3),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Moved(Point p, bool given)\n\t{\n\t\twhile (given && (p with { X = 1 }).X > 0)\n\t\t\tgiven = false;\n\t}\n}\n", "initializer", 7),

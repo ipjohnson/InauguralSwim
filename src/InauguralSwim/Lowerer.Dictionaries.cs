@@ -300,8 +300,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The member of <c>object</c> that a method of a class of the sources overrides, which the targets' maps and sets call.
-	/// A class that overrides Equals declares no other method of that name, because each target names its equality
-	/// <c>equals</c>, and the rule <c>member</c> refuses another.
+	/// A class that overrides Equals declares no other method of that name but the <c>Equals(T)</c> of its
+	/// <c>IEquatable&lt;T&gt;</c> of itself, because each target names its equality <c>equals</c>, and the rule
+	/// <c>member</c> refuses another. TypeScript and Dart name that one as an overload, as <c>equalsTile</c>.
 	/// </summary>
 	private ObjectMember ObjectOverride(IMethodSymbol method, SyntaxNode at)
 	{
@@ -309,8 +310,8 @@ internal sealed partial class Lowerer
 			return ObjectMember.None;
 		if (IsEqualsOverride(method))
 		{
-			if (type.GetMembers("Equals").Length > 1)
-				Report(at, "member", "A class that overrides Equals declares no other Equals, because each target names its equality equals.");
+			if (type.GetMembers("Equals").Count(member => !IsEquatableEquals(member)) > 1)
+				Report(at, "member", "A class that overrides Equals declares no other Equals but the Equals(T) of its IEquatable<T> of itself, because each target names its equality equals.");
 			return ObjectMember.Equals;
 		}
 

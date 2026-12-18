@@ -13,7 +13,7 @@ double doubleParse(String? s, bool thousands) {
   }
   final value = _scan(s, thousands);
   if (value == null) {
-    throw Exception('FormatException: The input string was not in a correct format.');
+    throw FormatException('The input string was not in a correct format.');
   }
   return value;
 }

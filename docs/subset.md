@@ -591,6 +591,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)` | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
+| `string.IsNullOrWhiteSpace(s)` | `CharIsWhiteSpace.isNullOrWhiteSpace(s)` of the feature `char_is_white_space`, C# | the same | the same |
 | `string.Equals(a, b)`, `string.Equals(a, b, StringComparison.Ordinal)` | `a === b` | `a == b` | `java.util.Objects.equals(a, b)` |
 | `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
@@ -1208,6 +1209,10 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `l.TryGetValue(span, out var v)`, `l[span]`, `l.ContainsKey(span)`, `l.Contains(span)` of a span of a string | `dictionaryTryGetValue(l, stringFromChars(a, o, n), v, 0)` of the feature `string_from_chars`, `dictionaryGet(l, …)`, `l.has(…)`, `l.has(…)` | the same with `String.fromCharCodes(a, o, o + n)` | the same with `new String(a, o, n)` |
 | `l.TryGetValue(span, out var actual, out var v)` of a dictionary, `l.TryGetValue(span, out var actual)` of a set | `let t1_f: boolean = dictionaryTryGetValue(l, k, v, 0); actual[0] = t1_f ? k : null;` before the statement, and `t1_f` | the same | the same |
 | `HashCode.Combine(x, name)` | `HashCodeCombine.combineIntInt(x, HashCodeCombine.hashString(name))` of the feature `hash_code_combine` | the same | `HashCodeCombine.combine(x, HashCodeCombine.hash(name))` |
+| `var h = new HashCode();`, `HashCode h = default;` | `let h: HashCode = new HashCode();` of the feature `hash_code` | `HashCode h = HashCode();` | `HashCode h = new HashCode();` |
+| `h.Add(x)`, `h.Add(name, StringComparer.Ordinal)`, `h.ToHashCode()` | `h.add(x)`, `h.add(HashCodeCombine.hashString(name))`, `h.toHashCode()` | the same | `h.add(x)`, `h.add(HashCodeCombine.hash(name))`, `h.toHashCode()` |
+| `Add(ref h, v)`, `var c = h;` | `add(h, v)`, `let c: HashCode = h.copy();` | the same | the same |
+| `class Tile : IEquatable<Tile>` with `Equals(Tile? other)` and `override Equals(object? obj)` | `equalsTile(other)` and `equals(obj)` | the same, and `operator ==` | `equals(Tile other)` and `equals(Object obj)` |
 
 - **A key is a string, an int, a char, an enum, an object of a class of the sources, a record, a readonly struct or a
   tuple.** Each target compares those as .NET's default comparer does. A string, an int and a char are compared by their
@@ -1240,11 +1245,18 @@ made once and never written. Each of them enumerates in the order of insertion. 
 - **A class that overrides `Equals(object)` and `GetHashCode`** is a key, and so is a class that derives from one. Its
   `Equals` takes the `object` it compares, which is `unknown` in TypeScript and `Object` in Dart and Java, and tests it
   with `is` or `as`, the only `object` of the subset. Each target names it `equals`, so the class declares no other
-  `Equals`, with the rule `member`. `GetHashCode` is `hashCode` in TypeScript and Java and `getHashCode` in Dart, whose
+  `Equals` but the `Equals(T)` of its `IEquatable<T>` of itself, with the rule `member`. `GetHashCode` is `hashCode` in TypeScript and Java and `getHashCode` in Dart, whose
   `hashCode` is a getter of every object. Dart's class gets `operator ==` and the getter `hashCode`, which call them.
   `==` of two of its objects compares their references, as in C#, and is `identical` in Dart. `Contains` and `IndexOf`
   of a list of them are refused with the rule `call`, as for a record. A class that overrides one of the two, or that
   implements `IEquatable<T>`, is refused as a key.
+- **A class or a struct may implement `IEquatable<T>` of itself.** Its `Equals(T)` is a method of the type, which a call
+  of `Equals` with a `T` reaches, as in C#, so the output writes no interface. TypeScript and Dart name it as an
+  overload, as `equalsTile`, and the override of `Equals(object)` keeps the name `equals`, which their maps and sets and
+  Dart's `==` call, as does each call of it. Java keeps both as overloads of `equals`. What .NET reaches through the
+  interface the subset refuses: a key, as above, and `IEquatable<T>` as a type or a constraint, with the rule `type`.
+  `IEquatable<T>` of another type is an interface of .NET, refused with the rule `type`. A readonly struct and a record
+  declare no `Equals`, as [Records and structs](#records-and-structs) gives. It costs nothing.
 - **`HashCode.Combine` gives the same value in every target and on .NET** through the feature `hash_code_combine`, of
   one to eight values. .NET's own `HashCode` takes a seed at random for each process, so its values differ from run to
   run and from the targets'. The transpiler hashes each value to an int and mixes the ints in as xxHash32 mixes the
@@ -1255,6 +1267,16 @@ made once and never written. Each of them enumerates in the order of insertion. 
   type parameter, an object that may be null and a nullable value are refused with the rule `hash`, because their hash
   is the target's own. **The cost** is a call of the feature for each value that is not an int, and a loop over a
   string's units or over a double's powers of 2. `GetHashCode` of a record and a struct is refused with the rule `record`.
+- **`HashCode` as a value is the struct `HashCode` of the feature `hash_code`**, C# of the subset in
+  `src/InauguralSwim/Runtime/csharp/HashCode.cs`, which every target writes as `hash_code.ts`, `hash_code.dart` and
+  `HashCode.java`. `h.Add(x)` hashes `x` to an int as `HashCode.Combine` does, with the rule `hash` for the same values,
+  and calls the struct's `Add` with it, and `h.ToHashCode()` gives what `HashCode.Combine` of the same values gives, as
+  .NET's do, which `CSharpFeatureTests` holds. `h.Add(text, StringComparer.Ordinal)` of a string is `h.Add(text)`,
+  because .NET's ordinal hash of a string is its own. Another comparer is refused with the rule `call`, and so is a
+  member the struct does not declare, as `AddBytes`. The struct is not readonly, so it is copied where C# copies it and
+  a `ref` parameter of it passes the object, as [Records and structs](#records-and-structs) gives. `default` and
+  `new HashCode()` make an empty one. **The cost** is an allocation for each HashCode made and each copy, where .NET
+  allocates none.
 - **A struct that is not readonly, a double, a long, a bool, an interface, a type parameter and a key that may be null are
   refused** with the rule `key`, once for each type. Java's `LinkedHashMap` takes a struct by its reference where C#
   copies it, and the targets compare a double's NaN and -0.0 otherwise. A `long` and a `bool` are refused until a
@@ -1659,7 +1681,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **What stays refused**, with the rule `member`: a default body or a static member of an interface, `static abstract`
   included; an explicit interface implementation, because a type has one member of a name in the output; and an
   `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
-  `IComparable<T>`, a native one, and a generic one of a type argument that Java boxes, as [Generics](#generics)
+  `IComparable<T>`, other than `IEquatable<T>` of the type itself, as [Dictionaries and sets](#dictionaries-and-sets)
+  gives it, a native one, and a generic one of a type argument that Java boxes, as [Generics](#generics)
   gives. A struct implements interfaces of the sources as a class does. `Exception` as a base and `IDisposable` of a class are as [Exceptions](#exceptions)
   gives them. A member that a call through its
   base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
@@ -2075,11 +2098,15 @@ type patterns with and without locals, and `when` in switch statements and switc
 | `IndexOutOfRangeException` | `IndexOutOfRangeException` of the feature `exceptions` | `RangeError` | `IndexOutOfBoundsException` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
 | `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
-| another exception of .NET, as `new FormatException("x")` | `throw new Error("FormatException: x")` | `throw Exception("FormatException: x")` | `throw new RuntimeException("FormatException: x")` |
+| `FormatException`, `new FormatException(text)` | `FormatException` of the feature `exceptions`, `new FormatException(text)` | `FormatException`, Dart's own, `FormatException(text)` | `Exceptions.FormatException` of the feature `exceptions`, `new Exceptions.FormatException(text)` |
+| `InvalidDataException`, `new InvalidDataException(text)` | `InvalidDataException` of the feature `exceptions`, `new InvalidDataException(text)` | the same, without `new` | `Exceptions.InvalidDataException` of the feature `exceptions`, `new Exceptions.InvalidDataException(text)` |
+| another exception of .NET, as `new TimeoutException("x")` | `throw new Error("TimeoutException: x")` | `throw Exception("TimeoutException: x")` | `throw new RuntimeException("TimeoutException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
 | `x ?? throw new Failure("x")`, `c ? v : throw ...`, `_ => throw ...` | `x ?? (() => { throw new Failure("x"); })()` | `x ?? (throw Failure("x"))` | `ThrowExpression.<Foo>raise(new Failure("x"))` of the feature `throw_expression` |
 | `ArgumentNullException.ThrowIfNull(x)` | `if (x === null) { throw new ArgumentException("ArgumentNullException: x"); }` | the same, with `ArgumentError` | the same, with `IllegalArgumentException` |
+| `ArgumentException.ThrowIfNullOrEmpty(s)`, `ThrowIfNullOrWhiteSpace(s)` | `if (s === null) { throw new ArgumentException("ArgumentNullException: s"); } if (!s) { throw new ArgumentException("ArgumentException: s"); }`, the second test `CharIsWhiteSpace.isNullOrWhiteSpace(s)` | the same, with `ArgumentError` and Dart's test of `IsNullOrEmpty` | the same, with `IllegalArgumentException` and Java's test of `IsNullOrEmpty` |
+| `ArgumentOutOfRangeException.ThrowIfNegative(n)`, `ThrowIfGreaterThan(n, m)` | `if (n < 0) { throw new ArgumentException("ArgumentOutOfRangeException: n"); }`, `if (n > m) ...` | the same, with `ArgumentError` | the same, with `IllegalArgumentException` |
 | `using (var r = new R()) { }`, `using var r = new R();` | `let r: R = new R(); try { } finally { r.dispose(); }` | the same | the same |
 
 - **An exception of the sources is a class that derives from `Exception`**, directly or through another of the
@@ -2096,13 +2123,31 @@ type patterns with and without locals, and `when` in switch statements and switc
   one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does.
   `DecoderFallbackException` and `EncoderFallbackException`, which the feature `utf8_encoding` throws, are bound too,
   to a class of each of the feature `exceptions` that extends the target's `ArgumentException`, as
-  [UTF-8, Ascii and Rune](#utf-8-ascii-and-rune) gives. Another new exception of .NET is the target's error of throw,
-  with the text of its type and its constant message, which only a catch of every exception catches.
+  [UTF-8, Ascii and Rune](#utf-8-ascii-and-rune) gives. `FormatException` and `InvalidDataException` are bound with
+  their constructor of a message, so a catch of each catches them, and of nothing else, as in .NET: TypeScript's are
+  classes of the feature `exceptions` that extend `Error`, Dart's `FormatException` is its own and its
+  `InvalidDataException` the feature's, and Java's are classes of `Exceptions` that extend `RuntimeException`. The
+  feature `double_parse` and `int.Parse` throw the bound `FormatException`, as .NET's do. Another new exception of .NET is the target's error of throw,
+  with the text of its type and its constant message, which only a catch of every exception catches. A new bound
+  exception made with another constructor, as `new InvalidDataException(text, inner)`, is thrown as one of its type with
+  the text of its type and its constant message, because an inner exception is not read in the subset.
 - **`ArgumentNullException.ThrowIfNull(x)` is a statement of its own**, which throws `ArgumentNullException` as a new
   exception of .NET is thrown, so a catch of `ArgumentException` catches it. It tests a reference: a value is refused
   with the rule `call`.
+- **The ThrowIf methods of `ArgumentException` and `ArgumentOutOfRangeException` are statements of their own** too, each
+  an `if` that throws as a new exception of .NET is thrown, so a catch of `ArgumentException` catches each, as in .NET.
+  `ThrowIfNullOrEmpty` and `ThrowIfNullOrWhiteSpace` throw `ArgumentNullException` for null and `ArgumentException` for
+  an empty string or one of white space, as `string.IsNullOrEmpty` and `string.IsNullOrWhiteSpace` give it.
+  `ThrowIfZero`, `ThrowIfNegative`, `ThrowIfNegativeOrZero`, `ThrowIfEqual`, `ThrowIfNotEqual`, `ThrowIfGreaterThan`,
+  `ThrowIfGreaterThanOrEqual`, `ThrowIfLessThan` and `ThrowIfLessThanOrEqual` test an int or a long. A double is refused
+  with the rule `call`, because .NET tests its sign, so -0.0 is negative, and orders NaN below every number. The tested
+  value is read into a local when it is not a name, and the name the exception gives is the argument's text or a
+  constant `paramName`. Of constants, whose result C# knows, the output writes nothing, or throws in `if (true)`, because
+  tsc refuses a test of constants, as `!""`, and Java a statement after a `throw`. A call that is not a statement, and a
+  `paramName` that is not a constant, are refused with the rule `call`. Their cost is the test, as in .NET.
 - **`Message` is read of an exception of the sources.** .NET writes its own text for its exceptions, which the targets
-  do not, so `Message` of one of .NET is refused with the rule `exception`.
+  do not, so `Message` of one of .NET is refused with the rule `exception`, a bound one's included: the text of a
+  `FormatException` that `int.Parse` throws differs between .NET and the targets.
 - **A catch clause catches an exception of the sources, a bound exception of .NET, or every exception**, as `catch` and
   `catch (Exception)` do. TypeScript and Dart test the one exception they catch against each clause's type in C#'s
   order, and throw it again when none matches. Dart's `RangeError` extends `ArgumentError`, so a clause of
@@ -2133,6 +2178,14 @@ type patterns with and without locals, and `when` in switch statements and switc
 `finally`, `throw;` and `throw e;` to a try around them, the three exceptions of .NET, `ArgumentNullException` and
 `Math.Clamp`'s caught as `ArgumentException`, one caught only by a catch of every exception, and a using declaration and
 a using statement whose code throws.
+
+`Checked.cs` hashes with `HashCode`, through a `ref` parameter and a copy, against `HashCode.Combine` of the same
+values, compares a class with `IEquatable<T>` of itself by its `Equals(T)` and its override of `Equals`, throws and
+catches `FormatException` of its own, of `int.Parse` and of `double.Parse`, `InvalidDataException` from a method that
+makes it and thrown again, and `DecoderFallbackException` of strict UTF-8, and calls each ThrowIf method of
+`ArgumentException` and `ArgumentOutOfRangeException`. The probes `Checked.ProbeHashCodes`, `Checked.ProbeEquatables`
+and `Checked.ProbeExceptions` give .NET's results in every target. .NET's `HashCode` takes a seed at random, so
+`ProbeHashCodes` gives whether hashes are equal, not the hashes.
 
 `Indexers.cs` holds an indexer of a key read, assigned, compound-assigned and stepped, a generic one, one of two
 indexes of a readonly struct, and one whose switch arm throws, throw expressions after `??` with a left with and

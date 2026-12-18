@@ -35,12 +35,15 @@ internal sealed partial class Lowerer
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
 	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
-	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
+	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span, and the members of numbers and
+	/// enums of <see cref="LowerNumber"/>. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
 	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast, and
 	/// <c>Array.AsReadOnly</c> everywhere. Null for any other member.
 	/// </summary>
 	private Expr? LowerFramework(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
+		if (LowerNumber(invocation, method) is { } number)
+			return number;
 		var owner = method.ContainingType;
 		var isArray = IsSystemType(owner, "Array");
 		switch (method.Name)

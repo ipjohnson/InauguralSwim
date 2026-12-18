@@ -61,5 +61,10 @@
   "binary_primitives": { "needs": [], "sources": ["BinaryPrimitives.cs"] },
   "rune": { "needs": [], "sources": ["Rune.cs"] },
   "ascii": { "needs": [], "sources": ["Ascii.cs"] },
-  "utf8_encoding": { "needs": [], "sources": ["Utf8Encoding.cs"] }
+  "utf8_encoding": { "needs": [], "sources": ["Utf8Encoding.cs"] },
+  "number_format": { "needs": [], "sources": ["NumberFormat.cs"] },
+  "bit_count": { "needs": [], "sources": ["BitCount.cs"] },
+  "double_tests": { "needs": [], "sources": ["DoubleTests.cs"] },
+  "base64": { "needs": [], "sources": ["Base64.cs"] },
+  "math_min_max": { "needs": [], "sources": ["MathMinMax.cs"] }
 }

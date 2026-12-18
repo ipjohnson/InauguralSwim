@@ -319,7 +319,6 @@ public sealed partial class TranspileTests
 		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, \"F2\", CultureInfo.InvariantCulture);", "format"),
 		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.CurrentCulture);", "culture"),
 		("\tpublic static bool Of(double value, Span<byte> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
-		("\tpublic static bool Of(int value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
 	];
 
 	public static readonly (string Member, int Line)[] RefusedFrameworkCalls =

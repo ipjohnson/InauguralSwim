@@ -44,6 +44,66 @@
     "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
     "java": { "template": "Math.max({0}, {1})" }
   },
+  "M:System.Math.Min(System.Int16,System.Int16)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.UInt16,System.UInt16)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Byte,System.Byte)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.SByte,System.SByte)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Int64,System.Int64)": {
+    "ts": { "feature": "math_min_max" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.UInt32,System.UInt32)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "feature": "math_min_max" }
+  },
+  "M:System.Math.Max(System.Int16,System.Int16)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.UInt16,System.UInt16)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Byte,System.Byte)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.SByte,System.SByte)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Int64,System.Int64)": {
+    "ts": { "feature": "math_min_max" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.UInt32,System.UInt32)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "feature": "math_min_max" }
+  },
   "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
     "ts": { "feature": "math_clamp" },
     "dart": { "template": "{0}.clamp({1}, {2})" },
@@ -78,6 +138,31 @@
     "ts": { "feature": "math_round" },
     "dart": { "feature": "math_round" },
     "java": { "template": "Math.rint({0})" }
+  },
+  "M:System.Math.Round(System.Double,System.Int32)": {
+    "ts": { "feature": "math_round" },
+    "dart": { "feature": "math_round" },
+    "java": { "feature": "math_round" }
+  },
+  "M:System.Double.IsInteger(System.Double)": {
+    "ts": { "feature": "double_tests" },
+    "dart": { "feature": "double_tests" },
+    "java": { "feature": "double_tests" }
+  },
+  "M:System.Double.Equals(System.Double)": {
+    "ts": { "feature": "double_tests" },
+    "dart": { "feature": "double_tests" },
+    "java": { "feature": "double_tests" }
+  },
+  "M:System.Numerics.BitOperations.PopCount(System.UInt32)": {
+    "ts": { "feature": "bit_count" },
+    "dart": { "feature": "bit_count" },
+    "java": { "feature": "bit_count" }
+  },
+  "M:System.Convert.FromBase64String(System.String)": {
+    "ts": { "feature": "base64" },
+    "dart": { "feature": "base64" },
+    "java": { "feature": "base64" }
   },
   "M:System.Math.ScaleB(System.Double,System.Int32)": {
     "ts": { "feature": "math_scale_b" },
@@ -298,6 +383,26 @@
     "ts": { "template": "String({this})" },
     "dart": { "template": "{this}.toString()" },
     "java": { "template": "Integer.toString({this})" }
+  },
+  "M:System.Int64.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Long.toString({this})" }
+  },
+  "M:System.UInt32.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Integer.toUnsignedString({this})" }
+  },
+  "M:System.Int64.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Long.toString({this})" }
+  },
+  "M:System.UInt32.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Integer.toUnsignedString({this})" }
   },
   "M:System.Int32.Parse(System.String)": {
     "ts": { "feature": "int_parse" },

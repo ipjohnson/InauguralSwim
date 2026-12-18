@@ -1,0 +1,137 @@
+namespace InauguralSwim.Features;
+
+/// <summary>
+/// The text of an int, a uint or a long as .NET writes it with the invariant culture: <c>TryFormat</c> into a span of
+/// chars without a format, which writes nothing and gives false when the span is too short, and <c>ToString</c> with the
+/// format <c>D</c> or <c>d</c>, which pads the digits with zeros to a least count after the sign, and <c>X</c> or
+/// <c>x</c>, the hexadecimal digits of the value's bits in upper or lower case, padded the same way.
+/// </summary>
+internal static class NumberFormat
+{
+	/// <summary>Reads the digits of the value as negative remainders, which hold those of int.MinValue.</summary>
+	public static bool TryFormat(int value, Span<char> destination, out int charsWritten)
+	{
+		var count = value < 0 ? 1 : 0;
+		var rest = value;
+		do
+		{
+			count++;
+			rest /= 10;
+		}
+		while (rest != 0);
+
+		if (count > destination.Length)
+		{
+			charsWritten = 0;
+			return false;
+		}
+
+		if (value < 0)
+			destination[0] = '-';
+		rest = value;
+		var at = count - 1;
+		do
+		{
+			var digit = rest % 10;
+			destination[at] = (char)('0' + (digit < 0 ? -digit : digit));
+			at--;
+			rest /= 10;
+		}
+		while (rest != 0);
+
+		charsWritten = count;
+		return true;
+	}
+
+	/// <summary><c>TryFormat</c> of a uint, whose name is its own because Java holds a uint as an int.</summary>
+	public static bool TryFormatUInt(uint value, Span<char> destination, out int charsWritten)
+	{
+		var count = 0;
+		var rest = value;
+		do
+		{
+			count++;
+			rest /= 10u;
+		}
+		while (rest != 0u);
+
+		if (count > destination.Length)
+		{
+			charsWritten = 0;
+			return false;
+		}
+
+		rest = value;
+		for (var at = count - 1; at >= 0; at--)
+		{
+			destination[at] = (char)('0' + (int)(rest % 10u));
+			rest /= 10u;
+		}
+
+		charsWritten = count;
+		return true;
+	}
+
+	public static bool TryFormat(long value, Span<char> destination, out int charsWritten)
+	{
+		var count = value < 0 ? 1 : 0;
+		var rest = value;
+		do
+		{
+			count++;
+			rest /= 10;
+		}
+		while (rest != 0);
+
+		if (count > destination.Length)
+		{
+			charsWritten = 0;
+			return false;
+		}
+
+		if (value < 0)
+			destination[0] = '-';
+		rest = value;
+		var at = count - 1;
+		do
+		{
+			var digit = (int)(rest % 10);
+			destination[at] = (char)('0' + (digit < 0 ? -digit : digit));
+			at--;
+			rest /= 10;
+		}
+		while (rest != 0);
+
+		charsWritten = count;
+		return true;
+	}
+
+	/// <summary><c>value.ToString("D" + digits)</c>: a minus sign of a negative value, then its digits padded with zeros to <paramref name="digits"/>.</summary>
+	public static string ToDecimal(int value, int digits)
+	{
+		var text = value < 0 ? (value == int.MinValue ? "2147483648" : (-value).ToString()) : value.ToString();
+		while (text.Length < digits)
+			text = "0" + text;
+		return value < 0 ? "-" + text : text;
+	}
+
+	/// <summary><c>value.ToString("x" + digits)</c>, or <c>"X"</c> with <paramref name="upper"/>: the hexadecimal digits of the bits.</summary>
+	public static string ToHex(int value, int digits, bool upper) => ToHexUInt(unchecked((uint)value), digits, upper);
+
+	public static string ToHexUInt(uint value, int digits, bool upper)
+	{
+		var letters = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+		var text = "";
+		var rest = value;
+		do
+		{
+			text = letters[(int)(rest & 15u)] + text;
+			rest >>= 4;
+		}
+		while (rest != 0u);
+
+		while (text.Length < digits)
+			text = "0" + text;
+		return text;
+	}
+}

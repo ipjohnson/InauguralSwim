@@ -967,6 +967,8 @@ internal sealed partial class Lowerer
 			symbol = replaced;
 		switch (symbol)
 		{
+			case IFieldSymbol { Name: "Empty", ContainingType.SpecialType: SpecialType.System_String }:
+				return new Literal("", IrType.String);
 			case IPropertySymbol { Name: "Message" } message when IsSystemException(message.ContainingType):
 				return LowerMessage(syntax);
 			case IMethodSymbol { MethodKind: MethodKind.LocalFunction } function:
@@ -1064,6 +1066,8 @@ internal sealed partial class Lowerer
 			var text = LowerValue(element.Expression);
 			return new CharAt(text, IndexOf(element, index, new Length(text)));
 		}
+		if (_model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true } bound && !IsSource(bound) && bindings.Of(bound) is { } boundRead)
+			return LowerBoundIndexer(element, bound, index, boundRead);
 		if (IsList(receiver) && _model.GetSymbolInfo(element).Symbol is IPropertySymbol { IsIndexer: true })
 		{
 			var list = LowerValue(element.Expression);
@@ -1245,6 +1249,8 @@ internal sealed partial class Lowerer
 					: LowerValue(invocation.Expression);
 			return new Invoke(function, Arguments(invocation.ArgumentList, method, invocation), Map(method.ReturnType, invocation));
 		}
+		if (LowerStringMember(invocation, method) is { } text)
+			return text;
 		if (bindings.Of(method) is { } bound)
 		{
 			var receiver = method.IsStatic ? null : Receiver(invocation.Expression);

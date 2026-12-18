@@ -229,7 +229,7 @@ public sealed class BindingFileTests
 			{
 			  "M:System.Text.StringBuilder.get_Capacity": {}
 			}
-			""", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property or a type, which a binding file binds."),
+			""", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property, an indexer or a type, which a binding file binds."),
 		("""
 			{
 			  "M:System.Math.BigMul(System.UInt32,System.UInt32)": {}

@@ -118,10 +118,12 @@ internal static class CollectionViews
 		int[] numbers = [5, 6, 7];
 		ints.AddRange(numbers.AsSpan());
 		ints.AddRange(Tail(numbers));
-		List<int>? none = null;
+		var none = Pick(ints, false);
 		none?.AddRange(numbers.AsSpan());
-		List<int>? some = ints;
+		var some = Pick(ints, true);
 		some?.AddRange(numbers.AsSpan(2));
+		none?.AddRange(Tail(numbers));
+		some?.AddRange(Tail(numbers));
 		foreach (var number in ints)
 			sum = Mix(sum, number);
 		var remarks = new List<Remark>();
@@ -132,6 +134,8 @@ internal static class CollectionViews
 		sum = Mix(sum, ReferenceEquals(remarks[1], given[1]) ? 1 : 2);
 		return sum;
 	}
+
+	private static List<int>? Pick(List<int> list, bool given) => given ? list : null;
 
 	private static ReadOnlySpan<int> Tail(ReadOnlySpan<int> values) => values[1..];
 

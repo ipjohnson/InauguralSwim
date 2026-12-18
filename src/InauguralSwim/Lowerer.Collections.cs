@@ -270,8 +270,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>a?.AddRange(span);</c> and <c>a?.List.AddRange(span);</c>, a statement whose object may be null, as the loop of
-	/// <see cref="LowerSpanAddRange"/> in an <c>if</c> of the object not being null. The object is read twice, so it has no
-	/// side effect. False for another statement.
+	/// <see cref="LowerSpanAddRange"/> in an <c>if</c> of the object not being null, which also holds the locals that a call
+	/// of the span reads. The object is read twice, so it has no side effect. False for another statement.
 	/// </summary>
 	private bool LowerConditionalSpanAddRange(ConditionalAccessExpressionSyntax access, List<Stmt> into)
 	{
@@ -280,12 +280,17 @@ internal sealed partial class Lowerer
 			return false;
 		if (!IsPure(access.Expression))
 			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
-		var receiver = LowerValue(access.Expression);
+		var lowered = LowerValue(access.Expression);
+		var receiver = lowered is NonNull { Operand: var operand } ? operand : lowered;
 		var present = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
 		var body = new List<Stmt>();
 		var (outer, outerType) = (_conditional, _conditionalType);
 		(_conditional, _conditionalType) = (present, _model.GetTypeInfo(access.Expression).Type);
-		LowerSpanAddRange(invocation, method, body, invocation.Expression is MemberBindingExpressionSyntax ? present : null);
+		Branch(invocation, body, _ =>
+		{
+			LowerSpanAddRange(invocation, method, body, invocation.Expression is MemberBindingExpressionSyntax ? present : null);
+			return true;
+		});
 		(_conditional, _conditionalType) = (outer, outerType);
 		into.Add(new IfElse(new Binary(BinaryOp.NotEqual, receiver, new NullLiteral(receiver.Type with { Nullable = true }), false, IrType.Bool), new Block(body), null));
 		return true;

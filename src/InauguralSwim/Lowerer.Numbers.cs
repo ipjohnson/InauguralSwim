@@ -241,7 +241,7 @@ internal sealed partial class Lowerer
 	/// ushort is. Its hash is its value, as .NET's is. Its text is the name of its value, as a conditional of each name,
 	/// and the digits of a value without one. An enum with <c>[Flags]</c>, whose text joins the names of its set flags,
 	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>. In
-	/// <c>e?.ToString()</c> of a nullable enum, the value is the one that <c>?.</c> read.
+	/// <c>e?.ToString()</c> of a nullable enum, the value is the one that <c>?.</c> read, which is read again for each name.
 	/// </summary>
 	private Expr EnumMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -281,7 +281,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (!IsName(value is NonNull { Operand: var read } ? read : value))
+		// The object of ?. has no side effect, because the output writes it twice already.
+		if (target is not null && !IsName(value))
 		{
 			if (_before is null || !Hoists(invocation))
 			{

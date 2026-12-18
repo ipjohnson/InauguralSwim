@@ -90,6 +90,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The statements before the statement being lowered while a branch of it lowers into statements of its own, or null
+	// outside such a branch.
+	private List<Stmt>? _outer;
+
 	// The places that the call being lowered takes by ref through an array of one element of their own, each with its
 	// array, which the call writes back after it returns, or null outside a call.
 	private List<(Expr Place, Name Box)>? _writeBacks;
@@ -2263,8 +2267,6 @@ internal sealed partial class Lowerer(
 	{
 		var type = TypeOf(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
-		if (!IsPure(switching.GoverningExpression))
-			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
 			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
@@ -2273,17 +2275,20 @@ internal sealed partial class Lowerer(
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var branching = _before is not null && Hoists(switching);
-		var value = LowerValue(switching.GoverningExpression);
+		var value = SwitchValue(switching, out var source, out var first);
 		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
 		foreach (var arm in switching.Arms)
 		{
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
+				test = PatternTest(value, input, arm.Pattern, source);
 				if (arm.WhenClause is { } when)
 					test = And(test, LowerValue(when.Condition));
 			}
+
+			if (arms.Count == 0)
+				test = FirstArm(switching, test, first);
 
 			var before = new List<Stmt>();
 			arms.Add((test, before, branching ? Branch(arm.Expression, before, LowerValue) : LowerValue(arm.Expression)));

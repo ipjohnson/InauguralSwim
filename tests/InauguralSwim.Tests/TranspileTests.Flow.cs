@@ -337,9 +337,32 @@ public sealed partial class TranspileTests
 			""", "statement", 12),
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static bool Pick(Point point) => point is (1, 2);\n}\n", "expression", 5),
 		("internal sealed class Box\n{\n\tpublic string Name { get; set; } = \"\";\n\n\tpublic static bool Pick(Box box) => box is { Name: { Length: > 1 } };\n}\n", "expression", 5),
-		("internal static class Sample\n{\n\tpublic static bool Pick(double value) => value is double.NaN;\n}\n", "expression", 3),
 		("internal static class Sample\n{\n\tpublic static int Pick(string text) => text is var held ? held.Length : 0;\n}\n", "expression", 3),
-		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tvalue++;\n\t\treturn value is > 0 and var positive ? positive : 0;\n\t}\n}\n", "expression", 6),
+		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tif (value is > 0 and var positive)\n\t\t\treturn ++positive;\n\t\treturn 0;\n\t}\n}\n", "expression", 5),
+		("""
+			internal sealed class Box
+			{
+				public int Size { get; set; }
+
+				public static readonly Box Shared = new();
+
+				public static readonly int Width = Shared.Size is > 0 and var size ? size : 0;
+			}
+			""", "expression", 7),
+		("""
+			internal static class Sample
+			{
+				private static int Next(int[] values, int at) => values[at];
+
+				public static int Pick(int[] values)
+				{
+					var at = 0;
+					while (Next(values, at) is var value && value > 0)
+						at++;
+					return at;
+				}
+			}
+			""", "expression", 8),
 	];
 
 	/// <summary>A try whose catch clause is <paramref name="clause"/>, on line 9.</summary>

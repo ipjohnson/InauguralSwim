@@ -17,38 +17,156 @@ internal sealed partial class Lowerer
 	private readonly Dictionary<ILocalSymbol, Expr> _aliases = new(SymbolEqualityComparer.Default);
 
 	/// <summary>
-	/// <c>x is pattern</c>. A pattern other than a type writes the value more than once, so a value with a side effect is
-	/// held in a local declared before the statement, which the test's first read assigns.
+	/// <c>x is pattern</c>. A pattern other than a type writes the value more than once, and a pattern's local of a value
+	/// is the value, so a value with a side effect, and a value that a local of the pattern is and that is not a local or a
+	/// parameter that does not change, is held in a local declared before the statement, which the test's first read
+	/// assigns. A pattern that reads no part of the value, as <c>Next() is var n</c>, assigns the local before the statement.
 	/// </summary>
 	private Expr LowerPattern(IsPatternExpressionSyntax test)
 	{
 		var input = _model.GetTypeInfo(test.Expression).Type;
-		if (IsPure(test.Expression) || test.Pattern is TypePatternSyntax or UnaryPatternSyntax { Pattern: TypePatternSyntax })
+		var isAliased = AliasesValue(test.Pattern);
+		if (IsPure(test.Expression) ? !isAliased || IsSteady(test.Expression) : test.Pattern is TypePatternSyntax or UnaryPatternSyntax { Pattern: TypePatternSyntax })
 			return PatternTest(LowerValue(test.Expression), input, test.Pattern, test.Expression);
 		var value = LowerValue(test.Expression);
 		if (_before is null)
 		{
-			Report(test.Expression, "expression", "The value a pattern tests has a side effect, so the output holds it in a local, which a field's initializer has no statement to declare.");
-			return PatternTest(value, input, test.Pattern, test.Expression);
+			Report(test.Expression, "expression", "The output holds the value a pattern tests in a local, which a field's initializer has no statement to declare.");
+			return PatternTest(value, input, test.Pattern, null);
 		}
 
-		var held = new Name(Fresh("p"), value.Type);
+		var held = new Name(Fresh("p"), value.Type) { Held = HoldsCaptured(test.Pattern) };
 		var tested = PatternTest(held, input, test.Pattern, null);
 		var reads = new FirstRead(held.Identifier, held);
 		reads.Expression(tested);
-		if (reads.Count == 0)
-		{
-			Report(test.Pattern, "expression", "The pattern reads no part of a value that has a side effect, which the output would not evaluate.");
-			return tested;
-		}
 
 		// A test that reads the value once, as a type pattern's local does, reads the value itself, unless a local of the
 		// pattern is the held value, which the statement reads after the test.
-		var isAliased = _aliases.Values.Any(alias => (alias is NonNull nonNull ? nonNull.Operand : alias) is Name { Identifier: var name } && name == held.Identifier);
+		isAliased = _aliases.Values.Any(alias => Reads(alias, held.Identifier));
 		if (reads.Count == 1 && !isAliased)
 			return new FirstRead(held.Identifier, value).Expression(tested);
-		_before.Add(new Declare(held.Identifier, held.Type, null));
-		return new FirstRead(held.Identifier, new Assign(held, value, value.Type)).Expression(tested);
+		if (reads.Count > 0)
+		{
+			DeclareHeld(held, input, test);
+			return new FirstRead(held.Identifier, new Assign(held, value, value.Type)).Expression(tested);
+		}
+
+		if (!Hoists(test) || (!isAliased && Unwrap(test.Expression) is not (InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or AssignmentExpressionSyntax)))
+		{
+			Report(test.Pattern, "expression", "The pattern reads no part of a value that has a side effect, which the output evaluates before the statement, and here that would change what runs first.");
+			return tested;
+		}
+
+		if (!isAliased)
+			_before.Add(new Evaluate(value));
+		else if (_outer is null)
+			_before.Add(new Declare(held.Identifier, held.Type, value) { Held = held.Held ? PlaceOf(test) : null });
+		else
+		{
+			DeclareHeld(held, input, test);
+			_before.Add(new Evaluate(new Assign(held, value, value.Type)));
+		}
+
+		return tested;
+	}
+
+	/// <summary>
+	/// The value a switch expression tests, which each arm reads. A value with a side effect, and a value that a local of
+	/// an arm's pattern is and that is not a local or a parameter that does not change, is held in a local. The local is
+	/// declared from the value before the statement, or, where the statement cannot read it before, declared before the
+	/// statement and assigned by the first arm's test, which <see cref="FirstArm"/> writes from <paramref name="first"/>.
+	/// <paramref name="source"/> is the expression a pattern's local of a value reads, or null when it reads the local.
+	/// </summary>
+	private Expr SwitchValue(SwitchExpressionSyntax switching, out ExpressionSyntax? source, out Assign? first)
+	{
+		var governing = switching.GoverningExpression;
+		var value = LowerValue(governing);
+		(source, first) = (governing, null);
+		var isPure = IsPure(governing);
+		if (isPure && (IsSteady(governing) || !switching.Arms.Any(arm => AliasesValue(arm.Pattern))))
+			return value;
+		if (_before is null)
+		{
+			if (!isPure)
+				Report(governing, "switch", "The output holds the value a switch expression tests in a local, which a field's initializer has no statement to declare.");
+			return value;
+		}
+
+		source = null;
+		var held = new Name(Fresh("s"), value.Type) { Held = switching.Arms.Any(arm => HoldsCaptured(arm.Pattern)) };
+		if (Hoists(switching))
+		{
+			_before.Add(new Declare(held.Identifier, held.Type, value) { Held = held.Held ? PlaceOf(governing) : null });
+			return held;
+		}
+
+		DeclareHeld(held, _model.GetTypeInfo(governing).Type, governing);
+		first = new Assign(held, value, value.Type);
+		return held;
+	}
+
+	/// <summary>The first arm's test, which assigns the local that holds the value from <paramref name="first"/> at its first read.</summary>
+	private Expr FirstArm(SwitchExpressionSyntax switching, Expr test, Assign? first)
+	{
+		if (first is null)
+			return test;
+		var reads = new FirstRead(((Name)first.Target).Identifier, first);
+		var assigned = reads.Expression(test);
+		if (reads.Count == 0)
+			Report(switching.Arms[0].Pattern, "switch", "The output holds the value a switch expression tests in a local, which its first arm's test assigns, and that test reads no part of the value.");
+		return assigned;
+	}
+
+	/// <summary>Whether a local or a parameter does not change, so a pattern's local of a value may be it.</summary>
+	private bool IsSteady(ExpressionSyntax value) =>
+		Unwrap(value) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is (ILocalSymbol or IParameterSymbol) and var symbol && !Changes(symbol);
+
+	/// <summary>The locals a pattern declares of the value it tests, not of a member's, which the output reads as the value.</summary>
+	private IEnumerable<ILocalSymbol> ValueLocals(PatternSyntax pattern) =>
+		pattern.DescendantNodesAndSelf(node => node is not SubpatternSyntax)
+			.OfType<SingleVariableDesignationSyntax>()
+			.Select(single => _model.GetDeclaredSymbol(single))
+			.OfType<ILocalSymbol>()
+			.Where(local => !local.Type.IsReferenceType && IsRead(local));
+
+	private bool AliasesValue(PatternSyntax pattern) => ValueLocals(pattern).Any();
+
+	/// <summary>Whether a lambda or a local function captures a local the pattern declares, so the local that holds its value is held too.</summary>
+	private bool HoldsCaptured(PatternSyntax pattern) =>
+		pattern.DescendantNodesAndSelf().OfType<SingleVariableDesignationSyntax>().Select(single => _model.GetDeclaredSymbol(single)).OfType<ILocalSymbol>().Any(IsHeld);
+
+	private static bool Reads(Expr expression, string identifier)
+	{
+		var reads = new FirstRead(identifier, new Name(identifier, IrType.Int));
+		reads.Expression(expression);
+		return reads.Count > 0;
+	}
+
+	/// <summary>
+	/// Declares the local that holds a tested value before the statement. Inside a branch that the statement reads into
+	/// locals before it, the local is declared before the statement too, where its reads after the branch see it, and it
+	/// starts as its type's default, because the targets cannot tell that the branch assigns it before those reads.
+	/// </summary>
+	private void DeclareHeld(Name held, ITypeSymbol? input, SyntaxNode at)
+	{
+		var outer = _outer ?? _before!;
+		var initial = outer != _before && !held.Held ? InitialOf(input, held.Type, at) : null;
+		outer.Add(new Declare(held.Identifier, held.Type, initial) { Held = held.Held ? PlaceOf(at) : null });
+	}
+
+	private Expr? InitialOf(ITypeSymbol? type, IrType irType, SyntaxNode at)
+	{
+		if (irType.Nullable)
+			return new NullLiteral(irType);
+		return Primitive(type) switch
+		{
+			Kind.Int when irType.Kind == Kind.Int => Zero,
+			Kind.Long => new Literal(0L, IrType.Long),
+			Kind.Double => new Literal(0.0, IrType.Double),
+			Kind.Char => new Literal('\0', IrType.Char),
+			Kind.Bool => new Literal(false, IrType.Bool),
+			_ => type is null ? null : ZeroOf(type, at),
+		};
 	}
 
 	/// <summary>
@@ -83,9 +201,9 @@ internal sealed partial class Lowerer
 				return new Binary(BinaryOp.Equal, value, new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
 			case ConstantPatternSyntax { Expression: TypeSyntax type } when _model.GetSymbolInfo(type).Symbol is ITypeSymbol:
 				return TypeOnly(value, input, type, pattern);
+			case ConstantPatternSyntax constant when _model.GetConstantValue(constant.Expression) is { HasValue: true, Value: double number } && double.IsNaN(number):
+				return OfValue(value, input, present => IsNaN(present, constant.Expression));
 			case ConstantPatternSyntax constant:
-				if (_model.GetConstantValue(constant.Expression) is { HasValue: true, Value: double number } && double.IsNaN(number))
-					Report(constant, "expression", "A pattern of NaN matches NaN, and the output's == does not. Test with double.IsNaN.");
 				return OfValue(value, input, present => Equal(present, LowerValue(constant.Expression)));
 			case RelationalPatternSyntax relational:
 				var op = relational.OperatorToken.Kind() switch
@@ -122,6 +240,19 @@ internal sealed partial class Lowerer
 		Report(pattern, "expression", $"{pattern.Kind()} has no lowering. A pattern is a constant, a relational pattern, and, or, not, a type with or without a name, var, or a property pattern of one level.");
 		return False;
 	}
+
+	/// <summary>A pattern of NaN, which matches NaN as <c>double.IsNaN</c> does, where the output's <c>==</c> does not.</summary>
+	private Expr IsNaN(Expr value, ExpressionSyntax at)
+	{
+		var method = Compilation.GetSpecialType(SpecialType.System_Double).GetMembers(nameof(double.IsNaN)).OfType<IMethodSymbol>().Single(method => method.Parameters.Length == 1);
+		return LowerBound(at, method, null, [value], bindings.Of(method)!, IrType.Bool);
+	}
+
+	/// <summary>
+	/// <c>x is E.Member</c>, which C# parses as a test of a type and reads as a constant pattern when the name is a constant.
+	/// </summary>
+	private Expr LowerConstantIs(ExpressionSyntax value, TypeSyntax constant) =>
+		OfValue(LowerValue(value), _model.GetTypeInfo(value).Type, present => Equal(present, LowerValue(constant)));
 
 	private static Literal True => new(true, IrType.Bool);
 

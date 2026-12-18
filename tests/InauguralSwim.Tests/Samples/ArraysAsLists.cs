@@ -245,7 +245,8 @@ internal static class ArraysAsLists
 
 	/// <summary>
 	/// A list of a derived class as an IEnumerable and an IReadOnlyList of its base and of an interface, which sees the list's
-	/// later changes, an array of the derived class as a list of its base, and a list of lists as a list of read-only lists.
+	/// later changes, an array of the derived class as a list of its base, a list of lists as a list of read-only lists, and
+	/// a list of tuples as a list of tuples whose elements C# names otherwise, which is the list itself.
 	/// </summary>
 	private static int Variance()
 	{
@@ -268,6 +269,13 @@ internal static class ArraysAsLists
 		IReadOnlyList<IReadOnlyList<int>> readOnly = lists;
 		lists[0].Add(2);
 		sum = Mix(sum, readOnly[0].Count);
+
+		var pairs = new List<(int, string)> { (1, "a") };
+		IReadOnlyList<(int Rank, string Name)> named = pairs;
+		List<(int Order, string Label)> renamed = pairs;
+		pairs.Add((2, "bb"));
+		sum = Mix(sum, named[1].Rank + named[1].Name.Length);
+		sum = Mix(sum, renamed.Count);
 		return sum;
 	}
 

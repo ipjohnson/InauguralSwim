@@ -1061,7 +1061,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `IEnumerable<Shape>` or `IReadOnlyList<IPriced>`, and a list of lists to a list of read-only lists. TypeScript's arrays and
   Dart's lists are covariant, so the list is itself. Java's generics are not, so `ListViews.readOnly` of the feature
   `list_views` is `java.util.Collections.unmodifiableList`, a read-only view that sees the list's later changes. C#
-  converts by variance only to `IEnumerable<T>` and `IReadOnlyList<T>`, which have no member that changes the list.
+  converts by variance only to `IEnumerable<T>` and `IReadOnlyList<T>`, which have no member that changes the list. A
+  list of tuples converts to a list of the same tuples whose elements C# names otherwise, as `List<(int, string)>` to
+  `IReadOnlyList<(int Rank, string Name)>`, which is the list itself in every target, because the output does not
+  write the names.
 - **A view is another object** in Java, and the cast of Dart is too, so a list made of an array, or by variance, in Java
   and of an array whose elements may be null in Dart is not the same reference as another made of the same array or
   list. So `==` of two such lists, and the equality of two records that hold them, is false there, where .NET's is
@@ -1149,8 +1152,8 @@ enumerators of the sources, strings and the deconstructed records of a list and 
 .NET's results in every target.
 `Samples/ArraysAsLists.cs` passes, holds and returns arrays of ints, strings, records, structs, doubles, longs, chars,
 bools, lists and arrays as `IReadOnlyList<T>`, `IList<T>` and `IEnumerable<T>`, writes each array after and reads the
-list, writes through an `IList<T>` and reads the array, copies such a list, and converts lists and arrays of a derived class
-to lists of its base and of an interface, and the probe `ArraysAsLists.Probe` gives .NET's results in every target.
+list, writes through an `IList<T>` and reads the array, copies such a list, converts lists and arrays of a derived class
+to lists of its base and of an interface, and converts a list of tuples to lists of tuples named otherwise, and the probe `ArraysAsLists.Probe` gives .NET's results in every target.
 `Samples/StackWork.cs` reads a static ImmutableArray, ones
 of a switch expression and records that hold one, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/Gathered.cs` makes
 lists, sets and arrays with spreads of lists, sets and arrays, with collection initializers of lists, sets and

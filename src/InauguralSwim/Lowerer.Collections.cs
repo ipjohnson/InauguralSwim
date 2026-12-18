@@ -232,7 +232,7 @@ internal sealed partial class Lowerer
 	private Expr ConvertToList(Expr value, TypeInfo info, ExpressionSyntax syntax)
 	{
 		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol || IsCopiedByToFrozenDictionary(syntax)
-			|| SymbolEqualityComparer.Default.Equals(info.Type, info.ConvertedType))
+			|| IsOneType(info.Type, info.ConvertedType!))
 			return value;
 		var to = (INamedTypeSymbol)info.ConvertedType!;
 		if (info.Type is IArrayTypeSymbol { IsSZArray: true } array)
@@ -250,7 +250,7 @@ internal sealed partial class Lowerer
 		}
 
 		var from = (INamedTypeSymbol)info.Type;
-		if (from.AllInterfaces.Any(type => SymbolEqualityComparer.Default.Equals(type, to)))
+		if (from.AllInterfaces.Any(type => IsOneType(type, to)))
 			return value;
 		if (KeepsElements(from.TypeArguments[0], to.TypeArguments[0]))
 			return new Intrinsic(IntrinsicKind.ListAsBaseList, [value], Map(to, syntax) with { Nullable = value.Type.Nullable });
@@ -265,7 +265,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private static bool KeepsElements(ITypeSymbol from, ITypeSymbol to)
 	{
-		if (SymbolEqualityComparer.Default.Equals(from, to))
+		if (IsOneType(from, to))
 			return true;
 		if (IsList(from) && IsList(to))
 			return KeepsElements(((INamedTypeSymbol)from).TypeArguments[0], ((INamedTypeSymbol)to).TypeArguments[0]);
@@ -274,12 +274,28 @@ internal sealed partial class Lowerer
 			return false;
 		for (var extended = from.BaseType; extended is not null; extended = extended.BaseType)
 		{
-			if (SymbolEqualityComparer.Default.Equals(extended, to))
+			if (IsOneType(extended, to))
 				return true;
 		}
 
-		return from.AllInterfaces.Any(type => SymbolEqualityComparer.Default.Equals(type, to));
+		return from.AllInterfaces.Any(type => IsOneType(type, to));
 	}
+
+	/// <summary>
+	/// Whether two types are one type to C#, which converts between them by identity: their tuples may name their
+	/// elements differently, which the output does not write.
+	/// </summary>
+	private static bool IsOneType(ITypeSymbol first, ITypeSymbol second) => (first, second) switch
+	{
+		(INamedTypeSymbol { IsTupleType: true } one, INamedTypeSymbol { IsTupleType: true } other) =>
+			one.TupleElements.Length == other.TupleElements.Length && one.TupleElements.Zip(other.TupleElements).All(pair => IsOneType(pair.First.Type, pair.Second.Type)),
+		(INamedTypeSymbol { IsGenericType: true } one, INamedTypeSymbol { IsGenericType: true } other) =>
+			SymbolEqualityComparer.Default.Equals(one.OriginalDefinition, other.OriginalDefinition)
+			&& (one.ContainingType is null || IsOneType(one.ContainingType, other.ContainingType!))
+			&& one.TypeArguments.Zip(other.TypeArguments).All(pair => IsOneType(pair.First, pair.Second)),
+		(IArrayTypeSymbol one, IArrayTypeSymbol other) => one.Rank == other.Rank && IsOneType(one.ElementType, other.ElementType),
+		_ => SymbolEqualityComparer.Default.Equals(first, second),
+	};
 
 	/// <summary>
 	/// <c>foreach</c> over a list, as a <c>for</c> over its indexes. The list is read into a local once, as C# reads it,

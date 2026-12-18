@@ -35,6 +35,7 @@ public sealed partial class CSharpFeatureTests
 			// The output's arrays of short and ushort are of int, which the feature searches.
 			var shortInts = shorts.Select(value => (int)value).ToArray();
 			var ushortInts = ushorts.Select(value => (int)value).ToArray();
+			var uints = ints.Select(value => (uint)(value + 4) * 0x2000_0000u).ToArray();
 			var chars = ints.Select(value => (char)('m' + value)).ToArray();
 			var texts = ints.Select(value => value == -4 ? null : new string('a', value + 4)).ToArray();
 			var shown = string.Join(',', ints);
@@ -45,6 +46,7 @@ public sealed partial class CSharpFeatureTests
 				Check($"[{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(ints, v), () => Array.BinarySearch(ints, v));
 				Check($"shorts [{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(shortInts, v * 1000), () => Array.BinarySearch(shorts, (short)(v * 1000)));
 				Check($"ushorts [{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(ushortInts, (v + 5) * 6000), () => Array.BinarySearch(ushorts, (ushort)((v + 5) * 6000)));
+				Check($"uints [{shown}] for {v}", () => ArrayBinarySearch.BinarySearchUInt(uints, (uint)(v + 4) * 0x2000_0000u), () => Array.BinarySearch(uints, (uint)(v + 4) * 0x2000_0000u));
 				Check($"chars [{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(chars, (char)('m' + v)), () => Array.BinarySearch(chars, (char)('m' + v)));
 				Check($"texts [{shown}] for {text}", () => ArrayBinarySearch.BinarySearch(texts, text), () => Array.BinarySearch(texts, text, StringComparer.Ordinal));
 				for (var start = -1; start <= ints.Length + 1; start++)
@@ -56,6 +58,9 @@ public sealed partial class CSharpFeatureTests
 						Check(
 							$"ushorts [{shown}] from {s} for {n} for {v}",
 							() => ArrayBinarySearch.BinarySearch(ushortInts, s, n, (v + 5) * 6000), () => Array.BinarySearch(ushorts, s, n, (ushort)((v + 5) * 6000)));
+						Check(
+							$"uints [{shown}] from {s} for {n} for {v}",
+							() => ArrayBinarySearch.BinarySearchUInt(uints, s, n, (uint)(v + 4) * 0x2000_0000u), () => Array.BinarySearch(uints, s, n, (uint)(v + 4) * 0x2000_0000u));
 						Check($"texts [{shown}] from {s} for {n} for {text}", () => ArrayBinarySearch.BinarySearch(texts, s, n, text), () => Array.BinarySearch(texts, s, n, text, StringComparer.Ordinal));
 					}
 				}

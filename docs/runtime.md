@@ -41,7 +41,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 
 | Feature | Replaces | TypeScript | Dart | Java |
 |---|---|---|---|---|
-| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort` and `char`, and of `string` with `StringComparer.Ordinal` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
+| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort`, `uint` and `char`, and of `string` with `StringComparer.Ordinal` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
@@ -49,6 +49,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
 | `base64`, C# | `Convert.FromBase64String` | `base64.ts`: `Base64` | `base64.dart`: `Base64` | `Base64.java` |
+| `big_integer_div_rem`, C# | `BigInteger.DivRem` with an out remainder | `big_integer_div_rem.ts`: `BigIntegerDivRem` | `big_integer_div_rem.dart`: `BigIntegerDivRem` | `BigIntegerDivRem.java` |
 | `binary_primitives`, C# | `BinaryPrimitives.ReadInt16`, `ReadUInt16` and `ReadUInt32`, little-endian and big-endian, of a span of bytes | `binary_primitives.ts`: `BinaryPrimitives` | `binary_primitives.dart`: `BinaryPrimitives` | `BinaryPrimitives.java` |
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
 | `bit_count`, C# | `BitOperations.PopCount` of a `uint` | `bit_count.ts`: `BitCount` | `bit_count.dart`: `BitCount` | `BitCount.java` |

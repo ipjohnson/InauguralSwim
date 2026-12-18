@@ -733,7 +733,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A value widened as C# widens it implicitly: an int or a char to a long, a uint or a double, a uint to a long or a
-	/// double, and a long to a double. A constant is widened where it is written.
+	/// double, a long to a double, a uint and a constant int to a ulong, a ulong to a double, and an int, a long, a uint
+	/// or a ulong to a BigInteger. A constant is widened where it is written.
 	/// </summary>
 	private Expr Widen(Expr value, ITypeSymbol? converted, SyntaxNode at)
 	{
@@ -746,6 +747,13 @@ internal sealed partial class Lowerer
 			(Kind.Int or Kind.Char, Kind.Long) => Conversion.IntToLong,
 			(Kind.UInt, Kind.Long) => Conversion.UIntToLong,
 			(Kind.Int or Kind.Char, Kind.UInt) => Conversion.IntToUInt,
+			(Kind.Int or Kind.Char, Kind.ULong) => Conversion.IntToULong,
+			(Kind.UInt, Kind.ULong) => Conversion.UIntToULong,
+			(Kind.ULong, Kind.Double) => Conversion.ULongToDouble,
+			(Kind.Int or Kind.Char, Kind.BigInteger) => Conversion.IntToBigInteger,
+			(Kind.Long, Kind.BigInteger) => Conversion.LongToBigInteger,
+			(Kind.UInt, Kind.BigInteger) => Conversion.UIntToBigInteger,
+			(Kind.ULong, Kind.BigInteger) => Conversion.ULongToBigInteger,
 			_ => null,
 		};
 		if (conversion is not { } widening)
@@ -767,6 +775,9 @@ internal sealed partial class Lowerer
 			(Literal { Value: char unit }, Kind.UInt) => new Literal((uint)unit, type),
 			(Literal { Value: uint number }, Kind.Long) => new Literal((long)number, type),
 			(Literal { Value: uint number }, Kind.Double) => new Literal((double)number, type),
+			(Literal { Value: int number }, Kind.ULong) when number >= 0 => new Literal((ulong)number, type),
+			(Literal { Value: char unit }, Kind.ULong) => new Literal((ulong)unit, type),
+			(Literal { Value: uint number }, Kind.ULong) => new Literal((ulong)number, type),
 			_ => new Convert(widening, value, type),
 		};
 	}
@@ -846,13 +857,14 @@ internal sealed partial class Lowerer
 			{
 				Kind.Int or Kind.Char or Kind.UInt => new Convert(narrowing, operand, IrType.Int),
 				Kind.Long => new Convert(narrowing, new Convert(Conversion.LongToInt, operand, IrType.Int), IrType.Int),
+				Kind.ULong => new Convert(narrowing, new Convert(Conversion.ULongToInt, operand, IrType.Int), IrType.Int),
 				Kind.Double when narrowing != Conversion.IntToSByte => new Convert(Conversion.DoubleToInt, operand, IrType.Int),
 				_ => Refused(),
 			};
 		}
 
-		if ((operand.Type.Kind, target) is (Kind.Int, Kind.Int) or (Kind.Long, Kind.Long) or (Kind.UInt, Kind.UInt) or (Kind.Double, Kind.Double) or (Kind.Char, Kind.Char)
-			or (Kind.Char, Kind.Int))
+		if ((operand.Type.Kind, target) is (Kind.Int, Kind.Int) or (Kind.Long, Kind.Long) or (Kind.UInt, Kind.UInt) or (Kind.ULong, Kind.ULong) or (Kind.Double, Kind.Double)
+			or (Kind.Char, Kind.Char) or (Kind.Char, Kind.Int) or (Kind.BigInteger, Kind.BigInteger))
 			return operand;
 		Conversion? conversion = (operand.Type.Kind, target) switch
 		{
@@ -869,6 +881,19 @@ internal sealed partial class Lowerer
 			(Kind.Long, Kind.UInt) => Conversion.LongToUInt,
 			(Kind.UInt, Kind.Double) => Conversion.UIntToDouble,
 			(Kind.Double, Kind.UInt) => Conversion.DoubleToUInt,
+			(Kind.Int or Kind.Char, Kind.ULong) => Conversion.IntToULong,
+			(Kind.Long, Kind.ULong) => Conversion.LongToULong,
+			(Kind.UInt, Kind.ULong) => Conversion.UIntToULong,
+			(Kind.ULong, Kind.Int) => Conversion.ULongToInt,
+			(Kind.ULong, Kind.UInt) => Conversion.ULongToUInt,
+			(Kind.ULong, Kind.Long) => Conversion.ULongToLong,
+			(Kind.ULong, Kind.Double) => Conversion.ULongToDouble,
+			(Kind.Int or Kind.Char, Kind.BigInteger) => Conversion.IntToBigInteger,
+			(Kind.Long, Kind.BigInteger) => Conversion.LongToBigInteger,
+			(Kind.UInt, Kind.BigInteger) => Conversion.UIntToBigInteger,
+			(Kind.ULong, Kind.BigInteger) => Conversion.ULongToBigInteger,
+			(Kind.BigInteger, Kind.Int) => Conversion.BigIntegerToInt,
+			(Kind.BigInteger, Kind.Long) => Conversion.BigIntegerToLong,
 			_ => null,
 		};
 		if (conversion is { } known)

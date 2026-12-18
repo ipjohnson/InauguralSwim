@@ -77,10 +77,10 @@ public sealed partial class CSharpFeatureTests
 				Check($"Split([' ', ',', '\\t'], {options})", text, StringSplit.Split(text, [' ', ',', '\t'], remove, trim), text.Split([' ', ',', '\t'], options));
 				Check($"Split(null, {options})", text, StringSplit.Split(text, (char[]?)null, remove, trim), text.Split((char[]?)null, options));
 				Check($"Split([], {options})", text, StringSplit.Split(text, Array.Empty<char>(), remove, trim), text.Split(Array.Empty<char>(), options));
-				Check($"Split(\"<br/>\", {options})", text, StringSplit.Split(text, "<br/>", remove, trim), text.Split("<br/>", options));
-				Check($"Split(\"aa\", {options})", text, StringSplit.Split(text, "aa", remove, trim), text.Split("aa", options));
-				Check($"Split(\"\", {options})", text, StringSplit.Split(text, "", remove, trim), text.Split("", options));
-				Check($"Split((string)null, {options})", text, StringSplit.Split(text, (string?)null, remove, trim), text.Split((string?)null, options));
+				Check($"Split(\"<br/>\", {options})", text, StringSplit.SplitOnText(text, "<br/>", remove, trim), text.Split("<br/>", options));
+				Check($"Split(\"aa\", {options})", text, StringSplit.SplitOnText(text, "aa", remove, trim), text.Split("aa", options));
+				Check($"Split(\"\", {options})", text, StringSplit.SplitOnText(text, "", remove, trim), text.Split("", options));
+				Check($"Split((string)null, {options})", text, StringSplit.SplitOnText(text, (string?)null, remove, trim), text.Split((string?)null, options));
 			}
 		}
 

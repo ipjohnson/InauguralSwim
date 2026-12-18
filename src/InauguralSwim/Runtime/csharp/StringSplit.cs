@@ -5,7 +5,8 @@ namespace InauguralSwim.Features;
 /// Java's split takes a regular expression and drops the empty parts at the end, so Java writes this feature. The
 /// overloads with options take <c>StringSplitOptions.TrimEntries</c>, which trims each part of .NET's white space, and
 /// <c>RemoveEmptyEntries</c>, which then leaves out each empty part. Separators that are null or none are .NET's white
-/// space.
+/// space. <c>SplitOnText</c> splits on a string, and has a name of its own so that Java tells a null separator of chars
+/// from it.
 /// </summary>
 internal static class StringSplit
 {
@@ -69,7 +70,7 @@ internal static class StringSplit
 		return parts.ToArray();
 	}
 
-	public static string[] Split(string text, string? separator, bool removeEmpty, bool trim)
+	public static string[] SplitOnText(string text, string? separator, bool removeEmpty, bool trim)
 	{
 		if (separator is null || separator.Length == 0)
 		{

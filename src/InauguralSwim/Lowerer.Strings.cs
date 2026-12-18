@@ -321,7 +321,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>Split</c> of a char, of chars or of a string with <c>StringSplitOptions</c>, as the method <c>Split</c> of the
-	/// feature string_split that takes the text, the separator, and whether the options remove empty parts and trim them.
+	/// feature string_split, or <c>SplitOnText</c> of a string, that takes the text, the separator, and whether the options
+	/// remove empty parts and trim them.
 	/// Null for <c>Split(c)</c> with <c>StringSplitOptions.None</c>, which a binding writes, and for an overload without
 	/// options, which the caller refuses.
 	/// </summary>
@@ -348,7 +349,8 @@ internal sealed partial class Lowerer
 			Receiver(invocation.Expression), LowerValue(arguments[0].Expression),
 			new Literal((flags & (int)StringSplitOptions.RemoveEmptyEntries) != 0, IrType.Bool), new Literal((flags & (int)StringSplitOptions.TrimEntries) != 0, IrType.Bool),
 		];
-		return FeatureMethod(StringSplitFeature, "string.Split", "Split", method.ReturnType, [method.ContainingType, separator.Type, flag, flag], values, invocation);
+		var name = separator.Type.SpecialType == SpecialType.System_String ? "SplitOnText" : "Split";
+		return FeatureMethod(StringSplitFeature, "string.Split", name, method.ReturnType, [method.ContainingType, separator.Type, flag, flag], values, invocation);
 	}
 
 	private static bool IsStringBuilder(ITypeSymbol? type) =>

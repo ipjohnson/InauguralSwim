@@ -551,7 +551,7 @@ sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, 
 `Shorts.Probe` gives .NET's results in every target.
 
 `Samples/NumberMembers.cs` parses ints and uints of strings and of spans with `None`, `Integer`, `AllowLeadingSign`,
-`HexNumber` and `AllowHexSpecifier`, into an out uint too, and catches an overflow. It formats ints, uints and longs into
+`HexNumber`, `AllowHexSpecifier` and a conditional of two styles, into an out uint too, and catches an overflow. It formats ints, uints and longs into
 spans long enough and too short, and ints with `x2`, `X8`, `D5` and `x`. It rounds ties and near ties with digits and
 each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uints, shorts, ushorts and bytes and
 `BitOperations.PopCount` of uints. It tests doubles with `double.IsInteger` and `Equals`, writes the text of longs and
@@ -626,9 +626,10 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 - **`int.Parse`, `int.TryParse`, `uint.Parse` and `uint.TryParse` of a style and of a span are .NET's** with the
   invariant culture. The style is a constant of `AllowLeadingWhite`, `AllowTrailingWhite` and `AllowLeadingSign`, as
   `None` and `Integer` are, or of the white space and `AllowHexSpecifier`, as `HexNumber` is, and the feature
-  `int_parse` reads the text as .NET does for those bits: the white space of .NET where the style allows it, one sign
-  where it allows it, the digits, or at most 8 hexadecimal digits after leading zeros, which are the bits of an int, and
-  trailing `'\0'`. A uint takes `-0` and overflows for any other negative value, as .NET's does. Another style, as
+  `int_parse` reads the text as .NET does for those bits. A conditional of two such constants, as
+  `hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None`, is a conditional of their bits. The feature reads the
+  white space of .NET where the style allows it, one sign where it allows it, the digits, or at most 8 hexadecimal
+  digits after leading zeros, which are the bits of an int, and trailing `'\0'`. A uint takes `-0` and overflows for any other negative value, as .NET's does. Another style, as
   `AllowThousands`, `Float` or `AllowParentheses`, a style that is not a constant, and a span of UTF-8 bytes are
   refused with the rule `call`, and a culture other than the invariant one with the rule `culture`. **The cost** of a
   string with a style, or of a uint, is the copy of its chars that the feature's span makes. A span of a string is that

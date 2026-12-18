@@ -71,10 +71,10 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>int.Parse</c>, <c>int.TryParse</c>, <c>uint.Parse</c> and <c>uint.TryParse</c> of a string or a span of chars,
-	/// with a constant style of the white space and the sign, or of the white space and the hexadecimal digits, and the
-	/// invariant culture. They call the feature int_parse with the bits of the style, and TryParse's out value is an array
-	/// of one element. An int of a string with <c>NumberStyles.Integer</c> calls the methods without a style, as the
-	/// bindings of the overloads without one do.
+	/// with a constant style of the white space and the sign, or of the white space and the hexadecimal digits, or a
+	/// conditional of two such styles, and the invariant culture. They call the feature int_parse with the bits of the
+	/// style, and TryParse's out value is an array of one element. An int of a string with <c>NumberStyles.Integer</c>
+	/// calls the methods without a style, as the bindings of the overloads without one do.
 	/// </summary>
 	private Expr ParseInteger(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -93,22 +93,27 @@ internal sealed partial class Lowerer
 
 		if (parameters.FirstOrDefault(parameter => FixedOf(parameter) == Fixed.Provider) is { } provider)
 			CheckFixed(method, provider, given[provider.Ordinal], invocation);
-		var styles = (int)NumberStyles.Integer;
+		Expr styles = new Literal((int)NumberStyles.Integer, IrType.Int);
 		if (parameters.FirstOrDefault(parameter => IsNumberStyles(parameter.Type)) is { } style)
 		{
-			var value = given[style.Ordinal];
-			var constant = value is null ? style.ExplicitDefaultValue : _model.GetConstantValue(value) is { HasValue: true } known ? known.Value : null;
 			const int signed = (int)(NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowLeadingSign);
 			const int hex = (int)NumberStyles.HexNumber;
-			if (constant is not int bits || !((bits & ~signed) == 0 || ((bits & ~hex) == 0 && (bits & (int)NumberStyles.AllowHexSpecifier) != 0)))
+			Literal? Taken(object? constant) =>
+				constant is int bits && ((bits & ~signed) == 0 || ((bits & ~hex) == 0 && (bits & (int)NumberStyles.AllowHexSpecifier) != 0)) ? new Literal(bits, IrType.Int) : null;
+			Literal? Constant(ExpressionSyntax syntax) => _model.GetConstantValue(syntax) is { HasValue: true } known ? Taken(known.Value) : null;
+			var value = given[style.Ordinal];
+			Expr? taken = value is null ? Taken(style.ExplicitDefaultValue) : Constant(value);
+			if (taken is null && value is not null && Unwrap(value) is ConditionalExpressionSyntax choice && Constant(choice.WhenTrue) is { } whenTrue && Constant(choice.WhenFalse) is { } whenFalse)
+				taken = new Conditional(LowerValue(choice.Condition), whenTrue, whenFalse, IrType.Int);
+			if (taken is null)
 			{
 				Report(
 					(SyntaxNode?)value ?? invocation, "call",
-					$"{name} parses with a constant NumberStyles of AllowLeadingWhite, AllowTrailingWhite and AllowLeadingSign, as None and Integer are, or of the white space and AllowHexSpecifier, as HexNumber is. Another style has no lowering.");
+					$"{name} parses with a constant NumberStyles of AllowLeadingWhite, AllowTrailingWhite and AllowLeadingSign, as None and Integer are, or of the white space and AllowHexSpecifier, as HexNumber is, or a conditional of two of them. Another style has no lowering.");
 				return Zero;
 			}
 
-			styles = bits;
+			styles = taken;
 		}
 
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
@@ -126,9 +131,9 @@ internal sealed partial class Lowerer
 			types.Add(text);
 		}
 
-		if (isUInt || isSpan || styles != (int)NumberStyles.Integer)
+		if (isUInt || isSpan || styles is not Literal { Value: (int)NumberStyles.Integer })
 		{
-			arguments.Add(new Literal(styles, IrType.Int));
+			arguments.Add(styles);
 			types.Add(intType);
 		}
 

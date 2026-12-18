@@ -23,6 +23,9 @@ public sealed partial class TranspileTests
 
 			public static int Index(string id) => int.Parse(id.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture);
 
+			public static bool Code(string digits, bool hex, out int value) =>
+				int.TryParse(digits, hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out value);
+
 			public static bool Color(string text, out uint bits) => uint.TryParse(text, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out bits);
 
 			public static bool Write(long value, Span<char> room, out int written) => value.TryFormat(room, out written, provider: CultureInfo.InvariantCulture);
@@ -70,6 +73,7 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("return IntParse.parseCharSpanInt(chars(id), 4, id.length - 4, 0);");
 		ts.Should().Contain("return NumberFormat.tryFormatLongCharSpanOutInt(value, room_a, room_o, room_n, written);");
 		ts.Should().Contain("return MathRound.roundIn(value, 3, 1);");
+		ts.Should().Contain("return IntParse.tryParseStringIntOutInt(digits, hex ? 512 : 0, value);");
 		ts.Should().Contain("return MathRound.roundDoubleInt(value, 2);");
 		dart.Should().Contain("return (shade == 1) ? \"Light\" : ((shade == 2) ? \"Dark\" : NumberFormat.toDecimal(shade, 0));");
 		dart.Should().Contain("static bool color(String text, List<int> bits) {");

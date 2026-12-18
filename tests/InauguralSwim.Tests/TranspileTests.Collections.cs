@@ -293,13 +293,13 @@ public sealed partial class TranspileTests
 		java.Should().Contain("sum = CollectionViews.mix(sum, view.size());");
 
 		// UnionWith adds each element with the set's own add, so a set of value keys adds as its class does.
-		ts.Should().MatchRegex(@"t\d+_b\.forEach\(held\.add, held\);");
-		dart.Should().MatchRegex(@"held\.addAll\(t\d+_b\);");
-		java.Should().MatchRegex(@"held\.addAll\(t\d+_b\);");
+		Regex.IsMatch(ts, @"t\d+_b\.forEach\(held\.add, held\);").Should().BeTrue(ts);
+		Regex.IsMatch(dart, @"held\.addAll\(t\d+_b\);").Should().BeTrue(dart);
+		Regex.IsMatch(java, @"held\.addAll\(t\d+_b\);").Should().BeTrue(java);
 
 		// AddRange of a span adds each element of its array from its offset.
-		ts.Should().MatchRegex(@"ints\.push\(t\d+_a\[t\d+_o \+ t\d+_i\]\);");
-		java.Should().MatchRegex(@"ints\.add\(t\d+_a\[t\d+_o \+ t\d+_i\]\);");
+		Regex.IsMatch(ts, @"ints\.push\(t\d+_a\[t\d+_o \+ t\d+_i\]\);").Should().BeTrue(ts);
+		Regex.IsMatch(java, @"ints\.add\(t\d+_a\[t\d+_o \+ t\d+_i\]\);").Should().BeTrue(java);
 
 		ts.Should().Contain("let view: number[] = values as unknown as number[];");
 		java.Should().Contain("private static final java.util.List<Integer> KindList = ListViews.of(CollectionViews.Kinds);");

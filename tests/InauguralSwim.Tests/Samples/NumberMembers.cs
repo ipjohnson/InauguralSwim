@@ -70,7 +70,8 @@ internal static class NumberMembers
 		sum = Mix(sum, (int)(uint.Parse("ffffffff", NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture) >> 4));
 		sum = Mix(sum, (int)(uint.Parse("3000000000", CultureInfo.InvariantCulture) / 1000u));
 		sum = Mix(sum, int.Parse(" 99", NumberStyles.AllowLeadingWhite | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture));
-		foreach (var hex in new[] { false, true })
+		bool[] radixes = [false, true];
+		foreach (var hex in radixes)
 			sum = Mix(sum, int.TryParse("&#x41;".AsSpan(3, 2), hex ? NumberStyles.AllowHexSpecifier : NumberStyles.None, CultureInfo.InvariantCulture, out var code) ? code : -7);
 		try
 		{

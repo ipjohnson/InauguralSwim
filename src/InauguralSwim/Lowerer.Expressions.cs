@@ -1251,8 +1251,6 @@ internal sealed partial class Lowerer
 
 		if (method.ContainingNamespace?.ToDisplayString() == "System.Linq")
 			Report(invocation, "linq", $"{method.ContainingType.Name}.{method.Name} is LINQ, which is not in the subset. Write a loop.");
-		else if (method is { Name: "ToString", ContainingType.SpecialType: SpecialType.System_Double })
-			Report(invocation, "format", DoubleText);
 		else if (CultureOverload(method) is { } culture)
 			Report(invocation, "culture", culture);
 		else if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, invocation))

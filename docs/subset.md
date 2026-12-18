@@ -457,10 +457,10 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
   `Sign`, of `int` and `double`, `Min` and `Max` of the other integers but `ulong`, which only compare, `Clamp`, and
-  `Round`, `Truncate`, `ScaleB` and `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, their
-  hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that differ between engines. They are
-  refused with the rule `call` and a text that points to a port of the function written in the subset, as
-  SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
+  `Round`, `Truncate`, `ScaleB` and `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`,
+  `Acos`, `Atan`, `Atan2`, their hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that
+  differ between engines. They are refused with the rule `call` and a text that points to a port of the function
+  written in the subset, as SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
 - **`Math.Round` of a double rounds a tie to even** and keeps the sign of a zero, as .NET does. TypeScript's
   `Math.round` and Dart's `roundToDouble` round a tie away from even, so they write the feature `math_round` of C#. Java's
   `Math.rint` is .NET's.
@@ -553,8 +553,9 @@ sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, 
 `Samples/NumberMembers.cs` parses ints and uints of strings and of spans with `None`, `Integer`, `AllowLeadingSign`,
 `HexNumber` and `AllowHexSpecifier`, into an out uint too, and catches an overflow. It formats ints, uints and longs into
 spans long enough and too short, and ints with `x2`, `X8`, `D5` and `x`. It rounds ties and near ties with digits and
-each `MidpointRounding`, takes `Math.Min`, `Math.Max` and `BitOperations.PopCount` of ints, tests doubles with
-`double.IsInteger` and `Equals`, writes the text and hash of enums of int and byte, and decodes base64. The probe
+each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uints, shorts, ushorts and bytes and
+`BitOperations.PopCount` of uints. It tests doubles with `double.IsInteger` and `Equals`, writes the text of longs and
+uints and the text and hash of enums of int and byte, and decodes base64. The probe
 `NumberMembers.Probe` gives .NET's results in every target.
 
 ## Strings

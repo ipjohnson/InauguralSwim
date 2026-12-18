@@ -52,6 +52,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `string_join`, C# | `string.Join` of an array | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse` | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
 | `double_parse` | `double.Parse`, `double.TryParse` with `NumberStyles.Float` and the invariant culture, of a string or a span of chars | `double_parse.ts`: `doubleParse`, `doubleParseSpan`, `doubleTryParse` and `doubleTryParseSpan`, which read .NET's grammar and call `Number` | `double_parse.dart`: the same names, which call `double.parse` | `DoubleParse.java`: `parse` and `tryParse`, which call `Double.parseDouble` |
+| `double_to_string`, C# | `double.ToString()`, `"R"` and `"G"` of the invariant culture, a double in a string, and `double.TryFormat` into a span of chars | `double_to_string.ts`: `DoubleToString`, which reads `String` | `double_to_string.dart`: `DoubleToString`, which reads `toString` | `DoubleToString.java`, which reads `Double.toString` |
 | `math_round`, C# | `Math.Round` of `double` | `math_round.ts`: `MathRound` | `math_round.dart`: `MathRound` | none, `Math.rint` |
 | `math_truncate`, C# | `Math.Truncate` of `double` | none, `Math.trunc` | none, `truncateToDouble` | `MathTruncate.java` |
 | `math_scale_b`, C# | `Math.ScaleB` | `math_scale_b.ts`: `MathScaleB` | `math_scale_b.dart`: `MathScaleB` | none, `Math.scalb` |
@@ -151,7 +152,7 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
 `Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs`
-`Encoding.UTF8`, `Ascii` and `Rune`, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that `char_span`
+`Encoding.UTF8`, `Ascii` and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that `char_span`
 replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/ByteBuffers.cs` an `ArrayBufferWriter<byte>`, and
 `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives .NET's results.
 

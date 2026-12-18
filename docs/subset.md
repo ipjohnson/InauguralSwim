@@ -576,6 +576,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | a bool in a string | `${b ? "True" : "False"}` | the same | `(b ? "True" : "False")` |
 | a string that may be null in a string | `${s ?? ""}` | the same | `java.util.Objects.toString(s, "")` |
 | `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
+| a double in a string, `d.ToString()`, `d.ToString(CultureInfo.InvariantCulture)`, `d.ToString("R", CultureInfo.InvariantCulture)`, `d.ToString("G")` | `DoubleToString.format(d)` of the feature `double_to_string`, C# | the same | the same |
+| `d.TryFormat(span, out n)`, `d.TryFormat(span, out n, "R", CultureInfo.InvariantCulture)` | `DoubleToString.tryFormat(d, span_a, span_o, span_n, n)` of the feature `double_to_string`, C# | the same | the same |
 | `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
 | `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
 | `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with `AllowThousands` too | `doubleParse(s, false)`, `doubleTryParse(s, false, v)`, and `doubleParseSpan(s_a, s_o, s_n, false)` of a span, of the feature `double_parse` | the same | `DoubleParse.parse(s, false)`, `DoubleParse.tryParse(s, false, v)` |
@@ -605,17 +607,31 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `a?[i]?.b ?? c`, `a?.b?.c ?? d` | `a === null ? c : a![i] === null ? c : a![i]!.b` | the same, with `==` | the same, with `==` |
 | `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](#nullable-values) gives it |
 
-- **A part of a string is a string, a char, an int or a bool**, of `+`, `+=` and an interpolation. A char is its UTF-16
-  unit, a bool is `True` or `False` as .NET writes it, and a string that is null is empty. `1 + 2 + s` adds before it
+- **A part of a string is a string, a char, an int, a bool or a double**, of `+`, `+=` and an interpolation. A char is
+  its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a double is its text as the next item gives it, and a
+  string that is null is empty. `1 + 2 + s` adds before it
   joins, as C# does. A hole of an interpolation has no alignment and no format. An enum's text is the name of its value,
   which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
   `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
   strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
-- **A double's text is refused with the rule `format`**: `double.ToString()` in any form, a double in a string and a
-  double appended. .NET, V8, Dart and the JVM each write the shortest text that reads back as the double in a form of
-  their own, such as `1E+21`, `1e+21` and `1.0E21`, and Dart writes `1.0` where .NET writes `1`. Write the formatter in
-  the subset, from the digits of ints, or bind one with [Bind](escape-hatches.md#bind) or a binding file, as the native
-  `FixedText` of the tests' samples is.
+- **A double's text is .NET's in the invariant culture**: `ToString()`, with `CultureInfo.InvariantCulture`, with the
+  format `"R"`, `"G"` or an empty one, a double in a string, and `TryFormat` into a span of chars. .NET Core 3.0 and
+  later write the shortest digits that read back as the double, and of those the closest to it. The text has no
+  exponent when the decimal point falls from 3 zeros before the first digit to the 17th digit or the last digit,
+  whichever is further, as `0.0001`, `10000000000000000` and `99999999999999980`, and is `1E-05`, `1E+17` and
+  `1.2345678901234568E+19` otherwise. A zero is `0` or `-0`, and the others are `NaN`, `Infinity` and `-Infinity`.
+  The feature `double_to_string`, C#, takes the shortest digits from the target's own text, `String(d)` in TypeScript,
+  `d.toString()` in Dart and `Double.toString(d)` in Java, which each write them in a layout of their own, such as
+  `1e+21`, `1e+21` and `1.0E21`, and writes .NET's layout from them. Java writes the shortest digits from JDK 19 on,
+  and of a subnormal it may write two digits where one reads back, as `4.9E-324` of `double.Epsilon`. The feature
+  then takes the one digit that reads back, as .NET does, which it checks with `double_parse`. `TryFormat` writes
+  nothing and gives false and 0 when the span is too short, as .NET's does. `ToString()` and a double in a string read
+  the current culture in .NET, which writes `∞` for an infinity in many cultures and `,` as the decimal separator in
+  some, and the output writes the invariant culture's text. Another format, as `"F2"` or `"0.##"`, and a format of a hole, as `{d:R}`, are refused with the rule
+  `format`, a culture other than the invariant one with the rule `culture`, and `TryFormat` into a span of UTF-8 bytes
+  and `StringBuilder.Append(d)` with the rule `call`. A `float` and a `decimal` in a string are refused with the rule
+  `format`. **The cost** of a text is the target's own text of the double, a scan of it and an array of 32 chars, and
+  the parse of one digit for a subnormal of two.
 - **An int's text is its invariant text**: `-` and the digits 0 to 9. .NET writes the current culture's negative sign
   for `ToString()` and in a string, which is `-` in the invariant culture and in most cultures.
 - **`int.Parse` and `int.TryParse` are .NET's with `NumberStyles.Integer` and the invariant culture**: white space of
@@ -728,6 +744,10 @@ digits, subnormal, overflowing, symbols and every malformed form. The probes `Tr
 `TranspileProbe.ProbeParsedMalformed`, `TranspileProbe.ProbeParsedGrouped` and `TranspileProbe.ProbeParsedHalves` give
 .NET's results for them in every target, and `TranspileProbe.ProbeParsedWhiteSpace` for each UTF-16 unit before and
 after a number and around `NaN`.
+`Samples/DoubleText.cs` writes the text of doubles at each bound of the layout without an exponent, of powers of ten,
+of subnormals, of integers above 2^53, of zeros of each sign, of NaN and of the infinities, in each form above, and its
+probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `DoubleText.ProbeDoubleTextSubnormals`,
+`DoubleText.ProbeDoubleTextIntegers` and `DoubleText.ProbeDoubleTextForms` give .NET's results in every target.
 `Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
 and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
 `?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.
@@ -2249,7 +2269,8 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter of a type that is not an array, a span
   or a list, and a static constructor, with the rule `member`.
 - Reflection, `dynamic` and regex.
-- The text of a double, with the rule `format`, and a culture other than the invariant one or a comparison other than the
+- A double's text in a format other than the shortest one, a format of a hole of an interpolation, and the text of a
+  float or a decimal, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](#strings) gives.
 - A `Math` function whose results differ between engines, as [Numbers](#numbers) lists them, with a text that points to
   a port in the subset. A binding file may bind one to each target's own, and a member with a binding may call one on

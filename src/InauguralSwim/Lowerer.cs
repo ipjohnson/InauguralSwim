@@ -1875,9 +1875,10 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Declares the locals that <c>out var</c> declares in a statement, outside the statements and lambdas inside it,
-	/// before the statement runs. A loop's condition declares its local once, before the loop.
+	/// before the statement runs, and with <paramref name="patterns"/> the locals of its patterns of objects. A loop's
+	/// condition declares its local once, before the loop.
 	/// </summary>
-	private void Hoist(SyntaxNode scope, List<Stmt> into)
+	private void Hoist(SyntaxNode scope, List<Stmt> into, bool patterns = true)
 	{
 		var declared = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<DeclarationExpressionSyntax>()
@@ -1897,6 +1898,9 @@ internal sealed partial class Lowerer(
 			var box = LocalBox(local, declaration);
 			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
 		}
+
+		if (!patterns)
+			return;
 
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))

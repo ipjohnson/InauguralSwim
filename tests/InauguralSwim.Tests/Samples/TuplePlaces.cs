@@ -133,7 +133,7 @@ internal static class TuplePlaces
 
 	/// <summary>
 	/// Tuples that TryGetValue writes, found and not found, into a local out var declares, one declared before and one that
-	/// out var declares in a lambda's expression.
+	/// out var declares in a lambda's expression, and nullable tuples, found, found null and not found.
 	/// </summary>
 	public static int ProbeTupleRanges()
 	{
@@ -154,7 +154,11 @@ internal static class TuplePlaces
 		sum += length("a") + length("q");
 		var names = new Dictionary<int, (string Name, int Size)> { [1] = ("one", 3) };
 		var read = names.TryGetValue(1, out var named) ? named.Name.Length + named.Size : 0;
-		return (int)(sum * 100) + read * 1000;
+		var maybes = new Dictionary<int, (int Low, int High)?> { [1] = (2, 3), [2] = null };
+		var found = maybes.TryGetValue(1, out var some) && some.HasValue ? some.Value.High : 0;
+		found += maybes.TryGetValue(2, out var empty) && !empty.HasValue ? 10 : 0;
+		found += !maybes.TryGetValue(3, out var absent) && !absent.HasValue ? 100 : 0;
+		return (int)(sum * 100) + read * 1000 + found * 100000;
 	}
 
 	/// <summary>Out tuples and nullable tuples of a method, read by element, deconstructed, returned and captured.</summary>
@@ -232,9 +236,18 @@ internal static class TuplePlaces
 		(counter.MemoOf(memos, 1).Count, counter.MemoOf(memos, 1).Unit) = (4, "ms");
 		var slots = new int[3];
 		bool flag;
-		(slots[counter.NextSlot()], flag) = (9, true);
+		(slots[counter.NextSlot()], flag) = (9, slots.Length > 2);
 		(slots[0], memos[0].Count) = (start, end);
 		return start + end * 10 + memos[1].Count * 100 + memos[1].Unit.Length * 1000 + slots[1] * 10000 + (flag ? 100000 : 0) + slots[0] * 1000000 + memos[0].Count * 10000000 + counter.Calls * 100000000;
+	}
+
+	/// <summary>A deconstruction whose values change the index of a place, which C# finds before them.</summary>
+	public static int ProbeDeconstructionOrder()
+	{
+		var k = 0;
+		var steps = new[] { 1, 2, 3 };
+		(steps[k], steps[2]) = (steps[0] * 10, k++);
+		return steps[0] * 100 + steps[1] * 10 + steps[2] + k * 10000;
 	}
 
 	/// <summary>Local functions that return tuples, one static and one that captures.</summary>

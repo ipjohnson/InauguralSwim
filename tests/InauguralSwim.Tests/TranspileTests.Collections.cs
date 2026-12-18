@@ -312,7 +312,6 @@ public sealed partial class TranspileTests
 		("public static int Get(Dictionary<string, int> counts) => counts.GetValueOrDefault(key: \"a\");", "call", 1),
 		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(Next(), out _);\n\tpublic static string Next() => \"a\";", "expression", 1),
 		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(value: out _, key: \"a\");", "call", 1),
-		("public static int Name(Dictionary<int, (int, int)?> values) => values.TryGetValue(1, out var value) ? 1 : 0;", "out", 1),
 		("public static int Find(OrderedDictionary<(int, int), int> counts) => counts.IndexOf((1, 2));", "call", 1),
 		("public static void Put(OrderedDictionary<string, int> counts) => counts.SetAt(0, 1);", "call", 1),
 		("public static void Put(OrderedDictionary<string, int> counts) => counts.Insert(0, \"a\", 1);", "call", 1),

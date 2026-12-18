@@ -41,9 +41,10 @@
 - **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It
   declares locals, or writes a local, a parameter, a field, a property, an element of a tuple local, or an element of an
   array or a list. C# finds each place before it reads the values, so the object of a member and the array and the
-  index of an element are read into locals, `t1_p`, in order before the values, unless they are names or constants or
-  the place is a member or an element of a local or a parameter at indices of locals, parameters and constants that the
-  values do not assign, as `(list[i], list[i + 1]) = (list[i + 1], list[i])`. A discard reads its value and keeps none. A
+  index of an element are read into locals, `t1_p`, in order before the values, unless they are constants, or names
+  when the values assign nothing, as in `(list[i], list[i + 1]) = (list[i + 1], list[i])`. So `(v[i], v[0]) = (v[0],
+  i++)` writes `v` at `i` before the increment, as C# does. The object of a member is not null there, because C# throws
+  before it writes a member of null. A discard reads its value and keeps none. A
   tuple object is held in a local, `t1_t`, and then each element is read from it. A local it declares of a tuple, as
   `p0` and `p1` of `var (p0, p1) = (points[i], points[i + 1]);`, is a local of each element of the tuple object, which
   is held in a local first, as a tuple local of a tuple object is.
@@ -98,12 +99,11 @@
 parameters, fields, a property, elements of a list and values of a dictionary, a lambda's return and parameters, their
 whole assignments and deconstructions, a copy of a tuple field written apart from it, `==` and `!=` of tuples, and swaps
 of two properties of a local and of two elements of an array. The probes `TranspileProbe.ProbeTuples` and `Placed.Probe` give .NET's results in every
-target. `Samples/TuplePlaces.cs` reads tuples from `TryGetValue`, found, not found and in a lambda's expression, passes
-out tuples of a method on, reads, deconstructs and captures them, passes elements of an array and of spans and fields as
-out arguments, reads tuple members of the unit `helpers`, compares records and a readonly struct with tuple fields that
-hold
-NaN, converts tuples element by element, deconstructs a record and into fields of a call's object and an element at a
-call's index, and calls local functions that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`,
-`ProbeTupleOutParts`, `ProbeOutElements`, `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`,
-`ProbeTupleConversions`,
-`ProbeDeconstructions` and `ProbeLocalTupleReturns` give .NET's results in every target.
+target. `Samples/TuplePlaces.cs` reads tuples and nullable tuples from `TryGetValue`, found, not found and in a lambda's
+expression, passes out tuples and nullable tuples of a method on, reads, deconstructs and captures them, passes elements
+of an array and of spans and fields as out arguments, reads tuple members of the unit `helpers`, compares records and a
+readonly struct with tuple fields that hold NaN, converts tuples element by element, deconstructs a record, into fields
+of a call's object and an element at a call's index, and with values that change an index, and calls local functions
+that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutParts`, `ProbeOutElements`,
+`ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
+`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target.

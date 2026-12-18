@@ -1931,7 +1931,7 @@ internal sealed partial class Lowerer
 		else
 		{
 			_before = body;
-			Hoist(lambda.ExpressionBody!, body);
+			Hoist(lambda.ExpressionBody!, body, patterns: false);
 			if (symbol.ReturnsVoid)
 				LowerEffect(lambda.ExpressionBody!, body);
 			else

@@ -439,7 +439,7 @@ internal sealed partial class Lowerer
 					{
 						var write = LowerTarget(expression);
 						if (!IsFixed(expression) && !(IsSteadyPlace(Unwrap(expression)) && !WritesLocal(right)))
-							write = HeldPlace(write, expression, into);
+							write = HeldPlace(write, expression, into, WritesLocal(right));
 						slots.Add(new Slot(null, write));
 					}
 				}
@@ -453,24 +453,30 @@ internal sealed partial class Lowerer
 		return null;
 	}
 
-	/// <summary>A place whose object and index are read into locals of <paramref name="into"/>, unless they are names or constants.</summary>
-	private Expr HeldPlace(Expr place, ExpressionSyntax at, List<Stmt> into)
+	/// <summary>
+	/// A place whose object and index are read into locals of <paramref name="into"/>, unless they are constants, or names
+	/// when the values assign nothing, as <paramref name="valuesWrite"/> says. The object of a member is not null, because
+	/// C# throws before it writes a member of null.
+	/// </summary>
+	private Expr HeldPlace(Expr place, ExpressionSyntax at, List<Stmt> into, bool valuesWrite)
 	{
 		Expr Hold(Expr value)
 		{
-			if (IsName(value))
+			if (value is Literal or NullLiteral or ThisRef || (!valuesWrite && IsName(value)))
 				return value;
 			var held = new Name(Fresh("p"), value.Type);
 			into.Add(new Declare(held.Identifier, held.Type, value));
 			return held;
 		}
 
+		Expr Present(Expr target) => target.Type.Nullable && target is not NonNull ? new NonNull(target, target.Type with { Nullable = false }) : target;
+
 		switch (place)
 		{
 			case FieldRef { Target: { } target } field:
-				return field with { Target = Hold(target) };
+				return field with { Target = Hold(Present(target)) };
 			case Call { IsGetter: true, Target: { } target, Arguments.Count: 0 } getter:
-				return getter with { Target = Hold(target) };
+				return getter with { Target = Hold(Present(target)) };
 			case Element element:
 				var array = Hold(element.Array);
 				return element with { Array = array, Index = Hold(element.Index) };

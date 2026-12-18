@@ -140,7 +140,7 @@ internal static class Checked
 		sum = Mix(sum, Decode([0x61, 0xFF]));
 		sum = Mix(sum, Decode([0x61, 0x62]));
 		for (var which = 0; which < 13; which++)
-			sum = Mix(sum, Argument(which, which < 0 ? "given" : null, which + 1));
+			sum = Mix(sum, Argument(which, Text(which), which + 1));
 		return sum;
 	}
 
@@ -225,7 +225,9 @@ internal static class Checked
 		}
 	}
 
-	private static int Argument(int which, string? none, int next)
+	private static string? Text(int which) => which == 0 ? null : which == 1 ? "" : which == 2 ? " \t\u00A0" : " x ";
+
+	private static int Argument(int which, string? text, int next)
 	{
 		long bytes = which - 9;
 		var items = new List<int>();
@@ -234,13 +236,13 @@ internal static class Checked
 			switch (which)
 			{
 				case 0:
-					ArgumentException.ThrowIfNullOrEmpty(none);
+					ArgumentException.ThrowIfNullOrEmpty(text);
 					break;
 				case 1:
-					ArgumentException.ThrowIfNullOrEmpty("", nameof(which));
+					ArgumentException.ThrowIfNullOrEmpty(text, nameof(text));
 					break;
 				case 2:
-					ArgumentException.ThrowIfNullOrWhiteSpace(" \t\u00A0");
+					ArgumentException.ThrowIfNullOrWhiteSpace(text);
 					break;
 				case 3:
 					ArgumentOutOfRangeException.ThrowIfZero(items.Count);
@@ -271,7 +273,8 @@ internal static class Checked
 					ArgumentOutOfRangeException.ThrowIfNotEqual(next, 11);
 					break;
 				default:
-					ArgumentException.ThrowIfNullOrWhiteSpace(" x ");
+					ArgumentException.ThrowIfNullOrEmpty(text);
+					ArgumentException.ThrowIfNullOrWhiteSpace(text);
 					ArgumentOutOfRangeException.ThrowIfNegative(bytes);
 					ArgumentOutOfRangeException.ThrowIfGreaterThan(bytes, 3L);
 					return 100 + which;

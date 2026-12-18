@@ -28,6 +28,8 @@
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
 | `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
 | a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
+| `out Side? s` of an enum, `out bool? w`, `out Rect? r` of a struct | `s: (number \| null)[]`, `w: (boolean \| null)[]`, `r: (Rect \| null)[]`, each `new Array<…>(1).fill(null)` | `List<int?> s`, `List<bool?> w`, `List<Rect?> r`, each `List<…>.filled(1, null)` | `Integer[] s`, `Boolean[] w`, `Rect[] r` |
+| `bool TryGet(out ReadOnlySpan<char> v)`, `TryGet(out var v)`, `v.Length` | `v_a: (Uint16Array \| null)[], v_o: Int32Array, v_n: Int32Array`, `tryGet(v_a, v_o, v_n)`, `v_n[0]`, with the array `v_a[0]!` | `List<Uint16List?> v_a, Int32List v_o, Int32List v_n`, the same | `char[][] v_a, int[] v_o, int[] v_n`, the same, with the array `v_a[0]` |
 | `void Bump(ref int at)`, `Bump(ref at)`, `at++` in `Bump` | `at: Int32Array`, `let at = new Int32Array(1); at[0] = 0; bump(at)`, `at[0]++` | `Int32List at`, the same with `Int32List(1)` | `int[] at`, the same with `new int[1]` |
 | `ref Foo f`, `ref string s` | `f: (Foo \| null)[]`, `s: (string \| null)[]` | `List<Foo?> f`, `List<String?> s` | `Foo[] f`, `String[] s` |
 | `ref Spot s` of a struct that is not readonly | `s: Spot` | `Spot s` | `Spot s` |
@@ -171,13 +173,26 @@
 - **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
   that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
   that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
-  lowers but a tuple, a nullable value and a span, which are refused with the rule `out`. An int, a long, a
+  lowers but a tuple and a nullable tuple, which are refused with the rule `out`. An int, a long, a
   double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
   generic are in the array of their type. Any other value, as a uint, a list, a dictionary, a set, an array, a delegate, a
   generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a
   `number[]`, a `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no
   array of a generic type, so it makes such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is
   inside the runtime. A struct that is not readonly is out only when it has a zero, as an array of it does.
+- **An out nullable value and an out nullable struct are in an array of their type**, as a type parameter's value is.
+  A nullable value, a nullable enum and a nullable struct hold null until they are written: `(number | null)[]`,
+  `List<int?>`, and `Integer[]`, `Boolean[]` or `Double[]` in Java, which reads the box as a nullable value. A nullable
+  struct is the struct's object or null, as [Nullable values](nullable-values.md) gives, and a struct that is not readonly
+  is copied where C# copies it into the array. **The cost** is Java's box of each value written, as for a nullable value.
+- **An out span is three arrays of one element**, `v_a`, `v_o` and `v_n`, which hold the span's array, offset and
+  length, as a span is three values. A method's out span parameter is the three, a span local passed as out is the
+  three for its whole life, and `out var v` and `out _` declare or make the three as they do one array. Each read of
+  the span reads index 0 of each, and its array is not null there, because C# assigns an out value before it is read. An
+  assignment reads the new offset and length before it writes the three, as a span local's does. A method that returns
+  a span does not return its out span parameter or a span local passed as out, which is refused with the rule
+  `span-return`. The output knows the array of a returned span only when it is a slice of a span parameter or a span
+  field. **The cost** is three arrays of one element for each such local and each discard.
 - **An out parameter of a type parameter**, as `bool TryGet(out T value)`, takes `T[]` in Java and `(T | null)[]` in
   TypeScript, which an array of ints is not. So a local of an int, a long, a double, a char or a bool that a method
   passes to such a parameter is an array of the boxed value for its whole life: `Integer[]` in Java, read as its
@@ -189,7 +204,8 @@
   is not readonly, a `ref struct` included. The callee reads and writes the element, and the caller reads it after the
   call. A local that a method passes by `ref` to a method of the sources is that array for its whole life, and a for
   statement whose local is one declares its locals before the loop, in a block that ends with the loop. A ref
-  parameter passes its array on by `ref` or as `out`. The value is of the types an out parameter takes, and a ref
+  parameter passes its array on by `ref` or as `out`. The value is of the types an out parameter takes but a nullable
+  value and a nullable struct, which are refused with the rule `out`, and a ref
   parameter of a type parameter takes the array of the boxed value in Java, as an out one does. A struct that is not
   readonly is one object in the output, which its ref parameter holds, so the callee changes the caller's struct in
   place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter

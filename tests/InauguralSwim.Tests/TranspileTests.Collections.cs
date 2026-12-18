@@ -201,6 +201,7 @@ public sealed partial class TranspileTests
 		("public static int Hash(int? value) => HashCode.Combine(value);", "hash", 1),
 		("public static int Hash(Named? named) => HashCode.Combine(named);", "hash", 1),
 		("public static int Hash(IShape shape) => HashCode.Combine(shape);", "hash", 1),
+		("public static int Hash(Point point)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.Add(point);\n\t\treturn hash.ToHashCode();\n\t}", "hash", 4),
 		("public static int Count(Dictionary<IShape, int> shapes) => shapes.Count;", "key", 1),
 		("public static int Count(Dictionary<double, int> values) => values.Count;", "key", 1),
 		("public static int Count(HashSet<long> values) => values.Count;", "key", 1),

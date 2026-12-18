@@ -72,6 +72,9 @@ internal sealed partial class Lowerer
 			case "ThrowIfNull" when IsSystemType(owner, "ArgumentNullException"):
 				Report(invocation, "call", "ArgumentNullException.ThrowIfNull is a statement of its own.");
 				return Zero;
+			case var name when ThrowIfTest(method) is not null:
+				Report(invocation, "call", $"{owner.Name}.{name} is a statement of its own.");
+				return Zero;
 			case "Clone" when isArray:
 				Report(invocation, "call", "Array.Clone gives an object, so it is the operand of a cast to the array's type, as (int[])values.Clone().");
 				return Zero;
@@ -102,6 +105,12 @@ internal sealed partial class Lowerer
 		if (method.Name == "ThrowIfNull" && IsSystemType(method.ContainingType, "ArgumentNullException") && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }, ..])
 		{
 			ThrowIfNull(invocation, method, into);
+			return true;
+		}
+
+		if (ThrowIfTest(method) is { } test)
+		{
+			ThrowIf(invocation, method, test, into);
 			return true;
 		}
 
@@ -427,7 +436,7 @@ internal sealed partial class Lowerer
 
 		Report(
 			syntax, "hash",
-			$"HashCode.Combine hashes an int, a char, an enum, a bool, a uint, a long, a double, a string, or an object of a class of the sources that overrides GetHashCode, which every target hashes alike. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
+			$"HashCode.Combine and HashCode.Add hash an int, a char, an enum, a bool, a uint, a long, a double, a string, or an object of a class of the sources that overrides GetHashCode, which every target hashes alike. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
 		return Zero;
 	}
 
@@ -509,6 +518,111 @@ internal sealed partial class Lowerer
 		if (_model.GetTypeInfo(target).Nullability.FlowState == NullableFlowState.MaybeNull)
 			resize = new IfElse(new Binary(BinaryOp.Equal, array, new NullLiteral(array.Type with { Nullable = true }), false, IrType.Bool), new Evaluate(new Assign(array, new NewArray(count, type), array.Type)), resize);
 		into.Add(resize);
+	}
+
+	/// <summary>
+	/// The test of a ThrowIf method of <c>ArgumentException</c> or <c>ArgumentOutOfRangeException</c> that the subset
+	/// lowers, or null for another method. The test of a string is null when it is the test of null and of
+	/// <c>IsNullOrEmpty</c> or <c>IsNullOrWhiteSpace</c>, and that of a number is the comparison that throws.
+	/// </summary>
+	private static (string? Of, BinaryOp Op, bool Other)? ThrowIfTest(IMethodSymbol method)
+	{
+		if (IsSystemType(method.ContainingType, "ArgumentException"))
+		{
+			return method.Name switch
+			{
+				"ThrowIfNullOrEmpty" => ("IsNullOrEmpty", BinaryOp.Equal, false),
+				"ThrowIfNullOrWhiteSpace" => ("IsNullOrWhiteSpace", BinaryOp.Equal, false),
+				_ => null,
+			};
+		}
+
+		if (!IsSystemType(method.ContainingType, "ArgumentOutOfRangeException"))
+			return null;
+		return method.Name switch
+		{
+			"ThrowIfZero" => (null, BinaryOp.Equal, false),
+			"ThrowIfNegative" => (null, BinaryOp.Less, false),
+			"ThrowIfNegativeOrZero" => (null, BinaryOp.LessOrEqual, false),
+			"ThrowIfEqual" => (null, BinaryOp.Equal, true),
+			"ThrowIfNotEqual" => (null, BinaryOp.NotEqual, true),
+			"ThrowIfGreaterThan" => (null, BinaryOp.Greater, true),
+			"ThrowIfGreaterThanOrEqual" => (null, BinaryOp.GreaterOrEqual, true),
+			"ThrowIfLessThan" => (null, BinaryOp.Less, true),
+			"ThrowIfLessThanOrEqual" => (null, BinaryOp.LessOrEqual, true),
+			_ => null,
+		};
+	}
+
+	/// <summary>
+	/// A ThrowIf method of <c>ArgumentException</c> of a string, or of <c>ArgumentOutOfRangeException</c> of an int or a
+	/// long, which throws as <see cref="LowerThrow"/> throws a new exception of .NET, with the parameter's name that C#
+	/// gives. <c>ThrowIfNullOrEmpty</c> and <c>ThrowIfNullOrWhiteSpace</c> throw ArgumentNullException for null and
+	/// ArgumentException for the rest. A double is refused, because .NET tests its sign, so -0.0 is negative, and orders
+	/// NaN below every number.
+	/// </summary>
+	private void ThrowIf(InvocationExpressionSyntax invocation, IMethodSymbol method, (string? Of, BinaryOp Op, bool Other) test, List<Stmt> into)
+	{
+		var display = $"{method.ContainingType.Name}.{method.Name}";
+		var given = new Dictionary<IParameterSymbol, ExpressionSyntax>(SymbolEqualityComparer.Default);
+		foreach (var (argument, index) in invocation.ArgumentList.Arguments.Select((argument, index) => (argument, index)))
+		{
+			var parameter = argument.NameColon is { } named ? method.Parameters.FirstOrDefault(candidate => candidate.Name == named.Name.Identifier.Text) : method.Parameters.ElementAtOrDefault(index);
+			if (parameter is not null)
+				given[parameter] = argument.Expression;
+		}
+
+		if (!given.TryGetValue(method.Parameters[0], out var argumentValue) || (test.Other && !given.ContainsKey(method.Parameters[1])))
+		{
+			Report(invocation, "call", $"{display} takes the values it tests.");
+			return;
+		}
+
+		var type = method.Parameters[0].Type;
+		if (test.Of is null && type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int64))
+		{
+			Report(
+				invocation, "call",
+				$"{display} tests an int or a long. A {Display(type)} has no lowering, because .NET tests a double's sign, so -0.0 is negative, and orders NaN below every number.");
+			return;
+		}
+
+		var nameParameter = method.Parameters.FirstOrDefault(parameter => parameter.Name == "paramName");
+		string? name = argumentValue.ToString();
+		if (nameParameter is not null && given.TryGetValue(nameParameter, out var nameValue))
+			name = _model.GetConstantValue(nameValue) is { HasValue: true, Value: string text } ? text : null;
+		if (name is null)
+		{
+			Report(given[nameParameter!], "call", $"The name that {display} gives is a constant.");
+			return;
+		}
+
+		var value = Widen(LowerValue(argumentValue), type, argumentValue);
+		if (!IsName(value))
+			value = Held(value);
+		var argumentException = Compilation.GetTypeByMetadataName("System.ArgumentException")!;
+		if (test.Of is { } stringTest)
+		{
+			var nullException = Compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
+			into.Add(new IfElse(
+				new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool),
+				new Throw("ArgumentNullException: " + name, BoundError(nullException)),
+				null));
+			var tested = Compilation.GetSpecialType(SpecialType.System_String).GetMembers(stringTest).OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == 1);
+			if (bindings.Of(tested) is not { } bound)
+			{
+				Report(invocation, "call", $"string.{stringTest}, which {display} calls, has no binding.");
+				return;
+			}
+
+			into.Add(new IfElse(LowerBound(invocation, tested, null, [value], bound, IrType.Bool), new Throw("ArgumentException: " + name, BoundError(argumentException)), null));
+			return;
+		}
+
+		var kind = type.SpecialType == SpecialType.System_Int64 ? IrType.Long : IrType.Int;
+		Expr other = test.Other ? Widen(LowerValue(given[method.Parameters[1]]), type, given[method.Parameters[1]]) : kind == IrType.Long ? new Literal(0L, IrType.Long) : Zero;
+		var outOfRange = Compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
+		into.Add(new IfElse(new Binary(test.Op, value, other, false, IrType.Bool), new Throw("ArgumentOutOfRangeException: " + name, BoundError(outOfRange)), null));
 	}
 
 	/// <summary>

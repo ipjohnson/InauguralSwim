@@ -82,6 +82,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.Sorted.cs` | The front end's part for `SortedSet<T>` and `SortedDictionary<TKey, TValue>`, which classes of features of C# replace. |
 | `src/InauguralSwim/Lowerer.ReplacedStructs.cs` | The front end's part for the structs of .NET that a struct of a feature of C# replaces. |
 | `src/InauguralSwim/Lowerer.Patterns.cs` | The front end's part for patterns. |
+| `src/InauguralSwim/Lowerer.Threading.cs` | The front end's part for `Volatile`, `Interlocked` and `lock`. |
 | `src/InauguralSwim/Lowerer.CharSpans.cs` | The front end's part for spans of chars. |
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`. |
 | `src/InauguralSwim/Lowerer.Framework.cs` | The front end's part for the members of .NET that no binding can bind, and the refusals of those the subset does not take. |

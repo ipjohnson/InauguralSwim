@@ -47,6 +47,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	internal static IEnumerable<string> Features(References references) =>
 		references.Features(TargetKey, FeatureOf, null)
 			.Concat(references.ThrowsInExpressions ? [Feature.ThrowExpression] : [])
+			.Concat(references.WritesAtomics ? [Feature.Atomics] : [])
 			.Distinct(StringComparer.Ordinal);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
@@ -409,6 +410,47 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		}
 
 		Close();
+	}
+
+	protected override void Lock(LockStatement locked)
+	{
+		Open($"synchronized ({Expression(locked.Monitor)})");
+		Statements(locked.Body);
+		Close();
+	}
+
+	/// <summary>
+	/// A call of the feature atomics: of the array and the index of an element, or of a getter and a setter of a field, each
+	/// a lambda that reads only <c>this</c> or the field's class, then the values. The method's name ends in the type of a
+	/// value that Java does not box, as <c>readLong</c>.
+	/// </summary>
+	protected override string AtomicText(Atomic atomic)
+	{
+		var kind = atomic.Location.Type.Kind switch
+		{
+			Kind.Int => "Int",
+			Kind.Long => "Long",
+			Kind.Bool => "Boolean",
+			Kind.Double => "Double",
+			_ => "",
+		};
+		var method = atomic.Op switch
+		{
+			AtomicOp.Read => "read",
+			AtomicOp.Write => "write",
+			AtomicOp.Exchange => "exchange",
+			AtomicOp.CompareExchange => "compareExchange",
+			_ => "add",
+		} + kind;
+		List<string> arguments = atomic.Location is Element element
+			? [Expression(element.Array), Expression(element.Index)]
+			: atomic.Op == AtomicOp.Write
+				? [$"held$ -> {Expression(atomic.Location)} = held$"]
+				: atomic.Op == AtomicOp.Read
+					? [$"() -> {Expression(atomic.Location)}"]
+					: [$"() -> {Expression(atomic.Location)}", $"held$ -> {Expression(atomic.Location)} = held$"];
+		arguments.AddRange(atomic.Values.Select(Expression));
+		return $"{JavaTarget.FeatureClass(Feature.Atomics)}.{method}({string.Join(", ", arguments)})";
 	}
 
 	protected override string MessageText(MessageOf message) => Operand(message.Exception) + ".getMessage()";

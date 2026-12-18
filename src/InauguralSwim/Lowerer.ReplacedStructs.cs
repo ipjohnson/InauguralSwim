@@ -22,6 +22,8 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
+		INamedTypeSymbol { Name: "CancellationToken", Arity: 0, ContainingType: null } token when IsSystemThreading(token) => "cancellation_token",
+		INamedTypeSymbol { Name: "DateTimeOffset" } offset when IsSystemType(offset, "DateTimeOffset") => "date_time_offset",
 		_ => null,
 	};
 
@@ -79,7 +81,13 @@ internal sealed partial class Lowerer
 		&& candidate.Parameters.Zip(method.Parameters).All(pair => pair.First.RefKind == pair.Second.RefKind
 			&& (SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType) || SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType.OriginalDefinition)
 				? SymbolEqualityComparer.Default.Equals(pair.First.Type, feature)
-				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type) || IsFeatureOf(pair.First.Type, pair.Second.Type)));
+
+	/// <summary>Whether a type of a feature is the class or the struct of the feature that replaces a type of .NET that is not generic, as CancellationToken.</summary>
+	private static bool IsFeatureOf(ITypeSymbol feature, ITypeSymbol replaced) =>
+		replaced is INamedTypeSymbol { Arity: 0 } && (ReplacingFeature(replaced) ?? ReplacingStructFeature(replaced)) is { } name
+		&& feature is INamedTypeSymbol { ContainingNamespace: { Name: "Features", ContainingNamespace: { Name: "InauguralSwim", ContainingNamespace.IsGlobalNamespace: true } } } made
+		&& made.Name == Feature.ClassName(name);
 
 	/// <summary>
 	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the

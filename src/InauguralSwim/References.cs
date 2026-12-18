@@ -46,6 +46,9 @@ internal sealed class References : Rewriter
 	/// <summary>Whether the files write a throw expression, which Java writes with the feature <c>throw_expression</c>.</summary>
 	public bool ThrowsInExpressions { get; private set; }
 
+	/// <summary>Whether the files write <c>Volatile</c> or <c>Interlocked</c>, which Java writes with the feature <c>atomics</c>.</summary>
+	public bool WritesAtomics { get; private set; }
+
 	/// <summary>
 	/// The imports of the bindings for the target that the files call and of the bound types they write, each once, in the
 	/// order of their first use.
@@ -154,6 +157,12 @@ internal sealed class References : Rewriter
 	public override Expr Rewrite(ThrowExpr node)
 	{
 		ThrowsInExpressions = true;
+		return base.Rewrite(node);
+	}
+
+	public override Expr Rewrite(Atomic node)
+	{
+		WritesAtomics = true;
 		return base.Rewrite(node);
 	}
 

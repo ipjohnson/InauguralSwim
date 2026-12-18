@@ -31,8 +31,15 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
+		INamedTypeSymbol { Name: "CancellationTokenSource", Arity: 0, ContainingType: null } source when IsSystemThreading(source) => "cancellation_token_source",
+		INamedTypeSymbol { Name: "Lock", Arity: 0, ContainingType: null } held when IsSystemThreading(held) => "lock",
+		INamedTypeSymbol { Name: "OperationCanceledException" } canceled when IsSystemType(canceled, "OperationCanceledException") => "operation_canceled_exception",
+		INamedTypeSymbol { Name: "TimeProvider" } clock when IsSystemType(clock, "TimeProvider") => "time_provider",
 		_ => null,
 	};
+
+	private static bool IsSystemThreading(INamedTypeSymbol type) =>
+		type.ContainingNamespace is { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
 	private static bool IsSystemBuffers(INamedTypeSymbol type) =>
 		type is { ContainingType: null, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
@@ -73,7 +80,9 @@ internal sealed partial class Lowerer
 			return null;
 		return member switch
 		{
-			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.FirstOrDefault(made => made.Parameters.Length == constructor.Parameters.Length),
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.Arity == 0
+				? feature.InstanceConstructors.FirstOrDefault(made => made.DeclaredAccessibility == Accessibility.Public && SameParameters(made, constructor, feature))
+				: feature.InstanceConstructors.FirstOrDefault(made => made.Parameters.Length == constructor.Parameters.Length),
 			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? only
 				: feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic == method.IsStatic && SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } property => feature.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(),

@@ -43,7 +43,8 @@ internal static class NumberFormat
 		return true;
 	}
 
-	public static bool TryFormat(uint value, Span<char> destination, out int charsWritten)
+	/// <summary><c>TryFormat</c> of a uint, whose name is its own because Java holds a uint as an int.</summary>
+	public static bool TryFormatUInt(uint value, Span<char> destination, out int charsWritten)
 	{
 		var count = 0;
 		var rest = value;
@@ -115,9 +116,9 @@ internal static class NumberFormat
 	}
 
 	/// <summary><c>value.ToString("x" + digits)</c>, or <c>"X"</c> with <paramref name="upper"/>: the hexadecimal digits of the bits.</summary>
-	public static string ToHex(int value, int digits, bool upper) => ToHex(unchecked((uint)value), digits, upper);
+	public static string ToHex(int value, int digits, bool upper) => ToHexUInt(unchecked((uint)value), digits, upper);
 
-	public static string ToHex(uint value, int digits, bool upper)
+	public static string ToHexUInt(uint value, int digits, bool upper)
 	{
 		var letters = upper ? "0123456789ABCDEF" : "0123456789abcdef";
 		var text = "";

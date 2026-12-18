@@ -91,7 +91,7 @@ public sealed partial class CSharpFeatureTests
 					differ.Add($"TryFormat({value}) into {length} chars differs.");
 				var unsigned = unchecked((uint)value);
 				given = unsigned.TryFormat(expected, out expectedCount, default, CultureInfo.InvariantCulture);
-				if ((NumberFormat.TryFormat(unsigned, actual, out count), count, new string(actual)) != (given, expectedCount, new string(expected)))
+				if ((NumberFormat.TryFormatUInt(unsigned, actual, out count), count, new string(actual)) != (given, expectedCount, new string(expected)))
 					differ.Add($"TryFormat({unsigned}u) into {length} chars differs.");
 			}
 
@@ -118,7 +118,7 @@ public sealed partial class CSharpFeatureTests
 
 		foreach (var value in new uint[] { 0, 1, 15, 16, 255, 0x7FFFFFFF, 0x80000000, uint.MaxValue })
 		{
-			if (NumberFormat.ToHex(value, 2, false) != value.ToString("x2", CultureInfo.InvariantCulture))
+			if (NumberFormat.ToHexUInt(value, 2, false) != value.ToString("x2", CultureInfo.InvariantCulture))
 				differ.Add($"ToString({value}u, \"x2\") differs.");
 		}
 

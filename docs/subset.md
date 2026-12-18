@@ -606,7 +606,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
 | `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
 | `int.Parse(s, style, CultureInfo.InvariantCulture)`, `int.TryParse(span, style, CultureInfo.InvariantCulture, out v)` and the other overloads of a string or a span of chars, with or without a style, and those of `uint` | `IntParse.Parse(s, bits)`, `IntParse.TryParse(span, bits, v)`, `IntParse.ParseUInt` and `IntParse.TryParseUInt` of the feature `int_parse`, C#, with the bits of a constant `NumberStyles` | the same | the same |
-| `i.TryFormat(span, out n, default, CultureInfo.InvariantCulture)` of an int, a uint or a long | `NumberFormat.TryFormat(i, span, n)` of the feature `number_format`, C# | the same | the same |
+| `i.TryFormat(span, out n, default, CultureInfo.InvariantCulture)` of an int, a uint or a long | `NumberFormat.TryFormat(i, span, n)` of the feature `number_format`, C#, and `NumberFormat.TryFormatUInt` of a uint, which Java holds as an int | the same | the same |
 | `i.ToString("x2", CultureInfo.InvariantCulture)`, `i.ToString("D5")` of an int | `NumberFormat.ToHex(i, 2, false)`, `NumberFormat.ToDecimal(i, 5)` of the feature `number_format`, C# | the same | the same |
 | `e.ToString()`, `e.GetHashCode()` of an enum of the sources | `e === 100 ? "Thin" : e === 400 ? "Normal" : NumberFormat.ToDecimal(e, 0)`, `e` | the same, with `==` | the same, with `==` |
 | `Convert.FromBase64String(s)` | `Base64.FromBase64String(s)` of the feature `base64`, C# | the same | the same |

@@ -182,7 +182,7 @@ internal sealed partial class Lowerer
 		var span = SpanOf(given[0]!);
 		var chars = Compilation.GetTypeByMetadataName("System.Span`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		return FeatureMethod(
-			NumberFormatFeature, name, "TryFormat", method.ReturnType, [method.ContainingType, chars, parameters[1].Type],
+			NumberFormatFeature, name, method.ContainingType.SpecialType == SpecialType.System_UInt32 ? "TryFormatUInt" : "TryFormat", method.ReturnType, [method.ContainingType, chars, parameters[1].Type],
 			[receiver, span.Array, span.Offset, span.Count, OutArgument(given[1]!, parameters[1])], invocation);
 	}
 

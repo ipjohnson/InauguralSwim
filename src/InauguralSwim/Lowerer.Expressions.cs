@@ -1358,6 +1358,8 @@ internal sealed partial class Lowerer
 			return LowerListToArray(invocation, method);
 		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
+		if (LowerListValueSearch(invocation, method) is { } search)
+			return search;
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
 		if (LowerAlternateLookup(invocation, method) is { } alternate)

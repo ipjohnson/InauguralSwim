@@ -188,6 +188,64 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>Contains</c> or <c>IndexOf</c> of a list of a record, a readonly struct or a class of the sources that overrides
+	/// <c>Equals</c>, which .NET compares with the element's <c>Equals</c>: <c>FindIndex</c> of the feature list_members with
+	/// a lambda that compares each element that is not null with the value, as its <c>equals</c>. A value with a side effect
+	/// is read into a local before the statement, so it is read once. Null for another call.
+	/// </summary>
+	private Expr? LowerListValueSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "Contains" or "IndexOf", Parameters.Length: 1 } || !IsListMember(method) || invocation.Expression is not MemberAccessExpressionSyntax access
+			|| invocation.ArgumentList.Arguments is not [{ Expression: var value }])
+			return null;
+		var element = method.ContainingType.TypeArguments[0];
+		if (!IsValueType(element) && !OverridesEquals(element))
+			return null;
+		if (_model.GetTypeInfo(value).Nullability.FlowState != NullableFlowState.NotNull)
+		{
+			Report(value, "call", $"{method.Name} of a list of {Display(element)} compares with the value's fields, so the value is not null here.");
+			return Zero;
+		}
+
+		var list = LowerValue(access.Expression);
+		var held = LowerValue(value);
+		if (!IsPure(value))
+		{
+			if (_before is null || !Hoists(invocation))
+			{
+				Report(value, "call", $"The value that {method.Name} of a list of {Display(element)} finds has a side effect, so it is read into a local before the statement, and here that would change what runs first.");
+				return Zero;
+			}
+
+			if (!IsPure(access.Expression))
+			{
+				var heldList = new Name(Fresh("l"), list.Type with { Nullable = false });
+				_before.Add(new Declare(heldList.Identifier, heldList.Type, list));
+				list = heldList;
+			}
+
+			var local = new Name(Fresh("v"), held.Type with { Nullable = false });
+			_before.Add(new Declare(local.Identifier, local.Type, held));
+			held = local;
+		}
+
+		var type = Map(element, invocation);
+		var each = new Name(Fresh("e"), type);
+		Expr test = new ValueEquals(type.Nullable ? new NonNull(each, type with { Nullable = false }) : each, held);
+		if (type.Nullable)
+			test = new Binary(BinaryOp.And, new Binary(BinaryOp.NotEqual, each, new NullLiteral(type), false, IrType.Bool), test, false, IrType.Bool);
+		var predicate = Compilation.GetTypeByMetadataName("System.Predicate`1")!.Construct(element);
+		var match = new Lambda([new Parameter(each.Identifier, type)], IrType.Bool, [new ReturnValue(test)], Map(predicate, invocation));
+		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName("list_members"), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
+		var findIndex = feature.GetMembers("FindIndex").OfType<IMethodSymbol>().First();
+		Expr found = new Call(null, new TypeReference(Joined(feature), "list_members", false, Feature: "list_members"), findIndex.Name, [list, match], false, IrType.Int, Signature(findIndex))
+		{
+			TypeArguments = [type],
+		};
+		return method.Name == "IndexOf" ? found : new Binary(BinaryOp.GreaterOrEqual, found, Zero, false, IrType.Bool);
+	}
+
+	/// <summary>
 	/// Refuses Contains, IndexOf and Remove of a list of doubles, of tuples, of a value type of the sources or of a class
 	/// that overrides Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and
 	/// TypeScript compares a tuple, a record and such an object by its reference.

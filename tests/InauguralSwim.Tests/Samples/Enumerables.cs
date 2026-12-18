@@ -8,10 +8,15 @@ internal readonly struct TextMark(int at, int width)
 	public int Width { get; } = width;
 }
 
+/// <summary>A record that a list finds by its fields and that a comparison sorts by its weight alone.</summary>
+internal sealed record Weighed(string Name, int Weight);
+
 /// <summary>
 /// The enumerables STM loops over: a method's IEnumerable&lt;T&gt;, arrays made in the loop's header, Split and SplitAny
 /// of a span of chars, EnumerateRunes of a string, arrays of KeyValuePair, of nullable KeyValuePair and of a nullable
-/// struct, and the spread of an array of strings. Each loop mixes what it reads in order.
+/// struct, and the spread of an array of strings. It sorts by a comparison, by StringComparer.Ordinal and keys with
+/// their items, as .NET's introsort orders ties, and finds records in a list by their fields. Each loop mixes what it
+/// reads in order.
 /// </summary>
 internal static class Enumerables
 {
@@ -31,6 +36,12 @@ internal static class Enumerables
 		sum = Mix(sum, Maybe(null));
 		sum = Mix(sum, Marks());
 		sum = Mix(sum, Spread(["p", "qq"]));
+		sum = Mix(sum, SortedByWeight(5));
+		sum = Mix(sum, SortedByWeight(40));
+		sum = Mix(sum, SortedOrder(30));
+		sum = Mix(sum, SortedTexts());
+		sum = Mix(sum, SortedKeys(25));
+		sum = Mix(sum, Found());
 		return sum;
 	}
 
@@ -172,6 +183,102 @@ internal static class Enumerables
 		foreach (var word in all)
 			sum = Mix(sum, word.Length);
 		return Mix(sum, copied.Length);
+	}
+
+	/// <summary>
+	/// Records sorted by a comparison of their weights alone, which tie, so the order of each tie is .NET's introsort's:
+	/// an array, then a run of it as a span.
+	/// </summary>
+	private static int SortedByWeight(int count)
+	{
+		var items = new Weighed[count];
+		for (var i = 0; i < count; i++)
+			items[i] = new Weighed("w" + i, (i * 7) % 5);
+		Array.Sort(items, (a, b) => a.Weight - b.Weight);
+		var sum = 0;
+		foreach (var item in items)
+			sum = Mix(sum, item.Name.Length + (item.Weight * 100) + (item.Name[^1] * 3));
+		items.AsSpan(1, count - 2).Sort((a, b) => b.Name.Length - a.Name.Length);
+		foreach (var item in items)
+			sum = Mix(sum, item.Name[^1]);
+		return sum;
+	}
+
+	/// <summary>The indexes of keys, sorted by a comparison of their keys and then their indexes, as STM's stable sorts are.</summary>
+	private static int SortedOrder(int count)
+	{
+		var keys = new double[count];
+		var order = new int[count];
+		for (var i = 0; i < count; i++)
+		{
+			keys[i] = (i * 13) % 7;
+			order[i] = i;
+		}
+
+		Array.Sort(order, (a, b) =>
+		{
+			var byKey = keys[a].CompareTo(keys[b]);
+			return byKey != 0 ? byKey : a.CompareTo(b);
+		});
+		var sum = 0;
+		foreach (var index in order)
+			sum = Mix(sum, index);
+		Array.Sort(order, (a, b) => (int)keys[a] - (int)keys[b]);
+		foreach (var index in order)
+			sum = Mix(sum, index);
+		return sum;
+	}
+
+	/// <summary>Strings sorted by StringComparer.Ordinal, which orders by UTF-16 units and not by culture.</summary>
+	private static int SortedTexts()
+	{
+		string[] texts = ["b", "B", "a", "ä", "A", "ab", "", "Z"];
+		Array.Sort(texts, StringComparer.Ordinal);
+		var sum = 0;
+		foreach (var text in texts)
+			sum = Mix(sum, text.Length == 0 ? -1 : text[0]);
+		return sum;
+	}
+
+	/// <summary>Double and long keys sorted with their int items, with ties and a NaN, which .NET moves to the front.</summary>
+	private static int SortedKeys(int count)
+	{
+		var at = new double[count];
+		var order = new int[count + 2];
+		for (var i = 0; i < count; i++)
+		{
+			at[i] = i == 3 ? double.NaN : (i * 5) % 4;
+			order[i] = i;
+		}
+
+		Array.Sort(at, order);
+		var sum = 0;
+		for (var i = 0; i < count; i++)
+			sum = Mix(sum, order[i]);
+		Span<long> indexes = stackalloc long[count];
+		Span<int> items = stackalloc int[count];
+		for (var i = 0; i < count; i++)
+		{
+			indexes[i] = (i * 3) % 6;
+			items[i] = i;
+		}
+
+		indexes.Sort(items);
+		foreach (var item in items)
+			sum = Mix(sum, item);
+		return sum;
+	}
+
+	/// <summary>Contains and IndexOf of a list of records, which find a record by its fields, not by its reference.</summary>
+	private static int Found()
+	{
+		var list = new List<Weighed> { new("a", 1), new("b", 2), new("a", 1) };
+		var sum = list.Contains(new Weighed("b", 2)) ? 1 : 2;
+		sum = Mix(sum, list.Contains(new Weighed("b", 3)) ? 1 : 2);
+		sum = Mix(sum, list.IndexOf(new Weighed("a", 1)));
+		IList<Weighed> seen = list;
+		var probe = list[1];
+		return Mix(sum, seen.Contains(probe) && !seen.Contains(new Weighed("c", 0)) ? 1 : 2);
 	}
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);

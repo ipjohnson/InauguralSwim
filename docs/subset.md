@@ -443,6 +443,10 @@ every target.
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
+| `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
+| `Array.Sort(names, StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
+| `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
@@ -455,8 +459,18 @@ every target.
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's
-  own sort gives. It sorts ints and doubles by their order. A comparer, a `Comparison`, a second array of items and an
-  array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+  own sort gives. It sorts ints and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
+  ints, strings, or classes, records and readonly structs of the sources, as .NET's `ArraySortHelper<T>` sorts by one,
+  so elements that the comparison finds equal end in .NET's order. `StringComparer.Ordinal` is the comparison of
+  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. Double keys and spans of long keys sort
+  with int items, which move with their keys, as .NET's `Array.Sort(keys, items)` and `MemoryExtensions.Sort(keys,
+  items)` sort them. Items shorter than the keys throw `ArgumentException` as .NET's `Array.Sort` does, and a span of
+  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as an `IComparer<T>` of the
+  sources, keys or items of other types, an array of another type, and a struct that is not readonly by a comparison,
+  which the generic sort moves without a copy, are refused with the rule `call` or `struct-copy`. **The cost** is a
+  call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+  `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and
+  keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,
@@ -1465,9 +1479,15 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   written in the subset, as `tests/InauguralSwim.Tests/Helpers/StableSort.cs` is. Java's sort may throw for a comparison
   that is not consistent, where .NET does not.
 - **`Contains`, `IndexOf` and `Remove` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their
-  characters, and objects of classes by their references. A list of doubles and a list of records or readonly structs are refused
-  with the rule `call`: the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object
-  by its reference. Search those with `==` in a loop.
+  characters, and objects of classes by their references. `Contains` and `IndexOf` of a list of records, readonly
+  structs or classes that override `Equals` compare each element with the record's `equals`, as
+  `ListMembers.findIndex<Weighed>(list, (e: Weighed): boolean => e.equals(v)) >= 0` of the feature `list_members`, where
+  `v` is a local before the statement when the value has a side effect, and an element that is null is skipped. The
+  value is not null, because the output calls `equals` on the element with it, and a value that may be null is refused
+  with the rule `call`. `Remove` of such a list and the three of a list of doubles are refused with the rule `call`:
+  the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object by its reference.
+  Search those with `==` in a loop. `Samples/Enumerables.cs` finds records in a list and an `IList<T>` with `Contains` and
+  `IndexOf`, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`AddRange` takes a list**, as every `IEnumerable<T>` of the subset is, the list itself included. TypeScript and Dart
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
   argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's

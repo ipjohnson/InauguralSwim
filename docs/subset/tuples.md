@@ -15,6 +15,7 @@
 | `var (from, _) = edges[i];` | `let t1_t = edges[i]; let from = t1_t[0];` | `t1_t.$1` | `t1_t.item1` |
 | `foreach (var (a, b) in edges)`, `foreach (var e in edges)` of a list | a `for` over the indexes, then `let t1_e = t2_l[t3_i]; let a = t1_e[0];` | `t1_e.$1` | `t1_e.item1` |
 | `t == (a, 1)`, `t != u` | `t[0] === a && t[1] === 1`, `!(t[0] === u[0] && t[1] === u[1])` | `t.$1 == a && t.$2 == 1` and so on | `t.item1 == a && t.item2 == 1` and so on |
+| `default` of `(int, double)`, `c ? Margin : default`, `t != default` | `[0, 0.0]`, `c ? margin : [0, 0.0]`, each element against the zero's, `!(t[0] === [0, 0.0][0] && t[1] === [0, 0.0][1])` | `(0, 0.0)` and so on | `new SamplesTupleIntDouble(0, 0.0)` and so on |
 
 - **A tuple local is a local for each element**, `t_1`, `t_2` and on, so it allocates nothing in any target, and a copy
   of it copies its elements, as C#'s does. A whole tuple local is assigned, deconstructed, returned or read as one value,

@@ -834,6 +834,8 @@ internal sealed partial class Lowerer
 					creation, "call",
 					"A dictionary is made with new(), [], new(capacity) or new(dictionary), and a set with new(), [a, b], new(capacity) or new(collection), each with or without StringComparer.Ordinal of string keys or ReferenceEqualityComparer.Instance of keys of a class compared by reference. Another constructor has no lowering.");
 				return Zero;
+			case BaseObjectCreationExpressionSyntax creation when BoundExceptionOf(creation) is { } exception:
+				return exception;
 			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
 				return Zero;
 		}
@@ -1174,6 +1176,26 @@ internal sealed partial class Lowerer
 		if (!RefuseTypeOf(element.Expression, element))
 			Report(element, "expression", $"An index into {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// A new bound exception of .NET made as a value by a constructor without a binding, as
+	/// <c>new ArgumentException(message, paramName)</c>: the bound constructor of a message, with the text of its type and
+	/// its constant message, as a throw of it gives. Its values are not evaluated, as in that throw, and its Message is not
+	/// read. Null for another creation.
+	/// </summary>
+	private Expr? BoundExceptionOf(BaseObjectCreationExpressionSyntax creation)
+	{
+		if (_model.GetTypeInfo(creation).Type is not INamedTypeSymbol type || IsSource(type) || !IsException(type) || bindings.TypeOf(type) is null
+			|| _model.GetSymbolInfo(creation).Symbol is not IMethodSymbol constructor || bindings.Of(constructor) is not null || creation.Initializer is not null)
+			return null;
+		if (type.InstanceConstructors.FirstOrDefault(other => other.Parameters is [{ Type.SpecialType: SpecialType.System_String }]) is not { } ofMessage
+			|| bindings.Of(ofMessage) is not { } bound)
+			return null;
+		var message = type.Name;
+		if (creation.ArgumentList is { Arguments: [{ Expression: { } first }, ..] } && _model.GetConstantValue(first) is { HasValue: true, Value: string text })
+			message += ": " + text;
+		return LowerBound(creation, ofMessage, null, [new Literal(message, IrType.String)], bound, Map(type, creation) with { Nullable = false });
 	}
 
 	/// <summary>

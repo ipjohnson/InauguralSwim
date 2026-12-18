@@ -4,11 +4,6 @@
     "dart": { "template": "ArgumentError({0})" },
     "java": { "template": "new IllegalArgumentException({0})" }
   },
-  "M:System.ArgumentException.#ctor(System.String,System.String)": {
-    "ts": { "template": "new ArgumentException({0})", "feature": "exceptions" },
-    "dart": { "template": "ArgumentError({0})" },
-    "java": { "template": "new IllegalArgumentException({0})" }
-  },
   "M:System.BitConverter.DoubleToInt64Bits(System.Double)": {
     "ts": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
     "dart": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },

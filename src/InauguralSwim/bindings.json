@@ -154,6 +154,96 @@
     "dart": { "feature": "char_is_ascii" },
     "java": { "feature": "char_is_ascii" }
   },
+  "M:System.Char.IsAscii(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsAsciiHexDigit(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsAsciiLetterUpper(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsAsciiLetterOrDigit(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsLetter(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsLetterOrDigit(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsLower(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsControl(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsPunctuation(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsSymbol(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.GetUnicodeCategory(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Globalization.CharUnicodeInfo.GetUnicodeCategory(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Globalization.CharUnicodeInfo.GetUnicodeCategory(System.Int32)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsSurrogate(System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
+  "M:System.Char.IsHighSurrogate(System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
+  "M:System.Char.IsLowSurrogate(System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
+  "M:System.Char.ConvertToUtf32(System.Char,System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
+  "M:System.Char.ConvertFromUtf32(System.Int32)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
   "M:System.Char.IsWhiteSpace(System.Char)": {
     "ts": { "feature": "char_is_white_space" },
     "dart": { "feature": "char_is_white_space" },
@@ -314,6 +404,11 @@
     "dart": { "feature": "string_join" },
     "java": { "feature": "string_join" }
   },
+  "M:System.String.IsNullOrWhiteSpace(System.String)": {
+    "ts": { "feature": "char_is_white_space" },
+    "dart": { "feature": "char_is_white_space" },
+    "java": { "feature": "char_is_white_space" }
+  },
   "M:System.String.IsNullOrEmpty(System.String)": {
     "ts": { "template": "!{0}" },
     "dart": { "template": "({0} ?? \"\").isEmpty" },
@@ -394,8 +489,28 @@
     "dart": { "type": "EncoderFallbackException", "feature": "exceptions" },
     "java": { "type": "Exceptions.EncoderFallbackException", "feature": "exceptions" }
   },
+  "T:System.FormatException": {
+    "ts": { "type": "FormatException", "feature": "exceptions" },
+    "dart": { "type": "FormatException" },
+    "java": { "type": "Exceptions.FormatException", "feature": "exceptions" }
+  },
+  "M:System.FormatException.#ctor(System.String)": {
+    "ts": { "template": "new FormatException({0})", "feature": "exceptions" },
+    "dart": { "template": "FormatException({0})" },
+    "java": { "template": "new Exceptions.FormatException({0})", "feature": "exceptions" }
+  },
+  "T:System.IO.InvalidDataException": {
+    "ts": { "type": "InvalidDataException", "feature": "exceptions" },
+    "dart": { "type": "InvalidDataException", "feature": "exceptions" },
+    "java": { "type": "Exceptions.InvalidDataException", "feature": "exceptions" }
+  },
+  "M:System.IO.InvalidDataException.#ctor(System.String)": {
+    "ts": { "template": "new InvalidDataException({0})", "feature": "exceptions" },
+    "dart": { "template": "InvalidDataException({0})", "feature": "exceptions" },
+    "java": { "template": "new Exceptions.InvalidDataException({0})", "feature": "exceptions" }
+  },
   "M:System.Collections.Generic.List`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
-    "ts": { "template": "{0}.slice()" },
+    "ts": { "template": "Array.from({0})" },
     "dart": { "template": "List.of({0})" },
     "java": { "template": "new java.util.ArrayList<>({0})" }
   },

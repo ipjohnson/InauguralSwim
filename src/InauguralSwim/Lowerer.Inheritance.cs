@@ -32,10 +32,10 @@ internal sealed partial class Lowerer
 		TypeReference? extended = null;
 		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType } && !IsSystemException(baseType))
 			extended = Inherited(baseType, at, "class");
-		// A record implements IEquatable of itself, which C# writes for it and its equality replaces. IDisposable is what
-		// using calls Dispose of, which is a method of the class in the targets.
-		var declared = symbol.Interfaces.Where(implemented => !(symbol.IsRecord && implemented is { Name: "IEquatable", TypeArguments: [var self] }
-			&& SymbolEqualityComparer.Default.Equals(self, symbol)) && !(symbol.TypeKind == TypeKind.Class && IsDisposable(implemented))).ToList();
+		// A type that implements IEquatable of itself has its Equals as a method of its own, which a call reaches without the
+		// interface, and C# writes it for a record. IDisposable is what using calls Dispose of, which is a method of the class
+		// in the targets.
+		var declared = symbol.Interfaces.Where(implemented => !IsSelfEquatable(implemented, symbol) && !(symbol.TypeKind == TypeKind.Class && IsDisposable(implemented))).ToList();
 		var interfaces = declared.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
 		if (symbol.TypeKind is not (TypeKind.Class or TypeKind.Struct))
 			return (extended, interfaces);
@@ -62,6 +62,16 @@ internal sealed partial class Lowerer
 
 		return (extended, interfaces);
 	}
+
+	/// <summary>Whether an interface is <c>System.IEquatable&lt;T&gt;</c> of the type that implements it.</summary>
+	private static bool IsSelfEquatable(INamedTypeSymbol implemented, INamedTypeSymbol type) =>
+		implemented is { Name: "IEquatable", TypeArguments: [var self] } && IsSystemType(implemented.OriginalDefinition, "IEquatable") && SymbolEqualityComparer.Default.Equals(self, type);
+
+	/// <summary>Whether a member is the <c>Equals(T)</c> of a class's <c>IEquatable&lt;T&gt;</c> of itself.</summary>
+	private static bool IsEquatableEquals(ISymbol member) =>
+		member is IMethodSymbol { Name: "Equals", ContainingType: { } type } method
+		&& type.Interfaces.FirstOrDefault(implemented => IsSelfEquatable(implemented, type)) is { } equatable
+		&& SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(equatable.GetMembers("Equals")[0]), method);
 
 	private TypeReference? Inherited(INamedTypeSymbol type, SyntaxNode at, string what)
 	{

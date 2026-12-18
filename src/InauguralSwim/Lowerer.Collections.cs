@@ -240,15 +240,78 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses a value that C# converts to a list type and that is not a list, such as an array or a string as an
-	/// <c>IEnumerable&lt;T&gt;</c>: every target writes a list type as its list, which the value is not.
+	/// A value that C# converts to a list type: an array as a list of its elements, which sees the array's later writes, and
+	/// a list as a list of a base type or an interface of its elements by variance. Each element is the same value in the
+	/// list it becomes, so an array of arrays as a list of lists is refused, as is any other value that is not a list, such
+	/// as a string as an <c>IEnumerable&lt;char&gt;</c>.
 	/// </summary>
-	private void RefuseListConversion(TypeInfo info, ExpressionSyntax syntax)
+	private Expr ConvertToList(Expr value, TypeInfo info, ExpressionSyntax syntax)
 	{
-		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol || IsList(info.Type) || IsCopiedByToFrozenDictionary(syntax) || IsCopiedByDictionaryConstructor(syntax))
-			return;
-		Report(syntax, "type", $"{Display(info.Type)} becomes {Display(info.ConvertedType!)}, which every target writes as its list, and the value is not a list. Make a List<T> of it.");
+		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol || IsCopiedByToFrozenDictionary(syntax)
+			|| IsCopiedByDictionaryConstructor(syntax) || IsOneType(info.Type, info.ConvertedType!))
+			return value;
+		var to = (INamedTypeSymbol)info.ConvertedType!;
+		if (info.Type is IArrayTypeSymbol { IsSZArray: true } array)
+		{
+			if (KeepsElements(array.ElementType, to.TypeArguments[0]))
+				return new Intrinsic(IntrinsicKind.ArrayAsList, [value], Map(to, syntax) with { Nullable = value.Type.Nullable });
+			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, whose elements are not the array's: every target writes an array of arrays as an array, and a list type as its list. Make a List<T> of it.");
+			return value;
+		}
+
+		if (!IsList(info.Type))
+		{
+			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, which every target writes as its list, and the value is not a list. Make a List<T> of it.");
+			return value;
+		}
+
+		var from = (INamedTypeSymbol)info.Type;
+		if (from.AllInterfaces.Any(type => IsOneType(type, to)))
+			return value;
+		if (KeepsElements(from.TypeArguments[0], to.TypeArguments[0]))
+			return new Intrinsic(IntrinsicKind.ListAsBaseList, [value], Map(to, syntax) with { Nullable = value.Type.Nullable });
+		Report(syntax, "type", $"{Display(from)} becomes {Display(to)} by variance, whose elements are not the list's: every target writes an array as an array, and a list type as its list. Make a List<T> of the elements.");
+		return value;
 	}
+
+	/// <summary>
+	/// Whether an element of one type is the same value as an element of another that C# converts it to by the covariance
+	/// of an array or a list: the same type, a class or an interface of the sources that the type derives from or
+	/// implements, or a list type that a list converts to.
+	/// </summary>
+	private static bool KeepsElements(ITypeSymbol from, ITypeSymbol to)
+	{
+		if (IsOneType(from, to))
+			return true;
+		if (IsList(from) && IsList(to))
+			return KeepsElements(((INamedTypeSymbol)from).TypeArguments[0], ((INamedTypeSymbol)to).TypeArguments[0]);
+
+		if (!from.IsReferenceType || from is IArrayTypeSymbol || !IsSource(to))
+			return false;
+		for (var extended = from.BaseType; extended is not null; extended = extended.BaseType)
+		{
+			if (IsOneType(extended, to))
+				return true;
+		}
+
+		return from.AllInterfaces.Any(type => IsOneType(type, to));
+	}
+
+	/// <summary>
+	/// Whether two types are one type to C#, which converts between them by identity: their tuples may name their
+	/// elements differently, which the output does not write.
+	/// </summary>
+	private static bool IsOneType(ITypeSymbol first, ITypeSymbol second) => (first, second) switch
+	{
+		(INamedTypeSymbol { IsTupleType: true } one, INamedTypeSymbol { IsTupleType: true } other) =>
+			one.TupleElements.Length == other.TupleElements.Length && one.TupleElements.Zip(other.TupleElements).All(pair => IsOneType(pair.First.Type, pair.Second.Type)),
+		(INamedTypeSymbol { IsGenericType: true } one, INamedTypeSymbol { IsGenericType: true } other) =>
+			SymbolEqualityComparer.Default.Equals(one.OriginalDefinition, other.OriginalDefinition)
+			&& (one.ContainingType is null || IsOneType(one.ContainingType, other.ContainingType!))
+			&& one.TypeArguments.Zip(other.TypeArguments).All(pair => IsOneType(pair.First, pair.Second)),
+		(IArrayTypeSymbol one, IArrayTypeSymbol other) => one.Rank == other.Rank && IsOneType(one.ElementType, other.ElementType),
+		_ => SymbolEqualityComparer.Default.Equals(first, second),
+	};
 
 	/// <summary>
 	/// <c>foreach</c> over a list, as a <c>for</c> over its indexes. The list is read into a local once, as C# reads it,

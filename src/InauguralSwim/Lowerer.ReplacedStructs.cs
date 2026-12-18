@@ -8,7 +8,8 @@ namespace InauguralSwim;
 /// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
 /// which the readonly struct of the feature <c>rune</c> replaces, and <c>System.HashCode</c>, which the struct of the
 /// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it, and
-/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces. It gives their type, their
+/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces, and
+/// <c>System.Text.Json.JsonWriterOptions</c>, which the readonly struct of the feature <c>json_writer_options</c> replaces. It gives their type, their
 /// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
 /// HashCode, and their operators, which are the struct's static methods named after them. <c>==</c> and <c>!=</c> compare
 /// the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
@@ -22,6 +23,7 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
+		INamedTypeSymbol { Name: "JsonWriterOptions", Arity: 0 } options when InNamespace(options, "System.Text.Json") => "json_writer_options",
 		_ => null,
 	};
 

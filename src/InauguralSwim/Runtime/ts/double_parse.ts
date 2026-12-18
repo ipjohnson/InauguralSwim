@@ -1,6 +1,6 @@
 // The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with NumberStyles.Float, or with
 // AllowThousands too, and the invariant culture.
-import { ArgumentException } from './exceptions.ts';
+import { ArgumentException, FormatException } from './exceptions.ts';
 import { stringFromChars } from './string_from_chars.ts';
 
 /**
@@ -16,7 +16,7 @@ export function doubleParse(s: string | null, thousands: boolean): number {
 	}
 	const value = scan(s, thousands);
 	if (value === null) {
-		throw new Error('FormatException: The input string was not in a correct format.');
+		throw new FormatException('The input string was not in a correct format.');
 	}
 	return value;
 }

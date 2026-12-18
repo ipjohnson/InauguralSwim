@@ -20,7 +20,7 @@ public final class DoubleParse {
 		}
 		double[] value = new double[1];
 		if (!scan(s, thousands, value)) {
-			throw new RuntimeException("FormatException: The input string was not in a correct format.");
+			throw new Exceptions.FormatException("The input string was not in a correct format.");
 		}
 		return value[0];
 	}

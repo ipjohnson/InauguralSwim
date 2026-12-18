@@ -171,7 +171,10 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 
-	/// <summary>The feature char_is_ascii gives IsAsciiDigit, IsAsciiLetter and IsAsciiLetterLower for each UTF-16 unit.</summary>
+	/// <summary>
+	/// The feature char_is_ascii gives IsAscii, IsAsciiDigit, IsAsciiHexDigit, IsAsciiLetter, IsAsciiLetterLower,
+	/// IsAsciiLetterUpper and IsAsciiLetterOrDigit for each UTF-16 unit.
+	/// </summary>
 	[VerifyTest]
 	public void TheFeatureCharIsAsciiGivesTheTestsOfChar()
 	{
@@ -179,7 +182,9 @@ public sealed partial class CSharpFeatureTests
 		for (var unit = 0; unit <= char.MaxValue; unit++)
 		{
 			var c = (char)unit;
-			if (CharIsAscii.IsAsciiDigit(c) != char.IsAsciiDigit(c) || CharIsAscii.IsAsciiLetter(c) != char.IsAsciiLetter(c) || CharIsAscii.IsAsciiLetterLower(c) != char.IsAsciiLetterLower(c))
+			if (CharIsAscii.IsAscii(c) != char.IsAscii(c) || CharIsAscii.IsAsciiDigit(c) != char.IsAsciiDigit(c) || CharIsAscii.IsAsciiHexDigit(c) != char.IsAsciiHexDigit(c)
+				|| CharIsAscii.IsAsciiLetter(c) != char.IsAsciiLetter(c) || CharIsAscii.IsAsciiLetterLower(c) != char.IsAsciiLetterLower(c)
+				|| CharIsAscii.IsAsciiLetterUpper(c) != char.IsAsciiLetterUpper(c) || CharIsAscii.IsAsciiLetterOrDigit(c) != char.IsAsciiLetterOrDigit(c))
 				differ.Add($"U+{unit:X4} differs from char's tests.");
 		}
 

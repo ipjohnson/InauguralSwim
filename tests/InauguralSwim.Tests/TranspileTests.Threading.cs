@@ -4,13 +4,14 @@ namespace InauguralSwim.Tests;
 public sealed partial class TranspileTests
 {
 	/// <summary>
-	/// Volatile or Interlocked of a local or of another object's field, of a uint or of a double for Interlocked, and a
+	/// Volatile or Interlocked of a local, of a parameter passed by value or of another object's field, of a uint or of a double for Interlocked, and a
 	/// member of Interlocked that is not lowered are refused, and so are lock of a type parameter and a member of
 	/// CancellationToken or DateTimeOffset that the feature does not declare.
 	/// </summary>
 	[VerifyTest]
 	[Row("public static int Local() { var count = 0; return Interlocked.Increment(ref count); }", "call")]
 	[Row("public static int OfOther(Other other) => Interlocked.Increment(ref other.Count);", "call")]
+	[Row("public static int ByValue(int count) => Interlocked.Increment(ref count);", "call")]
 	[Row("public static long Unsigned(Other other) => Interlocked.Increment(ref other.Total);", "call")]
 	[Row("public static double Exchanged(double[] values) => Interlocked.Exchange(ref values[0], 1.0);", "call")]
 	[Row("public static int Barrier() { Interlocked.MemoryBarrier(); return 0; }", "call")]

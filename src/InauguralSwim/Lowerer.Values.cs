@@ -680,21 +680,22 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The zero of a struct of the sources without constructors, which is <c>new S()</c>, whose fields hold their zeros.
-	/// Null for a struct with constructors, whose zero the output has no form of.
+	/// The zero of a struct of the sources, which is <c>new S()</c>, whose fields hold their zeros. A struct with
+	/// constructors makes it with the constructor without parameters that the output gives it. Null for a struct that
+	/// declares a constructor without parameters, whose zero the output has no form of.
 	/// </summary>
 	private New? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
 		IsReplacedStruct(type) ? StructZero(type, at)
-		: type is INamedTypeSymbol named && IsSourceStruct(named) && named.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared)
+		: type is INamedTypeSymbol named && IsSourceStruct(named) && HasZero(named)
 			? new New(Owner(named, at), [], [], Map(named, at) with { Nullable = false })
 			: null;
 
-	/// <summary>The zero of a struct, as <c>default</c> and an array's elements hold it, which the rule <c>struct</c> refuses for a struct with constructors.</summary>
+	/// <summary>The zero of a struct, as <c>default</c> and an array's elements hold it, which the rule <c>struct</c> refuses for a struct that declares a constructor without parameters.</summary>
 	private Expr ZeroOrRefuse(ITypeSymbol type, SyntaxNode at)
 	{
 		if (ZeroOf(type, at) is { } zero)
 			return zero;
-		Report(at, "struct", $"{type.Name} has constructors, and its zero, which default and a new array hold, has no form in the output. A struct without constructors has one.");
+		Report(at, "struct", $"{type.Name} declares a constructor without parameters, which new {type.Name}() runs, so its zero, which default and a new array hold, has no form in the output.");
 		return Zero;
 	}
 

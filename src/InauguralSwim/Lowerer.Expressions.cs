@@ -776,9 +776,6 @@ internal sealed partial class Lowerer
 	private New LowerNew(BaseObjectCreationExpressionSyntax creation, IMethodSymbol? replaced = null)
 	{
 		var constructor = replaced ?? (IMethodSymbol)_model.GetSymbolInfo(creation).Symbol!;
-		if (constructor is { IsImplicitlyDeclared: true, Parameters: [], ContainingType.TypeKind: TypeKind.Struct }
-			&& constructor.ContainingType.InstanceConstructors.Any(other => !other.IsImplicitlyDeclared))
-			Report(creation, "struct", $"{constructor.ContainingType.Name} has constructors, and new() without arguments makes .NET's zero struct, which the output has no form of.");
 		return new New(Owner(constructor.ContainingType, creation), Signature(constructor), Arguments(creation.ArgumentList, constructor, creation), replaced is null ? TypeOf(creation) with { Nullable = false } : Map(constructor.ContainingType, creation));
 	}
 

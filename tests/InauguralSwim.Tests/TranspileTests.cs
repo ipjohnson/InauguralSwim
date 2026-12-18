@@ -1413,6 +1413,21 @@ public sealed partial class TranspileTests
 		javaProbe.Should().Contain("SpanValues.total(new Reading[0], 0, 0)");
 		javaProbe.Should().Contain("long[] none_a = ArrayEmpty.EMPTY_I64;");
 
+		// A span of tuples or of a type parameter is the array of their objects, and its default is an empty one.
+		var tsElements = result.Files["ts"]["src/samples/SpanElements.ts"];
+		var dartElements = result.Files["dart"]["lib/src/samples/span_elements.dart"];
+		var javaElements = result.Files["java"]["src/main/java/example/swim/samples/SpanElements.java"];
+		tsElements.Should().Contain("\tstatic rule(selector: string, declarations_a: ([string, string] | null)[], declarations_o: number, declarations_n: number): string {");
+		dartElements.Should().Contain("\tstatic String rule(String selector, List<(String, String)?> declarations_a, int declarations_o, int declarations_n) {");
+		javaElements.Should().Contain("\tpublic static String rule(String selector, SamplesTupleStringString[] declarations_a, int declarations_o, int declarations_n) {");
+		dartElements.Should().Contain("List<T?> items_a = List<T?>.empty();");
+		javaElements.Should().Contain("T[] items_a = GenericArray.<T>of(Object.class, 0);");
+
+		// stackalloc of tuples and a spread into a span are new arrays before their statements.
+		tsElements.Should().Contain(" = new Array<[number, number] | null>(3).fill(null);");
+		javaElements.Should().Contain(" = new SamplesTupleIntDouble[3];");
+		tsElements.Should().Contain(" = Int32Array.from([...values, 100]);");
+
 		// An array that is not a name, and a call that returns a span inside an expression, are read into locals first.
 		Regex.IsMatch(tsProbe, @"let (t\d+_a): \(Reading \| null\)\[\] = SpanValues\.make\(6\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\1, 0, \1\.length\)\)\);")
 			.Should().BeTrue();

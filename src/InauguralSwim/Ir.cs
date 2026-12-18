@@ -272,6 +272,9 @@ internal enum IntrinsicKind
 	/// <summary>A new array of a run of an array, which <c>ToArray</c> of a span makes: the array, the offset and the length.</summary>
 	CopyOfRange,
 
+	/// <summary>A new string of a run of a string, which a range of a string makes: the string, the offset and the length.</summary>
+	Substring,
+
 	/// <summary>Whether two references are of one object, which <c>object.ReferenceEquals</c> tests.</summary>
 	Same,
 	Pack,

@@ -437,8 +437,9 @@ internal sealed partial class Lowerer
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),
 				InvocationExpressionSyntax invocation => child != invocation.ArgumentList || invocation.Expression is not MemberAccessExpressionSyntax access || IsQuiet(access.Expression),
-				ElementAccessExpressionSyntax element => child == element.Expression || IsQuiet(element.Expression),
-				RangeExpressionSyntax range => child == range.LeftOperand || range.LeftOperand is null || IsQuiet(range.LeftOperand),
+				ElementAccessExpressionSyntax element => child == element.Expression || IsQuiet(element.Expression) || IsRangeCopy(element),
+				// A start with a side effect is read into a local before the end, as the end is.
+				RangeExpressionSyntax => true,
 				ConditionalExpressionSyntax conditional => child == conditional.Condition,
 				BinaryExpressionSyntax binary => child == binary.Left
 					|| (!binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression) && IsQuiet(binary.Left)),
@@ -455,14 +456,18 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Whether an expression that a statement evaluates before a call leaves nothing that reading the call into locals before
-	/// the statement could change: it has no side effect, as <see cref="IsPure"/> gives, or it is <c>AsSpan</c> or
-	/// <c>Trim</c> of such a value or a slice of one, or a call of the sources that returns a span, which is read into locals
-	/// before the statement in its turn.
+	/// the statement could change: it has no side effect, as <see cref="IsPure"/> gives, it is a collection expression of
+	/// such values, or it is <c>AsSpan</c> or <c>Trim</c> of such a value or a slice of one, or a call of the sources that
+	/// returns a span, which is read into locals before the statement in its turn.
 	/// </summary>
 	private bool IsQuiet(ExpressionSyntax syntax)
 	{
 		if (IsPure(syntax))
 			return true;
+
+		// A new collection of quiet elements is made the same whether it is made before or after the call.
+		if (Unwrap(syntax) is CollectionExpressionSyntax collection)
+			return collection.Elements.All(item => item is ExpressionElementSyntax { Expression: var value } && IsQuiet(value));
 		if (Unwrap(syntax) is ElementAccessExpressionSyntax element)
 			return element.ArgumentList.Arguments.All(argument => argument.Expression is RangeExpressionSyntax range
 				? (range.LeftOperand is null || IsPure(range.LeftOperand)) && (range.RightOperand is null || IsPure(range.RightOperand))

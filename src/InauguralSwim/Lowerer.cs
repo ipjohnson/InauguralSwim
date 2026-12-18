@@ -501,7 +501,13 @@ internal sealed partial class Lowerer(
 		var element = ((INamedTypeSymbol)type).TypeArguments[0];
 		if (HasArray(element))
 			return ArrayType(element, at);
-		Report(at, "span", $"A span of {Display(element)} has no lowering. A span holds an int, a long, a double, a char, a bool, a string, or a class, an interface or a struct of the sources that is not generic.");
+
+		// An element of a span of objects may be null already, so a nullable struct of the sources shares its array.
+		if (NullableStruct(element) is { } inner && HasArray(inner))
+			return ArrayType(inner, at);
+		if (IsHeldInArray(element) || (Primitive(element) == Kind.Object && NullableValue(element) is null && !IsSpan(element) && Lowers(element)))
+			return IrType.ArrayOfType(Map(element, at) with { Nullable = false });
+		Report(at, "span", $"A span of {Display(element)} has no lowering. A span holds an int, a long, a double, a char, a bool, a string, a tuple, a type parameter, or another type that the subset lowers and that is not a number or a nullable one.");
 		return IrType.ArrayOf(Kind.Int);
 	}
 
@@ -938,8 +944,21 @@ internal sealed partial class Lowerer(
 		if (IsSpan(fieldType))
 		{
 			var arrayType = SpanArray(fieldType, at);
+
+			// An initializer is three assignments in each constructor that calls no other, where a struct's initializers run. C#
+			// gives a struct with an initializer a constructor, so the field's ref struct has one.
 			if (initializer is not null)
-				Report(initializer, "span", "A span field is assigned in the constructor.");
+			{
+				var owner = Owner(_type, at);
+				var before = _before;
+				_before = _structInitializers;
+				AssignSpan(
+					new Triple(
+						new FieldRef(This(), owner, ArrayField(name), arrayType), new FieldRef(This(), owner, name + "_o", IrType.Int),
+						new FieldRef(This(), owner, name + "_n", IrType.Int)),
+					initializer, _structInitializers!);
+				_before = before;
+			}
 
 			// The array is not private, because a caller reads it to rebuild a span this type returns.
 			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly, false, null));
@@ -1383,12 +1402,10 @@ internal sealed partial class Lowerer(
 				return into;
 			}
 
-			if (StackAllocation(statements[i]) is { } allocation)
+			if (StackAllocation(statements[i]) is { } allocation && SpanArray(allocation.Local.Type, allocation.Creation).Element is Kind.Char or Kind.Int or Kind.Double)
 			{
 				var (local, creation) = allocation;
 				var element = SpanArray(local.Type, creation).Element;
-				if (element is not (Kind.Char or Kind.Int or Kind.Double))
-					Report(creation, "span", "stackalloc makes a span of char, int or double.");
 				var count = creation.Type is ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [{ } size] }] } && creation.Initializer is null ? LowerValue(size) : Zero;
 				if (ReferenceEquals(count, Zero))
 					Report(creation, "span", "stackalloc gives one length and no initializer.");
@@ -1442,10 +1459,6 @@ internal sealed partial class Lowerer(
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when IsDiscard(assignment.Left):
 				LowerEffect(assignment, into);
-				break;
-			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
-				when IsSpan(_model.GetTypeInfo(assignment.Left).Type):
-				AssignSpan(SpanOf(assignment.Left), assignment.Right, into);
 				break;
 			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
 				into.Add(LowerConditionalEffect(access));
@@ -1603,6 +1616,12 @@ internal sealed partial class Lowerer(
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } discard && IsDiscard(discard.Left))
 		{
 			Discard(Effect(LowerValue(discard.Right)), into);
+			return;
+		}
+
+		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } spanAssignment && IsSpan(_model.GetTypeInfo(spanAssignment.Left).Type))
+		{
+			AssignSpan(SpanOf(spanAssignment.Left), spanAssignment.Right, into);
 			return;
 		}
 
@@ -1996,6 +2015,21 @@ internal sealed partial class Lowerer(
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
 		var elementType = span.Array.Type.ElementType();
+		if (IsTuple(item.Type) && elementType.Kind == Kind.Tuple)
+		{
+			var held = new Name(Fresh("e"), elementType with { Nullable = false });
+			Expr read = new Element(array, Add(offset, index), elementType);
+			if (elementType.Nullable)
+				read = new NonNull(read, held.Type);
+			var tupleBody = new List<Stmt> { new Declare(held.Identifier, held.Type, read) };
+			TupleLocalOf(item, held, tupleBody);
+			LowerStatement(loop.Statement, tupleBody);
+			into.Add(new ForLoop(
+				[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
+				[new Step(index, true, false, IrType.Int)], new Block(tupleBody)));
+			return;
+		}
+
 		var itemType = LocalType(item, loop);
 		Expr element = new Element(array, Add(offset, index), elementType);
 		if (elementType.Nullable && !itemType.Nullable)

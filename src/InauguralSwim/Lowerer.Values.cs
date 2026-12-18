@@ -293,7 +293,14 @@ internal sealed partial class Lowerer
 
 		for (var i = 0; i < slots.Count; i++)
 		{
-			if (slots[i].Declared is { } local)
+			if (slots[i].Declared is { } tupleLocal && IsTuple(tupleLocal.Type) && reads[i].Type.Kind == Kind.Tuple)
+			{
+				// A local of a tuple is a local of each element, as TupleLocal declares it.
+				var held = new Name(Fresh("t"), reads[i].Type with { Nullable = false });
+				into.Add(new Declare(held.Identifier, held.Type, reads[i]));
+				TupleLocalOf(tupleLocal, held, into);
+			}
+			else if (slots[i].Declared is { } local)
 				into.Add(new Declare(Rename(local.Name), LocalType(local, assignment), reads[i]));
 			else if (slots[i].Write is { } write)
 				into.Add(new Evaluate(new Assign(write, reads[i], write.Type, HasPlace(write) ? PlaceOf(assignment) : null)));

@@ -632,6 +632,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.EmptyArray => $"new {ElementName(intrinsic.Type)}[0]",
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.clone()",
 			IntrinsicKind.CopyOfRange => $"java.util.Arrays.copyOfRange({Expression(intrinsic.Arguments[0])}, {RangeOf(intrinsic)})",
+			IntrinsicKind.Substring => $"{Operand(intrinsic.Arguments[0])}.substring({RangeOf(intrinsic)})",
 			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} == {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"(long) {Operand(intrinsic.Arguments[0])} * {PackFactor}L + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"(int) ({Operand(intrinsic.Arguments[0])} / {PackFactor}L)",

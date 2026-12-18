@@ -109,9 +109,12 @@ features and where each target writes them.
 ## Spans
 
 A span is three values in the output: its array, its offset into the array and its length. No target allocates for
-one. Its element is `char`, `int`, `sbyte`, `byte`, `short`, `ushort`, `double`, `long`, `bool`, `string`, or a class,
-an interface or a struct of the sources that is not generic, and its array is the array the target writes for that element, as
-[Types, members and statements](#types-members-and-statements) gives arrays.
+one. Its element is `char`, `int`, `sbyte`, `byte`, `short`, `ushort`, `double`, `long`, `bool`, `string`, a class, an
+interface or a struct of the sources, a nullable struct of the sources, a tuple, a type parameter, a list, a dictionary or
+a set, or another type that the subset lowers and that is not a number or a nullable one, as `ReadOnlyMemory<char>`. Its
+array is the array the target writes for that element, as [Types, members and statements](#types-members-and-statements)
+gives arrays, and an element that has no array of its own there, as a tuple or a type parameter, is held as an array of
+its type is. A span of a nullable struct is the array of the struct, whose elements may be null already.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -120,6 +123,7 @@ an interface or a struct of the sources that is not generic, and its array is th
 | `Span<byte>`, `Span<sbyte>`, `Span<short>`, `Span<ushort>` | `Int32Array` | `Int32List` | `int[]` |
 | `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
 | `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
+| `Span<(string Word, int Kind)>`, `Span<T>`, `Span<List<int>>` | `([string, number] \| null)[]`, `(T \| null)[]`, `(number[] \| null)[]` | `List<(String, int)?>`, `List<T?>`, `List<List<int>?>` | `SamplesTupleStringInt[]`, `T[]`, `java.util.List<Integer>[]` |
 | `s[i]` | `s_a[s_o + i]` | the same | the same |
 | `s.Length`, `s.IsEmpty` | `s_n`, `s_n === 0` | `s_n`, `s_n == 0` | the same |
 | `s.Slice(a)`, `s[a..]` | `s_a`, `s_o + a`, `s_n - a` | the same | the same |
@@ -136,19 +140,32 @@ an interface or a struct of the sources that is not generic, and its array is th
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
+| `default` of a span of a tuple or of `T` | `emptyList` | `List<(String, int)?>.empty()`, `List<T?>.empty()` | `new SamplesTupleStringInt[0]`, `GenericArray.<T>of(Object.class, 0)` |
+| `ReadOnlySpan<int>.Empty` | as `default` | the same | the same |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
+| `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](#lists) gives it, the same | the same |
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
 | `Write("<a"u8)` | `new Int32Array([60, 97])`, `0`, `2` | `Int32List.fromList([60, 97])`, `0`, `2` | `new int[] {60, 97}`, `0`, `2` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 
 - **A collection expression of a span is a new array of its elements**, as C# makes a new run of them. Its length is
-  the number of elements, so the output writes the array once. A spread in it is refused with the rule `span`.
+  the number of elements, so the output writes the array once. One with a spread is the array that a collection
+  expression of the span's element type with the spread makes, read into a local before its statement under the rule of
+  an array that is not a name, because its length is the array's. Where no local can be read before the statement, as in
+  a loop's condition, it is refused with the rule `span`.
 - **A UTF-8 string literal, `"<a"u8`, is a new array of its UTF-8 bytes**, which the transpiler encodes, as a collection
   expression of those bytes is. **The cost:** the output makes the array each time the literal is evaluated, where .NET
   reads it from the assembly's data. That was not measured.
 - **A span local without an initializer is the empty span** until it is assigned, which C# does before any read.
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
+- **A span is assigned in a statement of its own, or as the body of a member that returns nothing**, as
+  `private Lexer(ReadOnlySpan<char> source) => _source = source;`. The new offset and length are read into locals
+  before the three parts are written, because the value may be a slice of the target. An assignment inside another
+  expression is refused with the rule `span`.
+- **A span field's initializer is an assignment in each constructor of its `ref struct` that calls no other**, as
+  `private readonly ReadOnlySpan<char> _text = text;` of a primary constructor's parameter, where the initializers of a
+  struct with constructors run. C# gives a struct with a field initializer a constructor.
 - **TypeScript writes no value it never reads**, as `tsc` with `noUnusedParameters` and `noUnusedLocals` asks. A
   parameter that a method's body never names, such as the length of a span it only indexes, is written `_s_n`. A local
   that the body never names is not declared, and its value is evaluated as a statement when it may do something.
@@ -167,8 +184,8 @@ an interface or a struct of the sources that is not generic, and its array is th
   the statement, because each part writes it. Where a branch reads values into locals, as a call that returns a span
   does, three locals are declared before the statement and an `if` assigns them from the branch C# takes, after that
   branch's own locals. Where neither can be read before the statement, as in a loop's condition, such a test or branch
-  is refused with the rule `span`. `stackalloc` in a branch is refused with the rule `span`, because it is the
-  initializer of a span local. A method may return a conditional of slices of the one span it returns a slice of.
+  is refused with the rule `span`. `stackalloc` in a branch is a new array, as
+  [stackalloc](#stackalloc) gives. A method may return a conditional of slices of the one span it returns a slice of.
 - **A span of a switch expression is a span of each arm**, as a conditional's is of each branch. Where no arm reads
   values into locals and no `when` has a side effect, each part is a conditional of the arms' tests, and a part that the
   arms share is written once. Otherwise three locals are declared before the statement, and an `if` chain of the arms'
@@ -177,7 +194,9 @@ an interface or a struct of the sources that is not generic, and its array is th
   effect and it ends with `_`, as any switch expression does.
 - **A cast to a span is the span of its operand**, of a span, an array or a string, as `(ReadOnlySpan<char>)buffer[..n]`.
 - **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
-  read is asserted with `!`. `default` of such a span is an empty array that no write may change: frozen in
+  read is asserted with `!`. A read of a span of a nullable struct is not asserted. `foreach` over a span of tuples,
+  `foreach (var keyword in keywords)`, reads each element into a local and declares a local of each of its elements, as
+  `foreach` over a list of tuples does. `default` of such a span is an empty array that no write may change: frozen in
   TypeScript and const in Dart. Java makes a new empty array, because it has no array of a class to share.
 - **A span of a struct holds the objects of the array**, as an array of a struct does. An element of a struct that is
   not readonly is copied where C# copies it, as [Records and structs](#records-and-structs) gives.
@@ -241,6 +260,31 @@ a parser makes it once for its source.
 - **`AsSpan()` of a type of the sources is its own method**, which returns a span as [a span that a method
   returns](#a-span-that-a-method-returns) gives.
 
+### ReadOnlyMemory of chars
+
+`ReadOnlyMemory<char>` is the readonly struct `CharMemory` of the feature `char_memory`, C# of the subset, which every
+target transpiles. A field or a collection holds it past its statement, where a span cannot be. It holds a copy of the
+run's chars, because the output's span of chars is an array, and its length.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `text.AsMemory()`, `text.AsMemory(i)`, `text.AsMemory(i, n)` | `new CharMemory().ofString(text)`, `ofStringInt`, `ofStringIntInt` | `CharMemory.ofString(text)` and the same | `new CharMemory(text)` and the same |
+| `m.Length`, `m.IsEmpty`, `m.ToString()`, `ReadOnlyMemory<char>.Empty` | `m.length`, `m.isEmpty`, `m.toUtf16String()`, `CharMemory.empty` | the same | `m.length()`, `m.isEmpty()`, `m.toUtf16String()`, `CharMemory.empty()` |
+| `m.Span` | the getter that returns the packed span, with the array `m.Chars` | the same | the same |
+| `default` | `new CharMemory().of()`, the constructor without parameters, whose array is empty | `CharMemory.of()` | `new CharMemory()` |
+
+- **Each constructor is `AsMemory` of a string and throws where it throws**, and a string that is null is the empty
+  memory, as in .NET. `CSharpFeatureTests` holds each member to .NET's.
+- **`AsMemory` takes an int start and length in order and without names**, and another call, as one of an `Index` or a
+  `Range`, is refused with the rule `call`. `AsMemory` of an array makes a `Memory<T>`, which is refused with the rule `type`, and so is any other
+  `Memory<T>` or `ReadOnlyMemory<T>`.
+- **The cost:** `AsMemory` copies the run's chars, where .NET shares the string.
+
+`Samples/SpanElements.cs` holds spans of tuples, of a type parameter, of a nullable struct and of lists in parameters,
+`params`, locals assigned later and fields that constructors set, stackalloc of longs and tuples and in a branch, a
+spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list and in a span, and its probe
+`SpanElements.Probe` holds every target to .NET's result.
+
 ### MemoryExtensions of a span of chars
 
 | C# | TypeScript | Dart | Java |
@@ -298,9 +342,10 @@ a parser makes it once for its source.
   length has a side effect, because the output does not read the length. `Split` by a span of chars and `SplitAny` by
   a `SearchValues<char>` are refused with the rule `statement`. **The cost** is a call of the feature for each part,
   and no allocation, where .NET's enumerator is a struct too.
-- **`AsMemory` is refused with the rule `type`.** It makes a `Memory<T>`, which a field or a collection holds past its
-  statement, and the output's span is the array, offset and length of a local, a parameter or a field of a ref struct.
-  The sources hold the string or the array with the offset and the length.
+- **`AsMemory` of an array is refused with the rule `type`.** It makes a `Memory<T>`, which a field or a collection
+  holds past its statement, and the output's span is the array, offset and length of a local, a parameter or a field of
+  a ref struct. The sources hold the array with the offset and the length. `AsMemory` of a string is
+  [ReadOnlyMemory of chars](#readonlymemory-of-chars).
 
 `Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
 to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexOfAny`, `IsWhiteSpace`, `Reverse`,
@@ -336,7 +381,16 @@ use of the part's `Range`, and its probe `Enumerables.ProbeEnumerables` holds ev
 ### stackalloc
 
 `Span<char> buffer = stackalloc char[11];` is the initializer of a span local, and it lives to the end of its block.
-Its element is `char`, `int` or `double`, and another is refused with the rule `span`.
+Its element is `char`, `int` or `double` for the arena below. It gives one length and no initializer, and one with an
+initializer is refused with the rule `span`.
+
+- **Another stackalloc is a new array of zeroed elements**, read into a local before its statement under the rule of an
+  array that is not a name: one of another element, as `stackalloc long[4]` or `stackalloc (double, double)[n]`, and one
+  that is not the whole initializer of a span local, as `n <= 8 ? stackalloc char[8] : new char[n]` or an argument
+  `new Lexer(text, stackalloc int[8])`. `let t1_a: BigInt64Array = new BigInt64Array(4);`, `List<int>.filled(4, 0)` and
+  `new long[4]`. An element of a struct is its zero, as `new S[n]` makes it, and an element of a tuple is null until it is
+  written, as an element of a new array of tuples is. Where no local can be read before the statement, as in a loop's
+  condition, it is refused with the rule `span`. **The cost:** the output allocates where .NET takes the stack.
 
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
   `finally`. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
@@ -710,6 +764,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `StringComparer.Ordinal.GetHashCode(s)` | `HashCodeCombine` of the feature `hash_code_combine`, C# | the same | the same |
 | `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
+| `s[i..j]`, `s[..j]`, `s[i..]`, `s[1..^1]` | `s.substring(i, j)`, `s.substring(0, j)`, `s.substring(i, s.length)`, `s.substring(1, s.length - 1)` | the same | `s.substring(i, j)` and so on, with `s.length()` |
 | `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
 | `b.Append(span)` | `b.append(text)` of the span's text, as `b.Append(s)` | the same | the same |
@@ -911,7 +966,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   a char of a string, the value of a dictionary's key, which throws for a missing key as `d[k]` does, and a call of the
   getter of an indexer of the sources, of one index or more. An index from the end, `a?[^1]`, reads the length of `a`.
   `a?[i]` follows the rules of `?.`: `a` has no side effect, and an `a?[i]` that gives a struct, as an int or a char, is
-  the left of `??`. A range in `?[]` is refused with the rule `expression`.
+  the left of `??`. A range in `?[]` of an array or a string is a new array or string, as `a[i..j]` is, and of a list
+  or another collection is refused with the rule `expression`.
 - **A chain of `?.` and `?[]` on the left of `??` is one conditional for each link**, as `a?[i]?.b ?? c` is `a == null ?
   c : a[i] == null ? c : a[i].b`, when the last member gives a struct or C# knows it is not null. The output writes `c`
   once for each link, so it has no side effect, and one that may is refused with the rule `expression`. The links
@@ -1249,6 +1305,21 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 | `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {...})` |
 | `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.List<Integer>>of(java.util.List.class, 0))` |
 | `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
+| `a[i..j]`, `a[i..]`, `a[1..^1]` | `a.slice(i, j)`, `a.slice(i, a.length)`, `a.slice(1, a.length - 1)` | `a.sublist(i, j)` and so on | `java.util.Arrays.copyOfRange(a, i, j)` and so on |
+| `Make()[1..]`, `a[Next()..]` | `let t1_r = make();` before the statement, then `t1_r.slice(1, t1_r.length)`, and `let t2_s = next();`, then `a.slice(t2_s, a.length)` | the same | the same |
+
+- **A range of an array is a new array of the run, and a range of a string a new string**, as in .NET, so a later
+  write to the array is not seen through it. A range of a span is a slice of the span, which [Spans](#spans) gives, and
+  sees the array's writes. A bound with a side effect is read into a local before the statement, because the output
+  writes the start twice. A collection with a side effect is too, where the range has no end or an index from the end,
+  which read its length, or where a bound is read into a local. Where a local before the statement would change what
+  runs first, as in the condition of a loop, either is refused with the rule `span` or `expression`. A range of an array
+  of structs that are not readonly is refused with the rule `struct-copy`, because the new array would share each struct
+  with the old. As with an index, the output does not check a range: TypeScript's `slice` and `substring` clamp a run
+  past the end where .NET throws, and Java's `copyOfRange` pads it. A range of a `List<T>` is its `GetRange`, as
+  [Lists](#lists) gives. A range of a span of chars that a switch or a pattern tests is refused with the rule `span`, as
+  a switch over the span is. A range of another collection, as an `ImmutableArray<T>`, is refused with the rule
+  `expression`.
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
   where C# knows it is not null. It costs nothing more than the arrays it holds.
@@ -1289,6 +1360,11 @@ of nullable lists, of dictionaries, of a type parameter, of a generic class and 
 element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
 `Discards.Probe` gives .NET's results in every target.
 
+`tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings, lists and spans, from the start, to the
+end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the
+slices. It reads indexes that choose between the start and the end, as `part[atStart ? 0 : ^1]`, and `^1` of a value
+C# is told is not null, as `a![^1]`. The probe `Ranges.Probe` gives .NET's results in every target.
+
 ## Lists
 
 `List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.List` in Java, which
@@ -1318,6 +1394,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
+| `l[i..j]`, `l[..^1]` of a `List<T>` | `ListMembers.getRange<number>(l, i, j - i)`, `getRange(l, 0, l.length - 1)` of the feature `list_members` | the same | `ListMembers.<Integer>getRange(l, i, j - i)` and so on |
 | `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
 | `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |
@@ -1432,8 +1509,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 - **A capacity is Java's only**, so TypeScript and Dart leave it out, and it has no side effect, or the rule `expression`
   refuses it. `new List<T>(other)` copies the list.
 - **`^n` of an index is the length less n**, of a list, an array, a string or a span, and of the start or the end of a
-  span's range, as `span[1..^1]`. The output reads the collection twice, so it has no side effect, or the rule
-  `expression` refuses it. As with any index, the output does not check it.
+  range of a span, an array or a string, as `span[1..^1]`. A conditional of a `System.Index`, as `a[c ? 0 : ^1]`, is the
+  conditional of each branch's position, `a[c ? 0 : a.length - 1]`. The output reads the collection twice, so it has no
+  side effect, or the rule `expression` refuses it. `a![^1]` has none when `a` has none. Another `System.Index` value, as
+  a local of the type, is refused with the rule `type`. As with any index, the output does not check it.
 - **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
   `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
 - **`ImmutableArray<T>` is made by a collection expression**, and read with `Length`, `IsEmpty`, the indexer, `Contains`,
@@ -2356,7 +2435,9 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
   local, or a member or an element of a local or a parameter at indices of locals, parameters and constants, as
   `(list[i], list[i + 1]) = (list[i + 1], list[i])`, when its values assign nothing. C# finds such a place before it
   reads the values, and the output finds it after, which gives the same place only then. A discard reads its value and
-  keeps none. A tuple object is held in a local, `t1_t`, and then each element is read from it.
+  keeps none. A tuple object is held in a local, `t1_t`, and then each element is read from it. A local it declares
+  of a tuple, as `p0` and `p1` of `var (p0, p1) = (points[i], points[i + 1]);`, is a local of each element of the tuple
+  object, which is held in a local first, as a tuple local of a tuple object is.
 - **A field of a tuple holds .NET's zero, a tuple of each element's zero, until it is assigned.** A tuple with an element
   of a reference that is not null has no zero in Dart, so a field of one holds nothing until it is assigned, as a field
   of such a reference does.
@@ -2657,7 +2738,7 @@ Each of these has a lowering to write here and to emit before code uses it. The 
 - A positional pattern, a list pattern, and a property pattern of more than one level.
 - A lambda or a local function that writes a parameter or captures one that changes, which Java does not hold.
 - A catch clause with a filter, and `Message` of an exception of .NET.
-- A span of `uint` or of a generic type, and `ulong`, `nint` and `nuint`.
+- A span of `uint`, of `ulong` or of a nullable number or bool, and `ulong`, `nint` and `nuint`.
 - Records and tuples beyond these sections: record inheritance, a record's `ToString` and `Deconstruct`, and an out
   value of a tuple.
 

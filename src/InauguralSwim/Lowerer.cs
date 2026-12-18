@@ -1221,7 +1221,9 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			parameters.Add(new Parameter(name, Map(parameter.Type, at)));
+			// A parameter of T? without class takes .NET's default of T, which is null for a type argument of a reference type.
+			var type = Map(parameter.Type, at);
+			parameters.Add(new Parameter(name, parameter.Type is ITypeParameterSymbol { NullableAnnotation: NullableAnnotation.Annotated } ? type with { Nullable = true } : type));
 		}
 
 		return parameters;

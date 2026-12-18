@@ -97,6 +97,8 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
 | `stack`, C# | `Stack<T>`, a list whose end is the top | `stack.ts`: `Stack` | `stack.dart`: `Stack` | `Stack.java` |
+| `sorted_set`, C# | `SortedSet<T>`, a sorted list ordered by .NET's default comparer of its element type | `sorted_set.ts`: `SortedSet` | `sorted_set.dart`: `SortedSet` | `SortedSet.java` |
+| `sorted_dictionary`, C# | `SortedDictionary<TKey, TValue>`, sorted lists of keys and values ordered by .NET's default comparer of the key type | `sorted_dictionary.ts`: `SortedDictionary` | `sorted_dictionary.dart`: `SortedDictionary` | `SortedDictionary.java` |
 | `hash_code_combine`, C# | `HashCode.Combine` and `StringComparer.Ordinal.GetHashCode`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `hash_code`, C# | `System.HashCode` as a value, a struct that is not readonly whose `ToHashCode` gives what `HashCode.Combine` gives of the same values | `hash_code.ts`: `HashCode` | `hash_code.dart`: `HashCode` | `HashCode.java` |
 | `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
@@ -163,11 +165,12 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
-`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs`
-`Encoding.UTF8`, `Ascii` and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members
-of `MemoryExtensions` that `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs`
-the members that `char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/ByteBuffers.cs`
-an `ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives
+`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/SortedWork.cs` a `SortedSet<T>` and a
+`SortedDictionary<TKey, TValue>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs` `Encoding.UTF8`, `Ascii`
+and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
+`char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
+`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/ByteBuffers.cs` an
+`ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives
 .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of

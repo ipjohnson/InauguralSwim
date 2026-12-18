@@ -1,4 +1,4 @@
-// The feature exceptions of InauguralSwim's runtime: System.ArgumentException, System.InvalidOperationException, System.IndexOutOfRangeException, System.Collections.Generic.KeyNotFoundException, System.Text.DecoderFallbackException and System.Text.EncoderFallbackException.
+// The feature exceptions of InauguralSwim's runtime: System.ArgumentException, System.InvalidOperationException, System.IndexOutOfRangeException, System.Collections.Generic.KeyNotFoundException, System.Text.DecoderFallbackException, System.Text.EncoderFallbackException, System.FormatException and System.IO.InvalidDataException.
 
 /** The exception of a bad argument, which a catch of ArgumentException catches. */
 export class ArgumentException extends Error {}
@@ -17,3 +17,9 @@ export class DecoderFallbackException extends ArgumentException {}
 
 /** The exception of a lone surrogate that UTF-8 cannot write, which a catch of EncoderFallbackException or of ArgumentException catches. */
 export class EncoderFallbackException extends ArgumentException {}
+
+/** The exception of a text that is not of the format a parse reads, which a catch of FormatException catches. */
+export class FormatException extends Error {}
+
+/** The exception of data that is not of the format a reader reads, which a catch of InvalidDataException catches. */
+export class InvalidDataException extends Error {}

@@ -58,6 +58,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		IntrinsicKind.Spread => Feature.ListSpread,
+		IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList => Feature.ListViews,
 		_ => null,
 	};
 
@@ -124,8 +125,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		_ => ElementName(array.Element),
 	};
 
-	/// <summary>A list, which Java holds as an ArrayList of boxes.</summary>
-	private string ListName(IrType list) => $"java.util.ArrayList<{TypeArgumentName(list.ElementType())}>";
+	/// <summary>
+	/// A list, which Java holds as a <c>java.util.List</c> of boxes: an ArrayList, or a view of an array that C# converts to
+	/// a list type.
+	/// </summary>
+	private string ListName(IrType list) => $"java.util.List<{TypeArgumentName(list.ElementType())}>";
+
+	/// <summary>The class of a new list, an ArrayList of boxes.</summary>
+	private string NewListName(IrType list) => $"java.util.ArrayList<{TypeArgumentName(list.ElementType())}>";
 
 	/// <summary>A dictionary, which Java holds as a LinkedHashMap of boxes, so it enumerates in the order of insertion.</summary>
 	private string MapName(IrType map) => $"java.util.LinkedHashMap<{TypeArgumentName(map.KeyType())}, {TypeArgumentName(map.ValueType())}>";
@@ -155,7 +162,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		Kind.Array when type.IsGenericArray => Erased(type.Elements![0]) + "[]",
 		Kind.Array => TypeName(type),
-		Kind.List => "java.util.ArrayList",
+		Kind.List => "java.util.List",
 		Kind.Map => "java.util.LinkedHashMap",
 		Kind.Set => "java.util.LinkedHashSet",
 		Kind.Function => Function(type.Reference!).Interface,
@@ -474,11 +481,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string ArrayLiteralText(ArrayLiteral literal) => literal.Type.Kind switch
 	{
 		Kind.Map => $"new {MapName(literal.Type)}()",
-		Kind.List or Kind.Set when literal.Elements.Count == 0 => $"new {TypeName(literal.Type with { Nullable = false })}()",
+		Kind.List when literal.Elements.Count == 0 => $"new {NewListName(literal.Type)}()",
+		Kind.Set when literal.Elements.Count == 0 => $"new {TypeName(literal.Type with { Nullable = false })}()",
 		Kind.List when literal.Elements.Any(IsSpread) => Spread(literal),
 		Kind.Set when literal.Elements.Any(IsSpread) => $"new {TypeName(literal.Type with { Nullable = false })}({Spread(literal)})",
 		Kind.List or Kind.Set =>
-			$"new {TypeName(literal.Type with { Nullable = false })}(java.util.Arrays.<{TypeArgumentName(literal.Type.ElementType())}>asList({List(literal.Elements)}))",
+			$"new {(literal.Type.Kind == Kind.List ? NewListName(literal.Type) : TypeName(literal.Type with { Nullable = false }))}(java.util.Arrays.<{TypeArgumentName(literal.Type.ElementType())}>asList({List(literal.Elements)}))",
 		_ => $"new {ElementName(literal.Type)}[] {{{List(literal.Elements)}}}",
 	};
 
@@ -585,7 +593,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string NewArrayText(NewArray creation) => creation.Type switch
 	{
-		{ Kind: Kind.List } => $"new {ListName(creation.Type)}({Expression(creation.Count)})",
+		{ Kind: Kind.List } => $"new {NewListName(creation.Type)}({Expression(creation.Count)})",
 		{ Reference.IsStruct: true } => $"java.util.stream.Stream.generate({ReferenceText(creation.Type.Reference)}::new).limit({Expression(creation.Count)}).toArray({ReferenceText(creation.Type.Reference)}[]::new)",
 		_ => NewArrayOf(creation.Type, Expression(creation.Count)),
 	};
@@ -635,6 +643,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.NewGenericArray => $"{GenericArray(intrinsic.Type)}({Erased(intrinsic.Type.Elements![0])}.class, {arguments})",
 			IntrinsicKind.GenericArrayOf => $"{GenericArray(intrinsic.Type)}({Erased(intrinsic.Type.Elements![0])}.class, new Object[] {{{arguments}}})",
 			IntrinsicKind.Spread => throw new InvalidOperationException("Java writes a spread in the list that holds it."),
+
+			// An array of a primitive type has a view of its own type, and the view of any other array takes the list's element type.
+			IntrinsicKind.ArrayAsList when intrinsic.Arguments[0].Type.Element is not (Kind.Object or Kind.Array or Kind.String) =>
+				$"{JavaTarget.FeatureClass(Feature.ListViews)}.of({arguments})",
+			IntrinsicKind.ArrayAsList => $"{JavaTarget.FeatureClass(Feature.ListViews)}.<{TypeArgumentName(intrinsic.Type.ElementType())}>of({arguments})",
+			IntrinsicKind.ListAsBaseList => $"{JavaTarget.FeatureClass(Feature.ListViews)}.<{TypeArgumentName(intrinsic.Type.ElementType())}>readOnly({arguments})",
 			IntrinsicKind.ListSet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryGet => $"{JavaTarget.FeatureClass(Feature.DictionaryGet)}.get({arguments})",
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",

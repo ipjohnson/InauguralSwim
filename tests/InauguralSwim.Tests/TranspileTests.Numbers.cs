@@ -112,6 +112,5 @@ public sealed partial class TranspileTests
 		("\tpublic static string Of(Twice twice) => twice.ToString();", "call"),
 		("\tpublic static int Of(Wide wide) => wide.GetHashCode();", "call"),
 		("\tpublic static string Of(Set set) => set.ToString(\"G\");", "call"),
-		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, \"R\", CultureInfo.InvariantCulture);", "format"),
 	];
 }

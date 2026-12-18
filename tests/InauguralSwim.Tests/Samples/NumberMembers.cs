@@ -122,6 +122,8 @@ internal static class NumberMembers
 		var unsigned = 4000000000u;
 		sum = Mix(sum, unsigned.TryFormat(room, out var digits, default, CultureInfo.InvariantCulture) ? new string(room[..digits]) : "no");
 		sum = Mix(sum, unsigned.ToString() + "/" + unsigned.ToString(CultureInfo.InvariantCulture));
+		Span<char> shortest = stackalloc char[32];
+		sum = Mix(sum, Math.Abs(-0.1).TryFormat(shortest, out var length, "R", CultureInfo.InvariantCulture) ? new string(shortest[..length]) : "no");
 		var chars = new char[3];
 		sum = Mix(sum, 255.TryFormat(chars, out var three) ? three * 10 + chars[2] : -1);
 		return Mix(sum, Math.Abs(-42).TryFormat(chars.AsSpan(1), out var two) ? two : -1);

@@ -15,8 +15,7 @@ internal sealed partial class Lowerer
 	/// A call of a member of a number or an enum that no binding writes, because it takes a style, a span, a format or a
 	/// mode, or is of a uint: <c>Parse</c> and <c>TryParse</c> of an int or a uint, <c>TryFormat</c> of an int, a uint or a
 	/// long, <c>ToString</c> of an int with a format, <c>Math.Round</c> with a <c>MidpointRounding</c>, and
-	/// <c>ToString</c> and <c>GetHashCode</c> of an enum. <c>TryFormat</c> of a double is refused with the rule
-	/// <c>format</c>, as its <c>ToString</c> is. Null for any other member.
+	/// <c>ToString</c> and <c>GetHashCode</c> of an enum. Null for any other member.
 	/// </summary>
 	private Expr? LowerNumber(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -28,15 +27,8 @@ internal sealed partial class Lowerer
 			"ToString" when owner.SpecialType == SpecialType.System_Int32 && method.Parameters is [{ Type.SpecialType: SpecialType.System_String }, ..] => IntegerText(invocation, method),
 			"Round" when IsSystemType(owner, "Math") && method.Parameters.Any(parameter => IsMidpointRounding(parameter.Type)) => RoundInMode(invocation, method),
 			"ToString" or "GetHashCode" when owner.SpecialType == SpecialType.System_Enum => EnumMember(invocation, method),
-			"TryFormat" when owner.SpecialType == SpecialType.System_Double => RefuseDoubleText(invocation),
 			_ => null,
 		};
-	}
-
-	private Expr RefuseDoubleText(InvocationExpressionSyntax invocation)
-	{
-		Report(invocation, "format", DoubleText);
-		return Zero;
 	}
 
 	private static bool IsMidpointRounding(ITypeSymbol type) => type is INamedTypeSymbol named && IsSystemType(named, "MidpointRounding");

@@ -6,8 +6,9 @@ namespace InauguralSwim;
 /// <c>Scale(int)</c> and <c>Scale(double)</c> are <c>scaleInt</c> and <c>scaleDouble</c>, and an overload without
 /// parameters keeps its name. A method is overloaded when the types its class extends and implements, and the types
 /// that extend or implement them, declare methods of its name with other parameters, so an override has the name of the
-/// method it overrides. A name that another member of the type has in the output, a method's or a field's, an
-/// auto-property's included, is refused.
+/// method it overrides. An override of a member of <c>object</c>, as <c>Equals(object)</c>, keeps its name, which the
+/// target's maps and sets call, and so does each call of it. A name that another member of the type has in the output, a
+/// method's or a field's, an auto-property's included, is refused.
 /// </summary>
 internal sealed class NameMethods : Pass
 {
@@ -26,14 +27,19 @@ internal sealed class NameMethods : Pass
 			.Where(group => group.Select(method => method.Signature).Distinct(StringComparer.Ordinal).Count() > 1)
 			.Select(group => group.Key)
 			.ToHashSet();
+		var objectMembers = classes.SelectMany(pair => pair.Declaration.Methods.Where(method => method.Overrides != ObjectMember.None)
+				.Select(method => (Family: family((pair.Unit, pair.Declaration.Identifier)), method.Identifier, Signature: string.Join(",", method.Signature ?? []))))
+			.ToHashSet();
+		bool IsObjectMember((string Unit, string Type) owner, string method, IReadOnlyList<string>? signature) =>
+			objectMembers.Contains((family(owner), method, string.Join(",", signature ?? [])));
 		foreach (var (unit, declaration) in classes)
 		{
 			var methods = declaration.Methods.Where(method => !method.IsGetter && !method.IsSetter).ToList();
 			var several = methods.Select(method => method.Identifier).Where(name => families.Contains((family((unit, declaration.Identifier)), name))).ToHashSet(StringComparer.Ordinal);
-			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier)).Select(method => Key(method.Identifier))
+			var kept = declaration.Methods.Where(method => !several.Contains(method.Identifier) || method.Overrides != ObjectMember.None).Select(method => Key(method.Identifier))
 				.Concat(declaration.Fields.Select(field => field.Identifier)).ToHashSet(StringComparer.Ordinal);
 			var named = new HashSet<string>(StringComparer.Ordinal);
-			foreach (var method in methods.Where(method => several.Contains(method.Identifier)))
+			foreach (var method in methods.Where(method => several.Contains(method.Identifier) && method.Overrides == ObjectMember.None))
 			{
 				var name = Of(method.Identifier, method.Signature);
 				if ((kept.Contains(Key(name)) || !named.Add(Key(name))) && method.Place is { } place)
@@ -43,7 +49,7 @@ internal sealed class NameMethods : Pass
 			overloaded.UnionWith(several.Select(method => (unit, declaration.Identifier, method)));
 		}
 
-		var namer = new Namer(overloaded);
+		var namer = new Namer(overloaded, IsObjectMember);
 		return [.. units.Select(namer.Rewrite)];
 	}
 
@@ -79,7 +85,7 @@ internal sealed class NameMethods : Pass
 	// The output writes a method in camel case, so two names that differ only in their first letter are one.
 	private static string Key(string name) => name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
 
-	private sealed class Namer(HashSet<(string Unit, string Type, string Method)> overloaded) : Rewriter
+	private sealed class Namer(HashSet<(string Unit, string Type, string Method)> overloaded, Func<(string Unit, string Type), string, IReadOnlyList<string>?, bool> isObjectMember) : Rewriter
 	{
 		private string _unit = "";
 
@@ -96,7 +102,8 @@ internal sealed class NameMethods : Pass
 			{
 				Methods =
 				[
-					.. rewritten.Methods.Select(method => !method.IsGetter && !method.IsSetter && overloaded.Contains((_unit, declaration.Identifier, method.Identifier))
+					.. rewritten.Methods.Select(method => !method.IsGetter && !method.IsSetter && method.Overrides == ObjectMember.None
+						&& overloaded.Contains((_unit, declaration.Identifier, method.Identifier))
 						? method with { Identifier = Of(method.Identifier, method.Signature) }
 						: method),
 				],
@@ -104,9 +111,12 @@ internal sealed class NameMethods : Pass
 		}
 
 		public override Expr Rewrite(Call node) =>
-			base.Rewrite(!node.IsGetter && overloaded.Contains((node.Owner.Unit, node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
+			base.Rewrite(!node.IsGetter && Renamed(node.Owner, node.Method, node.Signature) ? node with { Method = Of(node.Method, node.Signature) } : node);
 
 		public override Expr Rewrite(MethodReference node) =>
-			base.Rewrite(overloaded.Contains((node.Owner.Unit, node.Owner.Name, node.Method)) ? node with { Method = Of(node.Method, node.Signature) } : node);
+			base.Rewrite(Renamed(node.Owner, node.Method, node.Signature) ? node with { Method = Of(node.Method, node.Signature) } : node);
+
+		private bool Renamed(TypeReference owner, string method, IReadOnlyList<string>? signature) =>
+			overloaded.Contains((owner.Unit, owner.Name, method)) && !isObjectMember((owner.Unit, owner.Name), method, signature);
 	}
 }

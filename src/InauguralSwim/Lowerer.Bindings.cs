@@ -133,9 +133,9 @@ internal sealed partial class Lowerer
 	{
 		void Refuse(Place place, string text) => problems.Add(new Problem(place.File, place.Line, "binding", text));
 
-		if (member is not (IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } or IPropertySymbol { IsIndexer: false }))
+		if (member is not (IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.Constructor } or IPropertySymbol))
 		{
-			Refuse(entry.Place, $"{entry.Id} is not a method, a constructor, a property or a type, which a binding file binds. A getter is bound by the id of its property.");
+			Refuse(entry.Place, $"{entry.Id} is not a method, a constructor, a property, an indexer or a type, which a binding file binds. A getter is bound by the id of its property, and an indexer by the id of its property Item.");
 			return;
 		}
 
@@ -299,7 +299,9 @@ internal sealed partial class Lowerer
 		switch (FixedOf(parameter))
 		{
 			case Fixed.Comparison when constant is not (int)StringComparison.Ordinal:
-				Report(where, "culture", $"{name} compares with StringComparison.Ordinal, as every target compares strings. Another comparison has no lowering.");
+				Report(where, "culture", method.ContainingType.SpecialType == SpecialType.System_String
+					? $"{name} compares with StringComparison.Ordinal or OrdinalIgnoreCase. Another comparison has no lowering."
+					: $"{name} compares with StringComparison.Ordinal, as every target compares strings. Another comparison has no lowering.");
 				break;
 			case Fixed.SplitOptions when constant is not (int)StringSplitOptions.None:
 				Report(where, "call", $"{name} splits with StringSplitOptions.None, as each target splits. Skip or trim the parts in a loop.");

@@ -2162,11 +2162,12 @@ internal sealed partial class Lowerer(
 	private void LowerSwitch(SwitchStatementSyntax statement, List<Stmt> into)
 	{
 		var input = _model.GetTypeInfo(statement.Expression).Type;
-		var value = LowerValue(statement.Expression);
+		var span = SpanInput(statement.Expression, input);
+		var value = span is null ? LowerValue(statement.Expression) : Zero;
 
 		// A pattern's local of a value reads the value, so the value is held where no statement changes it.
 		var declares = statement.Sections.SelectMany(section => section.Labels).Any(label => label.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Any());
-		if (value is not (Name or Literal) || (declares && value is not Literal))
+		if (span is null && (value is not (Name or Literal) || (declares && value is not Literal)))
 		{
 			var held = new Name(Fresh("s"), value.Type);
 			into.Add(new Declare(held.Identifier, value.Type, value));
@@ -2190,6 +2191,9 @@ internal sealed partial class Lowerer(
 					case CaseSwitchLabelSyntax { Value: TypeSyntax type } when _model.GetSymbolInfo(type).Symbol is ITypeSymbol:
 						test = Or(test, TypeOnly(value, input, type, label));
 						break;
+					case CaseSwitchLabelSyntax { Value: var constant } when span is { } chars:
+						test = Or(test, SpanConstantTest(chars, constant));
+						break;
 					case CaseSwitchLabelSyntax { Value: var constant } when constant.IsKind(SyntaxKind.NullLiteralExpression):
 						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
 						break;
@@ -2197,7 +2201,7 @@ internal sealed partial class Lowerer(
 						test = Or(test, OfValue(value, input, present => Equal(present, LowerValue(constant))));
 						break;
 					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
-						var matched = PatternTest(value, input, pattern, null);
+						var matched = ArmTest(value, span, input, pattern, null);
 						test = Or(test, when is null ? matched : And(matched, LowerValue(when.Condition)));
 						break;
 				}
@@ -2260,7 +2264,8 @@ internal sealed partial class Lowerer(
 	{
 		var type = TypeOf(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
-		if (!IsPure(switching.GoverningExpression))
+		var isSpan = input is not null && IsCharSpan(input);
+		if (!isSpan && !IsPure(switching.GoverningExpression))
 			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
@@ -2270,14 +2275,15 @@ internal sealed partial class Lowerer(
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var branching = _before is not null && Hoists(switching);
-		var value = LowerValue(switching.GoverningExpression);
+		var span = isSpan ? SpanOf(switching.GoverningExpression) : (Triple?)null;
+		var value = span is null ? LowerValue(switching.GoverningExpression) : Zero;
 		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
 		foreach (var arm in switching.Arms)
 		{
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
+				test = ArmTest(value, span, input, arm.Pattern, switching.GoverningExpression);
 				if (arm.WhenClause is { } when)
 					test = And(test, LowerValue(when.Condition));
 			}

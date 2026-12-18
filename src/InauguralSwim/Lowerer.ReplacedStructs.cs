@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace InauguralSwim;
@@ -22,8 +23,93 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
+		INamedTypeSymbol { Name: "Range" } range when IsSystemType(range, "Range") => "index_range",
 		_ => null,
 	};
+
+	/// <summary>Whether a type is <c>System.Range</c>, which the readonly struct of the feature <c>index_range</c> replaces.</summary>
+	private static bool IsRange(ITypeSymbol? type) => type is INamedTypeSymbol named && IsSystemType(named, "Range");
+
+	/// <summary>
+	/// A range as a value, as <c>start..at</c>, the feature's struct of its two bounds, each an int and whether it counts
+	/// from the end: <c>^n</c> counts from the end, a start left out is 0, and an end left out is <c>^0</c>. A bound that
+	/// is a <c>System.Index</c> of another expression is refused, because the subset has no Index of its own.
+	/// </summary>
+	private Expr LowerRangeValue(RangeExpressionSyntax range)
+	{
+		var type = _model.GetTypeInfo(range).Type!;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type, range);
+			return Zero;
+		}
+
+		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == 4);
+		return new New(Owner(feature, range), Signature(constructor), [.. Bound(range.LeftOperand, fromEndWhenAbsent: false), .. Bound(range.RightOperand, fromEndWhenAbsent: true)],
+			MapReplacedStruct(type, range));
+
+		Expr[] Bound(ExpressionSyntax? bound, bool fromEndWhenAbsent)
+		{
+			if (bound is null)
+				return [Zero, new Literal(fromEndWhenAbsent, IrType.Bool)];
+			if (Unwrap(bound) is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+				return [LowerValue(fromEnd.Operand), new Literal(true, IrType.Bool)];
+			if (IsFromEnd(bound))
+			{
+				Report(bound, "type", "A bound of a range is an int or ^ of an int. The type System.Index has no lowering.");
+				return [Zero, new Literal(false, IrType.Bool)];
+			}
+
+			return [LowerValue(bound), new Literal(false, IrType.Bool)];
+		}
+	}
+
+	/// <summary>
+	/// The run of a span, a string or an array that a <c>Range</c> value gives, as <c>text[parts[i]]</c>: its offset is
+	/// the range's <c>Offset</c> of the span's length, and its length is the range's <c>Count</c> of it, which throws for a
+	/// range outside the span, as .NET's does. A range with a side effect is read into a local before the statement,
+	/// because the output writes it twice, and elsewhere it is refused with the rule <c>span</c>.
+	/// </summary>
+	private Triple SliceByRange(Triple span, ExpressionSyntax range)
+	{
+		var type = _model.GetTypeInfo(range).Type!;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type, range);
+			return span;
+		}
+
+		var value = LowerValue(range);
+		if (!IsPure(range))
+		{
+			if (_before is null || !Hoists(range))
+			{
+				Report(range, "span", "A range with a side effect is read into a local before its statement, because the output writes it twice, and here that would change what runs first.");
+			}
+			else
+			{
+				var held = new Name(Fresh("r"), value.Type);
+				_before.Add(new Declare(held.Identifier, held.Type, value));
+				value = held;
+			}
+		}
+
+		var offset = feature.GetMembers("Offset").OfType<IMethodSymbol>().First();
+		var count = feature.GetMembers("Count").OfType<IMethodSymbol>().First();
+		return new Triple(
+			span.Array,
+			Add(span.Offset, new Call(value, Owner(feature, range), offset.Name, [span.Count], false, IrType.Int, Signature(offset))),
+			new Call(value, Owner(feature, range), count.Name, [span.Count], false, IrType.Int, Signature(count)));
+	}
+
+	/// <summary>A new array of a replaced struct of <paramref name="size"/> elements, each its zero, as the feature's <c>NewArray</c> makes them.</summary>
+	private Expr? NewReplacedStructArray(ITypeSymbol element, Expr size, SyntaxNode at, IrType type)
+	{
+		if (StructFeature(element) is not { } feature)
+			return null;
+		var method = feature.GetMembers("NewArray").OfType<IMethodSymbol>().First();
+		return new Call(null, Owner(feature, at), method.Name, [size], false, type, Signature(method));
+	}
 
 	private static bool IsSystemText(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };

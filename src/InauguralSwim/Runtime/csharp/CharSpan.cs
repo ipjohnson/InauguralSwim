@@ -414,6 +414,143 @@ internal static class CharSpan
 	public static ReadOnlySpan<char> TrimEnd(ReadOnlySpan<char> span, ReadOnlySpan<char> trimChars) =>
 		span.Slice(0, trimChars.Length == 0 ? End(span, 0, span.Length) : EndOf(span, 0, trimChars));
 
+	/// <summary>Whether the span is the string, as a constant pattern of a string tests a span of chars.</summary>
+	public static bool IsText(ReadOnlySpan<char> span, string text)
+	{
+		if (span.Length != text.Length)
+			return false;
+		for (var i = 0; i < text.Length; i++)
+		{
+			if (span[i] != text[i])
+				return false;
+		}
+
+		return true;
+	}
+
+	/// <summary>
+	/// <c>Split</c> of a char into ranges, with the options <c>RemoveEmptyEntries</c> and <c>TrimEntries</c> as two bools.
+	/// It writes the range of each part until the destination's last slot, which takes the rest of the source, and gives
+	/// the number it wrote, as .NET's does.
+	/// </summary>
+	public static int Split(ReadOnlySpan<char> source, Span<Range> destination, char separator, bool removeEmpty, bool trim) =>
+		SplitParts(source, destination, separator, [], 0, removeEmpty, trim);
+
+	/// <summary><c>Split</c> of a run of chars into ranges. An empty run splits nothing.</summary>
+	public static int Split(ReadOnlySpan<char> source, Span<Range> destination, ReadOnlySpan<char> separator, bool removeEmpty, bool trim) =>
+		SplitParts(source, destination, '\0', separator, 1, removeEmpty, trim);
+
+	/// <summary><c>SplitAny</c> of chars into ranges. No chars split at white space, as <c>char.IsWhiteSpace</c> gives it.</summary>
+	public static int SplitAny(ReadOnlySpan<char> source, Span<Range> destination, ReadOnlySpan<char> separators, bool removeEmpty, bool trim) =>
+		SplitParts(source, destination, '\0', separators, 2, removeEmpty, trim);
+
+	/// <summary>
+	/// The parts of a split, whose separator is one char of <paramref name="kind"/> 0, the run <paramref name="separators"/>
+	/// of kind 1, or any char of it of kind 2. With <paramref name="removeEmpty"/>, the separators after the last slot but
+	/// one that would make empty parts are skipped before the rest.
+	/// </summary>
+	private static int SplitParts(ReadOnlySpan<char> source, Span<Range> destination, char separator, ReadOnlySpan<char> separators, int kind, bool removeEmpty, bool trim)
+	{
+		if (destination.Length == 0)
+			return 0;
+		if (source.Length == 0)
+		{
+			if (removeEmpty)
+				return 0;
+			destination[0] = default;
+			return 1;
+		}
+
+		var count = 0;
+		var start = 0;
+		if (destination.Length > 1 && !(kind == 1 && separators.Length == 0))
+		{
+			var at = 0;
+			while (at < source.Length)
+			{
+				var length = SeparatorAt(source, at, separator, separators, kind);
+				if (length == 0)
+				{
+					at++;
+					continue;
+				}
+
+				var first = start;
+				var last = at;
+				if (trim)
+				{
+					first = Start(source, first, last);
+					last = End(source, first, last);
+				}
+
+				start = at + length;
+				at = start;
+				if (first != last || !removeEmpty)
+				{
+					destination[count] = first..last;
+					count++;
+					if (count == destination.Length - 1)
+					{
+						start = SkipEmpty(source, start, separator, separators, kind, removeEmpty, trim);
+						break;
+					}
+				}
+			}
+		}
+
+		var from = start;
+		var end = source.Length;
+		if (trim)
+		{
+			from = Start(source, from, end);
+			end = End(source, from, end);
+		}
+
+		if (from != end || !removeEmpty)
+		{
+			destination[count] = from..end;
+			count++;
+		}
+
+		return count;
+	}
+
+	/// <summary>Where the rest of a split starts after the separators that would make empty parts, when those are removed.</summary>
+	private static int SkipEmpty(ReadOnlySpan<char> source, int start, char separator, ReadOnlySpan<char> separators, int kind, bool removeEmpty, bool trim)
+	{
+		while (removeEmpty && start < source.Length)
+		{
+			var skipped = start;
+			if (trim)
+			{
+				while (skipped < source.Length && char.IsWhiteSpace(source[skipped]) && SeparatorAt(source, skipped, separator, separators, kind) == 0)
+					skipped++;
+			}
+
+			var next = skipped < source.Length ? SeparatorAt(source, skipped, separator, separators, kind) : 0;
+			if (next == 0)
+				return start;
+			start = skipped + next;
+		}
+
+		return start;
+	}
+
+	/// <summary>The length of the separator of a split at a position, or 0 when none starts there.</summary>
+	private static int SeparatorAt(ReadOnlySpan<char> source, int at, char separator, ReadOnlySpan<char> separators, int kind)
+	{
+		if (kind == 0)
+			return source[at] == separator ? 1 : 0;
+		if (kind == 2)
+		{
+			if (separators.Length == 0)
+				return char.IsWhiteSpace(source[at]) ? 1 : 0;
+			return Contains(separators, source[at]) ? 1 : 0;
+		}
+
+		return at + separators.Length <= source.Length && Same(source, at, separators) ? separators.Length : 0;
+	}
+
 	/// <summary>Whether <paramref name="value"/> is the run of <paramref name="span"/> at <paramref name="at"/>, which fits in it.</summary>
 	private static bool Same(ReadOnlySpan<char> span, int at, ReadOnlySpan<char> value)
 	{

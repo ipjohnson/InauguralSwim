@@ -32,6 +32,8 @@ switch expression's value has no side effect.
 - **A constant of NaN is refused**, because a pattern of NaN matches NaN and the output's `==` does not. Test with
   `double.IsNaN`.
 - **A switch tests its cases in C#'s order**, with `default` last, so `when` runs only when its case's pattern matches.
+- **A span of chars is tested by constant strings and list patterns of chars**, by `is`, by a switch statement and by a
+  switch expression, as [Spans](spans.md#a-span-of-chars-in-a-pattern) gives.
 
 `Flow.cs` holds relational and logical patterns, property patterns of a string, of a nullable value and of classes,
 type patterns with and without locals, and `when` in switch statements and switch expressions.

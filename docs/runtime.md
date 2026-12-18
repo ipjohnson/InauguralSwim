@@ -56,7 +56,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `char_is_ascii`, C# | `char.IsAscii`, `IsAsciiDigit`, `IsAsciiHexDigit`, `IsAsciiLetter`, `IsAsciiLetterLower`, `IsAsciiLetterUpper`, `IsAsciiLetterOrDigit` | `char_is_ascii.ts`: `CharIsAscii` | `char_is_ascii.dart`: `CharIsAscii` | `CharIsAscii.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` and `string.IsNullOrWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
 | `char_memory`, C# | `ReadOnlyMemory<char>` of a string, a readonly struct over a copy of the run's chars and its length | `char_memory.ts`: `CharMemory` | `char_memory.dart`: `CharMemory` | `CharMemory.java` |
-| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite` and `Overlaps` | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
+| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite`, `Overlaps`, `Split` and `SplitAny` into ranges, and the test of a constant string pattern | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
 | `char_surrogate`, C# | `char.IsSurrogate`, `IsHighSurrogate`, `IsLowSurrogate`, `ConvertToUtf32` and `ConvertFromUtf32` | `char_surrogate.ts`: `CharSurrogate` | `char_surrogate.dart`: `CharSurrogate` | `CharSurrogate.java` |
 | `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds, and `TryAdd` | `dictionary_add.ts`: `dictionaryAdd`, `dictionaryTryAdd` | `dictionary_add.dart`: `dictionaryAdd`, `dictionaryTryAdd` | `DictionaryAdd.java` |
 | `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
@@ -72,8 +72,9 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `hash_code`, C# | `System.HashCode` as a value, a struct that is not readonly whose `ToHashCode` gives what `HashCode.Combine` gives of the same values | `hash_code.ts`: `HashCode` | `hash_code.dart`: `HashCode` | `HashCode.java` |
 | `hash_code_combine`, C# | `HashCode.Combine` and `StringComparer.Ordinal.GetHashCode`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
+| `index_range`, C# | `System.Range`, a readonly struct of its two bounds, which gives a range's offset and length in a run | `index_range.ts`: `IndexRange` | `index_range.dart`: `IndexRange` | `IndexRange.java` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse`, `uint.Parse` and `uint.TryParse`, of a string or a span of chars, with a style of the white space, the sign or the hexadecimal digits | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
-| `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
+| `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, and those of `MemoryExtensions` into a span, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_members`, C# | `List<T>.Find`, `FindLast`, `FindIndex`, `Remove`, `RemoveAll`, `GetRange`, `RemoveRange`, `InsertRange` and `Reverse(int, int)` | `list_members.ts`: `ListMembers`, but `findIndex` | `list_members.dart`: `ListMembers`, but `indexWhere` and `remove` | `ListMembers.java` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
@@ -172,7 +173,8 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 `SortedDictionary<TKey, TValue>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs` `Encoding.UTF8`, `Ascii`
 and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
 `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
-`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/ByteBuffers.cs` an
+`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/SpanRanges.cs` the `Split` of
+`char_span`, a `Range` of `index_range` and the case of a span of `invariant_case`, `Samples/ByteBuffers.cs` an
 `ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives
 .NET's results.
 

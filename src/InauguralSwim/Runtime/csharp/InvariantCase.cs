@@ -17,6 +17,38 @@ internal static class InvariantCase
 
 	public static string ToLowerInvariant(string text) => Map(text, Lower);
 
+	/// <summary>
+	/// <c>MemoryExtensions.ToUpperInvariant</c> of a span into another: the number of chars written, which is the source's
+	/// length, or -1 when the destination is shorter, as .NET gives. It does not test whether the spans overlap, where .NET
+	/// throws.
+	/// </summary>
+	public static int ToUpperInvariant(ReadOnlySpan<char> source, Span<char> destination) => MapInto(source, destination, Upper);
+
+	public static int ToLowerInvariant(ReadOnlySpan<char> source, Span<char> destination) => MapInto(source, destination, Lower);
+
+	private static int MapInto(ReadOnlySpan<char> source, Span<char> destination, int[] runs)
+	{
+		if (destination.Length < source.Length)
+			return -1;
+		for (var i = 0; i < source.Length; i++)
+		{
+			int unit = source[i];
+			if (unit >= 0xD800 && unit <= 0xDBFF && i + 1 < source.Length && source[i + 1] >= 0xDC00 && source[i + 1] <= 0xDFFF)
+			{
+				var mapped = Find(runs, 0x10000 + ((unit - 0xD800) << 10) + (source[i + 1] - 0xDC00));
+				destination[i] = (char)(0xD800 + ((mapped - 0x10000) >> 10));
+				destination[i + 1] = (char)(0xDC00 + ((mapped - 0x10000) & 0x3FF));
+				i++;
+			}
+			else
+			{
+				destination[i] = (char)Find(runs, unit);
+			}
+		}
+
+		return source.Length;
+	}
+
 	private static string Map(string text, int[] runs)
 	{
 		var chars = new char[text.Length];

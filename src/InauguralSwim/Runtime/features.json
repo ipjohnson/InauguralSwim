@@ -30,6 +30,7 @@
   "hash_code": { "needs": [], "sources": ["HashCode.cs"] },
   "hash_code_combine": { "needs": [], "sources": ["HashCodeCombine.cs"] },
   "hash_set_add": { "needs": [] },
+  "index_range": { "needs": [], "sources": ["IndexRange.cs"] },
   "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] },
   "list_add_range": { "needs": [] },

@@ -287,6 +287,24 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The runtime package that swim runtime writes does not depend on the order of features.json: the features in reverse
+	/// order give the same files, temporaries and all.
+	/// </summary>
+	[VerifyTest]
+	public void TheRuntimePackageDoesNotDependOnTheOrderOfTheManifest()
+	{
+		var reversed = new Dictionary<string, Feature>(Feature.BuiltIn.Reverse(), StringComparer.Ordinal);
+
+		foreach (var target in Target.All)
+		{
+			var files = Transpiler.Runtime(target).Files[target.Name];
+			var fromReversed = Transpiler.Runtime(target, null, null, null, reversed).Files[target.Name];
+
+			fromReversed.OrderBy(file => file.Key, StringComparer.Ordinal).Should().Equal(files.OrderBy(file => file.Key, StringComparer.Ordinal), target.Name);
+		}
+	}
+
+	/// <summary>
 	/// A source of a feature of C# with a construct outside the subset is refused with its file, its line and the rule, as
 	/// an author's source is, and so is one that does not declare the one class of its feature's name.
 	/// </summary>

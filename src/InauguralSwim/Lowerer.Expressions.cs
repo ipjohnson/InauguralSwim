@@ -83,6 +83,10 @@ internal sealed partial class Lowerer
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
 		switch (symbol)
 		{
+			case ILocalSymbol local when IsBoxed(local):
+				return Unboxed(SpanBoxes(Rename(local.Name), type!, syntax));
+			case IParameterSymbol { RefKind: RefKind.Out } parameter:
+				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
@@ -567,6 +571,8 @@ internal sealed partial class Lowerer
 		var symbol = model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
+			case IParameterSymbol { RefKind: RefKind.Out }:
+				return new Root(RootKind.Unknown);
 			case IParameterSymbol parameter when IsSpan(parameter.Type):
 				return IsParameterOf(parameter, model.GetDeclaredSymbol(member)) ? new Root(RootKind.Parameter, parameter.Ordinal) : new Root(RootKind.Unknown);
 			case IFieldSymbol { IsStatic: false } field when IsSpan(field.Type) && IsOnThis(syntax):
@@ -576,6 +582,8 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
 				&& model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
 				return RootOfExpression(access.Expression, model, member, visiting);
+			case ILocalSymbol local when IsSpan(local.Type) && IsBoxed(local):
+				return new Root(RootKind.Unknown);
 			case ILocalSymbol local when IsSpan(local.Type):
 				if (!local.DeclaringSyntaxReferences.All(reference => member.Span.Contains(reference.Span)))
 					return new Root(RootKind.Unknown);
@@ -1506,6 +1514,15 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
+			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			{
+				var boxes = OutSpanArgument(value, parameter);
+				arguments.Add(boxes.Array);
+				arguments.Add(boxes.Offset);
+				arguments.Add(boxes.Count);
+				continue;
+			}
+
 			if (IsBoxedParameter(parameter))
 			{
 				arguments.Add(OutArgument(value, parameter));
@@ -1735,6 +1752,40 @@ internal sealed partial class Lowerer
 		_before!.Add(new Declare(result.Identifier, call.Type, null));
 		_before.Add(new TryStatement([new Evaluate(new Assign(result, call, call.Type))], [], back, Fresh("e")));
 		return result;
+	}
+
+	/// <summary>
+	/// The three arrays that an out argument of a span passes: of a local that <c>out var</c> declares or that is passed as
+	/// out, of an out span parameter of the method, or new ones for a discard.
+	/// </summary>
+	private Triple OutSpanArgument(ExpressionSyntax value, IParameterSymbol parameter)
+	{
+		switch (value)
+		{
+			case DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }:
+				var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
+				if (_hoisted.Contains(local))
+					return SpanBoxes(Rename(local.Name), local.Type, value);
+				Report(value, "out", "out var declares its local in a statement of a method's body, which the output declares it before.");
+				return SpanBoxes("", parameter.Type, value);
+			case DeclarationExpressionSyntax { Designation: DiscardDesignationSyntax }:
+			case IdentifierNameSyntax when _model.GetSymbolInfo(value).Symbol is IDiscardSymbol:
+				var boxes = SpanBoxes("", parameter.Type, value);
+				return new Triple(NewOf(boxes.Array), NewOf(boxes.Offset), NewOf(boxes.Count));
+		}
+
+		switch (_model.GetSymbolInfo(value).Symbol)
+		{
+			case ILocalSymbol local:
+				return SpanBoxes(Rename(local.Name), local.Type, value);
+			case IParameterSymbol { RefKind: RefKind.Out } outer:
+				return SpanBoxes(Rename(outer.Name), outer.Type, value);
+		}
+
+		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		return SpanBoxes("", parameter.Type, value);
+
+		static Expr NewOf(Expr box) => new NewArray(new Literal(1, IrType.Int), box.Type);
 	}
 
 	/// <summary>The array of a local passed as an out argument, which is the array of a type parameter's out where <paramref name="generic"/>.</summary>

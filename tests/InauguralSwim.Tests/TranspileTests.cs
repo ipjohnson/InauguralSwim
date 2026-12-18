@@ -497,12 +497,28 @@ public sealed partial class TranspileTests
 		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
 		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
-			public static bool Name(out int? value)
+			public static bool Name(out (int, int)? value)
 			{
-				value = 1;
+				value = (1, 2);
 				return true;
 			}
 			""", "out", 3),
+		("""
+			public static ReadOnlySpan<char> Pass(ReadOnlySpan<char> text, out ReadOnlySpan<char> rest)
+			{
+				rest = text;
+				return rest;
+			}
+			""", "span-return", 3),
+		("""
+			public static ReadOnlySpan<char> Pass(ReadOnlySpan<char> text)
+			{
+				var rest = text;
+				Take(out rest);
+				return rest;
+			}
+			public static void Take(out ReadOnlySpan<char> rest) => rest = "x";
+			""", "span-return", 3),
 		("""
 			public static bool Get(out int value) => Take(1, out value);
 			public static bool Take<T>(T given, out T value)

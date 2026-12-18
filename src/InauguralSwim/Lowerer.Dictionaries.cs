@@ -9,7 +9,7 @@ namespace InauguralSwim;
 /// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>, <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> and
 /// <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, the types their keys and elements take, a
 /// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c>, the alternate lookups by a span of chars and <c>foreach</c> over a set and over a dictionary's keys,
-/// values and pairs. Their other members are bindings of the built-in binding file. docs/subset.md gives the lowering of each.
+/// values and pairs. Their other members are bindings of the built-in binding file. docs/subset/dictionaries-and-sets.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {

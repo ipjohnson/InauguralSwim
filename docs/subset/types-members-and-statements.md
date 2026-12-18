@@ -1,0 +1,378 @@
+# Types, members and statements
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `sealed class`, `static class` | `export class` | `final class`, `abstract final class` | `final class` |
+| `class`, `abstract class`, `interface` | as [Interfaces and inheritance](interfaces-and-inheritance.md) gives them | the same | the same |
+| `ref struct`, `struct` | a class with `copy`, as [Records and structs](records-and-structs.md) gives it | the same | the same |
+| `record`, `record struct`, `readonly struct` | a class with `equals` and `copy` | a class with `==`, `hashCode` and `copy` | a class with `equals`, `hashCode` and `copy` |
+| `partial class` | one class | one class | one class |
+| `enum E { A, B = 7 }` | a class of `static readonly` numbers | an `abstract final class` of `static const int` | a `final class` of `static final int` |
+| a value of an enum type | `number` | `int` | `int` |
+| several constructors | a method each: `new Foo().ofInt(1)` | a named constructor each: `Foo.ofInt(1)` | overloads: `new Foo(1)` |
+| `: this(1)` | `this.ofInt(1);`, the first statement | the called body is `initOfInt`, which both constructors call | `this(1);` |
+| `new(1)`, target-typed | as `new Foo(1)` | as `Foo(1)` | as `new Foo(1)` |
+| `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };`, `Use(new Foo { X = 2 })` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;`, `let t1_new = new Foo(); t1_new.x = 2; use(t1_new);` | the same | the same |
+| `int X { get; set; }`, `{ get; init; }`, `{ get; private set; }` | a field `x: number` | a field `int x` | a field `public int x` |
+| `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
+| a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
+| `f.X = 2` of such a property | `f.x = 2` | `f.x = 2` | `f.setX(2)` |
+| `int this[string k] { get => ...; set => ...; }` | `getItem(k: string): number`, `setItem(k: string, value: number): void` | `int getItem(String k)`, `void setItem(String k, int value)` | `int getItem(String k)`, `void setItem(String k, int value)` |
+| `c[k]`, `c[k] = v;`, `c[k] += v;`, `c[k]++;`, `c[i, j]` | `c.getItem(k)`, `c.setItem(k, v);`, `c.setItem(k, c.getItem(k) + v);`, the same with `1`, `c.getItem(i, j)` | the same | the same |
+| `void M(int a, int b = 3)`, `M(1)`, `M(a: 1, b: 2)` | `m(1, 3)`, `m(1, 2)` | the same | the same |
+| `int Sum(params int[] v)`, `Sum()`, `Sum(4)`, `Sum(1, 2)`, `Sum(given)` | `sum(new Int32Array([]))`, `sum(new Int32Array([4]))`, `sum(new Int32Array([1, 2]))`, `sum(given)` | `sum(Int32List.fromList([]))`, the same with `[4]` and `[1, 2]`, `sum(given)` | `sum(new int[] {})`, `sum(new int[] {4})`, `sum(new int[] {1, 2})`, `sum(given)` |
+| `Sizes(params ReadOnlySpan<Tag?> t)`, `Sizes(a, null)` | `sizes([a, null], 0, 2)` | `sizes(<Tag?>[a, null], 0, 2)` | `sizes(new Tag[] {a, null}, 0, 2)` |
+| `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
+| `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
+| `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
+| `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
+| `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
+| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
+| `out Side? s` of an enum, `out bool? w`, `out Rect? r` of a struct | `s: (number \| null)[]`, `w: (boolean \| null)[]`, `r: (Rect \| null)[]`, each `new Array<…>(1).fill(null)` | `List<int?> s`, `List<bool?> w`, `List<Rect?> r`, each `List<…>.filled(1, null)` | `Integer[] s`, `Boolean[] w`, `Rect[] r` |
+| `bool TryGet(out ReadOnlySpan<char> v)`, `TryGet(out var v)`, `v.Length` | `v_a: (Uint16Array \| null)[], v_o: Int32Array, v_n: Int32Array`, `tryGet(v_a, v_o, v_n)`, `v_n[0]`, with the array `v_a[0]!` | `List<Uint16List?> v_a, Int32List v_o, Int32List v_n`, the same | `char[][] v_a, int[] v_o, int[] v_n`, the same, with the array `v_a[0]` |
+| `void Bump(ref int at)`, `Bump(ref at)`, `at++` in `Bump` | `at: Int32Array`, `let at = new Int32Array(1); at[0] = 0; bump(at)`, `at[0]++` | `Int32List at`, the same with `Int32List(1)` | `int[] at`, the same with `new int[1]` |
+| `ref Foo f`, `ref string s` | `f: (Foo \| null)[]`, `s: (string \| null)[]` | `List<Foo?> f`, `List<String?> s` | `Foo[] f`, `String[] s` |
+| `ref Spot s` of a struct that is not readonly | `s: Spot` | `Spot s` | `Spot s` |
+| `in int v`, `in Extent e`, `ref readonly Spot s` | `v: number`, `e: Extent`, `s: Spot` | `int v`, `Extent e`, `Spot s` | `int v`, `Extent e`, `Spot s` |
+| `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
+| `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
+| `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
+| `Foo?`, `string?` | `Foo \| null` | `Foo?` | `Foo` |
+| `null`, `x == null`, `x is null`, `x is not null` | `null`, `x === null`, `x !== null` | `x == null`, `x != null` | `x == null`, `x != null` |
+| a reference C# knows is not null | `x!` | `x!` | `x` |
+| `Foo[]`, `new Foo[n]` | `(Foo \| null)[]`, `new Array<Foo \| null>(n).fill(null)` | `List<Foo?>`, `List<Foo?>.filled(n, null)` | `Foo[]`, `new Foo[n]` |
+| `long[]`, `new long[n]`, `long[] a = [1, x];` | `BigInt64Array`, `new BigInt64Array(n)`, `new BigInt64Array([1n, x])` | `List<int>`, `List<int>.filled(n, 0)`, `List<int>.of([1, x], growable: false)` | `long[]`, `new long[n]`, `new long[] {1L, x}` |
+| `int[] a = [1, x];`, `new[] { 1, x }` | `new Int32Array([1, x])` | `Int32List.fromList([1, x])` | `new int[] {1, x}` |
+| `Foo[] a = [f, g];` | `[f, g]` | `<Foo?>[f, g]` | `new Foo[] {f, g}` |
+| `a == b`, `a != b` of strings | `a === b`, `a !== b` | `a == b`, `a != b` | `java.util.Objects.equals(a, b)` and its negation |
+| `a & b`, `a \| b`, `a ^ b` of bools | `a ? b : (b && false)`, `a ? (b \|\| true) : b`, `a !== b`, and `a && b`, `a \|\| b` of a `b` that may be skipped | `a & b`, `a \| b`, `a ^ b` | `a & b`, `a \| b`, `a ^ b` |
+| `a &= b`, `a \|= b`, `a ^= b` of bools | `a = a ? b : (b && false)`, `a = a ? (b \|\| true) : b`, `a = a !== b` | `a &= b`, `a \|= b`, `a ^= b` | `a &= b`, `a \|= b`, `a ^= b` |
+| `delegate` | a function type | a `typedef` | a functional interface |
+| a static method as a delegate | `Owner.method` | `Owner.method` | `Owner::method` |
+| an instance method as a delegate, `x.M` | `x.m.bind(x)` | `x.m` | `x::m` |
+| a local function or a static method with a binding as a delegate, `l.Sort(ByLength)`, `l.Sort(string.CompareOrdinal)` | `(t1_v: string, t2_v: string): number => byLength(t1_v, t2_v)` | `(String t1_v, String t2_v) => byLength(t1_v, t2_v)` | `(String t1_v, String t2_v) -> Owner.member_byLength(t1_v, t2_v)` |
+| a lambda | an arrow function | a function literal | a lambda |
+| a local function | an arrow function in a constant | a local function | a private method of the class |
+| `switch` | an `if` chain | an `if` chain | an `if` chain |
+| a switch expression | conditionals | conditionals | conditionals |
+| `_ = Take(x);`, `_ = box.Size;` of an auto-property, `_ = f ? A() : B();` | `take(x);`, `box.size;`, `if (f) { a(); } else { b(); }` | the same | `take(x);`, `int t1_discard = box.size;`, the same `if` |
+| a getter with a body | `get name()` | `get name` | `name()` |
+| a method `Name` | `name` | `name` | `name` |
+| a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
+| `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
+| `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](exceptions.md) gives them | the same | the same |
+| `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
+
+- **`&`, `|` and `^` of bools evaluate both sides, the left first, and give a bool**, and so do `&=`, `|=` and `^=`.
+  Dart and Java have them. TypeScript's give a number, and tsc refuses them on bools, so `BoolOperatorsAsLogical`
+  writes them with `&&`, `||`, `!==` and a conditional, which evaluates `b` once on either branch. A `b` that may be
+  skipped does nothing but give its value and cannot throw: a local, a parameter, a constant, a field of `this`, a
+  static field, or `!`, a comparison or another operator of those other than `/` and `%`. A compound assignment is
+  written in full, so its target is read twice. When `ts` is a target, a target whose object or index is not a local, a
+  parameter, `this`, a field or a constant, such as `Make().Done |= b` or `a[Next()] &= b`, is refused with the rule
+  `expression`. A compound assignment of a property with a setter is refused for Java as
+  [Types, members and statements](#types-members-and-statements) gives it, and an element of a list as
+  [Lists](lists.md) gives it.
+- **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
+  `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
+  the rule `call`, because no target keeps the identity of a string or a value as .NET does.
+- **A `ref struct` is one object in the output**, where .NET has none. It is a struct that is not readonly, which the
+  output copies where C# copies it, as [Records and structs](records-and-structs.md) gives. Pass it by `ref` to copy
+  nothing.
+- **A partial type is one class in every target**, whose members follow the order of its files' paths. Its parts are in
+  one unit, because each unit compiles on its own, as a project does. A partial method is refused.
+- **An enum is of `int` or `byte`**, and every target holds its values as ints. A cast of an int to an enum of byte
+  wraps to 0 to 255, as a cast to byte does, and so do `++`, `--` and a compound assignment of an enum of byte, under
+  the rules of a byte's. Its class names the values for code written by
+  hand, and code written in C# reads them as folded constants. A cast between an enum and an int writes nothing.
+- **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
+  name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters
+  keeps the method's name, and an out parameter's word is `Out` and its type's, such as `OutInt`, and a ref parameter's
+  that is an array of one element is `Ref` and its type's, such as `RefInt`. When `ts` or `dart` is
+  a target, the name of an overload is not another member's in the output, a method's or a field's, an auto-property's
+  included, and the rule `overload` refuses it. Java keeps C#'s
+  overloads, so when `java` is a target two overloads whose parameters are the same types in the output are refused,
+  as `(int)` and `(Side)` are, and as `(int[])` and `(out int)` are. Java picks among the overloads as C# does for the
+  types of the subset, because the output writes C#'s conversion of an int to a double. A name costs nothing.
+- **A type with several constructors is made by name** in TypeScript and Dart, which have one constructor each. The name
+  is `of` and the name of each parameter's type, such as `ofIntArrayInt` for `(int[] items, int count)`. TypeScript
+  makes the object with its field initializers, then calls the constructor's method, which returns `this`, so a field
+  that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so when `java` is a target two
+  constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. When
+  `ts` or `dart` is a target, a constructor's name is not a method's or a field's, an auto-property's included.
+- **A constructor may call another with `: this(...)`**, whose arguments the output evaluates first, as C# does.
+  Java writes `this(...)`, and TypeScript calls the other constructor's method. A Dart constructor cannot run another's
+  body, so the body of a constructor that another calls is a method, `init` and the constructor's name, such as
+  `initOfStringInt`, which both constructors call. That costs Dart one call per object. The object is made once and
+  its field initializers run once in every target, as in C#. When `dart` is a target, that method's name is not
+  another member's in the output, a method's or a field's. A static constructor is refused, and
+  [Interfaces and inheritance](interfaces-and-inheritance.md) gives `: base(...)`.
+- **An auto-property is a field** in every target, named in camel case as a getter is, so `Balance` is `balance`. A
+  property with `get` only is `readonly` where a readonly field is. One with `set` or `init` is a field that any code
+  may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
+  refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
+  beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
+- **A property with a setter has a body in both accessors.** TypeScript and Dart write an accessor pair, and an
+  assignment, a compound assignment and `++` of the property are written as C# has them. Java has no properties, so
+  the setter is the method `set` and the property's name. An assignment to the property is then a statement of its own
+  or a part of a `for` statement's header, because the method gives no value. When `java` is a target, a compound
+  assignment or `++` of such a property, an assignment whose value is read, and a method whose name is the setter's
+  are refused with the rule `property`. A getter and a setter are one call each, as in .NET.
+- **An indexer is two methods**, `getItem` of its indexes and, when it has a `set` accessor, `setItem` of its indexes
+  and the value, in every target, since TypeScript and Java have no indexer of their own. An element of it is a call of
+  the one, and an assignment to it a call of the other, which gives no value, so the assignment is a statement of its
+  own. A compound assignment and a step call both, so the object and the indexes have no side effect. Each accessor has a
+  body. An indexer of a struct that is not readonly is called on a copy where C# copies the struct, as its other members
+  are, unless its getter is readonly. An indexer that gives a span has no setter, and returns the span as [a span that a
+  method returns](spans.md#a-span-that-a-method-returns) gives. An abstract, virtual or override indexer, one that takes a span
+  or a ref, and one that gives a span and has a setter are refused with the rule `member`, and an element of one with
+  `^n` or a range, as before.
+- **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
+  returns the element's value, which is what a read of the element gives in C#. Its element is not a struct that is
+  not readonly, which C# changes in place through the ref, or it is refused with the rule `member`. An assignment, a
+  step or a compound assignment of its element is refused with the rule `expression`, as of an indexer without a
+  setter, and so are `ref s[i]` and an argument passed by `ref`, `out` or `in`. `??=` of an
+  element and an assignment whose value is read are refused with the rule `expression`, and a type with another member
+  named `getItem` or `setItem` in the output with the rule `member`. A native type's indexer is refused with the rule
+  `native`. It costs a call, as .NET's indexer is.
+- **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
+  local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
+  take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an
+  assignment's target before the object, and the output makes the object first, so the target is a place no code can
+  move: a local, a parameter, a field or a property of `this` or of a type, or an element of a local or a parameter at
+  a local, a parameter or a constant that the object's creation does not assign, as `items[i]`. Another target, as
+  `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. Inside another expression, the statement
+  evaluates the object once and nothing with a side effect before it, as a binding's values held in locals do in
+  [escape-hatches.md](../escape-hatches.md#each-value-once-and-in-cs-order). An object on the right of `&&` or `||` is
+  made inside the `if` that writes the operator as statements, as that section gives. An object on the right of `??`,
+  after a call in the same expression, or in a loop's condition is refused with that rule. An element of a collection
+  expression or of a collection initializer is such an object when the elements before it have no side effect. A
+  nested object initializer is refused with it too. It costs nothing.
+- **A conditional whose branch is an object with an initializer or a with expression** is a local declared before the
+  statement, `Waypoint t1_c;`, which an `if` assigns from the branch C# takes, and which the statement then reads. The
+  branch's object is made inside the `if`. It is lowered where an object with an initializer is read into a local
+  before its statement, and refused with the rule `initializer` elsewhere.
+- **`new(...)` takes its type from C#**, and is written as `new Foo(...)` is. An object of a class of the sources is
+  made in any expression, an argument, a member's target and an instance field's initializer included. A static
+  field's value still names no other type of its unit, as the rule `load` holds.
+- **A named argument is written in the order of the parameters**, so the output, which has no names, evaluates the
+  arguments in C#'s order. A named argument may skip an optional parameter. The value of each optional parameter that a
+  call leaves out is written as a literal, as C# compiles it. A default is a constant: a number, a char, a bool, a
+  string or null. Named arguments out of order are refused with the rule `call`. It costs nothing.
+- **A `params` parameter is the collection of its type**: an array, a span, or `List<T>`, `IList<T>`,
+  `IReadOnlyList<T>`, `IEnumerable<T>` or `ImmutableArray<T>`, which is a list. A call that passes its elements, none,
+  one or many, makes the collection at the call site with them, as the collection expression of them does, and
+  evaluates them in C#'s order. A call that passes one value of the parameter's type passes it whole. A `params`
+  parameter of another type, as `HashSet<T>`, is refused with the rule `member`. A call that passes the elements of an
+  array of a type parameter whose type argument is an int, a long, a double, a char or a bool is refused with the rule
+  `call`, because Java and TypeScript hold the array of a type parameter as an array of objects, which `int[]` and
+  `Int32Array` are not. **The cost** is the new collection of each such call, which C# makes too.
+  `tests/InauguralSwim.Tests/Samples/ParamsCalls.cs` calls params arrays, spans and lists of a method, a constructor, a
+  primary constructor and a local function with no element, one, many, the collection and a collection expression, and
+  the probe `ParamsCalls.Probe` gives .NET's results in every target.
+- **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
+  that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
+  that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
+  lowers but a tuple and a nullable tuple, which are refused with the rule `out`. An int, a long, a
+  double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
+  generic are in the array of their type. Any other value, as a uint, a list, a dictionary, a set, an array, a delegate, a
+  generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a
+  `number[]`, a `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no
+  array of a generic type, so it makes such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is
+  inside the runtime. A struct that is not readonly is out only when it has a zero, as an array of it does.
+- **An out nullable value and an out nullable struct are in an array of their type**, as a type parameter's value is.
+  A nullable value, a nullable enum and a nullable struct hold null until they are written: `(number | null)[]`,
+  `List<int?>`, and `Integer[]`, `Boolean[]` or `Double[]` in Java, which reads the box as a nullable value. A nullable
+  struct is the struct's object or null, as [Nullable values](nullable-values.md) gives, and a struct that is not readonly
+  is copied where C# copies it into the array. **The cost** is Java's box of each value written, as for a nullable value.
+- **An out span is three arrays of one element**, `v_a`, `v_o` and `v_n`, which hold the span's array, offset and
+  length, as a span is three values. A method's out span parameter is the three, a span local passed as out is the
+  three for its whole life, and `out var v` and `out _` declare or make the three as they do one array. Each read of
+  the span reads index 0 of each, and its array is not null there, because C# assigns an out value before it is read. An
+  assignment reads the new offset and length before it writes the three, as a span local's does. A method that returns
+  a span does not return its out span parameter or a span local passed as out, which is refused with the rule
+  `span-return`. The output knows the array of a returned span only when it is a slice of a span parameter or a span
+  field. **The cost** is three arrays of one element for each such local and each discard.
+- **An out parameter of a type parameter**, as `bool TryGet(out T value)`, takes `T[]` in Java and `(T | null)[]` in
+  TypeScript, which an array of ints is not. So a local of an int, a long, a double, a char or a bool that a method
+  passes to such a parameter is an array of the boxed value for its whole life: `Integer[]` in Java, read as its
+  value, and `number[]` and `List<int>` that hold 0 until it is written in TypeScript and Dart. Such a local passed to
+  another out parameter of its type too, and an out parameter of the method passed to one, are refused with the rule
+  `out`, because the two arrays differ in Java. A value of a type parameter read from its array is the type parameter's,
+  which Dart writes as `value[0] as T`, so a type argument that holds null reads null.
+- **A ref parameter is an array of one element, as an out parameter is**, unless it is of a struct of the sources that
+  is not readonly, a `ref struct` included. The callee reads and writes the element, and the caller reads it after the
+  call. A local that a method passes by `ref` to a method of the sources is that array for its whole life, and a for
+  statement whose local is one declares its locals before the loop, in a block that ends with the loop. A ref
+  parameter passes its array on by `ref` or as `out`. The value is of the types an out parameter takes but a nullable
+  value and a nullable struct, which are refused with the rule `out`, and a ref
+  parameter of a type parameter takes the array of the boxed value in Java, as an out one does. A struct that is not
+  readonly is one object in the output, which its ref parameter holds, so the callee changes the caller's struct in
+  place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
+  of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
+  time such a local is declared.
+- **A ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
+  of one element holds such a place for its whole life, so the output reads the object and the index that name it into
+  locals, copies the place into a new array of one element, and runs the call before its statement in a `try` whose
+  `finally` writes the element back to the place. So the place holds what the callee wrote when the call returns, and
+  when it throws. The call's value is read into a local that the statement reads, and a void call is its statement.
+  `Swap(ref _count, ref marks[i]);` is `let t1_r = new Int32Array(1); t1_r[0] = this._count; let t2_r = ...; try {
+  swap(t1_r, t2_r); } finally { this._count = t1_r[0]; marks[i] = t2_r[0]; }` in TypeScript, and the same in Dart and
+  Java. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or writes the place
+  another way during the call, as through the field of `this`, sees it change when it writes the parameter, and the
+  output's does not. The call is read before its statement only where that keeps C#'s order, as a call with a binding
+  is, and its object and its other arguments have no side effect, or are lambdas. Otherwise, as in a loop's condition, it
+  is refused with the rule `out`. **The cost** is an array of one element per such argument at each call. A ref
+  argument of anything else is refused with the rule `out`.
+- **An `in` or a `ref readonly` parameter is a value parameter**, which the callee does not write. A struct that is not
+  readonly is passed as its object without a copy, as .NET passes a reference, and a member of it that is not readonly
+  is called on a copy, as C# calls it. An int, a string, an object of a class and a readonly struct are passed as their
+  value, so a callee that changes the caller's variable during the call, as a field it writes, does not see the change
+  in its parameter, which .NET's callee sees through the reference. It costs nothing.
+  `tests/InauguralSwim.Tests/Samples/RefParameters.cs` passes ints, strings, objects of a class, a readonly struct, a
+  struct that is not readonly and a type parameter by ref, by in and by ref readonly, and the probes
+  `RefParameters.ProbeInts`, `RefParameters.ProbePlaces`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs`
+  give .NET's results in every target. `ProbePlaces` passes fields, elements of an array and a parameter by ref, and a
+  callee that writes its ref parameter and throws.
+- **An out argument is a local, an out or ref parameter of the method or a discard**, and `out var` in a lambda's
+  expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
+  element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
+  JIT may remove the array when it inlines the call, and that was not measured.
+- **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
+  `AccountEntry` for `Account.Entry`, in a file of its own. It reads the private members of the types around it, so a
+  type with nested types writes its private members as public. Its name is its own within its unit, as every type's
+  is.
+- **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
+  both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
+  null, so the output types it so only when a value that may be null is assigned to it. Java's references may all be
+  null. [Strings](strings.md) gives `?.`, and `??` is written as [Nullable values](nullable-values.md) gives it.
+- **An array of objects holds null in every target until it is written**, as .NET's does. Its elements are typed as
+  ones that may be null, so a read of `Foo[]` is asserted with `!`.
+- **An array with elements is made in any expression**, of `int`, `long`, `double`, `char`, `bool`, `string`, or a
+  class or a struct of the sources. A static readonly field's array holds constants of `int`, `long`, `double`, `char`
+  or `bool`, and each target makes it once,
+  when the class is loaded. An array that a call takes in the field's value is the call's, and holds any elements. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
+  array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. An array
+  made with a spread is made as a list and copied, as [Lists](lists.md) gives.
+- **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.
+- **A delegate of an instance method reads its object once**, where C# makes the delegate. TypeScript writes the object
+  twice, in `x.m.bind(x)`, so the object has no side effect.
+- **A lambda captures `this` and the locals and parameters of the member around it**, as
+  [Local functions and lambdas](local-functions-and-lambdas.md) gives. Each target makes a new function each time a
+  lambda runs, as .NET does for one that captures. .NET caches a lambda that captures nothing and the targets do not, so code that
+  makes one often holds it in a field.
+- **A switch is over a value of any type of the subset.** A case is a constant or a pattern of [Patterns](patterns.md),
+  with or without `when`, or `default`. The value is read once, into a local unless it is a name, and into a local when
+  a case declares a local. The `break` that ends a section is dropped,
+  and another `break` out of the switch is refused. A local of a section is used in that section only, because the
+  output scopes it there. An `if` chain costs a comparison per case before the one that matches, where .NET may jump.
+- **A switch expression ends with the arm `_` without `when`**, which the output takes when no other arm matches.
+  Another arm may have `when`. Its value has no side effect, because each arm's test reads it again. An arm that reads
+  values into locals, as a call that returns a span does, makes the switch expression a local declared before its
+  statement, which an `if` chain of the arms' tests assigns from the arm C# takes, after that arm's own locals, where the
+  statement can read it into a local, as [A span that a method returns](spans.md#a-span-that-a-method-returns) gives.
+- **A discard assignment, `_ = value;`, evaluates the value for its effects** in C#'s order, in a statement, an
+  expression-bodied member and a lambda's expression body. A call, `new`, a property read and any other value are a
+  statement of their own. A conditional and a switch expression are an `if` chain whose branches discard their values,
+  so a branch evaluates only what C# evaluates, and a branch that reads nothing is left out. A value that reads nothing,
+  as a local, a parameter, `this` or a constant, is not written. Java's statement is a call, an assignment, `++`, `--`
+  or `new`, so the pass `ReadsAsLocals`, which a target without `Profile.ValueStatements` takes, makes a statement that
+  only reads, as of a field, an auto-property or an element, a local of its own, `t1_discard`. A value outside the
+  subset is refused with its own rule. It costs nothing, and a local in Java.
+- **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
+  over a span, an array, a string, a [list](lists.md), `Split` and `SplitAny` of a span of chars, as
+  [MemoryExtensions of a span of chars](spans.md#memoryextensions-of-a-span-of-chars) gives, `EnumerateRunes` of a
+  string, as [UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives, or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  `unchecked` blocks.
+- **`foreach` over a string is a `for` over its indexes**, of `charCodeAt`, `codeUnitAt` and `charAt`, which reads the
+  string and its length once.
+- **`foreach` over an array made in its header is a loop over that array**, as `foreach (var x in new[] { a, b })` and
+  `foreach (var s in (string[])["a", "b"])`, where C# converts the array to the `IEnumerable` it runs over. A
+  collection expression cast to an array type is that array anywhere.
+- **`foreach` over a value whose `GetEnumerator` is a method of the sources is the loop C# compiles**: a local of what
+  `GetEnumerator()` gives, and a `while` over its `MoveNext()` whose body starts with the local of its `Current`, as
+  `let t1_e: Walker = g.walk().getEnumerator(); while (t1_e.moveNext()) { let x: number = t1_e.current; ... }`. A struct
+  enumerator that is not readonly is copied where C# copies it, as
+  [Records and structs](records-and-structs.md) gives, so a `GetEnumerator` that returns `this` walks a copy. `MoveNext` and
+  `Current` are members of the sources. An enumerator with a `Dispose`, an extension `GetEnumerator` and one with
+  parameters are refused with the rule `statement`, as is `IEnumerable<T>` of .NET on a type of the sources.
+- **Arrays are `int[]`, `long[]`, `double[]`, `char[]`, `bool[]` and `string[]`, arrays of the sources' classes,
+  interfaces and structs that are not generic, arrays of lists, dictionaries and sets, of a type parameter, of a generic
+  class or interface of the sources and of tuples, and arrays of those arrays**, made with `new T[n]`, with their
+  elements, with `Array.Empty`, with `ToArray` of a list or by `Array.Resize`.
+  An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
+  does in [Records and structs](records-and-structs.md). An array of a struct that is not readonly holds a new zero struct
+  in each element, as that section gives. A multidimensional array, `int[,]`, is refused with the rule `type`. An array
+  of arrays is the target's own:
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `int[][]`, `string[][]` | `(Int32Array \| null)[]`, `((string \| null)[] \| null)[]` | `List<Int32List?>`, `List<List<String?>?>` | `int[][]`, `String[][]` |
+| `new int[n][]` | `new Array<Int32Array \| null>(n).fill(null)` | `List<Int32List?>.filled(n, null)` | `new int[n][]` |
+| `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
+| `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
+| `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.List<Integer>[]`, `T[]` |
+| `new List<int>[n]`, `new T[n]` of a `T : class` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
+| `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {...})` |
+| `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.List<Integer>>of(java.util.List.class, 0))` |
+| `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
+| `a[i..j]`, `a[i..]`, `a[1..^1]` | `a.slice(i, j)`, `a.slice(i, a.length)`, `a.slice(1, a.length - 1)` | `a.sublist(i, j)` and so on | `java.util.Arrays.copyOfRange(a, i, j)` and so on |
+| `Make()[1..]`, `a[Next()..]` | `let t1_r = make();` before the statement, then `t1_r.slice(1, t1_r.length)`, and `let t2_s = next();`, then `a.slice(t2_s, a.length)` | the same | the same |
+
+- **A range of an array is a new array of the run, and a range of a string a new string**, as in .NET, so a later
+  write to the array is not seen through it. A range of a span is a slice of the span, which [Spans](spans.md) gives, and
+  sees the array's writes. A bound with a side effect is read into a local before the statement, because the output
+  writes the start twice. A collection with a side effect is too, where the range has no end or an index from the end,
+  which read its length, or where a bound is read into a local. Where a local before the statement would change what
+  runs first, as in the condition of a loop, either is refused with the rule `span` or `expression`. A range of an array
+  of structs that are not readonly is refused with the rule `struct-copy`, because the new array would share each struct
+  with the old. As with an index, the output does not check a range: TypeScript's `slice` and `substring` clamp a run
+  past the end where .NET throws, and Java's `copyOfRange` pads it. A range of a `List<T>` is its `GetRange`, as
+  [Lists](lists.md) gives. A range of a span of chars that a switch or a pattern tests is refused with the rule `span`, as
+  a switch over the span is. A range of another collection, as an `ImmutableArray<T>`, is refused with the rule
+  `expression`.
+
+- **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
+  where C# knows it is not null. It costs nothing more than the arrays it holds.
+- **An array of lists, of a generic type or of a type parameter constrained to `class` holds null until it is
+  written**, as .NET's does. A new array of a count, `Array.Resize` and `Array.Clear` of an array of a type parameter
+  that is not constrained to `class` are refused with the rule `expression`, because .NET holds `default` of the type
+  parameter there, the zero of a type argument that TypeScript and Java erase, as `default` of it is refused. Such an
+  array made with its elements, by `ToArray` or by `Array.Empty` is in the subset. Java's `new` makes no array of a
+  generic type, so the pass `GenericArraysAsFeature`, which a target without
+  `Profile.GenericArrays` takes, makes each such array with `GenericArray.of` of the feature `generic_array`. The array is
+  of the erased class of its elements, as `List[]` or `Object[]` for a type parameter, and its unchecked cast is
+  inside the runtime. **The cost** in Java is a reflective `Array.newInstance` per array and, for an array with its
+  elements, a copy of them from an `Object[]`, which was not measured.
+- **An array of a type parameter is read where its type is the type parameter's.** A field, a property or a method's
+  return of a type of the sources whose type is `T[]`, read where `T` is another type, as `box.Make(2)` of a `Box<string>`,
+  is refused with the rule `type`, because Java's array is an `Object[]`, which a cast to `String[]` fails. An array of a
+  type parameter constrained to an interface is refused with the rule `type` too, because Java erases it to an array of
+  the interface.
+- **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
+  readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
+  of the unit's class of the tuple's shape, which is not generic, so it takes no feature. An array of `KeyValuePair` is
+  the array of the tuple of its key and value, as `KeyValuePair<string, string>[]` is `([string, string] | null)[]`,
+  `List<(String, String)?>` and `SamplesTupleStringString[]`, and it holds null until it is written, where .NET holds
+  the pair of the key's and the value's zeros.
+- **An array of a nullable struct, a nullable tuple or a nullable `KeyValuePair` holds null until it is written**, as
+  .NET's does, as `TextMark?[]` is `(TextMark | null)[]`, `List<TextMark?>` and `TextMark[]`. A nullable
+  `KeyValuePair` is the tuple of its key and value or null, as a nullable tuple is, and `pair?.Key` and `pair?.Value`
+  read an element of it after the test, as `(pair === null) ? 0 : pair![1]`.
+
+`tests/InauguralSwim.Tests/Samples/Enumerables.cs` fills and reads arrays of `KeyValuePair`, of a nullable `KeyValuePair`
+and of a nullable struct, and loops over arrays made in a loop's header, and the probe `Enumerables.ProbeEnumerables`
+gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
+of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives
+.NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Discards.cs` discards calls, getters with effects, fields, auto-properties, an
+element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
+`Discards.Probe` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings, lists and spans, from the start, to the
+end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the
+slices. It reads indexes that choose between the start and the end, as `part[atStart ? 0 : ^1]`, and `^1` of a value
+C# is told is not null, as `a![^1]`. The probe `Ranges.Probe` gives .NET's results in every target.

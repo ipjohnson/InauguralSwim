@@ -1,0 +1,69 @@
+# Nullable values
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `int?`, `double?`, `bool?` | `number \| null`, `boolean \| null` | `int?`, `double?`, `bool?` | `Integer`, `Double`, `Boolean` |
+| `x.HasValue`, `x is null` | `x !== null`, `x === null` | `x != null`, `x == null` | `x != null`, `x == null` |
+| `x.Value`, `(int)x` | `x!` | `x!` | `x.intValue()` |
+| `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
+| `x ??= y`, `(list ??= []).Add(v)` | `x = x ?? y`, `(list = list ?? []).push(v)` | the same | `x = (x != null) ? x : y` and so on |
+| `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
+| `x * w + 1` of a `double? x` | `(x === null) ? null : ((x! * w) + 1)` | the same, with `==` | `(x == null) ? null : Double.valueOf((x.doubleValue() * w) + 1)` |
+| `x < y` of `double? x`, `double? y` | `(x !== null) && ((y !== null) && (x! < y!))` | the same, with `!=` | `(x != null) && ((y != null) && (x.doubleValue() < y.doubleValue()))` |
+| `Side?` of an enum | `number \| null` | `int?` | `Integer` |
+| `Rect?` of a struct, a record struct or a readonly struct of the sources | `Rect \| null` | `Rect?` | `Rect` |
+| `r.Value`, `r.Value.Width`, `r?.Width ?? 0` | `r!`, `r!.width`, `r === null ? 0 : r!.width` | the same, with `==` | `r`, `r.width()`, `(r == null) ? 0 : r.width()` |
+| `r.GetValueOrDefault()` of a struct without constructors | `r ?? new Rect()` | `r ?? Rect()` | `(r != null) ? r : new Rect()` |
+| `(int Q, int R)? M() => b == 0 ? null : (a, b);` | `[number, number] \| null`, `b === 0 ? null : [a, b]` | `(int, int)?`, `b == 0 ? null : (a, b)` | `SamplesTupleIntInt`, `(b == 0) ? null : new SamplesTupleIntInt(a, b)` |
+| `t.Value.Q`, `t?.Q ?? 0`, `var (q, r) = t.Value;` | `t![0]`, `t === null ? 0 : t![0]`, `let t1_t = t!; let q = t1_t[0];` | `t!.$1` and so on | `t.item1` and so on |
+
+- **A nullable value is tested against null and read** with `Value`, `GetValueOrDefault` or `??`. Its conversion to a
+  nullable of another type is refused with the rule `nullable`.
+- **`+`, `-`, `*`, `/`, `%`, `<`, `<=`, `>` and `>=` of an `int?` or a `double?` are lifted as C# lifts them.** Arithmetic
+  gives null when an operand is null, and an ordering gives false. The output tests each operand that may be null, then
+  computes with the values, so arithmetic over lifted arithmetic, as `(x * w + y) / n`, tests `x` and `y` once in one
+  conditional. Each such operand is read twice, so one with a side effect is refused with the rule `nullable`, and so are
+  `==` and `!=` of a nullable value and another value, a unary operator, and a compound assignment of one. **The cost**
+  is a test against null for each operand that may be null, as .NET's lifted operator does. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
+  nullable int, as its enum is an int, and a switch over a nullable value tests null before it reads the value.
+- **A nullable struct is the struct's object or null**, in every target, as a reference that may be null is. The struct
+  is one of the sources: a struct, a record struct or a readonly struct that is not a ref struct. `HasValue`, `Value`,
+  `??`, `?.`, a test against null and a pattern read it as they read a reference. `Value` of a struct that is not
+  readonly is copied where C# copies it, as [Records and structs](records-and-structs.md) gives, so `kept = tally` keeps
+  a copy. `GetValueOrDefault()` gives the struct's zero, which a struct with constructors has not, so it is refused for
+  one with the rule `struct`. `a == b` of two nullable records is refused with the rule `record`, as a record compared
+  with null is. **The cost** is nothing more than the struct's own object, because the output allocates one for each
+  struct already.
+- **A nullable tuple is the tuple's one object or null**: an array in TypeScript, a record in Dart and the unit's class
+  of its shape in Java, as a tuple object is in [Tuples](tuples.md). So it is a local, a parameter, a field or a method's
+  return, where a tuple local is a local for each element. A tuple literal or a tuple local converted to one, as in `c ? (a, b) : null`,
+  is a new tuple, and a call's tuple is the one the call gives. `Value` and a pattern's local read its elements, and a
+  deconstruction of its `Value` holds it in a local first. Java's class is its unit's, so a call of a method of another
+  unit that returns a nullable tuple, and a tuple of a call of another unit converted to one, are refused with the rule
+  `tuple`, as is `GetValueOrDefault()` of a nullable tuple. **The cost** is one allocation for each tuple made, as for a
+  tuple a method returns.
+- **`Value` of null throws in .NET, Dart and Java**, and TypeScript's `x!` gives null. Java's `Value` of a nullable
+  struct or tuple is the reference itself, so it throws only where the code reads a member of it. As with an index,
+  .NET's tests hold it.
+- **Java boxes a nullable value.** A conditional whose value is one boxes its branches, so Java does not unbox the
+  other branch to meet a primitive. **The cost** is an allocation for each value that Java does not cache: an int
+  outside -128 to 127, and every double. TypeScript allocates nothing, and Dart's VM may box a double that may be null.
+  That was not measured.
+- **`??` evaluates its right only when its left is null**, of a nullable value and of a reference alike. TypeScript
+  and Dart write `??`, which reads the left once. Java has no `??`, so `CoalesceAsConditional` writes a conditional that
+  reads the left twice, `(x != null) ? x : y`, where `x` is a local, a parameter, `this`, a constant, a field, a property,
+  a length or an element of those, or a `?.` of those. Another left is written once, as
+  `java.util.Objects.requireNonNullElse(x, y)`, which evaluates `y` first, so `y` is such a value and is not null, as in
+  `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
+  is one conditional with it, as [Strings](strings.md) gives.
+- **`x ??= y` is `x = x ?? y`**, whose value is the value assigned, as C#'s is. It writes `x` again when `x` is not null,
+  with the value it holds. So `x` is a local, a parameter, a field, an auto-property or an element of an array or a
+  list, and it has no side effect, or the rule `expression` refuses it. A dictionary's entry is refused with the rule
+  `expression`, because its indexer throws for a missing key in .NET before `??=` could add it. Java writes an element of
+  a list with `set`, so `??=` of one is a statement of its own there. A statement `x ??= y;` whose `y` reads values into
+  locals before the statement, as `id ??= Plain(Rest(text));`, is `if (x == null) { ...; x = x ?? y; }`, so `y`'s
+  locals are read only when C# evaluates `y`.
+
+`tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
+readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its
+deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileProbe.ProbeOptional` gives .NET's results in every target.

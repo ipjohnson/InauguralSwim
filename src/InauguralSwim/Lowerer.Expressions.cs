@@ -343,7 +343,6 @@ internal sealed partial class Lowerer
 		PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } suppressed => IsPure(suppressed.Operand),
 		CheckedExpressionSyntax inner => IsPure(inner.Expression),
 		BinaryExpressionSyntax binary => IsPure(binary.Left) && IsPure(binary.Right),
-		ConditionalExpressionSyntax conditional => IsPure(conditional.Condition) && IsPure(conditional.WhenTrue) && IsPure(conditional.WhenFalse),
 		PrefixUnaryExpressionSyntax unary => !unary.IsKind(SyntaxKind.PreIncrementExpression) && !unary.IsKind(SyntaxKind.PreDecrementExpression) && IsPure(unary.Operand),
 		ElementAccessExpressionSyntax element => IsPure(element.Expression) && element.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
 		TupleExpressionSyntax tuple => tuple.Arguments.All(argument => IsPure(argument.Expression)),

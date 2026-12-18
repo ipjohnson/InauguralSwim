@@ -7,7 +7,8 @@ namespace InauguralSwim;
 /// The front end's part for the structs of .NET that a struct of a feature of C# of the subset replaces in every target:
 /// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
 /// which the readonly struct of the feature <c>rune</c> replaces, and <c>System.HashCode</c>, which the struct of the
-/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it. It gives their type, their
+/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it, and
+/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces. It gives their type, their
 /// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
 /// HashCode, and their operators, which are the struct's static methods named after them. <c>==</c> and <c>!=</c> compare
 /// the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
@@ -20,6 +21,7 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "TimeSpan", Arity: 0, ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => "time_span",
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
+		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
 		_ => null,
 	};
 
@@ -169,6 +171,29 @@ internal sealed partial class Lowerer
 		var add = feature.GetMembers("Add").OfType<IMethodSymbol>().First();
 		var receiver = Receiving(invocation.Expression, Receiver(invocation.Expression), method);
 		return new Call(receiver, Owner(feature, invocation), add.Name, [HashOf(arguments[0].Expression)], false, IrType.Void, Signature(add));
+	}
+
+	/// <summary>
+	/// <c>AsMemory</c> of a string, with or without a start and a length, as the constructor of the feature char_memory of
+	/// the string and those arguments.
+	/// </summary>
+	private Expr LowerAsMemory(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (StructFeature(method.ReturnType) is not { } feature)
+		{
+			MapReplacedStruct(method.ReturnType, invocation);
+			return Zero;
+		}
+
+		var arguments = invocation.ArgumentList.Arguments;
+		if (method.ReducedFrom is null || invocation.Expression is not MemberAccessExpressionSyntax { Expression: var text } || arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", "AsMemory is called on its string, with its start and length in order and without names.");
+			return Zero;
+		}
+
+		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == arguments.Count + 1);
+		return new New(Owner(feature, invocation), Signature(constructor), [LowerValue(text), .. arguments.Select(argument => LowerValue(argument.Expression))], MapReplacedStruct(method.ReturnType, invocation));
 	}
 
 	/// <summary>The element of an array creation that makes a one-dimensional array of a replaced struct with a count and no elements, or null.</summary>

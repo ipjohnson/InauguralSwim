@@ -610,7 +610,8 @@ public sealed partial class TranspileTests
 		("public static int Pick(int[] values) => values switch { [1] => 2, _ => 3 };", "expression", 3),
 		("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3),
 		("public static long[] Copy(long[] values) => [.. values];", "expression", 3),
-		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static int Use(int[] values) => Sum([.. values]);", "span", 4),
+		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int[] values, bool given)\n\t{\n\t\twhile (given && Sum([.. values]) > 0)\n\t\t\tgiven = false;\n\t}", "span", 6),
+		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int count)\n\t{\n\t\twhile (Sum(stackalloc int[count]) > 0)\n\t\t\tcount--;\n\t}", "span", 6),
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
 		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
@@ -630,6 +631,7 @@ public sealed partial class TranspileTests
 		("public static bool Same(ReadOnlySpan<char> text) => text.SequenceEqual(\"a\", EqualityComparer<char>.Default);", "call", 3),
 		("public static void Skip(ReadOnlySpan<char> text, int at, bool given)\n\t{\n\t\twhile (given && text.Slice(at++).Length > 0)\n\t\t\tgiven = false;\n\t}", "span", 5),
 		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
+		("public static int Count(ReadOnlySpan<int?> values) => values.Length;", "span", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
 			public static int[] Make() => new int[2];
@@ -689,11 +691,12 @@ public sealed partial class TranspileTests
 		("""
 			public static int Use(Span<long> values)
 			{
-				Span<long> scratch = stackalloc long[4];
+				Span<long> scratch = stackalloc long[] { 1, 2 };
 				return scratch.Length + values.Length;
 			}
 			""", "span", 5),
-		("public static int Size(string text) => text.AsMemory().Length;", "type", 3),
+		("public static int Size(int[] values) => values.AsMemory().Length;", "type", 3),
+		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
 		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
 		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
@@ -894,16 +897,6 @@ public sealed partial class TranspileTests
 				private static ReadOnlySpan<int> Table => new int[] { Start, 2 };
 			}
 			""", "span-return", 5),
-		("""
-			internal sealed class Box<T>
-			{
-			}
-
-			internal static class Sample
-			{
-				public static int Count(ReadOnlySpan<Box<int>> values) => values.Length;
-			}
-			""", "span", 7),
 		("""
 			internal delegate int Step(int value);
 

@@ -597,6 +597,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Chars => $"chars({arguments})",
 			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => "empty" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.Array => $"{TypeName(intrinsic.Type with { Nullable = false })}.empty()",
 			IntrinsicKind.EmptyArray => $"const <{ElementText(intrinsic.Type)}>[]",
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.sublist(0)",
 			IntrinsicKind.CopyOfRange => $"{Operand(intrinsic.Arguments[0])}.sublist({RangeOf(intrinsic)})",

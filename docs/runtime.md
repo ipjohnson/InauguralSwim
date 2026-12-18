@@ -109,6 +109,7 @@ are in `src/InauguralSwim/Runtime/csharp`:
 | `utf8_encoding`, C# | `Encoding.UTF8` and `UTF8Encoding`: UTF-8 with .NET's U+FFFD for a lone surrogate and for invalid bytes, or its exceptions | `utf8_encoding.ts`: `Utf8Encoding` | `utf8_encoding.dart`: `Utf8Encoding` | `Utf8Encoding.java` |
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
 | `rune`, C# | `System.Text.Rune`, a readonly struct over an int of a code point | `rune.ts`: `Rune` | `rune.dart`: `Rune` | `Rune.java` |
+| `char_memory`, C# | `ReadOnlyMemory<char>` of a string, a readonly struct over a copy of the run's chars and its length | `char_memory.ts`: `CharMemory` | `char_memory.dart`: `CharMemory` | `CharMemory.java` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a

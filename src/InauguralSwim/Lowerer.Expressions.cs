@@ -70,6 +70,8 @@ internal sealed partial class Lowerer
 
 		if (syntax is ConditionalExpressionSyntax conditional)
 			return ConditionalSpan(conditional, arrayType);
+		if (syntax is StackAllocArrayCreationExpressionSyntax stack)
+			return StackArray(stack, arrayType);
 		var hoisted = _before?.Count;
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
@@ -99,6 +101,8 @@ internal sealed partial class Lowerer
 			case IMethodSymbol trim when IsSystemType(trim.ContainingType, "MemoryExtensions") && trim.Name is "Trim" or "TrimStart" or "TrimEnd"
 				&& syntax is InvocationExpressionSyntax trimmed:
 				return TrimmedSpan(trimmed, trim, arrayType);
+			case IPropertySymbol { Name: "Empty", IsStatic: true } empty when IsSpan(empty.ContainingType):
+				return Empty(arrayType);
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
@@ -281,12 +285,45 @@ internal sealed partial class Lowerer
 		var arrayType = SpanArray(type!, collection);
 		if (collection.Elements.Any(element => element is not ExpressionElementSyntax))
 		{
-			Report(collection, "span", "A span's collection expression has no spread.");
-			return Empty(arrayType);
+			if (_before is null || !Hoists(collection))
+			{
+				Report(collection, "span", "A span's collection expression with a spread is a new array before its statement, and a local there would change what runs first.");
+				return Empty(arrayType);
+			}
+
+			var made = LowerSpreadData(collection, Compilation.CreateArrayTypeSymbol(((INamedTypeSymbol)type!).TypeArguments[0]));
+			var array = new Name(Fresh("a"), arrayType);
+			_before.Add(new Declare(array.Identifier, arrayType, made));
+			return Hold(collection, new Triple(array, Zero, new Length(array)));
 		}
 
 		var elements = collection.Elements.Cast<ExpressionElementSyntax>().Select(element => LowerCopy(element.Expression)).ToList();
 		return new Triple(new ArrayLiteral(elements, arrayType), Zero, new Literal(elements.Count, IrType.Int));
+	}
+
+	/// <summary>
+	/// <c>stackalloc</c> that the arena of <see cref="StackAllocate"/> does not take, of another element or outside the
+	/// initializer of a span local: a new array of zeroed elements, read into a local before its statement.
+	/// </summary>
+	private Triple StackArray(StackAllocArrayCreationExpressionSyntax creation, IrType arrayType)
+	{
+		if (creation.Type is not ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [{ } size] }] } || creation.Initializer is not null)
+		{
+			Report(creation, "span", "stackalloc gives one length and no initializer.");
+			return Empty(arrayType);
+		}
+
+		if (_before is null || !Hoists(creation))
+		{
+			Report(creation, "span", "stackalloc here is a new array before its statement, and a local there would change what runs first.");
+			return Empty(arrayType);
+		}
+
+		if (((INamedTypeSymbol)_model.GetTypeInfo(creation).ConvertedType!).TypeArguments[0] is var element && IsCopiedStruct(element))
+			ZeroOrRefuse(element, creation);
+		var array = new Name(Fresh("a"), arrayType);
+		_before.Add(new Declare(array.Identifier, arrayType, new NewArray(LowerValue(size), arrayType)));
+		return Hold(creation, new Triple(array, Zero, new Length(array)));
 	}
 
 	private static Triple Empty(IrType arrayType) =>
@@ -1696,7 +1733,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerArrayData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements)
 	{
-		var target = _model.GetTypeInfo(syntax).ConvertedType;
+		var target = syntax is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax ? _model.GetTypeInfo(syntax).Type : _model.GetTypeInfo(syntax).ConvertedType;
 		if (IsList(target) && syntax is CollectionExpressionSyntax)
 			return LowerListData(syntax, elements, target!);
 		if ((IsDictionary(target) || IsSet(target)) && syntax is CollectionExpressionSyntax)

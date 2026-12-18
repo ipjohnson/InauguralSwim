@@ -50,7 +50,7 @@ internal readonly struct Margin
 }
 
 /// <summary>A readonly record struct, whose primary constructor gives it constructors.</summary>
-internal readonly record struct Caret(int Line, int Column)
+internal readonly record struct ZeroCaret(int Line, int Column)
 {
 	public int Sum => Line + Column;
 }
@@ -106,7 +106,7 @@ internal static class StructZeros
 		copy.Add(1);
 		Lap later;
 		later = new Lap(6);
-		Caret caret = default;
+		ZeroCaret caret = default;
 		var margin = default(Margin);
 		var sized = new Margin(2, 3);
 		var slice = new Slice(3);
@@ -115,7 +115,7 @@ internal static class StructZeros
 		outer.Inner.Add(1);
 		var board = new LapBoard();
 		return zero.Weight + made.Weight * 2 + counted.Weight + labeled.Weight * 3 + stepped.Weight * 5 + laps[0].Weight * 7 + laps[1].Weight * 11
-			+ copy.Weight * 13 + later.Weight * 17 + (caret == new Caret() ? 19 : 0) + caret.Sum + margin.Area * 23 + sized.Area * 29 + slice.Length * 31
+			+ copy.Weight * 13 + later.Weight * 17 + (caret == new ZeroCaret() ? 19 : 0) + caret.Sum + margin.Area * 23 + sized.Area * 29 + slice.Length * 31
 			+ slice.Start * 37 + empty.End * 41 + outer.Inner.Weight * 43 + outer.Total + new LapSet(4).Total * 47 + board.Read() * 53;
 	}
 }

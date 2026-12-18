@@ -61,6 +61,8 @@ internal sealed partial class Lowerer
 				return StringConcat(invocation, method);
 			case "Create" when owner is { Name: "SearchValues", Arity: 0, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }:
 				return LowerSearchValuesCreate(invocation, method);
+			case "ToLowerInvariant" or "ToUpperInvariant" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanCase(invocation, method);
 			case var _ when IsSystemType(owner, "MemoryExtensions") && CharSpanMember(method) is { } member:
 				return CharSpanCall(invocation, method, member, null, null);
 			case "IndexOf" or "Contains" when IsSystemType(owner, "MemoryExtensions"):
@@ -422,6 +424,28 @@ internal sealed partial class Lowerer
 		var keys = plain.Parameters.Length == 3 ? Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false) : SpanOf(arguments[0]);
 		var span = Compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
 		return FeatureMethod(ArraySortFeature, plain, [span], [keys.Array, keys.Offset, keys.Count], invocation);
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.ToLowerInvariant</c> and <c>ToUpperInvariant</c> of a span of chars into another, which call the
+	/// method of the feature invariant_case of their name with both spans.
+	/// </summary>
+	private Expr SpanCase(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.ReducedFrom ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (arguments.Count != 2 || invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", $"MemoryExtensions.{method.Name} takes its source and its destination in order, without names.");
+			return Zero;
+		}
+
+		var from = SpanOf(arguments[0]);
+		var to = SpanOf(arguments[1]);
+		return FeatureMethod(
+			"invariant_case", plain, [plain.Parameters[0].Type, plain.Parameters[1].Type], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count], invocation);
 	}
 
 	/// <summary>

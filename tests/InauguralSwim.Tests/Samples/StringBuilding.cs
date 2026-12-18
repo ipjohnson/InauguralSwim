@@ -5,7 +5,7 @@ namespace InauguralSwim.Tests.Samples;
 
 /// <summary>
 /// The members of string and StringBuilder that SplashTheMusical's diagrams call to build and search text: new string of a
-/// char and a count, LastIndexOf, IndexOfAny and Remove, Concat and Join of strings given one by one or as a list, longs
+/// char and a count, LastIndexOf, IndexOfAny and Remove, ToLowerInvariant of spans, Concat and Join of strings given one by one or as a list, longs
 /// and formatted holes in interpolations, the runs, joins, removals and replacements of a StringBuilder, char? and uint?,
 /// and double.TryParse with the styles of SplashTheMusical's parsers.
 /// </summary>
@@ -60,7 +60,12 @@ internal static class StringBuilding
 			sum = Mix(sum, 43);
 		}
 
-		return sum;
+		var buffer = new char[6];
+		var written = "#A0\u00C9\U00010400".AsSpan().ToLowerInvariant(buffer);
+		sum = Text(Mix(sum, written), new string(buffer, 0, written));
+		written = "ab\u00DF".AsSpan().ToUpperInvariant(buffer.AsSpan(1));
+		sum = Text(Mix(sum, written), new string(buffer));
+		return Mix(sum, "toolong".AsSpan().ToLowerInvariant(buffer));
 	}
 
 	public static int ProbeConcatsAndJoins()

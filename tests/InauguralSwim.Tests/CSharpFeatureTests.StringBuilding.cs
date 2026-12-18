@@ -118,6 +118,27 @@ public sealed partial class CSharpFeatureTests
 		ReferenceEquals(StringBuilderMembers.AppendJoin(builder, ',', []), builder).Should().BeTrue();
 	}
 
+	/// <summary>
+	/// The feature invariant_case gives MemoryExtensions.ToLowerInvariant and ToUpperInvariant of a span into another, and
+	/// -1 when the destination is shorter.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureInvariantCaseMapsASpanIntoAnother()
+	{
+		foreach (var text in BuiltTexts.Append("#A0\u00C9\U00010400").Append("ab\u00DF\u0130"))
+		{
+			foreach (var size in new[] { text.Length, text.Length + 2, Math.Max(0, text.Length - 1) })
+			{
+				var actual = new char[size];
+				var expected = new char[size];
+				InvariantCase.ToLowerInvariant(text, actual).Should().Be(text.AsSpan().ToLowerInvariant(expected));
+				new string(actual).Should().Be(new string(expected));
+				InvariantCase.ToUpperInvariant(text, actual).Should().Be(text.AsSpan().ToUpperInvariant(expected));
+				new string(actual).Should().Be(new string(expected));
+			}
+		}
+	}
+
 	/// <summary>The feature string_join gives string.Join of a list of builders, of which one that is null is empty.</summary>
 	[VerifyTest]
 	public void TheFeatureStringJoinGivesStringJoinOfBuilders()

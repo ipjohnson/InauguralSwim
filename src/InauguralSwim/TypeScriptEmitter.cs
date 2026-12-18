@@ -119,6 +119,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DictionaryGetValueOrDefault => Feature.DictionaryGetValueOrDefault,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
+		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
 		_ => null,
 	};
 
@@ -129,6 +130,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.DictionaryTryGetValue => "dictionaryTryGetValue",
 		IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => "dictionaryGetOrNull",
 		IntrinsicKind.DictionaryGetValueOrDefault => "dictionaryGetValueOrDefault",
+		IntrinsicKind.OrderedDictionaryIndexOf => "orderedDictionaryIndexOf",
+		IntrinsicKind.OrderedDictionaryGetAt => "orderedDictionaryGetAt",
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => DoubleParseFunction(intrinsic),
 		IntrinsicKind.Copy => "arrayCopy",
 		IntrinsicKind.Chars => "chars",
@@ -659,6 +662,12 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
 			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.DictionaryCopy => $"new Map({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys()",
+			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",
+
+			// A map spreads its entries, each an array of its key and its value, which is TypeScript's tuple.
+			IntrinsicKind.DictionaryPairs => Operand(intrinsic.Arguments[0]),
+			IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};

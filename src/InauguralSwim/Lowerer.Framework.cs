@@ -8,6 +8,7 @@ internal sealed partial class Lowerer
 {
 	private const string ArraySortFeature = "array_sort";
 	private const string ArrayIndexOfFeature = "array_index_of";
+	private const string ArrayBinarySearchFeature = "array_binary_search";
 	private const string SpanIndexOfFeature = "span_index_of";
 	private const string SpanTryCopyToFeature = "span_try_copy_to";
 	private const string HashCodeCombineFeature = "hash_code_combine";
@@ -31,11 +32,11 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
-	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
+	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
 	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
-	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast. Null for
-	/// any other member.
+	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast, and
+	/// <c>Array.AsReadOnly</c> everywhere. Null for any other member.
 	/// </summary>
 	private Expr? LowerFramework(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -50,6 +51,8 @@ internal sealed partial class Lowerer
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
 			case "IndexOf" when isArray:
 				return IndexOf(invocation, method);
+			case "BinarySearch" when isArray:
+				return BinarySearch(invocation, method);
 			case "Concat" when owner.SpecialType == SpecialType.System_String:
 				return StringConcat(invocation, method);
 			case "Create" when owner is { Name: "SearchValues", Arity: 0, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }:
@@ -73,6 +76,11 @@ internal sealed partial class Lowerer
 				return Zero;
 			case "ThrowIfNull" when IsSystemType(owner, "ArgumentNullException"):
 				Report(invocation, "call", "ArgumentNullException.ThrowIfNull is a statement of its own.");
+				return Zero;
+			case "AsReadOnly" when isArray:
+				Report(
+					invocation, "call",
+					"Array.AsReadOnly has no lowering, because .NET's collection is a view of the array, and Java's array is not a list, so the output could only copy it. Make a list of the array, as [.. array], and read that.");
 				return Zero;
 			case var name when ThrowIfTest(method) is not null:
 				Report(invocation, "call", $"{owner.Name}.{name} is a statement of its own.");
@@ -187,6 +195,46 @@ internal sealed partial class Lowerer
 
 		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
 	}
+
+	/// <summary>
+	/// <c>Array.BinarySearch</c> of a whole array or of a run of it, of int, short, ushort or char by their order, or
+	/// of strings with <c>StringComparer.Ordinal</c>, which calls the feature array_binary_search. Strings without a
+	/// comparer are ordered by the current culture, and another comparer or element type has no lowering.
+	/// </summary>
+	private Expr BinarySearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		var parameters = method.Parameters.Select(parameter => parameter.Type).ToList();
+		var compared = method.Parameters is [.., { Type: INamedTypeSymbol { Name: "IComparer" } }];
+		var isText = method.TypeArguments is [{ SpecialType: SpecialType.System_String }];
+		if (method is not { IsGenericMethod: true, TypeArguments: [var element] }
+			|| element.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_String)
+			|| arguments.Any(argument => argument.NameColon is not null) || arguments.Count != method.Parameters.Length
+			|| (compared && !(isText && IsOrdinalComparerValue(arguments[^1].Expression))) || (isText && !compared))
+		{
+			Report(
+				invocation, "call",
+				"Array.BinarySearch searches an array of int, short, ushort or char by their order, or of strings with StringComparer.Ordinal, whole or a run of it.");
+			return Zero;
+		}
+
+		if (compared)
+			parameters.RemoveAt(parameters.Count - 1);
+
+		// A short or a ushort is an int in the output, and so is an array of them.
+		if (element.SpecialType is SpecialType.System_Int16 or SpecialType.System_UInt16)
+		{
+			var number = Compilation.GetSpecialType(SpecialType.System_Int32);
+			parameters = [.. parameters.Select(parameter => parameter is IArrayTypeSymbol ? Compilation.CreateArrayTypeSymbol(number) : SymbolEqualityComparer.Default.Equals(parameter, element) ? number : parameter)];
+		}
+
+		var lowered = arguments.Take(parameters.Count).Select(argument => LowerValue(argument.Expression)).ToList();
+		return FeatureMethod(ArrayBinarySearchFeature, method, parameters, lowered, invocation);
+	}
+
+	/// <summary>Whether an expression is <c>StringComparer.Ordinal</c>.</summary>
+	private bool IsOrdinalComparerValue(ExpressionSyntax comparer) =>
+		_model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>
 	/// <c>string.Concat</c> of two to four strings or spans of chars, which is the <c>+</c> of their texts: a span's text

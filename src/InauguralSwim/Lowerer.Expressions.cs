@@ -638,6 +638,12 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor
 				&& (IsDictionaryClass(constructor.ContainingType) || IsSet(constructor.ContainingType)) && LowerNewCollectionOf(creation, constructor) is { } collection:
 				return collection;
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters.Length: 2 } constructor
+				&& IsKeyValuePair(constructor.ContainingType):
+				return LowerNewPair(creation.ArgumentList, constructor.ContainingType, creation);
+			case BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [{ NameColon: null, Expression: var collection }], Initializer: null } creation
+				when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters.Length: 1 } constructor && IsReadOnlyCollection(constructor.ContainingType):
+				return LowerValue(collection);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
@@ -823,6 +829,8 @@ internal sealed partial class Lowerer
 				return LowerValue(access.Expression);
 			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && PairPart(access, member) is { } part)
 				return part;
+			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && LowerValue(access.Expression) is { Type: { Kind: Kind.Tuple, Elements: [var key, var value] } } pair)
+				return new TupleItem(pair, member == "Key" ? 0 : 1, member == "Key" ? key : value);
 		}
 
 		if (IsThroughTypeParameter(syntax))
@@ -1088,6 +1096,14 @@ internal sealed partial class Lowerer
 			return alternate;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))
 			return LowerTryGetValue(invocation, method);
+		if (method is { Name: "Remove", Parameters.Length: 2 } && IsDictionaryClass(method.ContainingType))
+			return LowerRemoveValue(invocation, method);
+		if (LowerOrderedMember(invocation, method) is { } ordered)
+			return ordered;
+		if (IsPairCreate(method))
+			return LowerNewPair(invocation.ArgumentList, method.ReturnType, invocation);
+		if (method is { Name: "AsReadOnly", Parameters: [] } && IsListClass(method.ContainingType))
+			return Receiver(invocation.Expression);
 		if (method.Name == "GetValueOrDefault" && IsDictionaryExtension(method))
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)

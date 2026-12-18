@@ -60,6 +60,8 @@ internal static class Ranges
 		return Mix(sum, values[1] + middle[0]);
 	}
 
+	private static string?[]? Tail(string?[]? names) => names?[1..];
+
 	/// <summary>Ranges of a call's array and with a bound of a call, which run once and in C#'s order.</summary>
 	public static int Calls()
 	{
@@ -71,10 +73,8 @@ internal static class Ranges
 		sum = Mix(sum, Sum(end));
 		sum = Mix(sum, Sum(fromNext));
 		string?[] names = ["a", "bb", "ccc"];
-		string?[]? maybe = names;
-		var copied = maybe?[1..];
-		maybe = null;
-		var none = maybe?[1..];
+		var copied = Tail(names);
+		var none = Tail(null);
 		sum = Mix(sum, copied?.Length ?? -1);
 		sum = Mix(sum, none?.Length ?? -1);
 		return Mix(sum, counter.Calls);

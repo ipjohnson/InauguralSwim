@@ -195,7 +195,7 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// double.Parse and double.TryParse call the feature double_parse with whether the style takes thousands: of a string,
+	/// double.Parse and double.TryParse call the feature double_parse with the bits of the style: of a string,
 	/// of a span of chars as its array, offset and length, and of AsSpan of a string as its Substring. TryParse's out value
 	/// is its array.
 	/// </summary>
@@ -214,6 +214,8 @@ public sealed partial class TranspileTests
 				public static bool Try(ReadOnlySpan<char> span, int at, out double value) => double.TryParse(span[at..], NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 
 				public static double Token(string text, int at, int length) => double.Parse(text.AsSpan(at, length), NumberStyles.Float, CultureInfo.InvariantCulture);
+
+				public static bool Pixels(string text, out double value) => double.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out value);
 			}
 
 			""";
@@ -224,20 +226,21 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["code/Sample.ts"];
 		var dart = result.Files["dart"]["code/sample.dart"];
 		var java = result.Files["java"]["swim/code/Sample.java"];
-		ts.Should().Contain("import { doubleParse, doubleTryParseSpan } from '../runtime/double_parse.ts';");
-		ts.Should().Contain("return doubleParse(text, false);");
-		ts.Should().Contain("return doubleParse(text, true);");
-		ts.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, false, value);");
-		ts.Should().Contain("return doubleParse(text.substring(at, at + length), false);");
+		ts.Should().Contain("import { doubleParse, doubleTryParse, doubleTryParseSpan } from '../runtime/double_parse.ts';");
+		ts.Should().Contain("return doubleParse(text, 167);");
+		ts.Should().Contain("return doubleParse(text, 231);");
+		ts.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, 167, value);");
+		ts.Should().Contain("return doubleParse(text.substring(at, at + length), 167);");
+		ts.Should().Contain("return doubleTryParse(text, 36, value);");
 		result.Files["ts"].Keys.Should().Contain("runtime/double_parse.ts");
 		result.Files["ts"].Keys.Should().Contain("runtime/exceptions.ts");
 		result.Files["ts"].Keys.Should().Contain("runtime/string_from_chars.ts");
 		result.Files["dart"]["code.dart"].Should().Contain("import 'runtime/double_parse.dart';");
-		dart.Should().Contain("return doubleParse(text, false);");
-		dart.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, false, value);");
+		dart.Should().Contain("return doubleParse(text, 167);");
+		dart.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, 167, value);");
 		java.Should().Contain("import swim.runtime.DoubleParse;");
-		java.Should().Contain("return DoubleParse.parse(text, true);");
-		java.Should().Contain("return DoubleParse.tryParse(span_a, span_o + at, span_n - at, false, value);");
+		java.Should().Contain("return DoubleParse.parse(text, 231);");
+		java.Should().Contain("return DoubleParse.tryParse(span_a, span_o + at, span_n - at, 167, value);");
 		result.Files["java"].Keys.Should().Contain("swim/runtime/DoubleParse.java");
 	}
 
@@ -313,6 +316,7 @@ public sealed partial class TranspileTests
 		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Float, CultureInfo.CurrentCulture);", "culture"),
 		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Any, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.Float | NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static double Of(string text) => double.Parse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowTrailingSign, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static double Of(string text, NumberStyles style) => double.Parse(text, style, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static double Of(string text) => double.Parse(provider: CultureInfo.InvariantCulture, s: text);", "call"),
 		("\tpublic static double Of(ReadOnlySpan<byte> text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);", "call"),

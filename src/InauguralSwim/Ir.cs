@@ -183,8 +183,8 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	/// </summary>
 	public bool IsComparedByValue => Kind == Kind.Tuple || (Kind == Kind.Object && Reference is { IsValue: true } or { IsEquatable: true });
 
-	/// <summary>Whether the type is an int, a double or a bool that may be null, which Java boxes.</summary>
-	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.Double or Kind.Bool;
+	/// <summary>Whether the type is an int, a uint, a char, a double or a bool that may be null, which Java boxes.</summary>
+	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.UInt or Kind.Char or Kind.Double or Kind.Bool;
 
 	public bool Equals(IrType other) =>
 		Kind == other.Kind && Element == other.Element && Reference == other.Reference && Nullable == other.Nullable
@@ -376,7 +376,7 @@ internal enum IntrinsicKind
 
 	/// <summary>
 	/// <c>double.Parse</c> with the invariant culture, which throws as .NET's does: the string, or the array, the offset and
-	/// the length of a span of chars, then whether the style takes <c>AllowThousands</c>.
+	/// the length of a span of chars, then the bits of the <c>NumberStyles</c>.
 	/// </summary>
 	DoubleParse,
 

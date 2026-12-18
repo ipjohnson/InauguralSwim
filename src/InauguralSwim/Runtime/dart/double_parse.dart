@@ -1,17 +1,25 @@
-// The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with NumberStyles.Float, or with
-// AllowThousands too, and the invariant culture.
+// The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with a NumberStyles of the white
+// space, the leading sign, the decimal point, the thousands and the exponent, and the invariant culture.
 import 'dart:typed_data';
 
 /// The significant digits of a text that double.parse reads. A digit past them changes the result only as a nonzero digit
 /// after them does, because a halfway point between two doubles has at most 768 significant digits.
 const int _maxDigits = 800;
 
+// The bits of NumberStyles that the feature reads.
+const int _allowLeadingWhite = 0x1;
+const int _allowTrailingWhite = 0x2;
+const int _allowLeadingSign = 0x4;
+const int _allowDecimalPoint = 0x20;
+const int _allowThousands = 0x40;
+const int _allowExponent = 0x80;
+
 /// double.Parse of a string, which throws ArgumentNullException as ArgumentError, and FormatException, as .NET's does.
-double doubleParse(String? s, bool thousands) {
+double doubleParse(String? s, int styles) {
   if (s == null) {
     throw ArgumentError('ArgumentNullException: s');
   }
-  final value = _scan(s, thousands);
+  final value = _scan(s, styles);
   if (value == null) {
     throw FormatException('The input string was not in a correct format.');
   }
@@ -19,32 +27,32 @@ double doubleParse(String? s, bool thousands) {
 }
 
 /// double.Parse of a run of UTF-16 units.
-double doubleParseSpan(Uint16List units, int offset, int count, bool thousands) =>
-    doubleParse(String.fromCharCodes(units, offset, offset + count), thousands);
+double doubleParseSpan(Uint16List units, int offset, int count, int styles) =>
+    doubleParse(String.fromCharCodes(units, offset, offset + count), styles);
 
 /// double.TryParse of a string, which writes the value, or 0, to the out argument's list.
-bool doubleTryParse(String? s, bool thousands, Float64List result) {
-  final value = s == null ? null : _scan(s, thousands);
+bool doubleTryParse(String? s, int styles, Float64List result) {
+  final value = s == null ? null : _scan(s, styles);
   result[0] = value ?? 0.0;
   return value != null;
 }
 
 /// double.TryParse of a run of UTF-16 units.
-bool doubleTryParseSpan(Uint16List units, int offset, int count, bool thousands, Float64List result) =>
-    doubleTryParse(String.fromCharCodes(units, offset, offset + count), thousands, result);
+bool doubleTryParseSpan(Uint16List units, int offset, int count, int styles, Float64List result) =>
+    doubleTryParse(String.fromCharCodes(units, offset, offset + count), styles, result);
 
-/// The value of a text as .NET reads it, or null when .NET's grammar does not take it: white space, one sign, digits with
-/// one decimal point, an exponent, white space and then only '\0', or else Infinity, -Infinity or NaN. With `thousands`, a
-/// ',' after a digit and before the point is skipped. The digits go to double.parse in a form it reads, which rounds them
-/// once.
-double? _scan(String text, bool thousands) {
+/// The value of a text as .NET reads it with a style, or null when .NET's grammar does not take it: white space, one sign,
+/// digits with one decimal point, an exponent, white space and then only '\0', each where the style allows it, or else
+/// Infinity, -Infinity or NaN with any style. With AllowThousands, a ',' after a digit and before the point is skipped.
+/// The digits go to double.parse in a form it reads, which rounds them once.
+double? _scan(String text, int styles) {
   final end = text.length;
   var at = 0;
-  while (at < end && _isWhite(text.codeUnitAt(at))) {
+  while ((styles & _allowLeadingWhite) != 0 && at < end && _isWhite(text.codeUnitAt(at))) {
     at++;
   }
   var negative = false;
-  if (at < end && (text.codeUnitAt(at) == 0x2d || text.codeUnitAt(at) == 0x2b)) {
+  if ((styles & _allowLeadingSign) != 0 && at < end && (text.codeUnitAt(at) == 0x2d || text.codeUnitAt(at) == 0x2b)) {
     negative = text.codeUnitAt(at) == 0x2d;
     at++;
   }
@@ -74,9 +82,9 @@ double? _scan(String text, bool thousands) {
       } else if (c != 0x30) {
         sticky = true;
       }
-    } else if (c == 0x2e && !point) {
+    } else if (c == 0x2e && !point && (styles & _allowDecimalPoint) != 0) {
       point = true;
-    } else if (!(c == 0x2c && thousands && any && !point)) {
+    } else if (!(c == 0x2c && (styles & _allowThousands) != 0 && any && !point)) {
       break;
     }
   }
@@ -84,7 +92,7 @@ double? _scan(String text, bool thousands) {
     return _symbol(text);
   }
   var exponent = 0;
-  if (at < end && (text.codeUnitAt(at) == 0x65 || text.codeUnitAt(at) == 0x45)) {
+  if ((styles & _allowExponent) != 0 && at < end && (text.codeUnitAt(at) == 0x65 || text.codeUnitAt(at) == 0x45)) {
     var next = at + 1;
     final sign = next < end ? text.codeUnitAt(next) : 0;
     if (sign == 0x2b || sign == 0x2d) {
@@ -103,7 +111,7 @@ double? _scan(String text, bool thousands) {
       at = next;
     }
   }
-  while (at < end && _isWhite(text.codeUnitAt(at))) {
+  while ((styles & _allowTrailingWhite) != 0 && at < end && _isWhite(text.codeUnitAt(at))) {
     at++;
   }
   while (at < end && text.codeUnitAt(at) == 0) {

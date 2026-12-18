@@ -250,35 +250,61 @@ internal sealed partial class Lowerer
 		_model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>
-	/// <c>string.Concat</c> of two to four strings or spans of chars, which is the <c>+</c> of their texts: a span's text
-	/// is <c>new string(span)</c>, and a string that is null is empty, as in .NET.
+	/// <c>string.Concat</c> of strings, spans of chars or objects, given one by one, which is the <c>+</c> of their texts: a
+	/// span's text is <c>new string(span)</c>, an object's is the text of its value as a part of a string is, and a string
+	/// that is null is empty, as in .NET. <c>Concat</c> of an array or a list of strings is <c>string.Join</c> of them with
+	/// an empty separator, of the feature string_join.
 	/// </summary>
 	private Expr StringConcat(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
+		const string Refused = "string.Concat joins strings, spans of chars and the values a string holds, given one by one without names, or an array or a list of strings.";
 		var arguments = invocation.ArgumentList.Arguments;
-		if (method.Parameters.Length is < 2 or > 4 || arguments.Count != method.Parameters.Length
-			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_String || (IsSpan(parameter.Type) && ((INamedTypeSymbol)parameter.Type).TypeArguments[0].SpecialType == SpecialType.System_Char)))
+		var parameters = method.Parameters;
+		if (arguments.Any(argument => argument.NameColon is not null))
 		{
-			Report(invocation, "call", "string.Concat joins two to four strings or spans of chars. Join more with +, or with string.Join of an array.");
+			Report(invocation, "call", Refused);
+			return new Literal("", IrType.String);
+		}
+
+		var isWhole = parameters is [var only] && arguments is [var whole] && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(whole.Expression).ConvertedType, only.Type);
+		if (isWhole && (parameters[0].Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+			|| parameters[0].Type is INamedTypeSymbol { Name: "IEnumerable", TypeArguments: [{ SpecialType: SpecialType.System_String }] }))
+		{
+			var stringType = Compilation.GetSpecialType(SpecialType.System_String);
+			return FeatureMethod(StringJoinFeature, "string.Concat", "Join", stringType, [stringType, parameters[0].Type], [new Literal("", IrType.String), LowerValue(arguments[0].Expression)], invocation);
+		}
+
+		List<(ExpressionSyntax Value, ITypeSymbol Type)> given = [];
+		if (parameters is [{ IsParams: true, Type: var collection }] && !isWhole)
+		{
+			var element = collection switch
+			{
+				IArrayTypeSymbol array => array.ElementType,
+				INamedTypeSymbol { TypeArguments: [var argument] } when IsSpan(collection) => argument,
+				_ => collection,
+			};
+			given.AddRange(arguments.Select(argument => (argument.Expression, element)));
+		}
+		else if (arguments.Count == parameters.Length && !parameters.Any(parameter => parameter.IsParams))
+		{
+			given.AddRange(arguments.Zip(parameters, (argument, parameter) => (argument.Expression, parameter.Type)));
+		}
+
+		if (given.Count == 0 || given.Any(part => !(part.Type.SpecialType is SpecialType.System_String or SpecialType.System_Object || IsCharSpan(part.Type))))
+		{
+			Report(invocation, "call", Refused);
 			return new Literal("", IrType.String);
 		}
 
 		var parts = new List<Expr>();
-		foreach (var (argument, parameter) in arguments.Zip(method.Parameters))
+		foreach (var (value, type) in given)
 		{
-			if (IsSpan(parameter.Type) && SpanText(argument.Expression) is { } text)
-			{
-				parts.Add(text);
-			}
-			else if (IsSpan(parameter.Type))
-			{
-				var run = SpanOf(argument.Expression);
-				parts.Add(new Intrinsic(IntrinsicKind.StringOf, [run.Array, run.Offset, run.Count], IrType.String));
-			}
+			if (IsCharSpan(type))
+				parts.Add(SpanText(value) ?? StringOfSpan(value));
+			else if (type.SpecialType == SpecialType.System_String)
+				parts.Add(LowerValue(value));
 			else
-			{
-				parts.Add(LowerValue(argument.Expression));
-			}
+				parts.Add(Part(value));
 		}
 
 		return new Concat(parts);
@@ -424,10 +450,10 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>double.Parse</c> and <c>double.TryParse</c> of a string or a span of chars, with <c>NumberStyles.Float</c>, or
-	/// with <c>AllowThousands</c> too as an overload without a style takes it, and <c>CultureInfo.InvariantCulture</c>. They
-	/// call the feature double_parse with whether the style takes thousands, and TryParse's out value is an array of one
-	/// element. A span that is a string, or <c>AsSpan</c> of a string, is passed as that string or its <c>Substring</c>, as
+	/// <c>double.Parse</c> and <c>double.TryParse</c> of a string or a span of chars, with a constant style of the white
+	/// space, the leading sign, the decimal point, the thousands and the exponent, as <c>NumberStyles.Float</c> is, or
+	/// <c>Float | AllowThousands</c> as an overload without a style takes, and <c>CultureInfo.InvariantCulture</c>. They
+	/// call the feature double_parse with the bits of the style, and TryParse's out value is an array of one element. A span that is a string, or <c>AsSpan</c> of a string, is passed as that string or its <c>Substring</c>, as
 	/// <see cref="SpanText"/> gives it. An overload without a culture reads the current one and is refused with the rule
 	/// <c>culture</c>.
 	/// </summary>
@@ -458,24 +484,23 @@ internal sealed partial class Lowerer
 		}
 
 		CheckFixed(method, provider, Given(provider), invocation);
-		var thousands = true;
-		if (parameters.FirstOrDefault(parameter => parameter.Type is { Name: "NumberStyles", ContainingNamespace: { Name: "Globalization", ContainingNamespace.Name: "System" } }) is { } style)
+		var styles = (int)(NumberStyles.Float | NumberStyles.AllowThousands);
+		if (parameters.FirstOrDefault(parameter => IsNumberStyles(parameter.Type)) is { } style)
 		{
+			const int Taken = (int)(NumberStyles.Float | NumberStyles.AllowThousands);
 			var value = Given(style);
 			var constant = value is null
 				? style.HasExplicitDefaultValue ? style.ExplicitDefaultValue : null
 				: _model.GetConstantValue(value) is { HasValue: true } given ? given.Value : null;
-			if (constant is (int)NumberStyles.Float)
-			{
-				thousands = false;
-			}
-			else if (constant is not (int)(NumberStyles.Float | NumberStyles.AllowThousands))
+			if (constant is not int bits || (bits & ~Taken) != 0)
 			{
 				Report(
 					(SyntaxNode?)value ?? invocation, "call",
-					$"{name} parses with NumberStyles.Float, or with NumberStyles.Float | NumberStyles.AllowThousands as an overload without a style does. Another style has no lowering.");
+					$"{name} parses with a constant NumberStyles of AllowLeadingWhite, AllowTrailingWhite, AllowLeadingSign, AllowDecimalPoint, AllowThousands and AllowExponent, as None and Float are. Another style has no lowering.");
 				return Zero;
 			}
+
+			styles = bits;
 		}
 
 		List<Expr> lowered = [];
@@ -493,7 +518,7 @@ internal sealed partial class Lowerer
 			lowered.Add(LowerValue(arguments[0].Expression));
 		}
 
-		lowered.Add(new Literal(thousands, IrType.Bool));
+		lowered.Add(new Literal(styles, IrType.Int));
 		if (method.Name == "Parse")
 			return new Intrinsic(IntrinsicKind.DoubleParse, lowered, IrType.Double);
 		lowered.Add(OutArgument(arguments[^1].Expression, parameters[^1]));

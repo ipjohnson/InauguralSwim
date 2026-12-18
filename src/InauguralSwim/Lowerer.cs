@@ -337,10 +337,10 @@ internal sealed partial class Lowerer(
 		_ => Kind.Object,
 	};
 
-	/// <summary>The type of an <c>int?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
+	/// <summary>The type of an <c>int?</c>, a <c>uint?</c>, a <c>char?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
 	private static Kind? NullableValue(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] }
-		&& Primitive(value) is var kind && kind is Kind.Int or Kind.Double or Kind.Bool
+		&& Primitive(value) is var kind && kind is Kind.Int or Kind.UInt or Kind.Char or Kind.Double or Kind.Bool
 			? kind
 			: null;
 

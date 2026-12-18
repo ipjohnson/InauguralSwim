@@ -63,4 +63,20 @@ internal static class StringJoin
 
 		return text.ToString();
 	}
+
+	/// <summary><c>string.Join</c> of a list of builders, whose text is each one's, and a builder that is null is empty.</summary>
+	public static string JoinBuilders(char separator, IEnumerable<StringBuilder?> values)
+	{
+		var text = new StringBuilder();
+		var first = true;
+		foreach (var value in values)
+		{
+			if (!first)
+				text.Append(separator);
+			text.Append(value);
+			first = false;
+		}
+
+		return text.ToString();
+	}
 }

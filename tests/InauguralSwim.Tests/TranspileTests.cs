@@ -551,9 +551,9 @@ public sealed partial class TranspileTests
 		("public static string Show(float value) => \"x\" + value;", "format", 3),
 		("public static string Show(double value) => value.ToString(\"F2\");", "format", 3),
 		("public static string Show(double value) => value.ToString(\"0.##\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
-		("public static string Show(double value) => $\"{value:R}\";", "format", 3),
+		("public static string Show(double value) => $\"{value:F2}\";", "format", 3),
 		("public static string Show(double value) => value.ToString(System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
-		("public static string Show(int value) => $\"{value:D2}\";", "format", 3),
+		("public static string Show(int value) => $\"{value:N0}\";", "format", 3),
 		("public static string Show(int value) => $\"{value,5}\";", "format", 3),
 		("public static string Show(object value) => \"x\" + value;", "expression", 3),
 		("public static bool Starts(string text) => text.StartsWith(\"a\");", "culture", 3),
@@ -570,7 +570,10 @@ public sealed partial class TranspileTests
 		("public static int Capacity(System.Text.StringBuilder text) => text.Capacity;", "member", 3),
 		("public static int Read(string text) => int.Parse(text, System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
 		("public static string Upper(string text) => text.ToUpper();", "call", 3),
-		("public static string Joined(string a, string b) => string.Join(\",\", a, b);", "call", 3),
+		("public static string Joined(int a, int b) => string.Join(\",\", a, b);", "call", 3),
+		("public static string Joined(object[] parts) => string.Concat(parts);", "call", 3),
+		("public static string Joined(string[] parts) => new System.Text.StringBuilder().AppendJoin(',', parts).ToString();", "call", 3),
+		("public static string Shown(int value) => $\"{value:x2} {(short)value:X}\";", "format", 3),
 		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
 		("""
 			public static void Size(string? text)

@@ -10,6 +10,8 @@ internal sealed partial class Lowerer
 	private const string StringSplitFeature = "string_split";
 	private const string StringJoinFeature = "string_join";
 	private const string StringTrimFeature = "string_trim";
+	private const string StringRepeatFeature = "string_repeat";
+	private const string StringBuilderMembersFeature = "string_builder_members";
 
 	/// <summary>The text of the rule <c>format</c>, which refuses the text of a float or a decimal.</summary>
 	private const string FloatText =
@@ -45,7 +47,9 @@ internal sealed partial class Lowerer
 		return new Concat(parts);
 	}
 
-	/// <summary>An interpolated string, whose holes have no alignment and no format.</summary>
+	/// <summary>
+	/// An interpolated string, whose holes have no alignment. A hole's format is one that <see cref="FormattedPart"/> writes.
+	/// </summary>
 	private Concat LowerInterpolation(InterpolatedStringExpressionSyntax interpolation)
 	{
 		var parts = new List<Expr>();
@@ -64,8 +68,13 @@ internal sealed partial class Lowerer
 				case InterpolationSyntax { AlignmentClause: null, FormatClause: null } hole:
 					parts.Add(Part(hole.Expression));
 					break;
+				case InterpolationSyntax { AlignmentClause: null, FormatClause: { } format } hole when FormattedPart(hole.Expression, format.FormatStringToken.ValueText) is { } formatted:
+					parts.Add(formatted);
+					break;
 				default:
-					Report(content, "format", "A hole of an interpolated string has no alignment and no format, whose text differs between .NET and the targets. Format the value in the subset.");
+					Report(
+						content, "format",
+						"A hole of an interpolated string has no alignment, and a format of D or X of an int, a byte or a ushort, N0 of a long, or R or G of a double. Another format's text differs between .NET and the targets. Format the value in the subset.");
 					break;
 			}
 		}
@@ -74,7 +83,28 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A part of a string: a string, a char, an int, a bool or a span of chars, whose text every target writes as .NET does,
+	/// The text of a hole with a format, as the value's <c>ToString</c> of the format writes it with the invariant culture:
+	/// <c>D</c> or <c>X</c> of an int, a byte or a ushort, <c>N0</c> of a long, and <c>R</c> or <c>G</c> of a double. Null
+	/// for another format or type.
+	/// </summary>
+	private Expr? FormattedPart(ExpressionSyntax value, string format)
+	{
+		var type = _model.GetTypeInfo(value).Type;
+		switch (type?.SpecialType)
+		{
+			case SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_UInt16:
+				return IntFormatText(LowerValue(value), format, value);
+			case SpecialType.System_Int64 when format == "N0":
+				return FeatureMethod(NumberFormatFeature, "long.ToString", "ToGrouped", Compilation.GetSpecialType(SpecialType.System_String), [type], [LowerValue(value)], value);
+			case SpecialType.System_Double when format is "R" or "r" or "G" or "g":
+				return DoubleText(LowerValue(value), value);
+			default:
+				return null;
+		}
+	}
+
+	/// <summary>
+	/// A part of a string: a string, a char, an int, a long, a bool or a span of chars, whose text every target writes as .NET does,
 	/// or a double, whose text is the feature double_to_string's. An enum's text is the name of its value, which the targets
 	/// do not keep.
 	/// </summary>
@@ -89,12 +119,12 @@ internal sealed partial class Lowerer
 			return DoubleText(LowerValue(value), value);
 		else if (type?.SpecialType is SpecialType.System_Single or SpecialType.System_Decimal)
 			Report(value, "format", FloatText);
-		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Boolean)
+		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int64 or SpecialType.System_Boolean)
 			return LowerValue(value);
 		else if (type is not null && IsCharSpan(type))
 			return SpanText(value) ?? StringOfSpan(value);
 		else
-			Report(value, "expression", $"A part of a string is a string, a char, an int, a bool, a double or a span of chars. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
+			Report(value, "expression", $"A part of a string is a string, a char, an int, a long, a bool, a double or a span of chars. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
 		return new Literal("", IrType.String);
 	}
 
@@ -320,11 +350,14 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>new string(...)</c> of a span or an array of chars, and the run of an array, which copies the units once, as .NET
-	/// does.
+	/// does, and <c>new string(c, count)</c>, which calls the feature string_repeat.
 	/// </summary>
 	private Expr LowerNewString(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
 	{
 		var arguments = creation.ArgumentList?.Arguments.Select(argument => argument.Expression).ToList() ?? [];
+		if (constructor.Parameters is [{ Type.SpecialType: SpecialType.System_Char } c, { Type.SpecialType: SpecialType.System_Int32 } count]
+			&& creation.ArgumentList?.Arguments is [{ NameColon: null }, { NameColon: null }])
+			return FeatureMethod(StringRepeatFeature, "new string", "Repeat", constructor.ContainingType, [c.Type, count.Type], [LowerValue(arguments[0]), LowerValue(arguments[1])], creation);
 		var isChars = constructor.Parameters.Length > 0 && (IsSpan(constructor.Parameters[0].Type) || constructor.Parameters[0].Type is IArrayTypeSymbol)
 			&& constructor.Parameters.Skip(1).All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32);
 		Triple? run = (isChars, arguments.Count) switch
@@ -335,7 +368,7 @@ internal sealed partial class Lowerer
 		};
 		if (run is not { } chars)
 		{
-			Report(creation, "call", "A new string is of a span of chars, an array of chars, or a run of an array of chars.");
+			Report(creation, "call", "A new string is of a span of chars, an array of chars, a run of an array of chars, or a char and a count.");
 			return new Literal("", IrType.String);
 		}
 
@@ -352,6 +385,11 @@ internal sealed partial class Lowerer
 	{
 		if (IsStringBuilder(method.ContainingType) && method is { Name: "Append", Parameters: [{ Type: var appended }] } && IsCharSpan(appended))
 			return LowerAppendOfSpan(invocation, method);
+		if (IsStringBuilder(method.ContainingType) && LowerBuilderMember(invocation, method) is { } built)
+			return built;
+		if (method is { Name: "Invariant", IsStatic: true } && IsSystemType(method.ContainingType, "FormattableString")
+			&& invocation.ArgumentList.Arguments is [{ NameColon: null, Expression: var invariant }] && Unwrap(invariant) is InterpolatedStringExpressionSyntax invariantText)
+			return LowerInterpolation(invariantText);
 		if (method is { Name: "GetHashCode", Parameters: [{ Type.SpecialType: SpecialType.System_String } hashed] } && IsSystemType(method.ContainingType, "StringComparer"))
 		{
 			if (invocation is { Expression: MemberAccessExpressionSyntax { Expression: var comparer }, ArgumentList.Arguments: [{ NameColon: null, Expression: var text }] }
@@ -379,6 +417,13 @@ internal sealed partial class Lowerer
 			var arguments = Arguments(invocation.ArgumentList, method, invocation);
 			return FeatureMethod(StringJoinFeature, "string.Join", "Join", method.ReturnType, [separator, values], arguments, invocation);
 		}
+
+		if (method is { Name: "Join", IsStatic: true, Parameters: [{ Type.SpecialType: SpecialType.System_String or SpecialType.System_Char } joiner, { IsParams: true, Type: var elements }] }
+			&& IsSpan(elements) && ((INamedTypeSymbol)elements).TypeArguments[0].SpecialType == SpecialType.System_String)
+			return LowerJoinOfElements(invocation, method, joiner);
+		if (method is { Name: "Join", IsStatic: true, IsGenericMethod: true, TypeArguments: [var element], Parameters: [{ Type.SpecialType: SpecialType.System_Char } builderSeparator, { Type: var builders }] }
+			&& IsStringBuilder(element))
+			return FeatureMethod(StringJoinFeature, "string.Join", "JoinBuilders", method.ReturnType, [builderSeparator.Type, builders], Arguments(invocation.ArgumentList, method, invocation), invocation);
 
 		return LowerIgnoreCase(invocation, method);
 	}
@@ -451,6 +496,77 @@ internal sealed partial class Lowerer
 		];
 		var name = separator.Type.SpecialType == SpecialType.System_String ? "SplitOnText" : "Split";
 		return FeatureMethod(StringSplitFeature, "string.Split", name, method.ReturnType, [method.ContainingType, separator.Type, flag, flag], values, invocation);
+	}
+
+	/// <summary>
+	/// <c>string.Join(separator, a, b, ...)</c>, whose strings C# passes as a span of params, as the method <c>Join</c> of
+	/// the feature string_join of an array of them. A span given whole is refused.
+	/// </summary>
+	private Expr LowerJoinOfElements(InvocationExpressionSyntax invocation, IMethodSymbol method, IParameterSymbol separator)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Count == 0 || arguments.Any(argument => argument.NameColon is not null)
+			|| (arguments.Count == 2 && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(arguments[1].Expression).ConvertedType, method.Parameters[1].Type)))
+		{
+			Report(invocation, "call", "string.Join takes its separator and its strings one by one, in order and without names, or an array or a list of them. A span of strings has no lowering.");
+			return Zero;
+		}
+
+		var array = Compilation.CreateArrayTypeSymbol(Compilation.GetSpecialType(SpecialType.System_String));
+		var elements = new ArrayLiteral([.. arguments.Skip(1).Select(argument => LowerValue(argument.Expression))], Map(array, invocation));
+		return FeatureMethod(StringJoinFeature, "string.Join", "Join", method.ReturnType, [separator.Type, array], [LowerValue(arguments[0].Expression), elements], invocation);
+	}
+
+	/// <summary>
+	/// A member of <c>StringBuilder</c> that no binding writes: <c>Append</c> of the invariant culture and an interpolated
+	/// string, which appends the string, <c>AppendJoin</c> of a list of strings and <c>ToString</c> of a run, which call the
+	/// feature string_builder_members. Null for another member.
+	/// </summary>
+	private Expr? LowerBuilderMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		if (method is { Name: "Append", Parameters: [var provider, { RefKind: RefKind.Ref }] } && FixedOf(provider) == Fixed.Provider)
+		{
+			var append = method.ContainingType.GetMembers("Append").OfType<IMethodSymbol>().FirstOrDefault(other => other.Parameters is [{ Type.SpecialType: SpecialType.System_String }]);
+			if (append is null || bindings.Of(append) is not { } bound || arguments is not [{ NameColon: null, Expression: var culture }, { NameColon: null, Expression: var text }]
+				|| Unwrap(text) is not InterpolatedStringExpressionSyntax interpolation)
+			{
+				Report(invocation, "call", "StringBuilder.Append of a culture takes CultureInfo.InvariantCulture and an interpolated string, without names.");
+				return Zero;
+			}
+
+			CheckFixed(method, provider, culture, invocation);
+			return LowerBound(invocation, append, Receiver(invocation.Expression), [LowerInterpolation(interpolation)], bound, Map(method.ReturnType, invocation));
+		}
+
+		if (method is { Name: "AppendJoin", Parameters: [{ Type.SpecialType: SpecialType.System_Char or SpecialType.System_String } separator, { Type: var values }] })
+		{
+			if (method is not { IsGenericMethod: true, TypeArguments: [{ SpecialType: SpecialType.System_String }] } || arguments.Any(argument => argument.NameColon is not null))
+			{
+				Report(invocation, "call", "StringBuilder.AppendJoin takes a separator and a list of strings, without names. Strings one by one, an array and a list of another type have no lowering.");
+				return Zero;
+			}
+
+			return FeatureMethod(
+				StringBuilderMembersFeature, "StringBuilder.AppendJoin", "AppendJoin", method.ReturnType, [method.ContainingType, separator.Type, values],
+				[Receiver(invocation.Expression), .. Arguments(invocation.ArgumentList, method, invocation)], invocation);
+		}
+
+		if (method is { Name: "ToString", Parameters: [{ Type.SpecialType: SpecialType.System_Int32 }, { Type.SpecialType: SpecialType.System_Int32 }] })
+		{
+			if (arguments.Any(argument => argument.NameColon is not null))
+			{
+				Report(invocation, "call", "StringBuilder.ToString takes its start and its length in order, without names.");
+				return Zero;
+			}
+
+			return FeatureMethod(
+				StringBuilderMembersFeature, "StringBuilder.ToString", "Substring", method.ReturnType, [method.ContainingType, intType, intType],
+				[Receiver(invocation.Expression), LowerValue(arguments[0].Expression), LowerValue(arguments[1].Expression)], invocation);
+		}
+
+		return null;
 	}
 
 	private static bool IsStringBuilder(ITypeSymbol? type) =>

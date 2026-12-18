@@ -117,6 +117,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		Kind.Double => "Double",
 		Kind.Bool => "Boolean",
+		Kind.Char => "Character",
 		_ => "Integer",
 	};
 
@@ -447,6 +448,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		{
 			Kind.Double => ".doubleValue()",
 			Kind.Bool => ".booleanValue()",
+			Kind.Char => ".charValue()",
 			_ => ".intValue()",
 		}
 		: Expression(nonNull.Operand);

@@ -445,7 +445,7 @@ every target.
 | `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int, long or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
 | `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
 | `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
-| `Array.Sort(names, StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
+| `Array.Sort(names, StringComparer.Ordinal)`, `names.AsSpan().Sort(StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
 | `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
@@ -466,7 +466,8 @@ every target.
   with int items, which move with their keys, as .NET's `Array.Sort(keys, items)` and `MemoryExtensions.Sort(keys,
   items)` sort them. Items shorter than the keys throw `ArgumentException` as .NET's `Array.Sort` does, and a span of
   items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as an `IComparer<T>` of the
-  sources, keys or items of other types, an array of another type, and a struct that is not readonly by a comparison,
+  sources, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
+  moves too, an array of another type, and a struct that is not readonly by a comparison,
   which the generic sort moves without a copy, are refused with the rule `call` or `struct-copy`. **The cost** is a
   call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
   `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and

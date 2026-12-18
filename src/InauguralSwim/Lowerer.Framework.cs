@@ -393,6 +393,7 @@ internal sealed partial class Lowerer
 		var isRun = plain.Parameters.Length >= 3 && plain.Parameters[0].Type is IArrayTypeSymbol && plain.Parameters[1].Type.SpecialType == SpecialType.System_Int32;
 		var keys = isRun ? Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false) : SpanOf(arguments[0]);
 		var last = plain.Parameters[^1].Type;
+		var takesComparer = plain.OriginalDefinition.Parameters is [_, { Type: ITypeParameterSymbol }];
 		if (plain.TypeArguments.Length == 1 && (plain.Parameters.Length == 1 || (plain.Parameters.Length == 3 && isRun)))
 		{
 			if (Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double))
@@ -400,7 +401,7 @@ internal sealed partial class Lowerer
 			return FeatureMethod(ArraySortFeature, plain, [span.Construct(element)], [keys.Array, keys.Offset, keys.Count], invocation);
 		}
 
-		if (plain.TypeArguments is [var key, var item] && plain.Parameters.Length == 2 && last is not ITypeParameterSymbol)
+		if (plain.TypeArguments is [var key, var item] && plain.Parameters.Length == 2 && !takesComparer)
 		{
 			if (Primitive(key) is not (Kind.Long or Kind.Double) || Primitive(item) is not Kind.Int)
 			{
@@ -413,6 +414,14 @@ internal sealed partial class Lowerer
 			return FeatureMethod(
 				ArraySortFeature, "Sort", "Sort", plain.ReturnType, [span.Construct(key), span.Construct(item), Compilation.GetSpecialType(SpecialType.System_Boolean)],
 				[keys.Array, keys.Offset, keys.Count, items.Array, items.Offset, items.Count, sameLength], invocation);
+		}
+
+		// Sort<T>(..., Comparison<T>) and Sort<T>(..., IComparer<T>) take one type argument, and Sort<T, TComparer>(Span<T>,
+		// TComparer) two. Any other, as keys with items and a comparer or a run, also moves its items.
+		if (plain.TypeArguments.Length != 1 && !takesComparer)
+		{
+			Report(invocation, "call", "Sort of keys with items sorts long or double keys with int items, whole, by their order. Keys with items by a comparer or of a run have no lowering.");
+			return Zero;
 		}
 
 		var comparison = Compilation.GetTypeByMetadataName("System.Comparison`1")!.Construct(element);

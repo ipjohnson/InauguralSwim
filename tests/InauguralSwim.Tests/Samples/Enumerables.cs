@@ -230,7 +230,7 @@ internal static class Enumerables
 		return sum;
 	}
 
-	/// <summary>Strings sorted by StringComparer.Ordinal, which orders by UTF-16 units and not by culture.</summary>
+	/// <summary>An array and a span of strings sorted by StringComparer.Ordinal, which orders by UTF-16 units and not by culture.</summary>
 	private static int SortedTexts()
 	{
 		string[] texts = ["b", "B", "a", "ä", "A", "ab", "", "Z"];
@@ -238,6 +238,10 @@ internal static class Enumerables
 		var sum = 0;
 		foreach (var text in texts)
 			sum = Mix(sum, text.Length == 0 ? -1 : text[0]);
+		string[] more = ["d", "C", "c", "Cc"];
+		more.AsSpan().Sort(StringComparer.Ordinal);
+		foreach (var text in more)
+			sum = Mix(sum, text[^1] + text.Length);
 		return sum;
 	}
 

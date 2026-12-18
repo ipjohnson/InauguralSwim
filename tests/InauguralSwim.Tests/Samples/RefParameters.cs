@@ -41,6 +41,53 @@ internal struct Nib
 }
 
 /// <summary>
+/// Fields and elements of an array passed by ref, which the output copies into an array of one element before the call
+/// and back after it.
+/// </summary>
+internal sealed class Odometer
+{
+	private int _failed;
+	private int _reads = 1;
+	private string? _name;
+
+	public int[] Marks = [4, 5, 6];
+
+	/// <summary>A void call and a call whose value a return reads, of a field and of an element.</summary>
+	public int Read(int at)
+	{
+		RefParameters.Swap(ref _reads, ref Marks[at]);
+		return RefParameters.Bump(ref _reads) * 100 + Marks[at];
+	}
+
+	/// <summary>A call of a property's body, which reads a field by ref.</summary>
+	public string Name => Named(ref _name);
+
+	private static string Named(ref string? held)
+	{
+		if (held is null)
+			held = "meter";
+		else
+			held += "!";
+		return held;
+	}
+
+	/// <summary>A callee that writes its ref parameter and then throws, which leaves the field written.</summary>
+	public int Fail()
+	{
+		try
+		{
+			RefParameters.Throwing(ref _failed);
+		}
+		catch (InvalidOperationException)
+		{
+			_failed++;
+		}
+
+		return _failed;
+	}
+}
+
+/// <summary>
 /// Ints, strings, objects of a class and structs passed by ref, by in and by ref readonly. The callee writes each ref
 /// parameter, and the caller reads its local after the call.
 /// </summary>
@@ -115,6 +162,19 @@ internal static class RefParameters
 
 	public static int Peek(ref readonly Nib pen) => pen.Sum;
 
+	public static void Throwing(ref int value)
+	{
+		value = 9;
+		throw new InvalidOperationException("written");
+	}
+
+	/// <summary>A parameter passed by value, which the method passes by ref.</summary>
+	public static int Shifted(int start)
+	{
+		var bumped = Bump(ref start);
+		return bumped * 1000 + start;
+	}
+
 	/// <summary>A ref of a type parameter.</summary>
 	public static void Exchange<T>(ref T a, ref T b)
 	{
@@ -171,6 +231,17 @@ internal static class RefParameters
 		var second = "yz";
 		Exchange(ref first, ref second);
 		return text!.Length * 10000 + tally.Count * 1000 + before.Count * 100 + first.Length * 10 + second.Length;
+	}
+
+	/// <summary>Fields, elements of an array and a parameter passed by value by ref.</summary>
+	public static int ProbePlaces()
+	{
+		var meter = new Odometer();
+		var read = meter.Read(1);
+		var again = meter.Read(2);
+		var first = meter.Name;
+		var second = meter.Name;
+		return read * 1000000 + again * 100 + meter.Marks[1] * 10 + meter.Marks[2] + first.Length * 1000 + second.Length * 10000 + meter.Fail() + Shifted(3);
 	}
 
 	/// <summary>Structs by ref, by in and by ref readonly.</summary>

@@ -894,9 +894,19 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
   of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
   time such a local is declared.
-- **A ref argument is a local or an out or ref parameter of the method.** A field, an element of an array and a
-  parameter passed by value are refused with the rule `out`, because no array of one element holds them. Copy one to
-  a local, pass the local and assign it back.
+- **A ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
+  of one element holds such a place for its whole life, so the output reads the object and the index that name it into
+  locals, copies the place into a new array of one element, and runs the call before its statement in a `try` whose
+  `finally` writes the element back to the place. So the place holds what the callee wrote when the call returns, and
+  when it throws. The call's value is read into a local that the statement reads, and a void call is its statement.
+  `Swap(ref _count, ref marks[i]);` is `let t1_r = new Int32Array(1); t1_r[0] = this._count; let t2_r = ...; try {
+  swap(t1_r, t2_r); } finally { this._count = t1_r[0]; marks[i] = t2_r[0]; }` in TypeScript, and the same in Dart and
+  Java. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or writes the place
+  another way during the call, as through the field of `this`, sees it change when it writes the parameter, and the
+  output's does not. The call is read before its statement only where that keeps C#'s order, as a call with a binding
+  is, and its object and its other arguments have no side effect, or are lambdas. Otherwise, as in a loop's condition, it
+  is refused with the rule `out`. **The cost** is an array of one element per such argument at each call. A ref
+  argument of anything else is refused with the rule `out`.
 - **An `in` or a `ref readonly` parameter is a value parameter**, which the callee does not write. A struct that is not
   readonly is passed as its object without a copy, as .NET passes a reference, and a member of it that is not readonly
   is called on a copy, as C# calls it. An int, a string, an object of a class and a readonly struct are passed as their
@@ -904,8 +914,9 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   in its parameter, which .NET's callee sees through the reference. It costs nothing.
   `tests/InauguralSwim.Tests/Samples/RefParameters.cs` passes ints, strings, objects of a class, a readonly struct, a
   struct that is not readonly and a type parameter by ref, by in and by ref readonly, and the probes
-  `RefParameters.ProbeInts`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs` give .NET's results in every
-  target.
+  `RefParameters.ProbeInts`, `RefParameters.ProbePlaces`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs`
+  give .NET's results in every target. `ProbePlaces` passes fields, elements of an array and a parameter by ref, and a
+  callee that writes its ref parameter and throws.
 - **An out argument is a local, an out or ref parameter of the method or a discard**, and `out var` in a lambda's
   expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
   element in every target each time such a local is declared and for each discard, where .NET passes a reference. A

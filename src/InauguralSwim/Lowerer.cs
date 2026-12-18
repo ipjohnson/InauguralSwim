@@ -86,6 +86,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The places that the call being lowered takes by ref through an array of one element of their own, each with its
+	// array, which the call writes back after it returns, or null outside a call.
+	private List<(Expr Place, Name Box)>? _writeBacks;
+
 	// The branches of conditionals and the right operands of && and || that are being lowered into statements of their own,
 	// before the statement and inside an if statement, where a call in them reads its values into locals.
 	private readonly HashSet<ExpressionSyntax> _branches = [];
@@ -1555,7 +1559,9 @@ internal sealed partial class Lowerer(
 		}
 		else
 		{
-			into.Add(new Evaluate(Effect(LowerValue(expression))));
+			var value = Effect(LowerValue(expression));
+			if (!ReferenceEquals(value, WrittenBackVoid))
+				into.Add(new Evaluate(value));
 		}
 	}
 

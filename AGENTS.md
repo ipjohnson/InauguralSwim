@@ -129,6 +129,11 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
   that breaks the job `rrk` or `stm` is fixed in the transpiler, not by moving the pin of `tests/rrk/commit.txt` or
   `tests/stm/commit.txt` back.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
+- An agent runs `dotnet test`, the binary `InauguralSwim.Tests`, `tests/stm/run.sh` and `tests/rrk/run.sh` only as a
+  job of the driver, never in its own shell or in the background. It runs one of them at a time and waits for its end
+  before it starts the next. Each starts `dotnet build`, `dotnet pack`, npm, Dart and Maven, and several at once on one
+  host used all of its memory and stopped it on 2026-12-17. The tests that start those tools are in the schedule group
+  `tools`, which runs one test at a time, and a test that starts another such tool joins it.
 - A new member of the runtime goes in a feature's file, which the binding or the emitter that needs it names, as
   [docs/runtime.md](docs/runtime.md) says. A member that makes state at load is a feature of its own.
 - A new feature of the runtime is C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target transpiles,

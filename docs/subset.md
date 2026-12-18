@@ -98,7 +98,7 @@ of an array, the copy of a string's UTF-16 units, a string of a run of chars, th
 TypeScript's `StringBuilder`, the exceptions of TypeScript and Dart, the helpers of lists, dictionaries and sets, and
 `double.Parse` and `double.TryParse`, which are written by hand, and `Math.Clamp`, `Math.Round`, `Math.Truncate`,
 `Math.ScaleB`, `Math.FusedMultiplyAdd`, `CompareTo`, the ASCII tests of a char, `string.CompareOrdinal`, `Trim`, `Split`,
-`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort`, `Array.IndexOf`, the reads of `BinaryPrimitives` and the members of `List<T>` of `list_members`, which are C# of the subset that each
+`string.Join`, `int.Parse`, `int.TryParse`, `Array.Sort`, `Array.IndexOf`, `Array.BinarySearch`, the reads of `BinaryPrimitives` and the members of `List<T>` of `list_members`, which are C# of the subset that each
 target transpiles. Each target writes the
 features its units use in the folder `runtime` beside the units' folders, as `runtime/<feature>.ts`,
 `runtime/<feature>.dart` and a class of the Java package `<package>.runtime`. [runtime.md](runtime.md) gives the
@@ -373,6 +373,7 @@ every target.
 |---|---|---|---|
 | `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
 | `s.Contains(v)` of a span of the same elements except char | `SpanIndexOf.indexOfStringSpanString(a, o, n, v) >= 0` | the same | `SpanIndexOf.indexOf(a, o, n, v) >= 0` |
 | `s.StartsWith(t)`, `s.EndsWith(t)`, `s.SequenceEqual(t)` of spans of int, byte, sbyte, short or ushort | `SpanSequence.startsWith(a, o, n, b, p, m)` of the feature `span_sequence`, C# | the same | the same |
@@ -397,6 +398,14 @@ every target.
   another element and a comparer are refused with the rule `call`.
   A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
   refused with the rule `call`, because .NET calls an object's `Equals`.
+- **`BinarySearch` gives .NET's index**, because the feature `array_binary_search` halves the range in .NET's steps:
+  the index of an element equal to the value, which of a run of equal elements is the one .NET finds, or the bitwise
+  complement of the index of the first element greater than it. It searches an array of `int`, `short`, `ushort`
+  or `char` by their order, whole or a run of it, and an array of strings with `StringComparer.Ordinal`, which
+  orders null first. A start or a length below 0 throws `ArgumentOutOfRangeException`, and a run past the end
+  `ArgumentException`, as .NET's do. Strings without a comparer are ordered by the current culture, so they are refused
+  with the rule `call`, as are another comparer, an array of another type and `BinarySearch` of a list or a span.
+  `CSharpFeatureTests` holds it to .NET's index for random sorted arrays and every run.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
   parameter**, which the output reads more than once. It throws `ArgumentOutOfRangeException` for a negative size, makes a new array of null when C#'s
   flow says the array may be null, and makes a new array and copies the first elements only when the length differs, so
@@ -1096,7 +1105,8 @@ element, conditionals and switch expressions of calls, a delegate, and reads and
 `new` makes as a `java.util.ArrayList`. `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` are the same type in the
 output, because a value of them is a list in the subset: C# converts a list or an array to them, and the transpiler
 takes nothing else. An array converted to one is the array, or a view of it, as the table gives. `ImmutableArray<T>`
-is the same type too: a list that no member of the subset changes. The members are bindings of the built-in
+is the same type too: a list that no member of the subset changes. So is `ReadOnlyCollection<T>`, which is the list
+it wraps. The members are bindings of the built-in
 binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the
 indexer, `foreach`, a collection expression and `ToArray`, which no template can say.
 
@@ -1131,6 +1141,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l.FindAll(p)` | `l.filter(p)` | `l.where(p).toList()` | `l.stream().filter(p).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))` |
 | `l.ConvertAll(c)` | `l.map(c)` | `l.map(c).toList()` | `l.stream().map(c).collect(...)`, as `FindAll` |
 | `l.Remove(v)` | `ListMembers.remove<number>(l, v)` | `l.remove(v)` | `ListMembers.<Integer>remove(l, v)` |
+| `l.FindLast(p)` | `ListMembers.findLast<Racer>(l, p)` | the same | `ListMembers.<Racer>findLast(l, p)` |
+| `l.AsReadOnly()`, `new ReadOnlyCollection<Racer>(l)`, `r.Count`, `r.Contains(x)`, `r.IndexOf(x)` of a `ReadOnlyCollection<Racer>` | `l`, `r.length`, `r.includes(x)`, `r.indexOf(x)` | `l`, `r.length`, `r.contains(x)`, `r.indexOf(x)` | `l`, `r.size()`, `r.contains(x)`, `r.indexOf(x)` |
 | `l.Find(p)`, `l.RemoveAll(p)`, `l.GetRange(i, n)`, `l.RemoveRange(i, n)`, `l.InsertRange(i, m)`, `l.Reverse(i, n)` | `ListMembers.find<Racer>(l, p)` and so on | the same | `ListMembers.<Racer>find(l, p)` and so on |
 | `l.ToArray()` of ints, doubles | `Int32Array.from(l)`, `Float64Array.from(l)` | `Int32List.fromList(l)`, `Float64List.fromList(l)` | `l.stream().mapToInt(Integer::intValue).toArray()`, `mapToDouble` |
 | `l.ToArray()` of strings, objects | `l.slice()` | `List<Racer?>.of(l, growable: false)` | `l.toArray(new Racer[0])` |
@@ -1207,7 +1219,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   **The cost**: Java's `ListSpread` holds a list that a set or an array then copies, and an array is made as a list in
   every target, then copied, which was not measured.
 - **A predicate is called as .NET calls it**: `Exists`, `TrueForAll`, `Find` and `FindIndex` call it on each element
-  from the first until one decides, and `FindAll`, `ConvertAll` and `RemoveAll` once on each element in order. The
+  from the first until one decides, `FindLast` on each from the last until one matches, and `FindAll`, `ConvertAll` and `RemoveAll` once on each element in order. The
   feature `list_members` is C# of the subset, generic in the list's element type, which `CSharpFeatureTests` holds to
   `List<T>`: `RemoveAll` keeps the elements that do not match in their order and gives how many it removed, and
   `GetRange`, `RemoveRange` and `Reverse` throw `ArgumentOutOfRangeException` or `ArgumentException` where .NET does.
@@ -1215,8 +1227,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `Exists`, `TrueForAll`, `FindAll` and `ConvertAll`, which was not measured.
 - **`Sort()` without a comparison takes a list of ints**, which every target orders as .NET does. Another element type
   is refused with the rule `call`, because each target orders doubles, strings and objects by another comparer.
-- **`Find` takes a list of objects**, whose default where nothing matches is null. `Find` of a list of values is refused
-  with the rule `call`. `Find`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
+- **`Find` and `FindLast` take a list of objects**, whose default where nothing matches is null. Of a list of values they
+  are refused with the rule `call`. `Find`, `FindLast`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
   readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
   would share them.
 - **`Count` is read in a property pattern**, as `points is not { Count: >= 2 } pts`, by its binding. A property pattern
@@ -1236,6 +1248,15 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `IndexOf` and `foreach`, as a list's are. A static field or property may hold one, because no member of the subset
   changes it. Its `default`, whose array is null in .NET, is null in the output. A member that makes a new one, as `Add`,
   and `ImmutableArray.Create` are refused with the rule `call`, by their names.
+- **A `ReadOnlyCollection<T>` is the list it wraps.** `AsReadOnly()` of a list and `new ReadOnlyCollection<T>(list)`
+  give the list, which .NET wraps without a copy, so each sees what the list gains after, as in .NET. Its `Count`,
+  indexer, `Contains`, `IndexOf` and `foreach` are the list's. **The difference** is the identity: the output's
+  collection is the list itself, so `object.ReferenceEquals` or `==` of the two through `IReadOnlyList<T>` is true where
+  .NET's is false. The output does not check it. A class that derives from `ReadOnlyCollection<T>` is refused, as a
+  class that derives from another class of .NET is.
+- **`Array.AsReadOnly` is refused by design** with the rule `call`. .NET's collection is a view of the array, so it sees
+  what the array is written after, and Java's array is not its list, so the output could only copy it. Code that reads
+  an array as a list makes a list of it, as `List<T> items = [.. array];`, and reads that.
 - **A list is compared by its reference** in every target, with `==` and as a field of a record. C# compares two
   ImmutableArrays by their arrays' references, so a record that holds one compares it as it compares a list. Java's `ArrayList` compares
   its elements in `equals`, so a record's equality compares a list field with `==` and hashes it with
@@ -1286,7 +1307,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `new HashSet<int> { 1, x }`, `HashSet<int> s = [1, .. list];` | `new Set<number>([1, x])`, `new Set<number>([1, ...list])` | `<int>{1, x}`, `<int>{1, ...list}` | as `[1, x]`, `new java.util.LinkedHashSet<Integer>(new ListSpread<Integer>().add(1).addAll(list).toList())` |
 | `var d = new Dictionary<string, int> { ["a"] = 1, [k] = v };` | `let d = new Map<string, number>(); d.set("a", 1); d.set(k, v);` | `d["a"] = 1;` and so on | `d.put("a", 1);` and so on |
 | `new HashSet<int>(list)` | `new Set(list)` | `Set.of(list)` | `new java.util.LinkedHashSet<>(list)` |
-| `new Dictionary<string, int>(other)` | `new Map(other)` | `Map<String, int>.of(other)` | `new java.util.LinkedHashMap<String, Integer>(other)` |
+| `new Dictionary<string, int>(other)`, `new OrderedDictionary<string, int>(readOnly, StringComparer.Ordinal)` of a dictionary or an `IReadOnlyDictionary` | `new Map(other)` | `Map<String, int>.of(other)` | `new java.util.LinkedHashMap<String, Integer>(other)` |
 | `new Dictionary<string, int>(n)`, `new HashSet<int>(n)` | `new Map<string, number>()`, `new Set<number>()` | `<String, int>{}`, `<int>{}` | `new java.util.LinkedHashMap<String, Integer>()`, `new java.util.LinkedHashSet<Integer>()` |
 | `new Dictionary<Node, int>(ReferenceEqualityComparer.Instance)` of a class compared by reference | `new Map<Node, number>()` | `<Node, int>{}` | `new java.util.LinkedHashMap<Node, Integer>()` |
 | `new OrderedDictionary<string, int>()`, `new Dictionary<string, int>(StringComparer.Ordinal)`, `new HashSet<string>(StringComparer.Ordinal)` | `new Map<string, number>()`, `new Set<string>()` | `<String, int>{}`, `<String>{}` | `new java.util.LinkedHashMap<String, Integer>()`, `new java.util.LinkedHashSet<String>()` |
@@ -1300,6 +1321,9 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `d.GetValueOrDefault(k)` of ints, of lists | `dictionaryGetValueOrDefault(d, k, 0)` of the feature `dictionary_get_value_or_default`, `dictionaryGetOrNull(d, k)` | `dictionaryGetValueOrDefault<String, int>(d, k, 0)`, `d[k]` | `d.getOrDefault(k, 0)`, `d.get(k)` |
 | `d.GetValueOrDefault(k, v)` | `dictionaryGetValueOrDefault(d, k, v)` | `dictionaryGetValueOrDefault<String, int>(d, k, v)` | `d.getOrDefault(k, v)` |
 | `d.Remove(k)` | `d.delete(k)` | `dictionaryRemove(d, k)` of the feature `dictionary_remove` | `d.keySet().remove(k)` |
+| `d.Remove(k, out var v)` of ints | `dictionaryTryGetValue(d, k, v, 0) && d.delete(k)` | `dictionaryTryGetValue<String, int>(d, k, v, 0) && dictionaryRemove(d, k)` | `DictionaryTryGetValue.tryGetValue(d, k, v) && d.keySet().remove(k)` |
+| `o.IndexOf(k)` of an `OrderedDictionary` | `orderedDictionaryIndexOf(o, k)` of the feature `ordered_dictionary` | `orderedDictionaryIndexOf<String, int>(o, k)` | `OrderedDictionary.indexOf(o, k)` |
+| `o.GetAt(i)` of an `OrderedDictionary` | `orderedDictionaryGetAt(o, i)`, an array of the key and the value | `orderedDictionaryGetAt<String, int>(o, i)`, a record | `OrderedDictionary.getAt(o, i, SamplesTupleStringInt::new)` |
 | `d.TryGetValue(k, out var v)` of ints | `dictionaryTryGetValue(d, k, v, 0)` of the feature `dictionary_try_get_value` | `dictionaryTryGetValue<String, int>(d, k, v, 0)` | `DictionaryTryGetValue.tryGetValue(d, k, v)` |
 | `d.Clear()`, `s.Clear()` | `d.clear()` | `d.clear()` | `d.clear()` |
 | `s.Add(x)` | `hashSetAdd(s, x)` of the feature `hash_set_add` | `s.add(x)` | `s.add(x)` |
@@ -1307,6 +1331,9 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `foreach (var k in d.Keys)`, `d.Values` | `for (const k of d.keys())`, `d.values()` | `for (final String k in d.keys)`, `d.values` | `for (String k : d.keySet())`, `d.values()` |
 | `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
 | `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
+| `KeyValuePair<string, int>`, `KeyValuePair.Create(k, v)`, `new KeyValuePair<string, int>(k, v)`, `p.Key`, `p.Value` | `[string, number]`, `[k, v]`, `p[0]`, `p[1]` | `(String, int)`, `(k, v)`, `p.$1`, `p.$2` | `SamplesTupleStringInt`, `new SamplesTupleStringInt(k, v)`, `p.item1`, `p.item2` |
+| `List<KeyValuePair<string, int>> l = [.. d];` | `[...d]` | `<(String, int)>[...dictionaryPairs<String, int>(d)]` of the feature `dictionary_pairs` | `new ListSpread<SamplesTupleStringInt>().addAll(DictionaryPairs.pairs(d, SamplesTupleStringInt::new)).toList()` |
+| `List<string> l = [.. d.Keys];`, `[.. d.Values]` | `[...d.keys()]`, `[...d.values()]` | `<String>[...d.keys]`, `[...d.values]` | `new ListSpread<String>().addAll(d.keySet()).toList()`, `d.values()` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
 | `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | `HashSet<(int, int)>`, `Dictionary<Cell, int>` of a record | `Set<[number, number]>`, `Map<Cell, number>` | `Set<(int, int)>`, `Map<Cell, int>` | `java.util.LinkedHashSet<SamplesTupleIntInt>`, `java.util.LinkedHashMap<Cell, Integer>` |
@@ -1397,8 +1424,38 @@ made once and never written. Each of them enumerates in the order of insertion. 
 - **`OrderedDictionary<TKey, TValue>` is the same map**, because each target's map keeps its keys in the order
   OrderedDictionary does: a new key goes last, a removal keeps the order of the others, and an assignment to a key it
   holds keeps the key's place. Its creation, indexer, `Count`, `ContainsKey`, `Add`, `Remove`, `Clear`, `TryGetValue`,
-  and `foreach` over it, its `Keys` and its `Values` are those of a dictionary. Its members by index, as `GetAt`,
-  `SetAt`, `IndexOf`, `Insert` and `RemoveAt`, are refused with the rule `call`, because no target's map has them.
+  and `foreach` over it, its `Keys` and its `Values` are those of a dictionary.
+- **`IndexOf` and `GetAt` of an OrderedDictionary walk the map from its first key**, through the feature
+  `ordered_dictionary`, because no target's map has an index. `IndexOf` gives the index of a key in the order of
+  insertion, or -1. `GetAt` gives a new `KeyValuePair` of the key and the value at an index, and throws .NET's
+  `ArgumentOutOfRangeException` as the target's `ArgumentException` for an index outside the dictionary, which a catch of
+  `ArgumentException` catches. `IndexOf` of a key that .NET compares by value, a tuple, a record, a readonly struct or an
+  object of a class that overrides `Equals`, is refused with the rule `call`, because TypeScript's `ValueMap` holds an
+  object equal to the key and the feature compares keys by reference there. **The cost** is a walk of the keys up to the
+  index, where .NET reads its array of entries, so a loop of `GetAt` over every index walks the map once for each
+  index. It was not measured. `SetAt`, `Insert`, `RemoveAt` and the other members by index are refused with the rule
+  `call`, because a target's map would be rebuilt to write one.
+- **`Remove(key, out value)` is `TryGetValue` and then `Remove`** of the key when it is found, of a dictionary and an
+  OrderedDictionary, so it writes the value or .NET's default of the value's type and gives whether it removed the key,
+  as .NET does. The output reads the dictionary and the key twice, so they have no side effect, or the rule `expression`
+  refuses it.
+- **A `KeyValuePair<TKey, TValue>` is a tuple of the key and the value**, as [Tuples](#tuples) gives one held outside a
+  local: an array in TypeScript, a record in Dart and an object of the unit's class of the tuple in Java, whose first
+  element is `Key` and second `Value`. `KeyValuePair.Create(key, value)`, `new KeyValuePair<TKey, TValue>(key, value)` and
+  `new(key, value)` make a new one. It is a local, a parameter, a field, a property, an element of a list or what a
+  method returns, it is read with `Key` and `Value`, and `var (key, value) = pair` and `foreach (var (key, value) in
+  pairs)` deconstruct it. No member writes a KeyValuePair, so the output shares one where C# copies it, as it shares a
+  tuple. Its key and value are a tuple's elements, so neither is a tuple, a span or a type parameter. `Equals`,
+  `ToString` and `Deconstruct` called by name have no binding and are refused with the rule `call`, a KeyValuePair as a
+  key with the rule `key`, and a nullable one with the rule `type`.
+- **A spread of a dictionary adds its pairs, its `Keys` or its `Values` in its order**, to a list, a set or an array of
+  the KeyValuePair, the key or the value type, as `[.. d]`, `[.. d.Keys]` and `[.. d.Values]`. Each is a copy in .NET
+  too. TypeScript spreads its map's entries, which are its tuples, Dart writes the feature `dictionary_pairs`, a record
+  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the unit's class of the tuple of each
+  entry with its constructor.
+- **A dictionary read as an `IReadOnlyDictionary` is copied by the constructor of a dictionary**, as `new
+  OrderedDictionary<string, V>(value.Entries, StringComparer.Ordinal)`, where C# converts it to an
+  `IEnumerable<KeyValuePair<TKey, TValue>>`: the copy is the map's, as of any dictionary.
 - **A frozen set or dictionary is made once and read after**, as a dictionary or a set is read: `Count`, `Contains`,
   `ContainsKey`, the indexer, which throws for a missing key, `TryGetValue`, `GetValueOrDefault` and `foreach` over it,
   its `Keys` and its `Values`. C# has no member that writes one, so the output writes none. A static field or property may
@@ -1477,8 +1534,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
   of it has no `TryGetValue`, which the rule `struct` refuses.
 - **`foreach` runs over a set, over a dictionary's `Keys` or `Values`, or over a dictionary's pairs**, as the target's own
   loop. A pair is read as `pair.Key` and `pair.Value` or deconstructed as `var (key, value)`, and the output declares only
-  what the body reads. Anything else done with a `KeyValuePair` is refused with the rule `type`. The body does not add or
-  remove, as .NET requires of a set and of an add to a dictionary. .NET lets a loop over a dictionary remove, where Dart
+  what the body reads. A pair the body reads whole, as `list.Add(pair)`, is a new KeyValuePair of the entry's key and
+  value, declared at the start of the body. The body does not add or remove, as .NET requires of a set and of an add to a dictionary. .NET lets a loop over a dictionary remove, where Dart
   and Java throw and TypeScript goes on, so the body does not remove either. The output does not check it. **The cost** is
   TypeScript's array of two for each pair, which was not measured.
 - **Java holds keys and values boxed**, as a list's elements, and reads a value of an int, a double, a char or a bool as
@@ -1487,10 +1544,10 @@ made once and never written. Each of them enumerates in the order of insertion. 
   Java's maps and sets compare their entries in `equals`, so a record's equality compares such a field with `==` and
   hashes it with `System.identityHashCode` there.
 - **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, `IReadOnlySet<T>`,
-  `SortedDictionary<TKey, TValue>` and the other collections of .NET, `Keys` and `Values` outside a `foreach`, a
-  `KeyValuePair` other than the pair of a `foreach`, and a dictionary or a set where C# converts it to `IEnumerable<T>`,
-  because every target writes that as its list. With the rule `call`: a member without a binding, such as
-  `Remove(key, out value)`, `UnionWith` and the other operations of a set, the members of an OrderedDictionary by index,
+  `SortedDictionary<TKey, TValue>` and the other collections of .NET, `Keys` and `Values` outside a `foreach` and a
+  spread, and a dictionary or a set where C# converts it to `IEnumerable<T>` other than the copy of a dictionary's
+  constructor, because every target writes that as its list. With the rule `call`: a member without a binding, such as
+  `UnionWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
   but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
@@ -1519,6 +1576,12 @@ dictionary of strings by slices of strings and of a stackalloc span through thei
 before the dictionary is filled, in a local that caches strings as STM's `AttributeStyles` does, with `TryGetValue` of
 the actual key as STM's `SvgWriter` does, and with `ContainsKey`, the indexer read and written, `TryAdd`, `Add`,
 `Remove` and `Dictionary`. The probe `AlternateLookups.ProbeAlternateLookups` gives .NET's results in every target.
+`tests/InauguralSwim.Tests/Samples/OrderedPairs.cs` reads an OrderedDictionary by index with `IndexOf` and `GetAt`,
+past its end too, removes keys with their values, walks it and a list of its pairs as KeyValuePairs that it makes,
+deconstructs and returns, copies a dictionary read as an `IReadOnlyDictionary`, spreads a dictionary's pairs, keys and
+values, binary searches arrays of ints, shorts, ushorts and strings, whole and in runs, finds the last match in a list
+and reads lists through `ReadOnlyCollection`, and the probe `OrderedPairs.ProbeOrderedPairs` gives .NET's results in
+every target.
 
 `tests/InauguralSwim.Tests/Samples/FrozenLookups.cs` makes frozen sets of strings and ints with `FrozenSet.Create` of
 elements, of a collection expression with spreads and of the ordinal comparer, and frozen dictionaries of strings with
@@ -2035,6 +2098,8 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
   by the tuple's reference, and a tuple assigned to a tuple of other element types unless it is a literal are refused
   with the rule `tuple`. An array of tuples is in the subset, as
   [Types, members and statements](#types-members-and-statements) gives.
+- **A `KeyValuePair<TKey, TValue>` is a tuple object of its key and its value**, as
+  [Dictionaries and sets](#dictionaries-and-sets) gives.
 - **A tuple is one value as a key of a dictionary or an element of a set**, as [Dictionaries and sets](#dictionaries-and-sets)
   gives. Java's class of a tuple has `equals` and `hashCode`, which compare and hash its elements.
 

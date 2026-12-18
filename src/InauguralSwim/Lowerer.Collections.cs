@@ -14,10 +14,20 @@ internal sealed partial class Lowerer
 {
 	/// <summary>
 	/// Whether a type is <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c>,
-	/// <c>IEnumerable&lt;T&gt;</c> or <c>ImmutableArray&lt;T&gt;</c>, which the output writes as the target's list.
+	/// <c>IEnumerable&lt;T&gt;</c>, <c>ImmutableArray&lt;T&gt;</c> or <c>ReadOnlyCollection&lt;T&gt;</c>, which the output
+	/// writes as the target's list.
 	/// </summary>
 	private static bool IsList(ITypeSymbol? type) =>
-		(type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named)) || IsImmutableArray(type);
+		(type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named)) || IsImmutableArray(type)
+		|| IsReadOnlyCollection(type);
+
+	/// <summary>
+	/// Whether a type is <c>ReadOnlyCollection&lt;T&gt;</c>, which wraps a list without a copy, so the output writes it as
+	/// the list it wraps.
+	/// </summary>
+	private static bool IsReadOnlyCollection(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Arity: 1, Name: "ReadOnlyCollection" } named
+		&& named.ContainingNamespace is { Name: "ObjectModel", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>
 	/// Whether a type is <c>ImmutableArray&lt;T&gt;</c>, a list that no member changes, so a static field may hold one. C#
@@ -39,7 +49,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private static bool IsListMember(ISymbol member) =>
 		(member.ContainingType is { Arity: 1, Name: "List" or "IList" or "ICollection" or "IReadOnlyList" or "IReadOnlyCollection" } owner && IsCollectionsGeneric(owner))
-		|| IsImmutableArray(member.ContainingType);
+		|| IsImmutableArray(member.ContainingType) || IsReadOnlyCollection(member.ContainingType);
 
 	private IrType MapList(INamedTypeSymbol list, bool nullable, SyntaxNode at) => IrType.ListOf(Map(list.TypeArguments[0], at), nullable);
 
@@ -114,6 +124,12 @@ internal sealed partial class Lowerer
 			}
 
 			var spread = (SpreadElementSyntax)item;
+			if (DictionarySpread(spread.Expression, element) is { } part)
+			{
+				elements.Add(new Intrinsic(IntrinsicKind.Spread, [part], part.Type));
+				continue;
+			}
+
 			if (ElementOf(_model.GetTypeInfo(spread.Expression).Type) is not { } spreadElement || !IsSameInOutput(spreadElement, element))
 			{
 				Report(spread, "expression", $"A spread is of a list, a set or an array of {Display(element)}, the collection's element type.");
@@ -182,7 +198,7 @@ internal sealed partial class Lowerer
 		if (method.Name is not ("Contains" or "IndexOf" or "Remove") || !IsListMember(method))
 			return false;
 		var element = method.ContainingType.TypeArguments[0];
-		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element) && !IsTuple(element))
+		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element) && !IsTuple(element) && !IsKeyValuePair(element))
 			return false;
 		Report(
 			invocation, "call",
@@ -193,8 +209,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Refuses the members of a list whose binding the element type does not suit: <c>Sort()</c> of elements other than
 	/// ints, which .NET orders by its default comparer and no target's own sort orders a double's NaN, a string or a record
-	/// as it does; <c>Find</c> of elements that are not objects, whose default .NET gives where nothing matches; and
-	/// <c>Find</c>, <c>FindAll</c>, <c>GetRange</c>, <c>InsertRange</c> and <c>ConvertAll</c> of structs that are not
+	/// as it does; <c>Find</c> and <c>FindLast</c> of elements that are not objects, whose default .NET gives where nothing matches; and
+	/// <c>Find</c>, <c>FindLast</c>, <c>FindAll</c>, <c>GetRange</c>, <c>InsertRange</c> and <c>ConvertAll</c> of structs that are not
 	/// readonly, which C# copies into what they give and the output shares.
 	/// </summary>
 	private bool RefuseListCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
@@ -208,13 +224,13 @@ internal sealed partial class Lowerer
 			return true;
 		}
 
-		if (method.Name == "Find" && !element.IsReferenceType)
+		if (method.Name is "Find" or "FindLast" && !element.IsReferenceType)
 		{
-			Report(invocation, "call", $"Find of a List<{Display(element)}> gives its default where nothing matches, which only a list of objects gives in the output, as null. Search with FindIndex.");
+			Report(invocation, "call", $"{method.Name} of a List<{Display(element)}> gives its default where nothing matches, which only a list of objects gives in the output, as null. Search with FindIndex.");
 			return true;
 		}
 
-		if (method.Name is "Find" or "FindAll" or "GetRange" or "InsertRange" or "ConvertAll" && IsCopiedStruct(element))
+		if (method.Name is "Find" or "FindLast" or "FindAll" or "GetRange" or "InsertRange" or "ConvertAll" && IsCopiedStruct(element))
 		{
 			Report(invocation, "struct-copy", $"{method.Name} of a List<{Display(element)}> shares its structs with the list in the output, where C# copies them. Copy the elements in a loop.");
 			return true;
@@ -232,7 +248,7 @@ internal sealed partial class Lowerer
 	private Expr ConvertToList(Expr value, TypeInfo info, ExpressionSyntax syntax)
 	{
 		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol || IsCopiedByToFrozenDictionary(syntax)
-			|| IsOneType(info.Type, info.ConvertedType!))
+			|| IsCopiedByDictionaryConstructor(syntax) || IsOneType(info.Type, info.ConvertedType!))
 			return value;
 		var to = (INamedTypeSymbol)info.ConvertedType!;
 		if (info.Type is IArrayTypeSymbol { IsSZArray: true } array)
@@ -323,7 +339,8 @@ internal sealed partial class Lowerer
 		}, loop.Statement, into);
 	}
 
-	private const string Deconstructs = "foreach deconstructs the pairs of a dictionary, the tuples of a set, a list or an array, or the positional records of a list or an array.";
+	private const string Deconstructs =
+		"foreach deconstructs the pairs of a dictionary, the tuples of a set, a list or an array, the KeyValuePairs of a list or an array, or the positional records of a list or an array.";
 
 	/// <summary><c>foreach</c> over a string, as a <c>for</c> over its indexes, of each char.</summary>
 	private void LowerStringForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into) =>
@@ -336,7 +353,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private void LowerDeconstructedForEach(ForEachVariableStatementSyntax loop, ITypeSymbol element, List<Stmt> into)
 	{
-		if (!IsTuple(element) && DeconstructedRecord(loop) is null)
+		if (!IsTuple(element) && !IsKeyValuePair(element) && DeconstructedRecord(loop) is null)
 		{
 			Report(loop, "statement", Deconstructs);
 			return;
@@ -350,7 +367,7 @@ internal sealed partial class Lowerer
 			if (elementType.Nullable)
 				value = new NonNull(value, held.Type);
 			List<Stmt> start = [new Declare(held.Identifier, held.Type, value)];
-			if (IsTuple(element))
+			if (IsTuple(element) || IsKeyValuePair(element))
 			{
 				if (held.Type.Kind == Kind.Tuple)
 					DeconstructItem(loop.Variable, held, start);

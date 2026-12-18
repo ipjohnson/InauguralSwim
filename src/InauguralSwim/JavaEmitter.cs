@@ -58,6 +58,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		IntrinsicKind.Spread => Feature.ListSpread,
+		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
+		IntrinsicKind.DictionaryPairs => Feature.DictionaryPairs,
 		IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList => Feature.ListViews,
 		_ => null,
 	};
@@ -654,6 +656,15 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.DictionaryGetValueOrDefault => $"{Operand(intrinsic.Arguments[0])}.getOrDefault({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryCopy => $"new {MapName(intrinsic.Type)}({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keySet()",
+			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",
+
+			// Each pair is a new object of the unit's class of the tuple, which the runtime makes with its constructor.
+			IntrinsicKind.DictionaryPairs =>
+				$"{JavaTarget.FeatureClass(Feature.DictionaryPairs)}.pairs({arguments}, {TypeName(intrinsic.Type.ElementType() with { Nullable = false })}::new)",
+			IntrinsicKind.OrderedDictionaryIndexOf => $"{JavaTarget.FeatureClass(Feature.OrderedDictionary)}.indexOf({arguments})",
+			IntrinsicKind.OrderedDictionaryGetAt =>
+				$"{JavaTarget.FeatureClass(Feature.OrderedDictionary)}.getAt({arguments}, {TypeName(intrinsic.Type with { Nullable = false })}::new)",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.put({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 
 			// Java's method has an overload for each array an out value is, so it knows each default.

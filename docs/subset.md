@@ -856,6 +856,10 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
 | `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
 | a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
+| `void Bump(ref int at)`, `Bump(ref at)`, `at++` in `Bump` | `at: Int32Array`, `let at = new Int32Array(1); at[0] = 0; bump(at)`, `at[0]++` | `Int32List at`, the same with `Int32List(1)` | `int[] at`, the same with `new int[1]` |
+| `ref Foo f`, `ref string s` | `f: (Foo \| null)[]`, `s: (string \| null)[]` | `List<Foo?> f`, `List<String?> s` | `Foo[] f`, `String[] s` |
+| `ref Spot s` of a struct that is not readonly | `s: Spot` | `Spot s` | `Spot s` |
+| `in int v`, `in Extent e`, `ref readonly Spot s` | `v: number`, `e: Extent`, `s: Spot` | `int v`, `Extent e`, `Spot s` | `int v`, `Extent e`, `Spot s` |
 | `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
 | `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
 | `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
@@ -909,7 +913,8 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   hand, and code written in C# reads them as folded constants. A cast between an enum and an int writes nothing.
 - **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
   name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters
-  keeps the method's name, and an out parameter's word is `Out` and its type's, such as `OutInt`. When `ts` or `dart` is
+  keeps the method's name, and an out parameter's word is `Out` and its type's, such as `OutInt`, and a ref parameter's
+  that is an array of one element is `Ref` and its type's, such as `RefInt`. When `ts` or `dart` is
   a target, the name of an overload is not another member's in the output, a method's or a field's, an auto-property's
   included, and the rule `overload` refuses it. Java keeps C#'s
   overloads, so when `java` is a target two overloads whose parameters are the same types in the output are refused,
@@ -1006,7 +1011,40 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   another out parameter of its type too, and an out parameter of the method passed to one, are refused with the rule
   `out`, because the two arrays differ in Java. A value of a type parameter read from its array is the type parameter's,
   which Dart writes as `value[0] as T`, so a type argument that holds null reads null.
-- **An out argument is a local, an out parameter of the method or a discard**, and `out var` in a lambda's
+- **A ref parameter is an array of one element, as an out parameter is**, unless it is of a struct of the sources that
+  is not readonly, a `ref struct` included. The callee reads and writes the element, and the caller reads it after the
+  call. A local that a method passes by `ref` to a method of the sources is that array for its whole life, and a for
+  statement whose local is one declares its locals before the loop, in a block that ends with the loop. A ref
+  parameter passes its array on by `ref` or as `out`. The value is of the types an out parameter takes, and a ref
+  parameter of a type parameter takes the array of the boxed value in Java, as an out one does. A struct that is not
+  readonly is one object in the output, which its ref parameter holds, so the callee changes the caller's struct in
+  place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
+  of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
+  time such a local is declared.
+- **A ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
+  of one element holds such a place for its whole life, so the output reads the object and the index that name it into
+  locals, copies the place into a new array of one element, and runs the call before its statement in a `try` whose
+  `finally` writes the element back to the place. So the place holds what the callee wrote when the call returns, and
+  when it throws. The call's value is read into a local that the statement reads, and a void call is its statement.
+  `Swap(ref _count, ref marks[i]);` is `let t1_r = new Int32Array(1); t1_r[0] = this._count; let t2_r = ...; try {
+  swap(t1_r, t2_r); } finally { this._count = t1_r[0]; marks[i] = t2_r[0]; }` in TypeScript, and the same in Dart and
+  Java. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or writes the place
+  another way during the call, as through the field of `this`, sees it change when it writes the parameter, and the
+  output's does not. The call is read before its statement only where that keeps C#'s order, as a call with a binding
+  is, and its object and its other arguments have no side effect, or are lambdas. Otherwise, as in a loop's condition, it
+  is refused with the rule `out`. **The cost** is an array of one element per such argument at each call. A ref
+  argument of anything else is refused with the rule `out`.
+- **An `in` or a `ref readonly` parameter is a value parameter**, which the callee does not write. A struct that is not
+  readonly is passed as its object without a copy, as .NET passes a reference, and a member of it that is not readonly
+  is called on a copy, as C# calls it. An int, a string, an object of a class and a readonly struct are passed as their
+  value, so a callee that changes the caller's variable during the call, as a field it writes, does not see the change
+  in its parameter, which .NET's callee sees through the reference. It costs nothing.
+  `tests/InauguralSwim.Tests/Samples/RefParameters.cs` passes ints, strings, objects of a class, a readonly struct, a
+  struct that is not readonly and a type parameter by ref, by in and by ref readonly, and the probes
+  `RefParameters.ProbeInts`, `RefParameters.ProbePlaces`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs`
+  give .NET's results in every target. `ProbePlaces` passes fields, elements of an array and a parameter by ref, and a
+  callee that writes its ref parameter and throws.
+- **An out argument is a local, an out or ref parameter of the method or a discard**, and `out var` in a lambda's
   expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
   element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
   JIT may remove the array when it inlines the call, and that was not measured.

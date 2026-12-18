@@ -23,7 +23,7 @@ public sealed partial class TranspileTests
 		RuntimeModes.ShouldDifferOnlyInTheRuntime(vendored.Files["dart"], published.Files["dart"], "inauguralswim_runtime");
 		RuntimeModes.ShouldDifferOnlyInTheRuntime(vendored.Files["java"], published.Files["java"], "<artifactId>inauguralswim-runtime</artifactId>");
 		published.Files["ts"]["src/samples/Framework.ts"].Should().Contain("import { roundDigits } from 'inauguralswim-runtime/round_digits';");
-		published.Files["dart"]["lib/samples.dart"].Should().Contain("import 'package:inauguralswim_runtime/round_digits.dart';\nimport 'package:inauguralswim_runtime/rune.dart';\nimport 'package:inauguralswim_runtime/search_values.dart';\nimport 'package:inauguralswim_runtime/span_index_of.dart';\n");
+		published.Files["dart"]["lib/samples.dart"].Should().Contain("import 'package:inauguralswim_runtime/round_digits.dart';\nimport 'package:inauguralswim_runtime/rune.dart';\nimport 'package:inauguralswim_runtime/search_values.dart';\nimport 'package:inauguralswim_runtime/sorted_dictionary.dart';\nimport 'package:inauguralswim_runtime/sorted_set.dart';\nimport 'package:inauguralswim_runtime/span_index_of.dart';\n");
 		published.Files["java"]["src/main/java/example/swim/samples/Framework.java"].Should().Contain("import swim.runtime.RoundDigits;");
 		vendored.Warnings.Should().BeEmpty();
 	}

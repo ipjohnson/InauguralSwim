@@ -652,6 +652,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
 			IntrinsicKind.ListToArray => $"{Operand(intrinsic.Arguments[0])}.slice()",
 			IntrinsicKind.Spread => "..." + Operand(intrinsic.Arguments[0]),
+			IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList when ListViewIsTerm(intrinsic) => Operand(intrinsic.Arguments[0]),
+			IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList => $"{Operand(intrinsic.Arguments[0])} as unknown as {TypeName(intrinsic.Type)}",
 			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),
 			IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => throw new InvalidOperationException("TypeScript makes an array of a generic type with new."),
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
@@ -661,6 +663,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}
+
+	/// <summary>
+	/// An array is its list, and a list is a list of a base type of its elements. The type of an array of objects or strings,
+	/// whose elements may be null, or of a typed array, is asserted to be the list's.
+	/// </summary>
+	protected override bool ListViewIsTerm(Intrinsic view) =>
+		view.Function == IntrinsicKind.ListAsBaseList || TypeName(view.Arguments[0].Type with { Nullable = false }) == TypeName(view.Type with { Nullable = false });
 
 	/// <summary>The identifiers a body names, read or written, with those of its lambdas.</summary>
 	private static class Names

@@ -4,11 +4,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace InauguralSwim;
 
 /// <summary>
-/// The front end's part for the readonly structs of .NET that a readonly struct of a feature of C# of the subset replaces
-/// in every target: <c>System.TimeSpan</c>, which the feature <c>time_span</c> replaces, and <c>System.Text.Rune</c>, which
-/// the feature <c>rune</c> replaces. It gives their type, their zero, <c>new T[n]</c>, their members, which are the struct's
-/// members of the same names and parameters, and their operators, which are the struct's static methods named after them.
-/// <c>==</c> and <c>!=</c> compare the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
+/// The front end's part for the structs of .NET that a struct of a feature of C# of the subset replaces in every target:
+/// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
+/// which the readonly struct of the feature <c>rune</c> replaces, and <c>System.HashCode</c>, which the struct of the
+/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it. It gives their type, their
+/// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
+/// HashCode, and their operators, which are the struct's static methods named after them. <c>==</c> and <c>!=</c> compare
+/// the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
@@ -17,13 +19,14 @@ internal sealed partial class Lowerer
 	{
 		INamedTypeSymbol { Name: "TimeSpan", Arity: 0, ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => "time_span",
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
+		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		_ => null,
 	};
 
 	private static bool IsSystemText(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
-	/// <summary>Whether a type is a struct of .NET that a readonly struct of a feature replaces, as <c>System.TimeSpan</c>.</summary>
+	/// <summary>Whether a type is a struct of .NET that a struct of a feature replaces, as <c>System.TimeSpan</c>.</summary>
 	private static bool IsReplacedStruct(ITypeSymbol? type) => ReplacingStructFeature(type) is not null;
 
 	/// <summary>The struct of the feature that replaces a struct of .NET, or null for another type or when the run has no such feature.</summary>
@@ -78,8 +81,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the
-	/// feature's struct made by the constructor without parameters that the output gives a struct with constructors, whose
-	/// field holds zero, which is no ticks of a TimeSpan and U+0000 of a Rune.
+	/// feature's struct made by its constructor without parameters, which is the one the output gives a struct with
+	/// constructors, as TimeSpan and Rune, or the implicit one of a struct that declares none, as the feature's HashCode.
+	/// Its field holds zero, which is no ticks of a TimeSpan and U+0000 of a Rune.
 	/// </summary>
 	private New? StructZero(ITypeSymbol type, SyntaxNode at) =>
 		StructFeature(type) is { } feature ? new New(Owner(feature, at), [], [], MapReplacedStruct(type, at)) : null;
@@ -133,6 +137,38 @@ internal sealed partial class Lowerer
 
 		var method = feature.GetMembers("NewArray").OfType<IMethodSymbol>().First();
 		return new Call(null, Owner(feature, creation), method.Name, [LowerValue(size)], false, TypeOf(creation) with { Nullable = false }, Signature(method));
+	}
+
+	/// <summary>
+	/// <c>h.Add(value)</c> of a HashCode, as a call of the feature's <c>Add</c> with the int that <see cref="HashOf"/> hashes
+	/// the value to, as <c>HashCode.Combine</c> hashes it. <c>h.Add(text, StringComparer.Ordinal)</c> of a string hashes it
+	/// as <c>h.Add(text)</c> does, because .NET's ordinal hash of a string is its default hash. Another comparer is refused.
+	/// </summary>
+	private Expr LowerHashAdd(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (StructFeature(method.ContainingType) is not { } feature)
+		{
+			MapReplacedStruct(method.ContainingType, invocation);
+			return Zero;
+		}
+
+		var arguments = invocation.ArgumentList.Arguments;
+		if (arguments.Any(argument => argument.NameColon is not null) || arguments.Count != method.Parameters.Length)
+		{
+			Report(invocation, "call", "HashCode.Add takes its value, and a comparer of a string, in order and without names.");
+			return Zero;
+		}
+
+		if (arguments.Count == 2 && !(_model.GetTypeInfo(arguments[0].Expression).Type?.SpecialType == SpecialType.System_String
+			&& _model.GetSymbolInfo(arguments[1].Expression).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: var comparer } && IsSystemType(comparer, "StringComparer")))
+		{
+			Report(arguments[1], "call", "HashCode.Add takes a comparer only of a string, and that is StringComparer.Ordinal, whose hash is a string's own.");
+			return Zero;
+		}
+
+		var add = feature.GetMembers("Add").OfType<IMethodSymbol>().First();
+		var receiver = Receiving(invocation.Expression, Receiver(invocation.Expression), method);
+		return new Call(receiver, Owner(feature, invocation), add.Name, [HashOf(arguments[0].Expression)], false, IrType.Void, Signature(add));
 	}
 
 	/// <summary>The element of an array creation that makes a one-dimensional array of a replaced struct with a count and no elements, or null.</summary>

@@ -41,9 +41,9 @@ internal enum Kind
 	Tuple,
 
 	/// <summary>
-	/// <c>List&lt;T&gt;</c>, or <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c> or <c>IEnumerable&lt;T&gt;</c>, which only a
-	/// list reaches in the subset: an array in TypeScript, a <c>List</c> in Dart and an <c>ArrayList</c> in Java. Its
-	/// element type is the one of <see cref="IrType.Elements"/>.
+	/// <c>List&lt;T&gt;</c>, or <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c> or <c>IEnumerable&lt;T&gt;</c>, which a list
+	/// or an array reaches in the subset, the array by <see cref="IntrinsicKind.ArrayAsList"/>: an array in TypeScript, a
+	/// <c>List</c> in Dart and a <c>java.util.List</c> in Java. Its element type is the one of <see cref="IrType.Elements"/>.
 	/// </summary>
 	List,
 
@@ -283,6 +283,20 @@ internal enum IntrinsicKind
 	/// without generic arrays, the <see cref="NewGenericArray"/> of no elements that Java's <c>toArray</c> takes.
 	/// </summary>
 	ListToArray,
+
+	/// <summary>
+	/// An array as a list of its elements, which C# makes where an array converts to <c>IList&lt;T&gt;</c>,
+	/// <c>IReadOnlyList&lt;T&gt;</c> or <c>IEnumerable&lt;T&gt;</c>, whose type is the list: the array. The list is the
+	/// array, or a view of it, so it sees a later write to an element of the array, and the array sees a write to the list.
+	/// </summary>
+	ArrayAsList,
+
+	/// <summary>
+	/// A list as a list of a base type or an interface of its elements, which C# makes by the variance of
+	/// <c>IEnumerable&lt;out T&gt;</c> and <c>IReadOnlyList&lt;out T&gt;</c>, whose type is the list it becomes: the list.
+	/// The list it becomes is read only, and it sees a later change to the list.
+	/// </summary>
+	ListAsBaseList,
 
 	/// <summary>
 	/// A new array of an <see cref="IrType.IsGenericArray"/> type, for a target without generic arrays: the count.

@@ -3,7 +3,8 @@
 `Dictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>` and `OrderedDictionary<TKey, TValue>` are each target's
 own map, and `HashSet<T>` is its own set: a `Map` and a `Set` in TypeScript and Dart, and a `java.util.LinkedHashMap`
 and a `java.util.LinkedHashSet` in Java. `FrozenDictionary<TKey, TValue>` and `FrozenSet<T>` are the same map and set,
-made once and never written. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
+made once and never written. `IReadOnlySet<T>` is the same set too, because the subset converts only a `HashSet<T>` or a
+`FrozenSet<T>` to it. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
 `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the indexer, `Count`,
 `TryGetValue`, `foreach` and a collection expression, which no template can say.
 
@@ -37,6 +38,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `d.Clear()`, `s.Clear()` | `d.clear()` | `d.clear()` | `d.clear()` |
 | `s.Add(x)` | `hashSetAdd(s, x)` of the feature `hash_set_add` | `s.add(x)` | `s.add(x)` |
 | `s.Remove(x)`, `s.Contains(x)` | `s.delete(x)`, `s.has(x)` | `s.remove(x)`, `s.contains(x)` | `s.remove(x)`, `s.contains(x)` |
+| `s.UnionWith(list)` | `list.forEach(s.add, s)` | `s.addAll(list)` | `s.addAll(list)` |
+| `IReadOnlySet<string> r = s;`, `r.Count`, `r.Contains(x)` | `r = s`, `r.size`, `r.has(x)` | `r = s`, `r.length`, `r.contains(x)` | `r = s`, `r.size()`, `r.contains(x)` |
 | `foreach (var k in d.Keys)`, `d.Values` | `for (const k of d.keys())`, `d.values()` | `for (final String k in d.keys)`, `d.values` | `for (String k : d.keySet())`, `d.values()` |
 | `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
 | `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
@@ -252,12 +255,14 @@ made once and never written. Each of them enumerates in the order of insertion. 
 - **A dictionary and a set are compared by their reference** in every target, with `==` and as a field of a record.
   Java's maps and sets compare their entries in `equals`, so a record's equality compares such a field with `==` and
   hashes it with `System.identityHashCode` there.
-- **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, `IReadOnlySet<T>`,
-  and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
+- **`UnionWith` adds each element of a list in its order** with the set's own `add`, so a set of value keys adds as its
+  class of the feature `value_keys` does. Its argument is a list, as every `IEnumerable<T>` of the subset is.
+- **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, a value other than a
+  `HashSet<T>` or a `FrozenSet<T>` converted to `IReadOnlySet<T>`, as a `SortedSet<T>`, and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
   [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), `Keys` and `Values` outside a `foreach` and a
   spread, and a dictionary or a set where C# converts it to `IEnumerable<T>` other than the copy of a dictionary's
   constructor, because every target writes that as its list. With the rule `call`: a member without a binding, such as
-  `UnionWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
+  `IntersectWith`, `ExceptWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
   but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
@@ -266,7 +271,9 @@ made once and never written. Each of them enumerates in the order of insertion. 
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
-`tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
+`tests/InauguralSwim.Tests/Samples/CollectionViews.cs` reads a `HashSet<string>` as an `IReadOnlySet<string>` that may
+be null and adds lists to it and to a `HashSet<(int, int)>` with `UnionWith`, and the probe `CollectionViews.Probe`
+gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
 the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe `TranspileProbe.ProbeDictionaries` gives .NET's
 results in every target. `tests/InauguralSwim.Tests/Samples/ValueKeys.cs` fills a `HashSet<(int, int)>`, dictionaries

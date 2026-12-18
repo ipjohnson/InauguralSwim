@@ -670,6 +670,7 @@ internal sealed partial class Lowerer
 		RefuseVariance(info, syntax);
 		RefuseErasedArray(info, syntax);
 		result = ConvertToList(result, info, syntax);
+		RefuseSetConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
 	}
 

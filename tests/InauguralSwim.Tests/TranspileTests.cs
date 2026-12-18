@@ -2298,6 +2298,7 @@ public sealed partial class TranspileTests
 	];
 
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void TypeScriptGivesDotNetsResults()
 	{
 		NeedTool(Runs("node", "--experimental-strip-types", "-e", "0"), "This needs a node that strips types, 22.6 or later.");
@@ -2309,6 +2310,7 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void DartGivesDotNetsResults()
 	{
 		NeedTool(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
@@ -2321,6 +2323,7 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void JavaGivesDotNetsResultsAndTheJdksRandom()
 	{
 		var javac = JavaTool("javac");
@@ -2340,6 +2343,7 @@ public sealed partial class TranspileTests
 	/// built JavaScript by the package's name and gives .NET's results.
 	/// </summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void TheTypeScriptPackageBuildsWithNpmAndTsc()
 	{
 		NeedTool(Runs("npm", "--version") && Runs("node", "--version"), "This needs node and npm on the path.");
@@ -2357,6 +2361,7 @@ public sealed partial class TranspileTests
 	/// that method uses and none of the others, which the unit's other types use.
 	/// </summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void AnEsbuildBundleOfOneMethodHoldsOnlyTheFeatureItUses()
 	{
 		NeedTool(Runs("npm", "--version") && Runs("node", "--version"), "This needs node and npm on the path.");
@@ -2406,6 +2411,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The package resolves with pub and passes the analyzer under the strict modes of its analysis_options.yaml.</summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void TheDartPackagePassesPubGetAndAnalyze()
 	{
 		NeedTool(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
@@ -2417,6 +2423,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The package builds its jar with Maven, whose compiler fails on any warning of -Xlint:all.</summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void TheJavaPackageBuildsWithMaven()
 	{
 		NeedTool(Runs("mvn", "--version"), "This needs Maven on the path and a JDK on the path or in JAVA_HOME.");

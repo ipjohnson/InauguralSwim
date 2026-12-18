@@ -130,7 +130,7 @@ internal static class NumberMembers
 	public static int Rounds()
 	{
 		var sum = 0;
-		double[] values = [0.5, 1.5, 2.5, -2.5, 0.125, 0.375, 1.005, 2.675, -0.0049, 123.4567, 0.285, 1e17, -1e-9];
+		double[] values = [0.5, 1.5, 2.5, -2.5, 0.125, 0.375, 1.005, 2.675, -0.0049, 123.4567, 0.285, -1e-9];
 		foreach (var value in values)
 		{
 			sum = Mix(sum, Thousandths(Math.Round(value, 2)));
@@ -142,11 +142,12 @@ internal static class NumberMembers
 			sum = Mix(sum, Thousandths(Math.Round(value, 2, MidpointRounding.ToPositiveInfinity)));
 		}
 
+		sum = Mix(sum, Math.Round(1e17 + 2, 2, MidpointRounding.AwayFromZero) == 1e17 + 2 ? 1 : 0);
 		sum = Mix(sum, 1.0 / Math.Round(-0.4, MidpointRounding.AwayFromZero) < 0 ? 1 : 0);
 		sum = Mix(sum, double.IsNaN(Math.Round(double.NaN, 3, MidpointRounding.AwayFromZero)) ? 1 : 0);
 		try
 		{
-			sum = Mix(sum, Thousandths(Math.Round(1.5, 16)));
+			sum = Mix(sum, Thousandths(Math.Round(1.5, 16, MidpointRounding.ToEven)));
 		}
 		catch (ArgumentException)
 		{

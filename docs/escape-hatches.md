@@ -272,14 +272,18 @@ named as the target writes it: `ts/<feature>.ts`, `dart/<feature>.dart` and `jav
 A file that calls `Math.Round(value, 2)` writes `roundDigits(value, 2)` and imports `roundDigits` from
 `../runtime/round_digits.ts` in TypeScript, its unit's library imports `runtime/round_digits.dart` in Dart, and it imports
 `<package>.runtime.RoundDigits` in Java. The transpiler writes the feature's file only in a build that calls the member.
-The tests' `bindings.json` is this pack, and every target runs it and gives .NET's results.
+The tests' `bindings.json` is this pack, and every target runs it and gives .NET's results. The built-in binding file
+binds `Math.Round(System.Double,System.Int32)` too, to the feature `math_round`, and the pack's entry replaces it, as
+an author's entry does.
 
 ### The built-in binding file
 
 `src/InauguralSwim/bindings.json` ships with the transpiler. It binds the seven functions of `Math` of
 [subset.md](subset.md#numbers), of `int` and `double`, `Math.Clamp` and `double.IsNaN`, with the templates and the
-feature `math_clamp` of C# that table gives, and the members of strings, `StringBuilder`, `int.ToString`, `int.Parse`,
-`int.TryParse` and `char.ToString` of [subset.md](subset.md#strings). An
+feature `math_clamp` of C# that table gives, `Math.Round` with digits, `Math.Min` and `Math.Max` of the other integers,
+`BitOperations.PopCount`, `double.IsInteger`, `double.Equals` and `Convert.FromBase64String`, and the members of
+strings, `StringBuilder`, `int.ToString`, `long.ToString`, `uint.ToString`, `int.Parse`, `int.TryParse` and
+`char.ToString` of [subset.md](subset.md#strings). An
 author's entry for one of its ids replaces the built-in entry, all of its targets with it:
 
 ```json

@@ -146,9 +146,9 @@ internal static class BigNumbers
 		sum = MixText(sum, (high & 0xFFFF).ToString());
 		sum = MixText(sum, (~high).ToString());
 		sum = MixText(sum, ulong.MaxValue.ToString());
-		sum = Mix(sum, (int)high);
-		sum = Mix(sum, (int)(uint)high);
-		sum = Mix(sum, (int)((long)high >> 40));
+		sum = Mix(sum, unchecked((int)high));
+		sum = Mix(sum, unchecked((int)(uint)high));
+		sum = Mix(sum, (int)(unchecked((long)high) >> 40));
 		sum = MixText(sum, unchecked((ulong)minus).ToString());
 		sum = MixText(sum, unchecked((ulong)negative).ToString());
 		var widened = (ulong)top + 1;

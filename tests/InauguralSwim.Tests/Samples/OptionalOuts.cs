@@ -16,7 +16,8 @@ internal struct Caret
 
 /// <summary>
 /// Out parameters of a nullable enum, a nullable struct that is not readonly, a bool?, a double?, an int?, a uint and a
-/// span of chars, passed by locals that out var declares, by locals declared before, by out parameters and by discards.
+/// span of chars, passed by locals that out var declares, by locals declared before, by out parameters and by discards,
+/// and TryGetValue of dictionaries of nullable values.
 /// </summary>
 internal sealed class OptionalOuts
 {
@@ -37,6 +38,7 @@ internal sealed class OptionalOuts
 		sum = Mix(sum, Carets());
 		sum = Mix(sum, Flags("wrap") + Flags("nowrap") * 3 + Flags("other") * 9);
 		sum = Mix(sum, Hashes());
+		sum = Mix(sum, Lookups());
 		return Mix(sum, Spans());
 	}
 
@@ -205,6 +207,21 @@ internal sealed class OptionalOuts
 		sum = Mix(sum, words.TryWord(5, out word) ? 1 : word.Length + 2);
 		sum = Mix(sum, words.TryLast(out var last) ? last.ToString().Length * 100 + last[^1] : 0);
 		return Mix(sum, words.TryWord(0, out _) ? 1 : 0);
+	}
+
+	/// <summary>TryGetValue of dictionaries of nullable values, whose missing key writes null.</summary>
+	private static int Lookups()
+	{
+		var widths = new Dictionary<int, int?>();
+		widths[1] = 40;
+		widths[2] = null;
+		var sum = widths.TryGetValue(1, out var width) ? (width.HasValue ? width.Value : -1) : -2;
+		sum = Mix(sum, widths.TryGetValue(2, out width) ? (width.HasValue ? 3 : 4) : 5);
+		sum = Mix(sum, widths.TryGetValue(3, out width) ? 6 : (width.HasValue ? 7 : 8));
+		var tints = new Dictionary<string, Tint?>();
+		tints["sky"] = Tint.Light;
+		sum = Mix(sum, tints.TryGetValue("sky", out var tint) && tint.HasValue && tint.Value == Tint.Light ? 9 : 10);
+		return Mix(sum, tints.TryGetValue("sea", out tint) || tint.HasValue ? 11 : 12);
 	}
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);

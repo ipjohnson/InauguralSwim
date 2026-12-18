@@ -1911,7 +1911,8 @@ enumerates and empties stacks of ints, of strings that may be null and of lists,
 and throws from `Pop` of an empty stack, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
 type, and the probe `TranspileProbe.ProbeOutsAndQueues` gives them. `Samples/OptionalOuts.cs` passes out values of a
 nullable enum, a nullable struct that is not readonly, a `bool?`, a `double?`, an `int?`, a `uint` and a span of chars,
-through locals that out var declares, locals declared before, out parameters passed on and discards, and the probe
+through locals that out var declares, locals declared before, out parameters passed on and discards, reads
+`TryGetValue` of dictionaries of an `int?` and of a nullable enum, whose missing key writes null, and the probe
 `OptionalOuts.ProbeOptionalOuts` gives .NET's results in every target.
 
 ## Sorted sets and dictionaries

@@ -181,7 +181,9 @@ internal static class CollectionViews
 			sum = Mix(sum, node.Value.Length);
 		words.Last!.Value = "post";
 		sum = Mix(sum, words.Last.Value[1]);
-		words.Remove(words.First!.Next!);
+		var second = words.First?.Next;
+		if (second is not null)
+			words.Remove(second);
 		while (words.First is { } node)
 		{
 			sum = Mix(sum, node.Value[0]);

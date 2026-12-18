@@ -69,8 +69,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A part of a string: a string, a char, an int or a bool, whose text every target writes as .NET does, or a double,
-	/// whose text is the feature double_to_string's. An enum's text is the name of its value, which the targets do not keep.
+	/// A part of a string: a string, a char, an int, a bool or a span of chars, whose text every target writes as .NET does,
+	/// or a double, whose text is the feature double_to_string's. An enum's text is the name of its value, which the targets
+	/// do not keep.
 	/// </summary>
 	private Expr Part(ExpressionSyntax value)
 	{
@@ -85,8 +86,10 @@ internal sealed partial class Lowerer
 			Report(value, "format", FloatText);
 		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Boolean)
 			return LowerValue(value);
+		else if (type is not null && IsCharSpan(type))
+			return SpanText(value) ?? StringOfSpan(value);
 		else
-			Report(value, "expression", $"A part of a string is a string, a char, an int or a bool. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
+			Report(value, "expression", $"A part of a string is a string, a char, an int, a bool, a double or a span of chars. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
 		return new Literal("", IrType.String);
 	}
 
@@ -282,6 +285,13 @@ internal sealed partial class Lowerer
 		while (access.WhenNotNull is ConditionalAccessExpressionSyntax inner)
 			access = inner;
 		return access.WhenNotNull;
+	}
+
+	/// <summary>The text of a span of chars, a new string of its units, as its <c>ToString</c> gives.</summary>
+	private Intrinsic StringOfSpan(ExpressionSyntax span)
+	{
+		var chars = SpanOf(span);
+		return new Intrinsic(IntrinsicKind.StringOf, [chars.Array, chars.Offset, chars.Count], IrType.String);
 	}
 
 	/// <summary>

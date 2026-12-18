@@ -609,7 +609,11 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		// An arrow function typed void returns no value, which an expression body would.
 		var body = LambdaBody(lambda, out _, evaluates: false);
 		_emptyReturn = emptyReturn;
-		return $"({Parameters(lambda.Parameters)}): {TypeName(lambda.ReturnType)} => {body}";
+		// A parameter is read only in the function's own body, where another function of the member may read one of its name.
+		// The body's locals and writes keep the member's names, because the member may read a local the function assigns.
+		var own = Names.Of(lambda.Body, outer: _named);
+		var parameters = ParameterList(lambda.Parameters, parameter => (own.Contains(parameter.Identifier) ? "" : "_") + ParameterText(parameter));
+		return $"({parameters}): {TypeName(lambda.ReturnType)} => {body}";
 	}
 
 	protected override string NonFiniteText(double value) => double.IsNaN(value) ? "NaN" : value > 0 ? "Infinity" : "-Infinity";
@@ -685,9 +689,10 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		/// <summary>
 		/// The identifiers a body reads. The value of a local's declaration or of an assignment statement of a local is read
-		/// only when the local is read, or when the value may do something, because the output writes no other.
+		/// only when the local is read, or when the value may do something, because the output writes no other. A local that
+		/// <paramref name="outer"/> holds, which the member around a function's body reads, is read too.
 		/// </summary>
-		public static HashSet<string> Of(IReadOnlyList<Stmt> body, Expr? expression = null)
+		public static HashSet<string> Of(IReadOnlyList<Stmt> body, Expr? expression = null, IReadOnlySet<string>? outer = null)
 		{
 			var names = new Found();
 			foreach (var statement in body)
@@ -695,7 +700,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Add(expression, names);
 			for (var added = true; added;)
 			{
-				var read = names.Pending.Where(pending => names.Contains(pending.Local)).ToList();
+				var read = names.Pending.Where(pending => names.Contains(pending.Local) || outer?.Contains(pending.Local) == true).ToList();
 				names.Pending.RemoveAll(read.Contains);
 				added = read.Count > 0;
 				foreach (var (_, value) in read)

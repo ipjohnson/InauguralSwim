@@ -83,6 +83,10 @@ internal sealed partial class Lowerer(
 	private IMethodSymbol? _primary;
 	private List<Stmt>? _primaryBody;
 
+	// The instance field initializers of a struct with constructors, in their order, which each of its constructors that
+	// calls no other runs, or null for another type.
+	private List<Stmt>? _structInitializers;
+
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
@@ -284,6 +288,18 @@ internal sealed partial class Lowerer(
 
 	private static bool IsSpan(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "Span" or "ReadOnlySpan", IsGenericType: true, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
+
+	/// <summary>Whether a type is a struct of the sources that declares a constructor, a primary one included.</summary>
+	private static bool HasConstructors(INamedTypeSymbol type) =>
+		type.TypeKind == TypeKind.Struct && IsSource(type) && type.InstanceConstructors.Any(constructor => !constructor.IsImplicitlyDeclared);
+
+	/// <summary>
+	/// Whether a struct of the sources has a zero, which the output makes with a constructor without parameters whose
+	/// fields hold their zeros. A struct that declares a constructor without parameters has none, because <c>new S()</c>
+	/// runs that constructor.
+	/// </summary>
+	private static bool HasZero(INamedTypeSymbol type) =>
+		!type.InstanceConstructors.Any(constructor => !constructor.IsImplicitlyDeclared && constructor.Parameters.Length == 0);
 
 	private static bool IsSourceStruct(ITypeSymbol? type) => (type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsTupleType: false } named && IsSource(named)) || IsReplacedStruct(type);
 
@@ -493,6 +509,7 @@ internal sealed partial class Lowerer(
 		var isInterface = symbol.TypeKind == TypeKind.Interface;
 		_primary = PrimaryConstructor(symbol);
 		_primaryBody = _primary is null ? null : [];
+		_structInitializers = HasConstructors(symbol) ? [] : null;
 		foreach (var type in parts)
 		{
 			if (type is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
@@ -586,6 +603,17 @@ internal sealed partial class Lowerer(
 		_model = outer;
 		_primary = null;
 		_primaryBody = null;
+		if (_structInitializers is { } initializers)
+		{
+			constructors = [.. constructors.Select(constructor => constructor.Body is [ThisCall, ..] ? constructor : constructor with { Body = [.. initializers, .. constructor.Body] })];
+			if (HasZero(symbol))
+			{
+				constructors.Add(new ConstructorDecl([], [], [], PlaceOf(parts[0])) { IsZero = true });
+				fields = [.. fields.Select(field => field.IsStatic ? field : field with { IsReadOnly = false })];
+			}
+		}
+
+		_structInitializers = null;
 		var (extended, interfaces) = Hierarchy(symbol, parts);
 		if (symbol.IsRecord && extended is not null)
 			Report(parts[0], "record", "A record extends no record, because its equality compares the fields of its own type.");
@@ -791,10 +819,15 @@ internal sealed partial class Lowerer(
 		}
 		else if (declaration.Initializer is { } initializer)
 		{
+			// this() of a struct's implicit constructor makes its zero, which the object of the output already is, and C#
+			// runs the struct's initializers after it, as a constructor that calls no other does.
 			if (_model.GetSymbolInfo(initializer).Symbol is not IMethodSymbol called)
 				Report(initializer, "call", "This constructor call does not bind to a constructor.");
 			else if (initializer.IsKind(SyntaxKind.ThisConstructorInitializer))
-				body.Add(new ThisCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
+			{
+				if (called is not { IsImplicitlyDeclared: true, ContainingType.TypeKind: TypeKind.Struct })
+					body.Add(new ThisCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
+			}
 			else if (IsSource(called.ContainingType))
 				body.Add(new BaseCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
 		}
@@ -919,8 +952,15 @@ internal sealed partial class Lowerer(
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_staticInitializer = false;
 
-		// An initializer that reads a parameter of the primary constructor is an assignment in that constructor.
-		if (value is not null && !isStatic && _primaryBody is not null && ReadsPrimary(initializer!))
+		// An initializer of a struct with constructors is an assignment in each constructor that calls no other, because
+		// its zero, which the output makes by a constructor of its own, does not run it. One of another type that reads a
+		// parameter of the primary constructor is an assignment in that constructor.
+		if (value is not null && !isStatic && _structInitializers is not null)
+		{
+			_structInitializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
+			value = null;
+		}
+		else if (value is not null && !isStatic && _primaryBody is not null && ReadsPrimary(initializer!))
 		{
 			_primaryBody.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
 			value = null;
@@ -1102,15 +1142,17 @@ internal sealed partial class Lowerer(
 		var arrow = declaration.ExpressionBody ?? getter?.ExpressionBody;
 		if (!IsLoweredIndexer(indexer) || (arrow is null && getter?.Body is null) || (setter is not null && setter.Body is null && setter.ExpressionBody is null))
 		{
-			Report(declaration, "member", "An indexer has a getter with a body, and a setter with a body or none. It is not abstract, virtual or an override, takes and gives no span and takes no ref. One that gives a ref has no setter, and its element is not a struct that is not readonly.");
+			Report(declaration, "member", "An indexer has a getter with a body, and a setter with a body or none. It is not abstract, virtual or an override, takes no span and takes no ref. One that gives a ref or a span has no setter, and the element of one that gives a ref is not a struct that is not readonly.");
 			return;
 		}
 
 		if (indexer.ContainingType.GetMembers().Any(member => OutputName(member) is "getItem" or "setItem"))
 			Report(declaration, "member", $"The indexer of {indexer.ContainingType.Name} is the methods getItem and setItem in the output, which another member of it names.");
-		_returnsSpan = false;
+		_returnsSpan = IsSpan(indexer.Type);
 		_tupleReturn = null;
-		var type = Map(indexer.Type, declaration.Type);
+		if (_returnsSpan)
+			RootOf(indexer);
+		var type = _returnsSpan ? IrType.Packed : Map(indexer.Type, declaration.Type);
 		var get = indexer.GetMethod!;
 		methods.Add(new MethodDecl(GetItem, Parameters(get, declaration), type, false, IsPrivate(indexer), false, Body(getter?.Body, arrow, isVoid: false), Signature: Signature(get), Place: PlaceOf(declaration)));
 		if (setter is null)
@@ -1122,12 +1164,12 @@ internal sealed partial class Lowerer(
 	/// <summary>
 	/// Whether an indexer of the sources is one that <see cref="LowerIndexer"/> writes as methods. One that returns a ref
 	/// is read only, as the value of its element, so its element is not a struct that is not readonly, which C# would
-	/// change in place through the ref.
+	/// change in place through the ref. One that returns a span is read only, and returns it as a method does.
 	/// </summary>
 	private static bool IsLoweredIndexer(IPropertySymbol indexer) =>
 		indexer is { IsAbstract: false, IsVirtual: false, IsOverride: false, GetMethod: not null }
 		&& (indexer is { ReturnsByRef: false, ReturnsByRefReadonly: false } || (indexer.SetMethod is null && !IsCopiedStruct(indexer.Type)))
-		&& !IsNative(indexer.ContainingType) && !IsSpan(indexer.Type)
+		&& !IsNative(indexer.ContainingType) && (!IsSpan(indexer.Type) || indexer is { SetMethod: null, ReturnsByRef: false, ReturnsByRefReadonly: false })
 		&& indexer.Parameters.All(parameter => parameter.RefKind == RefKind.None && !IsSpan(parameter.Type));
 
 	/// <summary>
@@ -1492,7 +1534,7 @@ internal sealed partial class Lowerer(
 		{
 			Expr? zero = null;
 			if (value is null && IsSourceStruct(local.Type) && (zero = ZeroOf(local.Type, variable)) is null)
-				Report(variable, "struct", "A local of a struct with constructors is made where it is declared, because the output makes .NET's zero struct only of a struct without constructors.");
+				Report(variable, "struct", $"A local of {local.Type.Name} is made where it is declared, because {local.Type.Name} declares a constructor without parameters, which new {local.Type.Name}() runs, so the output has no form of its zero.");
 			if (value is not null && Initialized(value) is { } creation)
 			{
 				var type = LocalType(local, variable);
@@ -2121,7 +2163,12 @@ internal sealed partial class Lowerer(
 		}
 	}
 
-	/// <summary>A switch expression as conditionals. Its last arm is <c>_</c>, which the output takes when no other arm matches.</summary>
+	/// <summary>
+	/// A switch expression as conditionals. Its last arm is <c>_</c>, which the output takes when no other arm matches. When
+	/// its statement can read it into a local before it and an arm reads values into locals, as
+	/// <c>k switch { 1 =&gt; Trim(text).Length, _ =&gt; 0 }</c>, a local is declared before the statement, which an if
+	/// statement of each arm's test assigns from the arm C# takes after that arm's locals, and the statement reads the local.
+	/// </summary>
 	private Expr LowerSwitchExpression(SwitchExpressionSyntax switching)
 	{
 		var type = TypeOf(switching);
@@ -2135,20 +2182,43 @@ internal sealed partial class Lowerer(
 		}
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
+		var branching = _before is not null && Hoists(switching);
 		var value = LowerValue(switching.GoverningExpression);
-		var arms = new List<(Expr Test, Expr Value)>();
-		foreach (var arm in switching.Arms.Take(switching.Arms.Count - 1))
+		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
+		foreach (var arm in switching.Arms)
 		{
-			var test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
-			if (arm.WhenClause is { } when)
-				test = And(test, LowerValue(when.Condition));
-			arms.Add((test, LowerValue(arm.Expression)));
+			Expr test = True;
+			if (arm != last)
+			{
+				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
+				if (arm.WhenClause is { } when)
+					test = And(test, LowerValue(when.Condition));
+			}
+
+			var before = new List<Stmt>();
+			arms.Add((test, before, branching ? Branch(arm.Expression, before, LowerValue) : LowerValue(arm.Expression)));
 		}
 
-		var result = LowerValue(last.Expression);
+		if (arms.All(arm => arm.Before.Count == 0))
+		{
+			var result = arms[^1].Value;
+			for (var i = arms.Count - 2; i >= 0; i--)
+				result = new Conditional(arms[i].Test, arms[i].Value, result, type);
+			return result;
+		}
+
+		var holder = new Name(Fresh("c"), type);
+		_before!.Add(new Declare(holder.Identifier, type, null));
+		Stmt? chain = null;
 		for (var i = arms.Count - 1; i >= 0; i--)
-			result = new Conditional(arms[i].Test, arms[i].Value, result, type);
-		return result;
+		{
+			var (test, before, armValue) = arms[i];
+			before.Add(new Evaluate(new Assign(holder, armValue, type)));
+			chain = chain is null ? new Block(before) : new IfElse(test, new Block(before), chain);
+		}
+
+		_before.Add(chain!);
+		return holder;
 	}
 
 	private static Binary Equal(Expr left, Expr right) => new(BinaryOp.Equal, left, right, false, IrType.Bool);

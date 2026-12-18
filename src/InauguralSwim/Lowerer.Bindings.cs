@@ -420,7 +420,8 @@ internal sealed partial class Lowerer
 			var keeps = node switch
 			{
 				ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax or ArgumentSyntax or EqualsValueClauseSyntax or VariableDeclaratorSyntax => true,
-				PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or ExpressionElementSyntax or ArrayTypeSyntax => true,
+				PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax or ExpressionElementSyntax or ArrayTypeSyntax or InterpolationSyntax => true,
+				InterpolatedStringExpressionSyntax interpolated => interpolated.Contents.TakeWhile(content => content != child).All(content => content is not InterpolationSyntax hole || IsQuiet(hole.Expression)),
 				BaseObjectCreationExpressionSyntax creation => child != creation.Initializer || creation.ArgumentList is null || creation.ArgumentList.Arguments.All(argument => IsQuiet(argument.Expression)),
 				ArrayCreationExpressionSyntax creation => child == creation.Type,
 				ArrayRankSpecifierSyntax rank => rank.Sizes.TakeWhile(size => size != child).All(IsQuiet),
@@ -452,9 +453,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Whether an expression that a statement evaluates before a call leaves nothing that reading the call into locals before
-	/// the statement could change: it has no side effect, as <see cref="IsPure"/> gives, or it is <c>AsSpan</c> of such a
-	/// value or a slice of one, or a call of the sources that returns a span, which is read into locals before the statement
-	/// in its turn.
+	/// the statement could change: it has no side effect, as <see cref="IsPure"/> gives, or it is <c>AsSpan</c> or
+	/// <c>Trim</c> of such a value or a slice of one, or a call of the sources that returns a span, which is read into locals
+	/// before the statement in its turn.
 	/// </summary>
 	private bool IsQuiet(ExpressionSyntax syntax)
 	{
@@ -468,7 +469,7 @@ internal sealed partial class Lowerer
 			|| !invocation.ArgumentList.Arguments.All(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && IsPure(argument.Expression)))
 			return false;
 		var receiver = invocation.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
-		if (method.Name == "AsSpan" && IsSystemType(method.ContainingType, "MemoryExtensions"))
+		if (method.Name is "AsSpan" or "Trim" or "TrimStart" or "TrimEnd" && IsSystemType(method.ContainingType, "MemoryExtensions"))
 			return receiver is not null && IsQuiet(receiver);
 		return IsSpan(method.ReturnType) && IsSource(method) && (receiver is null || IsPure(receiver));
 	}

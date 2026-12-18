@@ -28,6 +28,7 @@
   "char_surrogate": { "needs": [], "sources": ["CharSurrogate.cs"] },
   "span_index_of": { "needs": [], "sources": ["SpanIndexOf.cs"] },
   "span_try_copy_to": { "needs": [], "sources": ["SpanTryCopyTo.cs"] },
+  "span_sequence": { "needs": [], "sources": ["SpanSequence.cs"] },
   "char_span": { "needs": [], "sources": ["CharSpan.cs"] },
   "search_values": { "needs": [], "sources": ["SearchValues.cs"] },
   "list_add_range": { "needs": [] },

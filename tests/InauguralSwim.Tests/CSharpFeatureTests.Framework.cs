@@ -192,8 +192,8 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
-	/// The feature span_index_of gives MemoryExtensions.IndexOf of an int, a double and a char in each run of an array,
-	/// NaN and the zeros included.
+	/// The feature span_index_of gives MemoryExtensions.IndexOf of an int, a double, a char and a string in each run of an
+	/// array, NaN, the zeros and the empty string included.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSpanIndexOfGivesTheIndexOfMemoryExtensions()
@@ -201,6 +201,7 @@ public sealed partial class CSharpFeatureTests
 		int[] ints = [3, -1, 7, 3, 0, int.MinValue];
 		double[] doubles = [1.5, double.NaN, -0.0, 0.0, double.NegativeInfinity, 1.5];
 		char[] chars = ['a', 'b', '\0', 'b', '\uFFFF'];
+		string[] strings = ["a", "", "b", "a", "B", "\u00E9"];
 		var differ = new List<string>();
 		for (var start = 0; start <= ints.Length; start++)
 		{
@@ -224,6 +225,43 @@ public sealed partial class CSharpFeatureTests
 				{
 					if (SpanIndexOf.IndexOf(chars.AsSpan(start, count), value) != chars.AsSpan(start, count).IndexOf(value))
 						differ.Add($"char {(int)value} in {start}, {count}");
+				}
+
+				foreach (var value in strings.Append("x").Append(new string('a', 1)))
+				{
+					if (SpanIndexOf.IndexOf(strings.AsSpan(start, count), value) != strings.AsSpan(start, count).IndexOf(value))
+						differ.Add($"string {value} in {start}, {count}");
+				}
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature span_sequence gives MemoryExtensions.StartsWith, EndsWith and SequenceEqual of each pair of runs of an
+	/// array of ints.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureSpanSequenceComparesAsMemoryExtensions()
+	{
+		int[] ints = [3, -1, 3, -1, 0, int.MinValue];
+		var differ = new List<string>();
+		for (var start = 0; start <= ints.Length; start++)
+		{
+			for (var count = 0; start + count <= ints.Length; count++)
+			{
+				for (var otherStart = 0; otherStart <= ints.Length; otherStart++)
+				{
+					for (var otherCount = 0; otherStart + otherCount <= ints.Length; otherCount++)
+					{
+						var span = ints.AsSpan(start, count);
+						var other = ints.AsSpan(otherStart, otherCount);
+						if (SpanSequence.StartsWith(span, other) != span.StartsWith(other)
+							|| SpanSequence.EndsWith(span, other) != span.EndsWith(other)
+							|| SpanSequence.SequenceEqual(span, other) != span.SequenceEqual(other))
+							differ.Add($"{start}, {count} and {otherStart}, {otherCount}");
+					}
 				}
 			}
 		}

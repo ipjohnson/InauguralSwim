@@ -1,0 +1,48 @@
+# Local functions and lambdas
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `void Add(int v) => total += v;`, `static int Square(int v) => v * v;` | `const add = (v: number): void => { total += v; };` | `void add(int v) => total += v;` | `private static void sum_add(int v, int[] total)`, a method of the class |
+| `Add(value)` | `add(value)` | `add(value)` | `Sample.sum_add(value, total)` |
+| `f.Invoke(x)`, `f?.Invoke(x);` | `f(x)`, `if (f !== null) { f!(x); }` | `f(x)`, `if (f != null) { f!(x); }` | `f.apply(x)`, `if (f != null) { f.apply(x); }` |
+| `var count = 0; Visit visit = v => count++;` | `let count: number = 0; let visit: Visit = (v: number): void => { count++; };` | `int count = 0; Visit visit = (int v) => count++;` | `int[] count = new int[] {0}; Visit visit = (int v) -> count[0]++;` |
+
+- **A local function is declared where its block declares the last local it captures**, itself or through the local
+  functions it calls, in TypeScript and Dart. Dart names no local before its declaration, and C# calls a local function
+  after the locals it reads are assigned, so a statement that calls the function before that, or two local functions
+  that call each other, are refused with the rule `local-function`. A function that captures nothing is declared at the
+  top of its block, so a call before its declaration in C# is one after it in the output. Its name is in camel case, as
+  a method's is, so it does not hide a type. When a local or a parameter of its member has that name, the function is
+  that name with `Fn` after it, as `positionFn`, and when one has that name too, it is refused.
+- **A local function as a delegate**, as `sorted.Sort(ByLength)`, is a lambda of fresh parameters that calls it, so Java
+  passes the captures of its method there. A static method with a binding, as `string.CompareOrdinal`, is made a
+  delegate the same way, with the binding's template in the lambda.
+- **Java has no local functions**, so `LocalFunctionsAsMethods` makes each a private method of its class, named after its
+  member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
+  lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
+  parameters and then each local and parameter it captures, and each call passes them, so the method reads each as it
+  is at the call, as the function does. **The cost** is one argument for each capture on each call.
+- **A lambda and a local function capture the locals and the parameters of the member around them.** TypeScript's and
+  Dart's closures capture a local as it is, so a write by either is seen by the other. Java's capture only a local that
+  does not change, so `HoldCapturedLocals` makes each captured local that changes after its declaration an array of one
+  element for its whole life, as an out local is, and each read and write is of its element. A local that a pattern
+  declares is held too, because the output assigns it in the test. **The cost** is an array of one element in Java for
+  each such local each time it is declared, which a JIT may remove where the lambda does not escape. That was not
+  measured. A held local of a nullable value has no array in Java and is refused with the rule `lambda` when `java`
+  is a target.
+- **What is refused**, with the rule `lambda` or `local-function`: a capture of a parameter that changes, which Java
+  cannot hold, so copy it to a local; a capture of a span or a tuple local; a capture of a `for` statement's local by a
+  lambda, which C# shares between the loop's rounds and TypeScript and Dart make anew for each; a capture of a catch
+  clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
+  one that returns a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate, and two
+  local functions of one name in a member. A local function that returns a span returns a slice of one of its span
+  parameters, as [A span that a method returns](spans.md#a-span-that-a-method-returns) gives. With the rule `binding`: an instance method with a binding as a
+  delegate.
+
+`tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
+one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and
+the probe `TranspileProbe.ProbeFlows` gives .NET's results in every target. Its probe `Flow.ProbeCapturedWrites` holds a
+lambda and a local function that assign locals only their method reads. `Samples/SpanTables.cs` names a local function as a local is
+named, passes a static one and a capturing one as delegates, and passes `string.CompareOrdinal` to `Sort`, and the
+probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. It also reads the spans that getters return as slices of an array
+field in loops' conditions and steps, and static tables as spans.

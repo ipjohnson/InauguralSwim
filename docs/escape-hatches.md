@@ -68,7 +68,7 @@ library imports `dart:math` as `math`. The class `Trig` is written with no membe
 ### The template
 
 - **`{0}`, `{1}` and so on are the arguments**, by the parameter's position, after named and optional arguments are
-  put in the order of the parameters, as [subset.md](subset.md#types-members-and-statements) gives it.
+  put in the order of the parameters, as [subset/types-members-and-statements.md](subset/types-members-and-statements.md) gives it.
 - **`{this}` is the receiver** of an instance member: the object the call is made on, or `this` when the call names no
   object.
 - **`{{` and `}}` write a brace.**
@@ -76,7 +76,7 @@ library imports `dart:math` as `math`. The class `Trig` is written with no membe
   `x >> 3` is `((x >> 3) & 0xFFFFFFFF).bitLength`, and `Math.sin({0})` of it is `Math.sin(x >> 3)`. A template that is
   more than one term, such as `32 - {0}`, is written in brackets inside another expression.
 - **The template names a member of the output by its name there.** An auto-property `Text` is the field `text` in every
-  target, as [subset.md](subset.md#types-members-and-statements) gives it, so a template reads it as `{this}.text`.
+  target, as [subset/types-members-and-statements.md](subset/types-members-and-statements.md) gives it, so a template reads it as `{this}.text`.
 
 ### What a file imports
 
@@ -150,7 +150,7 @@ Each problem has the rule `binding`.
 - **The transpiler does not check that a template gives .NET's results**, or that it compiles. The author's tests do,
   and the target's compiler, `tsc`, `dart analyze` or `javac`, refuses a template it cannot read. The functions of
   `Math` whose results IEEE 754 does not fix, such as `Math.Sin`, may give other bits in each engine, which is why
-  [subset.md](subset.md#numbers) leaves them out.
+  [subset/numbers.md](subset/numbers.md) leaves them out.
 - **A call costs what the template costs**, with no call of its own. A value read into a local costs the local.
 - **A local is declared in every target** when one target's template needs it, because the targets share one tree.
 - **A package the template imports is the author's to add** to the target's package. A binding that imports a module
@@ -200,7 +200,7 @@ engine's bits binds it so.
   `StringComparison.Ordinal`, `CultureInfo.InvariantCulture` and `StringSplitOptions.None` for them, the transpiler checks
   it, and the output leaves them out. So `{0}` of `M:System.String.StartsWith(System.String,System.StringComparison)` is
   the string. Another comparison or culture is refused at the call with the rule `culture`, another option with the rule
-  `call`, as [subset.md](subset.md#strings) gives.
+  `call`, as [subset/strings.md](subset/strings.md) gives.
 - **A property of .NET may have a setter.** Its binding is of the getter, and an assignment to it is refused at the
   assignment with the rule `binding`, as `StringBuilder.Length = 0` is.
 - **The type of a class is what the target writes** for a field, a parameter, a return or a local of the class, such
@@ -279,11 +279,11 @@ an author's entry does.
 ### The built-in binding file
 
 `src/InauguralSwim/bindings.json` ships with the transpiler. It binds the seven functions of `Math` of
-[subset.md](subset.md#numbers), of `int` and `double`, `Math.Clamp` and `double.IsNaN`, with the templates and the
+[subset/numbers.md](subset/numbers.md), of `int` and `double`, `Math.Clamp` and `double.IsNaN`, with the templates and the
 feature `math_clamp` of C# that table gives, `Math.Round` with digits, `Math.Min` and `Math.Max` of the other integers,
 `BitOperations.PopCount`, `double.IsInteger`, `double.Equals` and `Convert.FromBase64String`, and the members of
 strings, `StringBuilder`, `int.ToString`, `long.ToString`, `uint.ToString`, `int.Parse`, `int.TryParse` and
-`char.ToString` of [subset.md](subset.md#strings). An
+`char.ToString` of [subset/strings.md](subset/strings.md). An
 author's entry for one of its ids replaces the built-in entry, all of its targets with it:
 
 ```json
@@ -386,7 +386,7 @@ A native type's files give what transpiled code calls, under the names the targe
 | a field `Epoch` | a field `Epoch` | a field `Epoch` | a field `Epoch` |
 | a static member | a static member | a static member | a static member |
 
-The types are those of [subset.md](subset.md): an `int` is a `number`, a `char` a UTF-16 unit, and so on. A span
+The types are those of [subset/numbers.md](subset/numbers.md): an `int` is a `number`, a `char` a UTF-16 unit, and so on. A span
 parameter is three parameters, its array, its offset and its length.
 
 ### What the transpiler checks
@@ -513,14 +513,14 @@ every target and one per target.
 a word the target reserves, or with the name a hand-written native file uses.
 
 - **The name is written as given.** A method's name otherwise has its first letter lower case in every target, as
-  [subset.md](subset.md#types-members-and-statements) says. A name given by TargetName is not changed.
+  [subset/types-members-and-statements.md](subset/types-members-and-statements.md) says. A name given by TargetName is not changed.
 - **A renamed type's files take the name**, such as `Ledger.ts` and `ledger.dart`, and every unit that names the type
   imports it by that name.
 - The name is letters, digits and `_`, not starting with a digit. A name that is not, a target that is not `ts`, `dart`
   or `java`, two names for one target, a name on a span field, a name on an overloaded method and a name on a member
   that a call through its base or its interface reaches, a virtual, abstract or overriding one, an interface's or one
-  that implements it, are refused with the rule `target-name`. A target without overloads names each overload by its parameters, as [subset.md](subset.md)
-  says. Two types of one name in a target's output are refused with the rule `type`.
+  that implements it, are refused with the rule `target-name`. A target without overloads names each overload by its parameters, as
+  [subset/types-members-and-statements.md](subset/types-members-and-statements.md) says. Two types of one name in a target's output are refused with the rule `type`.
 - **An auto-property's name is its field's.** The targets write an auto-property as a field, and TargetName names
   that field.
 

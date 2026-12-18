@@ -16,6 +16,7 @@ internal sealed class Hosting
 	private readonly Made?[] _slots = new Made?[4];
 	private readonly Lock _adding = new();
 	private Made? _made;
+	private Made? _once;
 	private long _clock;
 	private int _count;
 	private bool _done;
@@ -110,6 +111,7 @@ internal sealed class Hosting
 		Volatile.Write(ref _done, true);
 		Volatile.Write(ref _scale, 1.5);
 		sum = Mix(sum, Volatile.Read(ref _done) ? (int)(Volatile.Read(ref _scale) * 10) : 0);
+		sum = Mix(sum, Once.Text.Length + (ReferenceEquals(Once, Once) ? 1 : 2));
 		Interlocked.CompareExchange(ref this._made, new Made("other"), null);
 		sum = Mix(sum, Volatile.Read(ref this._made)!.Text.Length);
 		return Mix(sum, Interlocked.Read(ref _clock) == 3 ? 9 : 10);
@@ -151,6 +153,18 @@ internal sealed class Hosting
 			return kept;
 		Interlocked.CompareExchange(ref _slots[index], new Made(text), null);
 		return _slots[index]!;
+	}
+
+	/// <summary>The word made on first use through a ref parameter, as STM's theme styles make theirs.</summary>
+	private Made Once => Publish(ref _once, "once", static text => new Made(text));
+
+	private static T Publish<T>(ref T? field, string text, Func<string, T> make)
+		where T : class
+	{
+		if (Volatile.Read(ref field) is { } made)
+			return made;
+		Interlocked.CompareExchange(ref field, make(text), null);
+		return field;
 	}
 
 	/// <summary>A use of the cache under its lock, as STM's caches count their uses.</summary>

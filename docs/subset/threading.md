@@ -39,9 +39,13 @@ as `CSharpFeatureTests` holds them to .NET's.
   message, so a catch of it catches it in every target. It has the one constructor of a token, because an exception of
   the subset has one constructor when TypeScript or Dart is a target. Another constructor is refused with the rule
   `expression`.
-- **`Volatile` and `Interlocked` take a field of `this`, a static field or an element of an array of one dimension.**
-  Java's getter and setter lambdas read no local, so a local, a parameter and another object's field are refused with
-  the rule `call`. `Volatile` takes an int, a long, a bool, a double or a reference, and `Interlocked` an int, a long or
+- **`Volatile` and `Interlocked` take a field of `this`, a static field, an element of an array of one dimension or a
+  ref parameter.** Java's getter and setter lambdas read no local, so a local, a parameter passed by value and another
+  object's field are refused with the rule `call`. A ref parameter is the element of its array of one, as
+  [Types, members and statements](types-members-and-statements.md) gives, so `Volatile.Read(ref field)` of
+  `T Once<T>(ref T? field)` is `Atomics.read(field, 0)` in Java and `field[0]` in TypeScript and Dart. A field passed to
+  it by ref is copied in and out around the call, so in Java the call is atomic on the array, and the field is written
+  after it without the lock. `Volatile` takes an int, a long, a bool, a double or a reference, and `Interlocked` an int, a long or
   a reference. A uint, a double of `Interlocked` and the other members, as `MemoryBarrier`, are refused with the rule
   `call`. `CompareExchange` compares a reference by its identity, as .NET does: `===` in TypeScript, `identical` in Dart
   and `==` in Java. `Increment`, `Decrement` and `Add` wrap as .NET's do. **The cost** is nothing in TypeScript and Dart
@@ -67,6 +71,6 @@ as `CSharpFeatureTests` holds them to .NET's.
 
 `tests/InauguralSwim.Tests/Samples/Hosting.cs` cancels a token through its source, links a source to it, throws and
 catches `OperationCanceledException`, publishes caches with `Volatile.Read` and `Interlocked.CompareExchange` of fields
-and elements, counts under `lock`, and reads the clock and the UTC time. The probes `Hosting.ProbeCancellation`,
+and elements and through a ref parameter, counts under `lock`, and reads the clock and the UTC time. The probes `Hosting.ProbeCancellation`,
 `Hosting.ProbeAtomics` and `Hosting.ProbeClock` give .NET's results in every target. A clock's value is not printed,
 only that elapsed time is not negative.

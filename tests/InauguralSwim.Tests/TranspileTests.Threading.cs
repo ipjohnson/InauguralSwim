@@ -68,7 +68,7 @@ public sealed partial class TranspileTests
 		java.Should().Contain("synchronized (this._adding) {");
 		java.Should().Contain("Atomics.compareExchange(() -> this._made, held$ -> this._made = held$, fresh, null)");
 		java.Should().Contain("Atomics.addLong(() -> this._uses, held$ -> this._uses = held$, 1L)");
-		result.Files["java"].Keys.Should().Contain(path => path.EndsWith("runtime/Atomics.java", StringComparison.Ordinal));
-		result.Files["ts"].Keys.Should().NotContain(path => path.EndsWith("runtime/atomics.ts", StringComparison.Ordinal));
+		result.Files["java"].Keys.Any(path => path.EndsWith("runtime/Atomics.java", StringComparison.Ordinal)).Should().BeTrue();
+		result.Files["ts"].Keys.Any(path => path.EndsWith("runtime/atomics.ts", StringComparison.Ordinal)).Should().BeFalse();
 	}
 }

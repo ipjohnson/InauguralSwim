@@ -16,8 +16,9 @@ internal sealed partial class Lowerer
 	/// <c>Volatile.Read</c> and <c>Write</c>, and <c>Interlocked.Read</c>, <c>Exchange</c>, <c>CompareExchange</c>,
 	/// <c>Increment</c>, <c>Decrement</c> and <c>Add</c>, of a field or an element of an array, as an <see cref="Atomic"/>,
 	/// or null for a call of another type. The location is a field of <c>this</c> or a static field, so Java's getter and
-	/// setter read no local, or an element of an array of one dimension. Its value is an int or a long, a reference, or a bool
-	/// or a double for Volatile. Anything else is refused with the rule <c>call</c>.
+	/// setter read no local, an element of an array of one dimension, or a ref parameter, which is the element of its
+	/// array. Its value is an int or a long, a reference, or a bool or a double for Volatile. Anything else is refused with
+	/// the rule <c>call</c>.
 	/// </summary>
 	private Expr? LowerAtomic(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -68,8 +69,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The location of Volatile or Interlocked: a field of <c>this</c>, a static field or an element of an array of one
-	/// dimension, or null after a refusal of another.
+	/// The location of Volatile or Interlocked: a field of <c>this</c>, a static field, an element of an array of one
+	/// dimension, or a ref parameter of the method, which is the element of its array of one, or null after a refusal of
+	/// another.
 	/// </summary>
 	private Expr? AtomicLocation(ExpressionSyntax syntax)
 	{
@@ -79,16 +81,24 @@ internal sealed partial class Lowerer
 		{
 			IFieldSymbol { IsStatic: true } => true,
 			IFieldSymbol => unwrapped is IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax },
+			IParameterSymbol { RefKind: RefKind.Ref } => unwrapped is IdentifierNameSyntax,
 			_ => unwrapped is ElementAccessExpressionSyntax { ArgumentList.Arguments: [_] } element && _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol { Rank: 1 },
 		};
 		if (!isPlace)
 		{
-			Report(syntax, "call", "The location of Volatile or Interlocked is a field of this, a static field or an element of an array, which Java's synchronized code reads without a local.");
+			Report(syntax, "call", "The location of Volatile or Interlocked is a field of this, a static field, an element of an array or a ref parameter, which Java's synchronized code reads without a local.");
 			return null;
 		}
 
 		var location = LowerValue(unwrapped);
-		return location is NonNull nonNull ? nonNull.Operand : location;
+		location = location is NonNull nonNull ? nonNull.Operand : location;
+		if (symbol is IParameterSymbol && location is not Element)
+		{
+			Report(syntax, "call", "A ref parameter is the location of Volatile or Interlocked when it is the element of an array of one, as a ref parameter of a reference, an int or a long is.");
+			return null;
+		}
+
+		return location;
 	}
 
 	/// <summary>

@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -396,14 +398,16 @@ public static class Transpiler
 		return reader.ReadToEnd();
 	}
 
-	private static List<MetadataReference> References() => SystemReferences.Value;
+	// Each run makes its own references, because a compilation can take the symbols another compilation made from the
+	// same reference object, and the lowerer compares the types of one run's compilations. The images are read once,
+	// because CreateFromFile reads each assembly into native memory that the GC frees late.
+	private static List<MetadataReference> References() =>
+		[.. SystemImages.Value.Select(image => MetadataReference.CreateFromImage(image.Bytes, filePath: image.Path))];
 
-	// CreateFromFile reads each assembly into native memory, and Roslyn reuses the symbols of a reference object across
-	// compilations, so one list serves every run of the process.
-	private static readonly Lazy<List<MetadataReference>> SystemReferences = new(() =>
+	private static readonly Lazy<List<(string Path, ImmutableArray<byte> Bytes)>> SystemImages = new(() =>
 	[
 		.. ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
 			.Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal))
-			.Select(path => MetadataReference.CreateFromFile(path)),
+			.Select(path => (path, ImmutableCollectionsMarshal.AsImmutableArray(File.ReadAllBytes(path)))),
 	]);
 }

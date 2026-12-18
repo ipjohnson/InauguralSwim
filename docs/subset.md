@@ -760,8 +760,8 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
-| `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.ArrayList<Integer>[] l`, `int[][] a`, `T[] v` |
-| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
+| `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
+| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
 | `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
 | `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
 | `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
@@ -980,10 +980,10 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 | `new int[n][]` | `new Array<Int32Array \| null>(n).fill(null)` | `List<Int32List?>.filled(n, null)` | `new int[n][]` |
 | `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
 | `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
-| `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.ArrayList<Integer>[]`, `T[]` |
-| `new List<int>[n]`, `new T[n]` of a `T : class` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
-| `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, new Object[] {...})` |
-| `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.ArrayList<Integer>>of(java.util.ArrayList.class, 0))` |
+| `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.List<Integer>[]`, `T[]` |
+| `new List<int>[n]`, `new T[n]` of a `T : class` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
+| `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {...})` |
+| `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.List<Integer>>of(java.util.List.class, 0))` |
 | `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
@@ -995,7 +995,7 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   array made with its elements, by `ToArray` or by `Array.Empty` is in the subset. Java's `new` makes no array of a
   generic type, so the pass `GenericArraysAsFeature`, which a target without
   `Profile.GenericArrays` takes, makes each such array with `GenericArray.of` of the feature `generic_array`. The array is
-  of the erased class of its elements, as `ArrayList[]` or `Object[]` for a type parameter, and its unchecked cast is
+  of the erased class of its elements, as `List[]` or `Object[]` for a type parameter, and its unchecked cast is
   inside the runtime. **The cost** in Java is a reflective `Array.newInstance` per array and, for an array with its
   elements, a copy of them from an `Object[]`, which was not measured.
 - **An array of a type parameter is read where its type is the type parameter's.** A field, a property or a method's
@@ -1017,24 +1017,29 @@ element, conditionals and switch expressions of calls, a delegate, and reads and
 
 ## Lists
 
-`List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.ArrayList` in Java.
-`IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` are the same type in the output, because a value of them is a list
-in the subset: C# converts nothing else to them that the transpiler takes. `ImmutableArray<T>` is the same type too: a
-list that no member of the subset changes. The members are bindings of the built-in
+`List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.List` in Java, which
+`new` makes as a `java.util.ArrayList`. `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` are the same type in the
+output, because a value of them is a list in the subset: C# converts a list or an array to them, and the transpiler
+takes nothing else. An array converted to one is the array, or a view of it, as the table gives. `ImmutableArray<T>`
+is the same type too: a list that no member of the subset changes. The members are bindings of the built-in
 binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the
 indexer, `foreach`, a collection expression and `ToArray`, which no template can say.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `List<int>`, `IList<Racer>`, `IReadOnlyList<string>`, `IEnumerable<int>` | `number[]`, `Racer[]`, `string[]`, `number[]` | `List<int>`, `List<Racer>`, `List<String>`, `List<int>` | `java.util.ArrayList<Integer>`, `java.util.ArrayList<Racer>` and so on |
-| `List<Racer?>` | `(Racer \| null)[]` | `List<Racer?>` | `java.util.ArrayList<Racer>` |
+| `List<int>`, `IList<Racer>`, `IReadOnlyList<string>`, `IEnumerable<int>` | `number[]`, `Racer[]`, `string[]`, `number[]` | `List<int>`, `List<Racer>`, `List<String>`, `List<int>` | `java.util.List<Integer>`, `java.util.List<Racer>` and so on |
+| `List<Racer?>` | `(Racer \| null)[]` | `List<Racer?>` | `java.util.List<Racer>` |
+| `IReadOnlyList<int> l = ints;` of an `int[]`, as of a `double[]`, a `long[]` or a `char[]` | `ints as unknown as number[]` | `ints` | `ListViews.of(ints)` of the feature `list_views` |
+| `IReadOnlyList<bool> l = flags;`, `IList<Spot> l = spots;` of an array of structs | `flags`, `spots` | `flags`, `spots` | `ListViews.of(flags)`, `ListViews.<Spot>of(spots)` |
+| `IEnumerable<Racer> l = racers;` of a `Racer[]`, as of a `string[]` | `racers as unknown as Racer[]` | `racers.cast<Racer>()` | `ListViews.<Racer>of(racers)` |
+| `IReadOnlyList<Shape> l = circles;` of a `List<Circle>` | `circles` | `circles` | `ListViews.<Shape>readOnly(circles)` |
 | `new List<int>()`, `List<int> l = [];` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>()` |
 | `new List<int>(n)` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>(n)` |
 | `List<int> l = [1, x];` | `[1, x]` | `<int>[1, x]` | `new java.util.ArrayList<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
 | `new List<int> { 1, x }`, `new List<int>(n) { 1, x }` | `[1, x]` | `<int>[1, x]` | as `[1, x]` |
 | `List<int> l = [0, .. a, 4, .. b];` of a list, a set or an array | `[0, ...a, 4, ...b]` | `<int>[0, ...a, 4, ...b]` | `new ListSpread<Integer>().add(0).addAll(a).add(4).addAll(b).toList()` of the feature `list_spread` |
 | `int[] c = [.. l, 1];`, `Racer[] r = [.. l];` | `Int32Array.from([...l, 1])`, `[...l].slice()` | `Int32List.fromList(<int>[...l, 1])`, `List<Racer?>.of(<Racer?>[...l], growable: false)` | as `ToArray` of the `ListSpread`'s list |
-| `new List<int>(other)` | `other.slice()` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
+| `new List<int>(other)` | `Array.from(other)` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
@@ -1068,6 +1073,34 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `++` of one as `set` of `get`, so the list and the index are locals, parameters, fields or constants there, and the
   element is not a char, whose arithmetic gives an int in Java. When `java` is a target, anything else is refused with
   the rule `list`.
+- **An array converted to a list type is the array, or a view of it, and is not copied.** C# converts an array to
+  `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` where it passes, returns, assigns or holds one, and the list it
+  gives reads and writes the array's elements. So a write to an element of the array after is read through the list,
+  and a write through an `IList<T>` is read from the array, in every target. TypeScript's array and Dart's `List` are
+  their list already. TypeScript asserts the type of a typed array, as `Int32Array` is, and of an array whose elements
+  may be null, whose methods of the subset a typed array has too. Dart's typed lists are a `List`, and Dart casts an
+  array whose elements may be null with `cast`, a view that checks each element it reads. Java's list type is
+  `java.util.List`, so a view is a list: `ListViews.of` of the feature `list_views` is `java.util.Arrays.asList` of an
+  array of objects and strings, and a class of its own of an array of ints, longs, doubles, chars or bools, which boxes each
+  element it reads. A null array is a null list. An array of a derived class is a list of its base by the covariance of
+  arrays, as `IReadOnlyList<Shape>` of a `Circle[]`. An array of structs that are not readonly gives copies, as a list
+  of them does. The list has the array's length, so `Add`, `Insert`, `RemoveAt` and `Clear` of it throw
+  `NotSupportedException` in .NET. The output does not hold to that: TypeScript adds to an array of objects or strings,
+  and the other targets throw their own exception. **The cost** in Java is a view of each conversion and a box of each
+  element of a primitive type that is read, and in Dart a check of each element read through a cast, which was not
+  measured.
+- **A list converts by variance to a list of a base type or an interface of its elements**, as `List<Circle>` to
+  `IEnumerable<Shape>` or `IReadOnlyList<IPriced>`, and a list of lists to a list of read-only lists. TypeScript's arrays and
+  Dart's lists are covariant, so the list is itself. Java's generics are not, so `ListViews.readOnly` of the feature
+  `list_views` is `java.util.Collections.unmodifiableList`, a read-only view that sees the list's later changes. C#
+  converts by variance only to `IEnumerable<T>` and `IReadOnlyList<T>`, which have no member that changes the list. A
+  list of tuples converts to a list of the same tuples whose elements C# names otherwise, as `List<(int, string)>` to
+  `IReadOnlyList<(int Rank, string Name)>`, which is the list itself in every target, because the output does not
+  write the names.
+- **A view is another object** in Java, and the cast of Dart is too, so a list made of an array, or by variance, in Java
+  and of an array whose elements may be null in Dart is not the same reference as another made of the same array or
+  list. So `==` of two such lists, and the equality of two records that hold them, is false there, where .NET's is
+  true. TypeScript's list is the array itself. Code that compares lists by reference converts the array once and keeps the list.
 - **`foreach` over a list reads the list and its count once**, as a `for` over its indexes, and allocates nothing. The
   body does not add or remove elements, as in .NET, which throws where it does. The output does not check it.
 - **`Sort` is the target's own sort, and no sort is stable in every target.** .NET's `List.Sort` is an introsort, which is
@@ -1132,9 +1165,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   ImmutableArrays by their arrays' references, so a record that holds one compares it as it compares a list. Java's `ArrayList` compares
   its elements in `equals`, so a record's equality compares a list field with `==` and hashes it with
   `System.identityHashCode` there.
-- **What stays refused.** With the rule `type`: an array or a string where C# converts it to a list type, because the
-  output's value would not be a list; a conversion of a list by variance, as of `List<Circle>` to `IEnumerable<Shape>`,
-  because Java's generics have none; and `ICollection<T>`, `IReadOnlyCollection<T>` and the other collections of .NET. With the rule `call`: a member without a binding, by its name, such as
+- **What stays refused.** With the rule `type`: a string where C# converts it to a list type, because the
+  output's value would not be a list; an array of arrays or a list of arrays converted to a list of lists, as `int[][]`
+  to `IEnumerable<IEnumerable<int>>`, because each target's inner array is not its list; and `ICollection<T>`,
+  `IReadOnlyCollection<T>` and the other collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
   `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type, which is global mutable
@@ -1148,6 +1182,10 @@ and the probe `TranspileProbe.ProbeFrameworkLists` gives .NET's results in every
 a predicate, a converter or a range, reads `Count` in property patterns, and runs `foreach` over struct and class
 enumerators of the sources, strings and the deconstructed records of a list and an array, and the probe `TranspileProbe.ProbeListMembers` gives
 .NET's results in every target.
+`Samples/ArraysAsLists.cs` passes, holds and returns arrays of ints, strings, records, structs, doubles, longs, chars,
+bools, lists and arrays as `IReadOnlyList<T>`, `IList<T>` and `IEnumerable<T>`, writes each array after and reads the
+list, writes through an `IList<T>` and reads the array, copies such a list, converts lists and arrays of a derived class
+to lists of its base and of an interface, and converts a list of tuples to lists of tuples named otherwise, and the probe `ArraysAsLists.Probe` gives .NET's results in every target.
 `Samples/StackWork.cs` reads a static ImmutableArray, ones
 of a switch expression and records that hold one, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/Gathered.cs` makes
 lists, sets and arrays with spreads of lists, sets and arrays, with collection initializers of lists, sets and
@@ -1874,7 +1912,7 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
 | `(a, b) = (b, a);` | `let t1_d = b; let t2_d = a; a = t1_d; b = t2_d;` | the same | the same |
 | `(double X, double Y) p`, a parameter | `p: [number, number]` | `(double, double) p` | `SamplesTupleDoubleDouble p` |
 | `(int Low, int High) _bounds;`, a field | `_bounds: [number, number] = [0, 0];` | `(int, int) _bounds = (0, 0);` | `SamplesTupleIntInt _bounds = new SamplesTupleIntInt(0, 0);` |
-| `List<(int From, int To)>`, `Func<int, (int, int)>` | `([number, number])[]`, `(arg0: number) => [number, number]` | `List<(int, int)>`, `(int, int) Function(int)` | `java.util.ArrayList<SamplesTupleIntInt>`, `java.util.function.Function<Integer, SamplesTupleIntInt>` |
+| `List<(int From, int To)>`, `Func<int, (int, int)>` | `([number, number])[]`, `(arg0: number) => [number, number]` | `List<(int, int)>`, `(int, int) Function(int)` | `java.util.List<SamplesTupleIntInt>`, `java.util.function.Function<Integer, SamplesTupleIntInt>` |
 | `edges.Add((v, w));`, `_bounds = (v, _bounds.High);` | `edges.push([v, w]);`, `this._bounds = [v, this._bounds[1]];` | `edges.add((v, w));`, `this._bounds = (v, this._bounds.$2);` | `edges.add(new SamplesTupleIntInt(v, w));` and so on |
 | `edges[i].To`, `p.X` | `edges[i][1]`, `p[0]` | `edges[i].$2`, `p.$1` | `edges.get(i).item2`, `p.item1` |
 | `var (from, _) = edges[i];` | `let t1_t = edges[i]; let from = t1_t[0];` | `t1_t.$1` | `t1_t.item1` |

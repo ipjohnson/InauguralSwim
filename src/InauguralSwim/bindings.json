@@ -404,6 +404,11 @@
     "dart": { "template": "StringBuffer()" },
     "java": { "template": "new StringBuilder()" }
   },
+  "M:System.Text.StringBuilder.Append(System.Text.StringBuilder)": {
+    "ts": { "template": "{this}.append({0}?.toString() ?? null)" },
+    "dart": { "template": "({this}..write({0} ?? \"\"))" },
+    "java": { "template": "{this}.append(java.util.Objects.<CharSequence>requireNonNullElse({0}, \"\"))" }
+  },
   "M:System.Text.StringBuilder.Append(System.Char,System.Int32)": {
     "ts": { "feature": "string_builder_append" },
     "dart": { "feature": "string_builder_append" },

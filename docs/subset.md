@@ -574,6 +574,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
 | `b.Append(span)` | `b.append(text)` of the span's text, as `b.Append(s)` | the same | the same |
 | `b.Append(c, n)` | `StringBuilderAppend` of the feature `string_builder_append`, C# | the same | the same |
+| `b.Append(other)` of a `StringBuilder` | `b.append(other?.toString() ?? null)` | `(b..write(other ?? ""))` | `b.append(java.util.Objects.<CharSequence>requireNonNullElse(other, ""))` |
 | `b.Clear()` | `b.clear()` | `(b..clear())` | `b.delete(0, Integer.MAX_VALUE)` |
 | `b[i]`, `b[^1]` | `b.charCodeAt(i)`, `b.charCodeAt(b.length - 1)` | `b.toString().codeUnitAt(i)` | `b.charAt(i)` |
 | `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
@@ -699,7 +700,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   where C# knows it is not null. `Split` gives Dart a `List<String>`, which a `List<String?>` holds. `foreach` over an
   array that is not a name, as `text.Split(',')`, reads it into a local once.
 - **`StringBuilder` is the target's own**, `StringBuffer` and `StringBuilder`, and in TypeScript the class of the
-  feature `string_builder` over a string, which appends with `+=`. `Append` of null appends nothing. An `Append` gives the
+  feature `string_builder` over a string, which appends with `+=`. `Append` of null, a string or a builder, appends nothing. An `Append` gives the
   builder, so calls chain: Dart writes a cascade. `Length` is read and not assigned, and an assignment to it is refused
   with the rule `binding`. `Append` of a span of chars appends the span's text: a string or `AsSpan` of a string is that
   string or its `Substring`, and another span is `new string(span)`. `Append(c, n)` appends `c` `n` times with the

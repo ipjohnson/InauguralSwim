@@ -127,6 +127,9 @@ internal static class StringMembers
 		char[] chars = ['x', 'y', 'z'];
 		builder.Append(chars.AsSpan(1));
 		builder.Append('\n', 3).Append('-', 0);
+		var entry = new StringBuilder("entry");
+		StringBuilder? missing = null;
+		builder.Append(entry).Append(missing);
 		var sum = Text(0, builder.ToString());
 		sum = Mix(sum, builder[0] + builder[^1] * 3 + builder[builder.Length - 4] * 7);
 		builder.Clear();

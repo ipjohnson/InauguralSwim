@@ -685,6 +685,24 @@ public sealed partial class TranspileTests
 				return scratch.Length + values.Length;
 			}
 			""", "span", 5),
+		("public static int Size(string text) => text.AsMemory().Length;", "type", 3),
+		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
+		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
+		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
+		("public static bool Write(Span<char> buffer, int n) => buffer.TryWrite(System.Globalization.CultureInfo.CurrentCulture, $\"{n}\", out _);", "culture", 3),
+		("""
+			public static bool Next(int[] at) => at[0]++ > 0;
+			public static void Use(ReadOnlySpan<char> text, int[] at)
+			{
+				while ((at[0] switch { 0 when Next(at) => text, _ => text[1..] }).Length > 0)
+					at[0] = 0;
+			}
+			""", "span", 6),
+		("""
+			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
+			public static int Next(int[] at) => at[0]++;
+			public static string Use(ReadOnlySpan<char> text, int[] at) => $"{Next(at)}{Rest(text)}";
+			""", "span-return", 5),
 	];
 
 	[VerifyTest]
@@ -700,6 +718,31 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
+		("""
+			internal sealed class Sample
+			{
+				private readonly int[] _values = new int[4];
+
+				public int Use()
+				{
+					return Head().Length;
+
+					ReadOnlySpan<int> Head() => _values.AsSpan(1);
+				}
+			}
+			""", "span-return", 9),
+		("""
+			internal sealed class Sample
+			{
+				private readonly char[] _chars = new char[4];
+
+				public ReadOnlySpan<char> this[int index]
+				{
+					get => _chars.AsSpan(index);
+					set => value.CopyTo(_chars);
+				}
+			}
+			""", "member", 5),
 		("""
 			internal sealed class Cells
 			{

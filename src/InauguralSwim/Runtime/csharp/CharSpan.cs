@@ -182,6 +182,156 @@ internal static class CharSpan
 		return -1;
 	}
 
+	public static int LastIndexOfAny(ReadOnlySpan<char> span, char value0, char value1)
+	{
+		for (var i = span.Length - 1; i >= 0; i--)
+		{
+			var c = span[i];
+			if (c == value0 || c == value1)
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int LastIndexOfAny(ReadOnlySpan<char> span, char value0, char value1, char value2)
+	{
+		for (var i = span.Length - 1; i >= 0; i--)
+		{
+			var c = span[i];
+			if (c == value0 || c == value1 || c == value2)
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int LastIndexOfAny(ReadOnlySpan<char> span, ReadOnlySpan<char> values)
+	{
+		for (var i = span.Length - 1; i >= 0; i--)
+		{
+			if (Contains(values, span[i]))
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int IndexOfAnyInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive)
+	{
+		for (var i = 0; i < span.Length; i++)
+		{
+			if (InRange(span[i], lowInclusive, highInclusive))
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int IndexOfAnyExceptInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive)
+	{
+		for (var i = 0; i < span.Length; i++)
+		{
+			if (!InRange(span[i], lowInclusive, highInclusive))
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int LastIndexOfAnyInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive)
+	{
+		for (var i = span.Length - 1; i >= 0; i--)
+		{
+			if (InRange(span[i], lowInclusive, highInclusive))
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int LastIndexOfAnyExceptInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive)
+	{
+		for (var i = span.Length - 1; i >= 0; i--)
+		{
+			if (!InRange(span[i], lowInclusive, highInclusive))
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static bool ContainsAnyInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive) => IndexOfAnyInRange(span, lowInclusive, highInclusive) >= 0;
+
+	public static bool ContainsAnyExceptInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive) =>
+		IndexOfAnyExceptInRange(span, lowInclusive, highInclusive) >= 0;
+
+	/// <summary>Whether every char is white space, as <c>char.IsWhiteSpace</c> gives. An empty span is.</summary>
+	public static bool IsWhiteSpace(ReadOnlySpan<char> span)
+	{
+		for (var i = 0; i < span.Length; i++)
+		{
+			if (!char.IsWhiteSpace(span[i]))
+				return false;
+		}
+
+		return true;
+	}
+
+	public static void Reverse(Span<char> span)
+	{
+		var i = 0;
+		var j = span.Length - 1;
+		while (i < j)
+		{
+			var c = span[i];
+			span[i] = span[j];
+			span[j] = c;
+			i++;
+			j--;
+		}
+	}
+
+	/// <summary>
+	/// <c>TryWrite</c> of an interpolated string, whose text <paramref name="text"/> is: it copies the text to the start of
+	/// the destination and gives true, or writes nothing and gives false with no chars written when the destination is
+	/// shorter.
+	/// </summary>
+	public static bool TryWrite(Span<char> destination, string text, out int charsWritten)
+	{
+		if (text.Length > destination.Length)
+		{
+			charsWritten = 0;
+			return false;
+		}
+
+		text.AsSpan().CopyTo(destination);
+		charsWritten = text.Length;
+		return true;
+	}
+
+	/// <summary>
+	/// <c>Overlaps</c> of the span of <paramref name="array"/> at <paramref name="offset"/> of <paramref name="length"/>
+	/// chars and the span of <paramref name="other"/> at <paramref name="otherOffset"/>: they overlap when they view one
+	/// array and share a char, and the offset is where the second starts from the start of the first. An empty span
+	/// overlaps none.
+	/// </summary>
+	public static bool Overlaps(char[] array, int offset, int length, char[] other, int otherOffset, int otherLength, out int elementOffset)
+	{
+		var distance = otherOffset - offset;
+		if (length == 0 || otherLength == 0 || !ReferenceEquals(array, other) || distance >= length || distance <= -otherLength)
+		{
+			elementOffset = 0;
+			return false;
+		}
+
+		elementOffset = distance;
+		return true;
+	}
+
+	public static bool Overlaps(char[] array, int offset, int length, char[] other, int otherOffset, int otherLength) =>
+		Overlaps(array, offset, length, other, otherOffset, otherLength, out _);
+
 	public static bool ContainsAny(ReadOnlySpan<char> span, char value0, char value1) => IndexOfAny(span, value0, value1) >= 0;
 
 	public static bool ContainsAny(ReadOnlySpan<char> span, char value0, char value1, char value2) => IndexOfAny(span, value0, value1, value2) >= 0;
@@ -296,6 +446,9 @@ internal static class CharSpan
 
 		return true;
 	}
+
+	/// <summary>Whether a char is in the range as .NET tests it, by 16-bit differences, so a range whose high is below its low wraps.</summary>
+	private static bool InRange(char c, char lowInclusive, char highInclusive) => ((c - lowInclusive) & 0xFFFF) <= ((highInclusive - lowInclusive) & 0xFFFF);
 
 	private static bool IsPair(char high, char low) => high >= '\uD800' && high <= '\uDBFF' && low >= '\uDC00' && low <= '\uDFFF';
 

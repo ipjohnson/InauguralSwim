@@ -92,7 +92,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerSpreadData(CollectionExpressionSyntax collection, ITypeSymbol? made = null)
 	{
-		var target = made ?? _model.GetTypeInfo(collection).ConvertedType;
+		var target = made ?? MadeType(collection);
 		if (ElementOf(target) is not { } element)
 		{
 			Report(collection, "expression", $"A collection expression with a spread makes a list, a set or an array. A collection of {target?.ToDisplayString() ?? "?"} has no lowering.");
@@ -137,14 +137,13 @@ internal sealed partial class Lowerer
 			}
 
 			var items = LowerValue(spread.Expression);
-			if (items.Type.Kind == Kind.Array && items.Type.ElementType().Nullable && !type.ElementType().Nullable)
-			{
-				Report(spread, "expression", $"An array of {Display(spreadElement)} holds null in the output, so its spread makes a collection whose elements may be null, as {Display(spreadElement)}?.");
-				continue;
-			}
-
 			if (items.Type.Nullable)
 				items = new NonNull(items, items.Type with { Nullable = false });
+
+			// An array of objects or strings holds null in the output's type, so its spread is its view as a list of the
+			// collection's element type, as C# types its elements.
+			if (items.Type.Kind == Kind.Array && items.Type.ElementType().Nullable && !type.ElementType().Nullable)
+				items = new Intrinsic(IntrinsicKind.ArrayAsList, [items], IrType.ListOf(type.ElementType()));
 			elements.Add(new Intrinsic(IntrinsicKind.Spread, [items], items.Type));
 		}
 

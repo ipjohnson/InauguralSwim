@@ -259,6 +259,8 @@ a parser makes it once for its source.
 | `s.TryWrite(CultureInfo.InvariantCulture, $"L_{x}", out var w)`, `s.TryWrite($"L_{x}", out var w)` | `CharSpan.tryWrite(a, o, n, `` `L_${x}` ``, w)` | `CharSpan.tryWrite(a, o, n, "L_${x}", w)` | `CharSpan.tryWrite(a, o, n, "L_" + x, w)` |
 | `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
+| `foreach (var r in s.Split(','))`, `s.SplitAny(' ', '\t')`, `s.SplitAny(" ;")` | `let t1_s = 0; let t2_e = CharSpan.splitEnd(a, o, n, t1_s, 44); for (; t1_s <= n; t1_s = t2_e + 1, t2_e = CharSpan.splitEnd(...))`, `CharSpan.splitAnyEnd(a, o, n, t1_s, b, p, m)` | the same | the same |
+| `s[r]`, `text.AsSpan(r)`, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
   `SequenceEqual`. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
@@ -285,14 +287,27 @@ a parser makes it once for its source.
   start of the first, as .NET does. A string as a span is a copy that the output makes where the span is, which
   overlaps no other span, so a span that is a string, `AsSpan` of one or a slice of one is refused with the rule `span`.
   Two span locals made from one string are two copies in the output, which do not overlap where .NET's do.
+- **`foreach` over `Split` of a span of chars by a char, or `SplitAny` by chars or a span of chars, is a `for` over the
+  parts.** The span and the separators are read into locals before the loop, as C# reads them once. `SplitEnd` or
+  `SplitAnyEnd` of `char_span` gives the end of the part that starts at an index, the next separator or the span's
+  length, and the next part starts after it. So an empty span gives one empty part, and a separator at the end gives
+  an empty part after it, as in .NET. `SplitAny` of no separators splits at white space, as in .NET. The loop's
+  `Range` is the start and the end of its part, two ints, so it is read only as the index of a span, as the argument
+  of `AsSpan` of a string, or by `GetOffset` or `Value` of its `Start` or `End`, which are the start and the end
+  counted from the span's start. Another use of it is refused with the rule `expression`, as is a `GetOffset` whose
+  length has a side effect, because the output does not read the length. `Split` by a span of chars and `SplitAny` by
+  a `SearchValues<char>` are refused with the rule `statement`. **The cost** is a call of the feature for each part,
+  and no allocation, where .NET's enumerator is a struct too.
 - **`AsMemory` is refused with the rule `type`.** It makes a `Memory<T>`, which a field or a collection holds past its
   statement, and the output's span is the array, offset and length of a local, a parameter or a field of a ref struct.
   The sources hold the string or the array with the offset and the length.
 
 `Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
 to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexOfAny`, `IsWhiteSpace`, `Reverse`,
-`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `CSharpFeatureTests`
-holds `char_span` to `MemoryExtensions` on .NET.
+`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `Samples/Enumerables.cs` loops over `Split` and `SplitAny` with empty parts, a `continue` and each
+use of the part's `Range`, and its probe `Enumerables.ProbeEnumerables` holds every target to .NET's result.
+`CSharpFeatureTests` holds `char_span` to `MemoryExtensions` on .NET, `SplitEnd` and `SplitAnyEnd` to `Split` and
+`SplitAny`.
 
 ### SearchValues of chars
 
@@ -1198,10 +1213,15 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   only reads, as of a field, an auto-property or an element, a local of its own, `t1_discard`. A value outside the
   subset is refused with its own rule. It costs nothing, and a local in Java.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
-  over a span, an array, a string, a [list](#lists) or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  over a span, an array, a string, a [list](#lists), `Split` and `SplitAny` of a span of chars, as
+  [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, `EnumerateRunes` of a string, as
+  [UTF-8, Ascii and Rune](#utf-8-ascii-and-rune) gives, or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
 - **`foreach` over a string is a `for` over its indexes**, of `charCodeAt`, `codeUnitAt` and `charAt`, which reads the
   string and its length once.
+- **`foreach` over an array made in its header is a loop over that array**, as `foreach (var x in new[] { a, b })` and
+  `foreach (var s in (string[])["a", "b"])`, where C# converts the array to the `IEnumerable` it runs over. A
+  collection expression cast to an array type is that array anywhere.
 - **`foreach` over a value whose `GetEnumerator` is a method of the sources is the loop C# compiles**: a local of what
   `GetEnumerator()` gives, and a `while` over its `MoveNext()` whose body starts with the local of its `Current`, as
   `let t1_e: Walker = g.walk().getEnumerator(); while (t1_e.moveNext()) { let x: number = t1_e.current; ... }`. A struct
@@ -1249,7 +1269,17 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   the interface.
 - **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
   readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
-  of the unit's class of the tuple's shape, which is not generic, so it takes no feature.
+  of the unit's class of the tuple's shape, which is not generic, so it takes no feature. An array of `KeyValuePair` is
+  the array of the tuple of its key and value, as `KeyValuePair<string, string>[]` is `([string, string] | null)[]`,
+  `List<(String, String)?>` and `SamplesTupleStringString[]`, and it holds null until it is written, where .NET holds
+  the pair of the key's and the value's zeros.
+- **An array of a nullable struct, a nullable tuple or a nullable `KeyValuePair` holds null until it is written**, as
+  .NET's does, as `TextMark?[]` is `(TextMark | null)[]`, `List<TextMark?>` and `TextMark[]`. A nullable
+  `KeyValuePair` is the tuple of its key and value or null, as a nullable tuple is.
+
+`tests/InauguralSwim.Tests/Samples/Enumerables.cs` fills and reads arrays of `KeyValuePair`, of a nullable `KeyValuePair`
+and of a nullable struct, and loops over arrays made in a loop's header, and the probe `Enumerables.ProbeEnumerables`
+gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
 of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives
@@ -1373,7 +1403,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   feature `list_spread` adds each element and copies each collection where Java evaluates it, and boxes the elements
   of an array of ints, longs, doubles, chars or bools. C# leaves it open whether a spread is read before or after
   the elements after it are evaluated, and the output reads it in its place. An array of strings or objects holds null
-  in the output, so its spread makes a collection whose elements may be null, or the rule `expression` refuses it. A
+  in the output's type, so its spread into a collection whose elements are not null is the array's view as a list of
+  them, as `...(words as unknown as string[])`, `...words.cast<String>()` and `.addAll(ListViews.<String>of(words))`,
+  which holds a null the array holds as C# does. A
   struct that is not readonly is copied in C#, so a spread of one is refused with the rule `struct-copy`. An array of
   longs, chars or bools made with a spread is refused with the rule `expression`, because Java has no stream of them.
   **The cost**: Java's `ListSpread` holds a list that a set or an array then copies, and an array is made as a list in
@@ -2001,11 +2033,16 @@ more than one of the name. The encoder is C# and not each target's own, because 
   for a surrogate or a value past U+10FFFF, which is thrown as `ArgumentException`. A readonly struct of the subset
   declares no `ToString`, so .NET's `ToString` is the struct's `ToUtf16String`. Its zero is U+0000, which `default`, a
   field without a value and each element of `new Rune[n]` hold. **The cost** is an allocation for each Rune made.
+- **`foreach` over `EnumerateRunes` of a string is a `while` over its indexes**, as
+  `let t1_t: string = text; let t2_i: number = 0; while (t2_i < t1_t.length) { let r: Rune = Rune.enumeratedAt(t1_t, t2_i); t2_i = t2_i + r.utf16SequenceLength; ... }`.
+  `EnumeratedAt` of the feature `rune` gives the rune of a surrogate pair, `Rune.ReplacementChar` for a surrogate that
+  is not in a pair and the rune of any other char, as .NET's enumerator does, and the index moves past the rune before
+  the body, so a `continue` moves on. **The cost** is an allocation for each rune, as above.
 - **What stays refused.** With the rule `member` or `call`: a member the features do not declare, as `Encoding.ASCII`,
   `Encoding.Unicode`, `GetString(byte[], int, int)`, whose parameters in the output are those of `GetString` of a span,
   so it is written `GetString(bytes.AsSpan(i, n))`, `GetChars`, `GetDecoder`, `Rune.DecodeFromUtf16` and the overloads
-  of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`,
-  whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
+  of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`
+  outside a `foreach`, whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
   `expression`: a conversion to a Rune, as `(Rune)c`, and a Rune in a string, as `$"{rune}"`, which is written
   `rune.ToString()`.
 
@@ -2013,7 +2050,9 @@ more than one of the name. The encoder is C# and not each target's own, because 
 `Encoding.UTF8` into arrays and spans, decodes it and invalid sequences again, with a UTF8Encoding that throws and a
 catch of each exception and of `ArgumentException`, copies ASCII into bytes with `Ascii.FromUtf16`, compares keywords
 with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. Its probes `Utf8Text.ProbeEncodes`,
-`ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target.
+`ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target. `Samples/Enumerables.cs` loops over
+`EnumerateRunes` of a string with a surrogate pair and a lone surrogate, and its probe `Enumerables.ProbeEnumerables`
+gives .NET's result in every target. `CSharpFeatureTests` holds `EnumeratedAt` to `EnumerateRunes`.
 
 ## Interfaces and inheritance
 

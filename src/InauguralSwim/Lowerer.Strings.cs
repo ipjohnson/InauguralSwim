@@ -11,9 +11,11 @@ internal sealed partial class Lowerer
 	private const string StringJoinFeature = "string_join";
 	private const string StringTrimFeature = "string_trim";
 
-	/// <summary>The text of the rule <c>format</c>, which refuses the text of a double.</summary>
-	private const string DoubleText =
-		"A double's text differs between .NET and the targets, so double.ToString and a double in a string have no lowering. Write the formatter in the subset, from the digits of ints, or bind one with Bind or a binding file.";
+	/// <summary>The text of the rule <c>format</c>, which refuses the text of a float or a decimal.</summary>
+	private const string FloatText =
+		"The text of a float or a decimal differs between .NET and the targets, so it has no lowering. Write the value as a double, whose text the subset takes.";
+
+	private const string DoubleToStringFeature = "double_to_string";
 
 	// The object of the ?. being lowered, which a member binding such as .Length reads, and its type in C#.
 	private Expr? _conditional;
@@ -72,8 +74,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A part of a string: a string, a char, an int or a bool, whose text every target writes as .NET does. A double's text
-	/// differs, and an enum's is the name of its value, which the targets do not keep.
+	/// A part of a string: a string, a char, an int or a bool, whose text every target writes as .NET does, or a double,
+	/// whose text is the feature double_to_string's. An enum's text is the name of its value, which the targets do not keep.
 	/// </summary>
 	private Expr Part(ExpressionSyntax value)
 	{
@@ -82,14 +84,83 @@ internal sealed partial class Lowerer
 			return new NullLiteral(new IrType(Kind.String, Nullable: true));
 		if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum })
 			Report(value, "expression", "An enum's text is the name of its value, which the targets do not keep. Write the text with a switch.");
-		else if (type?.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal)
-			Report(value, "format", DoubleText);
+		else if (type?.SpecialType is SpecialType.System_Double)
+			return DoubleText(LowerValue(value), value);
+		else if (type?.SpecialType is SpecialType.System_Single or SpecialType.System_Decimal)
+			Report(value, "format", FloatText);
 		else if (type?.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Boolean)
 			return LowerValue(value);
 		else
 			Report(value, "expression", $"A part of a string is a string, a char, an int or a bool. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
 		return new Literal("", IrType.String);
 	}
+
+	/// <summary>The text of a double as .NET writes it with <c>ToString()</c>, a call of the feature double_to_string.</summary>
+	private Expr DoubleText(Expr value, SyntaxNode at) =>
+		FeatureMethod(DoubleToStringFeature, "A double's text", "Format", Compilation.GetSpecialType(SpecialType.System_String), [Compilation.GetSpecialType(SpecialType.System_Double)], [value], at);
+
+	/// <summary>
+	/// <c>ToString</c> and <c>TryFormat</c> of a double, with no format, <c>"R"</c> or <c>"G"</c>, which give the shortest
+	/// text that reads back, and with no culture or <c>CultureInfo.InvariantCulture</c>. Each calls the feature
+	/// double_to_string. TryFormat passes its span of chars as the array, offset and length, and its out value as an array
+	/// of one element. Another format has the rule <c>format</c>, another culture the rule <c>culture</c>, and a span of
+	/// UTF-8 bytes the rule <c>call</c>.
+	/// </summary>
+	private Expr FormatDouble(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var name = $"double.{method.Name}";
+		var given = new ExpressionSyntax?[method.Parameters.Length];
+		var last = -1;
+		foreach (var (argument, index) in invocation.ArgumentList.Arguments.Select((argument, index) => (argument, index)))
+		{
+			var ordinal = argument.NameColon is { } named ? method.Parameters.First(parameter => parameter.Name == named.Name.Identifier.Text).Ordinal : index;
+			if (ordinal <= last)
+			{
+				Report(argument, "call", "Named arguments are written in the order of the parameters, so the output evaluates them in C#'s order.");
+				return Zero;
+			}
+
+			given[ordinal] = argument.Expression;
+			last = ordinal;
+		}
+
+		foreach (var parameter in method.Parameters)
+		{
+			var value = given[parameter.Ordinal];
+			if (FixedOf(parameter) == Fixed.Provider)
+			{
+				if (value is not null && _model.GetConstantValue(value) is not { HasValue: true, Value: null })
+					CheckFixed(method, parameter, value, invocation);
+			}
+			else if (parameter.Name == "format" && !IsShortestFormat(value))
+			{
+				Report(
+					(SyntaxNode?)value ?? invocation, "format",
+					$"{name} takes no format, \"R\" or \"G\", which write the shortest text that reads back as the double. Another format has no lowering. Write the formatter in the subset.");
+				return Zero;
+			}
+		}
+
+		var receiver = Receiver(invocation.Expression);
+		if (method.Name == "ToString")
+			return DoubleText(receiver, invocation);
+		if (method.Parameters[0].Type is not INamedTypeSymbol { TypeArguments: [{ SpecialType: SpecialType.System_Char }] } || given[0] is not { } written || given[1] is not { } count)
+		{
+			Report(invocation, "call", $"{name} writes into a span of chars. A span of UTF-8 bytes has no lowering.");
+			return Zero;
+		}
+
+		var destination = SpanOf(written);
+		var charsWritten = OutArgument(count, method.Parameters[1]);
+		return FeatureMethod(
+			DoubleToStringFeature, method, [Compilation.GetSpecialType(SpecialType.System_Double), method.Parameters[0].Type, method.Parameters[1].Type],
+			[receiver, destination.Array, destination.Offset, destination.Count, charsWritten], invocation);
+	}
+
+	/// <summary>Whether a format of a double is none, empty, <c>"R"</c> or <c>"G"</c>, in either case, which .NET writes as ToString() does.</summary>
+	private bool IsShortestFormat(ExpressionSyntax? format) =>
+		format is null or DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
+		|| _model.GetConstantValue(format) is { HasValue: true, Value: null or "" or "R" or "r" or "G" or "g" };
 
 	/// <summary>
 	/// <c>a?.b</c> as <c>a == null ? null : a.b</c>, which every target writes, so <c>a</c> is written twice and has no

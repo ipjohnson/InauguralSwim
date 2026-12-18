@@ -66,6 +66,8 @@ internal sealed partial class Lowerer
 				return BinaryRead(invocation, method);
 			case "Parse" or "TryParse" when owner.SpecialType == SpecialType.System_Double:
 				return ParseDouble(invocation, method);
+			case "ToString" or "TryFormat" when owner.SpecialType == SpecialType.System_Double:
+				return FormatDouble(invocation, method);
 			case "Resize" when isArray:
 				Report(invocation, "call", "Array.Resize is a statement of its own.");
 				return Zero;

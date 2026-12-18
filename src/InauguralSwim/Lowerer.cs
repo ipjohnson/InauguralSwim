@@ -492,7 +492,13 @@ internal sealed partial class Lowerer(
 		var element = ((INamedTypeSymbol)type).TypeArguments[0];
 		if (HasArray(element))
 			return ArrayType(element, at);
-		Report(at, "span", $"A span of {Display(element)} has no lowering. A span holds an int, a long, a double, a char, a bool, a string, or a class, an interface or a struct of the sources that is not generic.");
+
+		// An element of a span of objects may be null already, so a nullable struct of the sources shares its array.
+		if (NullableStruct(element) is { } inner && HasArray(inner))
+			return ArrayType(inner, at);
+		if (IsHeldInArray(element) || (Primitive(element) == Kind.Object && NullableValue(element) is null && !IsSpan(element) && Lowers(element)))
+			return IrType.ArrayOfType(Map(element, at) with { Nullable = false });
+		Report(at, "span", $"A span of {Display(element)} has no lowering. A span holds an int, a long, a double, a char, a bool, a string, a tuple, a type parameter, or another type that the subset lowers and that is not a number or a nullable one.");
 		return IrType.ArrayOf(Kind.Int);
 	}
 
@@ -928,8 +934,21 @@ internal sealed partial class Lowerer(
 		if (IsSpan(fieldType))
 		{
 			var arrayType = SpanArray(fieldType, at);
+
+			// An initializer is three assignments in each constructor that calls no other, where a struct's initializers run. C#
+			// gives a struct with an initializer a constructor, so the field's ref struct has one.
 			if (initializer is not null)
-				Report(initializer, "span", "A span field is assigned in the constructor.");
+			{
+				var owner = Owner(_type, at);
+				var before = _before;
+				_before = _structInitializers;
+				AssignSpan(
+					new Triple(
+						new FieldRef(This(), owner, ArrayField(name), arrayType), new FieldRef(This(), owner, name + "_o", IrType.Int),
+						new FieldRef(This(), owner, name + "_n", IrType.Int)),
+					initializer, _structInitializers!);
+				_before = before;
+			}
 
 			// The array is not private, because a caller reads it to rebuild a span this type returns.
 			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly, false, null));
@@ -1200,6 +1219,13 @@ internal sealed partial class Lowerer(
 			var name = Rename(parameter.Name);
 			if (parameter.IsParams && !IsParamsCollection(parameter.Type))
 				Report(at, "member", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
+			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			{
+				var boxes = SpanBoxes(name, parameter.Type, at);
+				parameters.AddRange(new[] { boxes.Array, boxes.Offset, boxes.Count }.Cast<Name>().Select(box => new Parameter(box.Identifier, box.Type)));
+				continue;
+			}
+
 			if (IsSpan(parameter.Type))
 			{
 				if (parameter.HasExplicitDefaultValue)
@@ -1214,6 +1240,8 @@ internal sealed partial class Lowerer(
 
 			if (IsBoxedParameter(parameter))
 			{
+				if (parameter.RefKind == RefKind.Ref && (NullableValue(parameter.Type) is not null || NullableStruct(parameter.Type) is not null || NullableTuple(parameter.Type) is not null))
+					Report(at, "out", $"The ref parameter {parameter.Name} of {Display(parameter.Type)} has no lowering. A ref value is of a type the subset lowers other than a nullable value, a nullable struct, a nullable tuple and a span.");
 				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)));
 				continue;
 			}
@@ -1239,17 +1267,21 @@ internal sealed partial class Lowerer(
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a
 	/// <c>ref</c> parameter that <see cref="IsBoxedParameter"/>. An int, a
 	/// long, a double, a char, a bool, a string, and an object of a class, an interface or a struct of the sources that is
-	/// not generic each have an array of their own. Any other type the subset lowers, a uint included, is in a
-	/// <see cref="IrType.BoxOf"/>. With
+	/// not generic each have an array of their own. Any other type the subset lowers is in a <see cref="IrType.BoxOf"/>, as a
+	/// uint and a tuple object are, and an out nullable value, nullable struct and nullable tuple, whose box holds null until
+	/// it is written. With
 	/// <paramref name="generic"/>, as for a local passed to an out parameter of a type parameter, an int, a long, a double, a
-	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter.
+	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter. A span
+	/// is in the three arrays of <see cref="SpanBoxes"/>.
 	/// </summary>
 	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
 	{
 		var kind = Primitive(type);
-		if (NullableValue(type) is not null || IsNullable(type) || IsSpan(type))
+		if (NullableValue(type) is not null || NullableStruct(type) is not null || NullableTuple(type) is not null)
+			return IrType.BoxOf(Map(type, at));
+		if (IsNullable(type) || IsSpan(type))
 		{
-			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a nullable value and a span.");
+			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering here. An out or ref value is of a type the subset lowers, and an out span is a parameter, a local or an argument.");
 			return IrType.ArrayOf(Kind.Int);
 		}
 
@@ -1280,6 +1312,28 @@ internal sealed partial class Lowerer(
 		if (type is ITypeParameterSymbol { ConstraintTypes.Length: > 0 } parameter)
 			Report(at, "out", $"The array of an out value of {parameter.Name}, which has a constraint, has no lowering, because Java makes it as an array of Object. Pass a value of {parameter.Name} from the caller.");
 		return new NewArray(new Literal(1, IrType.Int), box);
+	}
+
+	/// <summary>
+	/// The arrays of one element that hold the array, the offset and the length of an out span parameter or of a span local
+	/// passed as one, named as the three parts of a span are.
+	/// </summary>
+	private Triple SpanBoxes(string name, ITypeSymbol type, SyntaxNode at) =>
+		new(new Name(name + "_a", IrType.BoxOf(SpanArray(type, at))), new Name(name + "_o", IrType.ArrayOf(Kind.Int)), new Name(name + "_n", IrType.ArrayOf(Kind.Int)));
+
+	/// <summary>The span that <see cref="SpanBoxes"/> hold, whose array C# has assigned before it is read.</summary>
+	private static Triple Unboxed(Triple boxes)
+	{
+		var array = Unboxed((Name)boxes.Array);
+		return new Triple(new NonNull(array, array.Type with { Nullable = false }), Unboxed((Name)boxes.Offset), Unboxed((Name)boxes.Count));
+	}
+
+	/// <summary>Declares the three arrays of a span local passed as <c>out</c>.</summary>
+	private void DeclareSpanBoxes(string name, ITypeSymbol type, SyntaxNode at, List<Stmt> into)
+	{
+		var boxes = SpanBoxes(name, type, at);
+		foreach (var box in new[] { boxes.Array, boxes.Offset, boxes.Count }.Cast<Name>())
+			into.Add(new Declare(box.Identifier, box.Type, new NewArray(new Literal(1, IrType.Int), box.Type)));
 	}
 
 	/// <summary>The array of a local that a method passes as <c>out</c>, which holds it for its whole life.</summary>
@@ -1371,12 +1425,10 @@ internal sealed partial class Lowerer(
 				return into;
 			}
 
-			if (StackAllocation(statements[i]) is { } allocation)
+			if (StackAllocation(statements[i]) is { } allocation && SpanArray(allocation.Local.Type, allocation.Creation).Element is Kind.Char or Kind.Int or Kind.Double)
 			{
 				var (local, creation) = allocation;
 				var element = SpanArray(local.Type, creation).Element;
-				if (element is not (Kind.Char or Kind.Int or Kind.Double))
-					Report(creation, "span", "stackalloc makes a span of char, int or double.");
 				var count = creation.Type is ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [{ } size] }] } && creation.Initializer is null ? LowerValue(size) : Zero;
 				if (ReferenceEquals(count, Zero))
 					Report(creation, "span", "stackalloc gives one length and no initializer.");
@@ -1430,10 +1482,6 @@ internal sealed partial class Lowerer(
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when IsDiscard(assignment.Left):
 				LowerEffect(assignment, into);
-				break;
-			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
-				when IsSpan(_model.GetTypeInfo(assignment.Left).Type):
-				AssignSpan(SpanOf(assignment.Left), assignment.Right, into);
 				break;
 			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
 				into.Add(LowerConditionalEffect(access));
@@ -1514,6 +1562,14 @@ internal sealed partial class Lowerer(
 		var local = (ILocalSymbol)_model.GetDeclaredSymbol(variable)!;
 		var name = Rename(local.Name);
 		var value = variable.Initializer?.Value;
+		if (IsBoxed(local) && IsSpan(local.Type))
+		{
+			DeclareSpanBoxes(name, local.Type, variable, into);
+			if (value is not null)
+				AssignSpan(Unboxed(SpanBoxes(name, local.Type, variable)), value, into);
+			return;
+		}
+
 		if (IsBoxed(local))
 		{
 			var box = LocalBox(local, variable);
@@ -1591,6 +1647,12 @@ internal sealed partial class Lowerer(
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } discard && IsDiscard(discard.Left))
 		{
 			Discard(Effect(LowerValue(discard.Right)), into);
+			return;
+		}
+
+		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } spanAssignment && IsSpan(_model.GetTypeInfo(spanAssignment.Left).Type))
+		{
+			AssignSpan(SpanOf(spanAssignment.Left), spanAssignment.Right, into);
 			return;
 		}
 
@@ -1825,9 +1887,15 @@ internal sealed partial class Lowerer(
 			if (declaration.Designation is not SingleVariableDesignationSyntax single)
 				continue;
 			var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
+			_hoisted.Add(local);
+			if (IsSpan(local.Type))
+			{
+				DeclareSpanBoxes(Rename(local.Name), local.Type, declaration, into);
+				continue;
+			}
+
 			var box = LocalBox(local, declaration);
 			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
-			_hoisted.Add(local);
 		}
 
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
@@ -1864,6 +1932,9 @@ internal sealed partial class Lowerer(
 
 	private void AssignSpan(Triple target, ExpressionSyntax value, List<Stmt> into)
 	{
+		// The array of an out span is read through NonNull and written as the element itself.
+		if (target.Array is NonNull { Operand: Element box })
+			target = target with { Array = box };
 		if (SpanCall(value) is { } call)
 		{
 			var packed = new Name(Fresh("p"), IrType.Packed);
@@ -1982,6 +2053,21 @@ internal sealed partial class Lowerer(
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
 		var elementType = span.Array.Type.ElementType();
+		if (IsTuple(item.Type) && elementType.Kind == Kind.Tuple)
+		{
+			var held = new Name(Fresh("e"), elementType with { Nullable = false });
+			Expr read = new Element(array, Add(offset, index), elementType);
+			if (elementType.Nullable)
+				read = new NonNull(read, held.Type);
+			var tupleBody = new List<Stmt> { new Declare(held.Identifier, held.Type, read) };
+			TupleLocalOf(item, held, tupleBody);
+			LowerStatement(loop.Statement, tupleBody);
+			into.Add(new ForLoop(
+				[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
+				[new Step(index, true, false, IrType.Int)], new Block(tupleBody)));
+			return;
+		}
+
 		var itemType = LocalType(item, loop);
 		Expr element = new Element(array, Add(offset, index), elementType);
 		if (elementType.Nullable && !itemType.Nullable)

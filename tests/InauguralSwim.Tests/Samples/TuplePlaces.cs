@@ -28,7 +28,7 @@ internal sealed class Memo
 }
 
 /// <summary>Reads digits through out arguments of an element of an array, a field of another object and a field of its own.</summary>
-internal sealed class DigitReader
+internal sealed class OutDigits
 {
 	private int _last;
 
@@ -121,6 +121,13 @@ internal static class TuplePlaces
 		return true;
 	}
 
+	/// <summary>An out nullable tuple, null when there is no cell.</summary>
+	public static bool Cell(int at, out (int Row, int Column)? cell)
+	{
+		cell = at > 0 ? (at, at + 1) : null;
+		return at > 0;
+	}
+
 	/// <summary>An out tuple parameter passed on.</summary>
 	public static bool SplitAgain(string text, out (string Head, string Tail) parts) => Split(text, out parts);
 
@@ -150,7 +157,7 @@ internal static class TuplePlaces
 		return (int)(sum * 100) + read * 1000;
 	}
 
-	/// <summary>Out tuples of a method, read by element, deconstructed, returned and captured.</summary>
+	/// <summary>Out tuples and nullable tuples of a method, read by element, deconstructed, returned and captured.</summary>
 	public static int ProbeTupleOutParts()
 	{
 		var total = 0;
@@ -160,14 +167,16 @@ internal static class TuplePlaces
 			total += plain.Head.Length * 100;
 		var (head, tail) = parts;
 		Func<int> length = () => parts.Tail.Length;
-		return total + head.Length * 1000 + tail.Length * 10000 + length() * 100000 + (Split("a:b", out _) ? 1000000 : 0);
+		var cells = Cell(3, out var cell) && cell.HasValue ? cell.Value.Column : 0;
+		cells += !Cell(0, out var none) && !none.HasValue ? 10 : 0;
+		return total + head.Length * 1000 + tail.Length * 10000 + length() * 100000 + (Split("a:b", out _) ? 1000000 : 0) + cells * 10000000;
 	}
 
 	/// <summary>Out arguments of an element of an array and of fields.</summary>
-	public static int ProbeOutElements() => new DigitReader().Read();
+	public static int ProbeOutElements() => new OutDigits().Read();
 
 	/// <summary>Out arguments of elements of spans.</summary>
-	public static int ProbeOutSpanElements() => new DigitReader().ReadSpans();
+	public static int ProbeOutSpanElements() => new OutDigits().ReadSpans();
 
 	/// <summary>A tuple of another unit's method read whole, and another unit's members whose types hold tuples.</summary>
 	public static int ProbeSharedTuples()

@@ -505,6 +505,11 @@ public sealed partial class TranspileTests
 		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
 		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }", "span", 3),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static Cell[] Tail(Cell[] cells) => cells[1..];", "struct-copy", 8),
+		("public static int[] Make() => [1, 2];\n\tpublic static int Count()\n\t{\n\t\tvar n = 0;\n\t\twhile (Make()[1..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "expression", 7),
+		("public static int Cut(string text, int at)\n\t{\n\t\tvar n = 0;\n\t\twhile (text[(at++)..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "span", 6),
+		("public static System.Collections.Immutable.ImmutableArray<int> Tail(System.Collections.Immutable.ImmutableArray<int> values) => values[1..];", "expression", 3),
+		("public static int Kind(ReadOnlySpan<char> text, int at) => text[..at] is \"ab\" ? 1 : 0;", "span", 3),
 		("public static bool Bump(ref int at) => at++ < 3;\n\tprivate static int _at;\n\tpublic static void Use()\n\t{\n\t\twhile (Bump(ref _at))\n\t\t{\n\t\t}\n\t}", "out", 7),
 		("public static int Bump(ref int at, int by) => at += by;\n\tpublic static int Next() => 1;\n\tpublic static int Use(int[] values) => Bump(ref values[0], Next());", "out", 5),
 		("public static int Bump(ref int at) => at++;\n\tpublic static void Use(int at)\n\t{\n\t\tfor (var i = 0; Bump(ref at) < 3; i++)\n\t\t{\n\t\t}\n\t}", "out", 6),
@@ -530,12 +535,28 @@ public sealed partial class TranspileTests
 		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
 		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
-			public static bool Name(out int? value)
+			public static bool Name(ref (int, int)? value)
 			{
-				value = 1;
+				value = (1, 2);
 				return true;
 			}
 			""", "out", 3),
+		("""
+			public static ReadOnlySpan<char> Pass(ReadOnlySpan<char> text, out ReadOnlySpan<char> rest)
+			{
+				rest = text;
+				return rest;
+			}
+			""", "span-return", 3),
+		("""
+			public static ReadOnlySpan<char> Pass(ReadOnlySpan<char> text)
+			{
+				var rest = text;
+				Take(out rest);
+				return rest;
+			}
+			public static void Take(out ReadOnlySpan<char> rest) => rest = "x";
+			""", "span-return", 3),
 		("""
 			public static bool Get(out int value) => Take(1, out value);
 			public static bool Take<T>(T given, out T value)
@@ -607,7 +628,7 @@ public sealed partial class TranspileTests
 		("public static int? First(int[]? values) => values?[0];", "expression", 3),
 		("public static int Size(string?[]? texts, int at) => texts?[at++]?.Length ?? 0;", "expression", 3),
 		("public static int Size(string?[]? texts, int[] sizes) => texts?[0]?.Length ?? sizes[Next()];\n\tpublic static int Next() => 0;", "expression", 3),
-		("public static int Count(int[]? values) => values?[1..].Length ?? 0;", "expression", 3),
+		("public static int Count(List<int>? values) => values?[1..].Count ?? 0;", "expression", 3),
 		("public static int Next(int value) => unchecked(value++);", "expression", 3),
 		("""
 			public static int Pick(int value)
@@ -656,7 +677,8 @@ public sealed partial class TranspileTests
 		("public static int Pick(int[] values) => values switch { [1] => 2, _ => 3 };", "expression", 3),
 		("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3),
 		("public static long[] Copy(long[] values) => [.. values];", "expression", 3),
-		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static int Use(int[] values) => Sum([.. values]);", "span", 4),
+		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int[] values, bool given)\n\t{\n\t\twhile (given && Sum([.. values]) > 0)\n\t\t\tgiven = false;\n\t}", "span", 6),
+		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int count)\n\t{\n\t\twhile (Sum(stackalloc int[count]) > 0)\n\t\t\tcount--;\n\t}", "span", 6),
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
 		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
@@ -676,6 +698,7 @@ public sealed partial class TranspileTests
 		("public static bool Same(ReadOnlySpan<char> text) => text.SequenceEqual(\"a\", EqualityComparer<char>.Default);", "call", 3),
 		("public static void Skip(ReadOnlySpan<char> text, int at, bool given)\n\t{\n\t\twhile (given && text.Slice(at++).Length > 0)\n\t\t\tgiven = false;\n\t}", "span", 5),
 		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
+		("public static int Count(ReadOnlySpan<int?> values) => values.Length;", "span", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
 			public static int[] Make() => new int[2];
@@ -735,11 +758,13 @@ public sealed partial class TranspileTests
 		("""
 			public static int Use(Span<long> values)
 			{
-				Span<long> scratch = stackalloc long[4];
+				Span<long> scratch = stackalloc long[] { 1, 2 };
 				return scratch.Length + values.Length;
 			}
 			""", "span", 5),
-		("public static int Size(string text) => text.AsMemory().Length;", "type", 3),
+		("public static int Size(int[] values) => values.AsMemory().Length;", "type", 3),
+		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
+		("public static int Size(string text) => text.AsMemory(1..).Length;", "call", 3),
 		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
 		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
@@ -940,16 +965,6 @@ public sealed partial class TranspileTests
 				private static ReadOnlySpan<int> Table => new int[] { Start, 2 };
 			}
 			""", "span-return", 5),
-		("""
-			internal sealed class Box<T>
-			{
-			}
-
-			internal static class Sample
-			{
-				public static int Count(ReadOnlySpan<Box<int>> values) => values.Length;
-			}
-			""", "span", 7),
 		("""
 			internal delegate int Step(int value);
 
@@ -1461,6 +1476,21 @@ public sealed partial class TranspileTests
 		dartProbe.Should().Contain("SpanValues.total(const <Reading?>[], 0, 0)");
 		javaProbe.Should().Contain("SpanValues.total(new Reading[0], 0, 0)");
 		javaProbe.Should().Contain("long[] none_a = ArrayEmpty.EMPTY_I64;");
+
+		// A span of tuples or of a type parameter is the array of their objects, and its default is an empty one.
+		var tsElements = result.Files["ts"]["src/samples/SpanElements.ts"];
+		var dartElements = result.Files["dart"]["lib/src/samples/span_elements.dart"];
+		var javaElements = result.Files["java"]["src/main/java/example/swim/samples/SpanElements.java"];
+		tsElements.Should().Contain("\tstatic rule(selector: string, declarations_a: ([string, string] | null)[], declarations_o: number, declarations_n: number): string {");
+		dartElements.Should().Contain("\tstatic String rule(String selector, List<(String, String)?> declarations_a, int declarations_o, int declarations_n) {");
+		javaElements.Should().Contain("\tpublic static String rule(String selector, SamplesTupleStringString[] declarations_a, int declarations_o, int declarations_n) {");
+		dartElements.Should().Contain("List<T?> items_a = List<T?>.empty();");
+		javaElements.Should().Contain("T[] items_a = GenericArray.<T>of(Object.class, 0);");
+
+		// stackalloc of tuples and a spread into a span are new arrays before their statements.
+		tsElements.Should().Contain(" = new Array<[number, number] | null>(3).fill(null);");
+		javaElements.Should().Contain(" = new SamplesTupleIntDouble[3];");
+		tsElements.Should().Contain(" = Int32Array.from([...values, 100]);");
 
 		// An array that is not a name, and a call that returns a span inside an expression, are read into locals first.
 		Regex.IsMatch(tsProbe, @"let (t\d+_a): \(Reading \| null\)\[\] = SpanValues\.make\(6\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\1, 0, \1\.length\)\)\);")

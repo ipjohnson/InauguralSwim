@@ -70,12 +70,18 @@ internal sealed partial class Lowerer
 
 		if (syntax is ConditionalExpressionSyntax conditional)
 			return ConditionalSpan(conditional, arrayType);
+		if (syntax is StackAllocArrayCreationExpressionSyntax stack)
+			return StackArray(stack, arrayType);
 		var hoisted = _before?.Count;
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
 		switch (symbol)
 		{
+			case ILocalSymbol local when IsBoxed(local):
+				return Unboxed(SpanBoxes(Rename(local.Name), type!, syntax));
+			case IParameterSymbol { RefKind: RefKind.Out } parameter:
+				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
@@ -99,6 +105,8 @@ internal sealed partial class Lowerer
 			case IMethodSymbol trim when IsSystemType(trim.ContainingType, "MemoryExtensions") && trim.Name is "Trim" or "TrimStart" or "TrimEnd"
 				&& syntax is InvocationExpressionSyntax trimmed:
 				return TrimmedSpan(trimmed, trim, arrayType);
+			case IPropertySymbol { Name: "Empty", IsStatic: true } empty when IsSpan(empty.ContainingType):
+				return Empty(arrayType);
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
@@ -281,12 +289,45 @@ internal sealed partial class Lowerer
 		var arrayType = SpanArray(type!, collection);
 		if (collection.Elements.Any(element => element is not ExpressionElementSyntax))
 		{
-			Report(collection, "span", "A span's collection expression has no spread.");
-			return Empty(arrayType);
+			if (_before is null || !Hoists(collection))
+			{
+				Report(collection, "span", "A span's collection expression with a spread is a new array before its statement, and a local there would change what runs first.");
+				return Empty(arrayType);
+			}
+
+			var made = LowerSpreadData(collection, Compilation.CreateArrayTypeSymbol(((INamedTypeSymbol)type!).TypeArguments[0]));
+			var array = new Name(Fresh("a"), arrayType);
+			_before.Add(new Declare(array.Identifier, arrayType, made));
+			return Hold(collection, new Triple(array, Zero, new Length(array)));
 		}
 
 		var elements = collection.Elements.Cast<ExpressionElementSyntax>().Select(element => LowerCopy(element.Expression)).ToList();
 		return new Triple(new ArrayLiteral(elements, arrayType), Zero, new Literal(elements.Count, IrType.Int));
+	}
+
+	/// <summary>
+	/// <c>stackalloc</c> that the arena of <see cref="StackAllocate"/> does not take, of another element or outside the
+	/// initializer of a span local: a new array of zeroed elements, read into a local before its statement.
+	/// </summary>
+	private Triple StackArray(StackAllocArrayCreationExpressionSyntax creation, IrType arrayType)
+	{
+		if (creation.Type is not ArrayTypeSyntax { RankSpecifiers: [{ Sizes: [{ } size] }] } || creation.Initializer is not null)
+		{
+			Report(creation, "span", "stackalloc gives one length and no initializer.");
+			return Empty(arrayType);
+		}
+
+		if (_before is null || !Hoists(creation))
+		{
+			Report(creation, "span", "stackalloc here is a new array before its statement, and a local there would change what runs first.");
+			return Empty(arrayType);
+		}
+
+		if (((INamedTypeSymbol)_model.GetTypeInfo(creation).ConvertedType!).TypeArguments[0] is var element && IsCopiedStruct(element))
+			ZeroOrRefuse(element, creation);
+		var array = new Name(Fresh("a"), arrayType);
+		_before.Add(new Declare(array.Identifier, arrayType, new NewArray(LowerValue(size), arrayType)));
+		return Hold(creation, new Triple(array, Zero, new Length(array)));
 	}
 
 	private static Triple Empty(IrType arrayType) =>
@@ -340,6 +381,7 @@ internal sealed partial class Lowerer
 		ElementBindingExpressionSyntax binding => binding.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
 		ConditionalAccessExpressionSyntax access => IsPure(access.Expression) && IsPure(access.WhenNotNull),
 		CastExpressionSyntax cast => IsPure(cast.Expression),
+		PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } suppressed => IsPure(suppressed.Operand),
 		CheckedExpressionSyntax inner => IsPure(inner.Expression),
 		BinaryExpressionSyntax binary => IsPure(binary.Left) && IsPure(binary.Right),
 		PrefixUnaryExpressionSyntax unary => !unary.IsKind(SyntaxKind.PreIncrementExpression) && !unary.IsKind(SyntaxKind.PreDecrementExpression) && IsPure(unary.Operand),
@@ -450,7 +492,7 @@ internal sealed partial class Lowerer
 	private Expr? SpanCallElement(ExpressionSyntax span, ExpressionSyntax index)
 	{
 		span = Unwrap(span);
-		if ((_before is not null && Hoists(span)) || index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })
+		if ((_before is not null && Hoists(span)) || IsFromEnd(index))
 			return null;
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(span).Symbol);
 		var receiver = span switch
@@ -520,6 +562,8 @@ internal sealed partial class Lowerer
 		var symbol = model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
+			case IParameterSymbol { RefKind: RefKind.Out }:
+				return new Root(RootKind.Unknown);
 			case IParameterSymbol parameter when IsSpan(parameter.Type):
 				return IsParameterOf(parameter, model.GetDeclaredSymbol(member)) ? new Root(RootKind.Parameter, parameter.Ordinal) : new Root(RootKind.Unknown);
 			case IFieldSymbol { IsStatic: false } field when IsSpan(field.Type) && IsOnThis(syntax):
@@ -529,6 +573,8 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
 				&& model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
 				return RootOfExpression(access.Expression, model, member, visiting);
+			case ILocalSymbol local when IsSpan(local.Type) && IsBoxed(local):
+				return new Root(RootKind.Unknown);
 			case ILocalSymbol local when IsSpan(local.Type):
 				if (!local.DeclaringSyntaxReferences.All(reference => member.Span.Contains(reference.Span)))
 					return new Root(RootKind.Unknown);
@@ -1042,9 +1088,20 @@ internal sealed partial class Lowerer
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
 			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
 		}
-		if (element.ArgumentList.Arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
+		if (IsRangeCopy(element))
+			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
+		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
 		{
-			Report(element, "expression", "An element access has one index, and a range gives a span.");
+			Report(element, "expression", "An element access of more than one index has no lowering.");
+			return Zero;
+		}
+
+		if (index is RangeExpressionSyntax)
+		{
+			if (IsSpan(receiver))
+				Report(element, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
+			else if (!RefuseTypeOf(element.Expression, element))
+				Report(element, "expression", $"A range of {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 			return Zero;
 		}
 
@@ -1166,16 +1223,93 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// Whether an element access is a range of an array, a string or a <c>List&lt;T&gt;</c>, whose collection
+	/// <see cref="LowerRangeCopy"/> reads into a local before the statement when a bound is read into one.
+	/// </summary>
+	private bool IsRangeCopy(ElementAccessExpressionSyntax element) =>
+		element.ArgumentList.Arguments is [{ Expression: RangeExpressionSyntax }]
+		&& _model.GetTypeInfo(element.Expression).Type switch
+		{
+			IArrayTypeSymbol or { SpecialType: SpecialType.System_String } => true,
+			var type => IsListClass(type),
+		};
+
+	/// <summary>
+	/// <c>a[x..y]</c> of an array, a new array of the run, of a string, a new string of it, and of a <c>List&lt;T&gt;</c>, a
+	/// new list of it, which C#'s <c>Slice</c> and <c>GetRange</c> make alike. A bound with a side effect
+	/// is read into a local before the statement, because the output writes the start twice. A collection with a side
+	/// effect is too, when the range reads its length, as a range without an end or with an index from the end does, or
+	/// when a bound is read before it. An array of structs that are not readonly is refused, because the new array would
+	/// share each struct with the old. A list's is too.
+	/// </summary>
+	private Expr LowerRangeCopy(ElementAccessExpressionSyntax element, RangeExpressionSyntax range, ITypeSymbol receiver)
+	{
+		var list = receiver as INamedTypeSymbol is { Name: "List" } named ? named : null;
+		var item = receiver is IArrayTypeSymbol array ? array.ElementType : list?.TypeArguments[0];
+		if (item is not null && IsCopiedStruct(item))
+		{
+			Report(element, "struct-copy", $"A range of a collection of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			return Zero;
+		}
+
+		var collection = LowerValue(element.Expression);
+		var readsLength = range.RightOperand is null or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }
+			|| range.LeftOperand is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression };
+		var heldBounds = range.LeftOperand is { } left && !IsPure(left) || range.RightOperand is { } right && !IsPure(right);
+		if ((readsLength || heldBounds) && !IsPure(element.Expression))
+		{
+			if (_before is null || !Hoists(element))
+			{
+				Report(element.Expression, "expression", "The collection of this range is read into a local before its statement, because the output writes it twice or reads the range's bounds first, and here that would change what runs first.");
+			}
+			else
+			{
+				var held = new Name(Fresh("r"), collection.Type with { Nullable = false });
+				_before.Add(new Declare(held.Identifier, held.Type, collection));
+				collection = held;
+			}
+		}
+
+		var run = Slice(new Triple(collection, Zero, new Length(collection)), range.LeftOperand, range.RightOperand, isEnd: true);
+		if (list is not null)
+		{
+			var getRange = list.GetMembers("GetRange").OfType<IMethodSymbol>().Single();
+			return LowerBound(element, getRange, run.Array, [run.Offset, run.Count], bindings.Of(getRange)!, Map(receiver, element));
+		}
+
+		var isText = receiver.SpecialType == SpecialType.System_String;
+		return new Intrinsic(isText ? IntrinsicKind.Substring : IntrinsicKind.CopyOfRange, [run.Array, run.Offset, run.Count], isText ? IrType.String : collection.Type with { Nullable = false });
+	}
+
+	/// <summary>
 	/// The index of an element access: its value, or the length less n of <c>^n</c>, which reads the collection twice, so
 	/// it has no side effect.
 	/// </summary>
 	private Expr IndexOf(ElementAccessExpressionSyntax element, ExpressionSyntax index, Expr length)
 	{
-		if (index is not PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+		if (!IsFromEnd(index))
 			return LowerValue(index);
 		if (!IsPure(element.Expression))
 			Report(element.Expression, "expression", "The collection of an index from the end is written twice in the output, so it has no side effect.");
-		return Subtract(length, LowerValue(fromEnd.Operand));
+		return FromStart(index, length);
+	}
+
+	/// <summary>Whether an index is a <c>System.Index</c>, as <c>^n</c> or <c>c ? 0 : ^1</c>, which may count from the end.</summary>
+	private bool IsFromEnd(ExpressionSyntax index) =>
+		index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } || IsSystemType(_model.GetTypeInfo(index).Type as INamedTypeSymbol, "Index");
+
+	/// <summary>
+	/// The position from the start of a <c>System.Index</c> of a collection of <paramref name="length"/>: the length less
+	/// n of <c>^n</c>, an int as it is, and a conditional of the positions of its branches.
+	/// </summary>
+	private Expr FromStart(ExpressionSyntax index, Expr length)
+	{
+		index = Unwrap(index);
+		if (index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+			return Subtract(length, LowerValue(fromEnd.Operand));
+		if (index is ConditionalExpressionSyntax conditional && IsFromEnd(conditional))
+			return new Conditional(LowerValue(conditional.Condition), FromStart(conditional.WhenTrue, length), FromStart(conditional.WhenFalse, length), IrType.Int);
+		return LowerValue(index);
 	}
 
 	private Expr LowerInvocation(InvocationExpressionSyntax invocation)
@@ -1359,6 +1493,15 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
+			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			{
+				var boxes = OutSpanArgument(value, parameter);
+				arguments.Add(boxes.Array);
+				arguments.Add(boxes.Offset);
+				arguments.Add(boxes.Count);
+				continue;
+			}
+
 			if (IsBoxedParameter(parameter))
 			{
 				arguments.Add(OutArgument(value, parameter));
@@ -1595,6 +1738,40 @@ internal sealed partial class Lowerer
 		return result;
 	}
 
+	/// <summary>
+	/// The three arrays that an out argument of a span passes: of a local that <c>out var</c> declares or that is passed as
+	/// out, of an out span parameter of the method, or new ones for a discard.
+	/// </summary>
+	private Triple OutSpanArgument(ExpressionSyntax value, IParameterSymbol parameter)
+	{
+		switch (value)
+		{
+			case DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }:
+				var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
+				if (_hoisted.Contains(local))
+					return SpanBoxes(Rename(local.Name), local.Type, value);
+				Report(value, "out", "out var declares its local in a statement of a method's body, which the output declares it before.");
+				return SpanBoxes("", parameter.Type, value);
+			case DeclarationExpressionSyntax { Designation: DiscardDesignationSyntax }:
+			case IdentifierNameSyntax when _model.GetSymbolInfo(value).Symbol is IDiscardSymbol:
+				var boxes = SpanBoxes("", parameter.Type, value);
+				return new Triple(NewOf(boxes.Array), NewOf(boxes.Offset), NewOf(boxes.Count));
+		}
+
+		switch (_model.GetSymbolInfo(value).Symbol)
+		{
+			case ILocalSymbol local:
+				return SpanBoxes(Rename(local.Name), local.Type, value);
+			case IParameterSymbol { RefKind: RefKind.Out } outer:
+				return SpanBoxes(Rename(outer.Name), outer.Type, value);
+		}
+
+		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		return SpanBoxes("", parameter.Type, value);
+
+		static Expr NewOf(Expr box) => new NewArray(new Literal(1, IrType.Int), box.Type);
+	}
+
 	/// <summary>The array of a local passed as an out argument, which is the array of a type parameter's out where <paramref name="generic"/>.</summary>
 	private Name OutLocal(ILocalSymbol local, ExpressionSyntax value, bool generic)
 	{
@@ -1701,7 +1878,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerArrayData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements)
 	{
-		var target = _model.GetTypeInfo(syntax).ConvertedType;
+		var target = syntax is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax ? _model.GetTypeInfo(syntax).Type : _model.GetTypeInfo(syntax).ConvertedType;
 		if (IsList(target) && syntax is CollectionExpressionSyntax)
 			return LowerListData(syntax, elements, target!);
 		if ((IsDictionary(target) || IsSet(target)) && syntax is CollectionExpressionSyntax)

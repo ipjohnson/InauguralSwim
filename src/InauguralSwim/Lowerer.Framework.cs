@@ -67,10 +67,12 @@ internal sealed partial class Lowerer
 				return SpanIndexOf(invocation, method);
 			case "StartsWith" or "EndsWith" or "SequenceEqual" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanSequence(invocation, method);
+			case "AsMemory" when IsSystemType(owner, "MemoryExtensions") && (method.ReducedFrom ?? method).Parameters[0].Type.SpecialType == SpecialType.System_String:
+				return LowerAsMemory(invocation, method);
 			case "AsMemory" when IsSystemType(owner, "MemoryExtensions"):
 				Report(
 					invocation, "type",
-					"AsMemory makes a Memory<T>, which has no lowering. A Memory<T> is a span that a field or a collection holds past its statement, and the output's span is the array, offset and length of a local, a parameter or a field of a ref struct. Hold the string or the array, and the offset and length.");
+					"AsMemory of an array makes a Memory<T>, which has no lowering. AsMemory of a string makes a ReadOnlyMemory<char>, the struct of the feature char_memory. A Memory<T> is a span that a field or a collection holds past its statement, and the output's span is the array, offset and length of a local, a parameter or a field of a ref struct. Hold the string or the array, and the offset and length.");
 				return Zero;
 			case "Sort" when isArray || IsSystemType(owner, "MemoryExtensions"):
 				return Sort(invocation, method);

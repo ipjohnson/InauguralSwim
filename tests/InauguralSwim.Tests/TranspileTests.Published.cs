@@ -30,6 +30,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The package builds with npm and tsc against the runtime package as a file: dependency, and gives .NET's results.</summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void TypeScriptGivesDotNetsResultsWithThePublishedRuntime()
 	{
 		NeedTool(Runs("npm", "--version") && Runs("node", "--version"), "This needs node and npm on the path.");
@@ -49,6 +50,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The package resolves the runtime package by a path that pubspec_overrides.yaml gives, passes the analyzer, and gives .NET's results.</summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void DartGivesDotNetsResultsWithThePublishedRuntime()
 	{
 		NeedTool(Runs("dart", "--version"), "This needs the Dart SDK on the path.");
@@ -76,6 +78,7 @@ public sealed partial class TranspileTests
 	/// classes with the runtime's jar give .NET's results.
 	/// </summary>
 	[VerifyTest]
+	[ScheduleGroup("tools", MaxParallel = 1)]
 	public void JavaGivesDotNetsResultsWithThePublishedRuntime()
 	{
 		var java = JavaTool("java");

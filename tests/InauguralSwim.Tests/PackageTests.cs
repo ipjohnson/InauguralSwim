@@ -14,6 +14,7 @@ namespace InauguralSwim.Tests;
 /// The packages are packed once, from the repository, to .artifacts/package-tests. Each test works on a copy of
 /// samples/quickstart under the temporary folder, which restores from those packages alone.
 /// </summary>
+[ScheduleGroup("tools", MaxParallel = 1)]
 public sealed class PackageTests
 {
 	private const string Wide = "namespace Quickstart;\n\npublic static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static ulong Twice(ulong value) => value * 2;\n}\n";
@@ -211,13 +212,20 @@ public sealed class PackageTests
 
 	/// <summary>
 	/// Runs a command and gives its exit code with its output and error. The variables MSBuild sets for the test run are
-	/// left out, so a dotnet the test starts finds its own SDK.
+	/// left out, so a dotnet the test starts finds its own SDK. A dotnet build or pack runs at most two MSBuild nodes and
+	/// keeps none after it ends, because by default it starts a node for each core.
 	/// </summary>
 	private static (int Code, string Output) Run(string folder, string tool, params string[] arguments)
 	{
 		var start = new ProcessStartInfo(tool) { WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
 		foreach (var argument in arguments)
 			start.ArgumentList.Add(argument);
+		if (tool == "dotnet" && arguments is ["build" or "pack", ..])
+		{
+			start.ArgumentList.Add("-m:2");
+			start.ArgumentList.Add("-nodeReuse:false");
+		}
+
 		foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase)).ToList())
 			start.Environment.Remove(name);
 

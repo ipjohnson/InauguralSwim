@@ -1180,12 +1180,12 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Whether a parameter is an array of one element, which the callee writes and the caller reads: an <c>out</c>
-	/// parameter, and a <c>ref</c> parameter of a type other than a struct of the sources that is not readonly. Such a
-	/// struct is one object in the output, which a ref parameter of it holds. An <c>in</c> and a <c>ref readonly</c>
-	/// parameter, which the callee does not write, are values.
+	/// parameter, and a <c>ref</c> parameter of a type other than a struct of the sources that is not readonly and a span.
+	/// Such a struct is one object in the output, which a ref parameter of it holds, and a ref span is refused where it is
+	/// declared. An <c>in</c> and a <c>ref readonly</c> parameter, which the callee does not write, are values.
 	/// </summary>
 	private static bool IsBoxedParameter(IParameterSymbol parameter) =>
-		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type));
+		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type) && !IsSpan(parameter.Type));
 
 	/// <summary>
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a

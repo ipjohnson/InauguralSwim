@@ -636,7 +636,7 @@ sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, 
 formats ints, uints and longs into spans long enough and too short, ints with `x2`, `X8`, `D5` and `x`, and a
 double with `TryFormat` and `"R"`, as SplashTheMusical's `JsNumber` does. It rounds ties and near ties with digits and
 each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uints, shorts, ushorts and bytes and
-`BitOperations.PopCount` of uints. It tests doubles with `double.IsInteger` and
+`BitOperations.PopCount` of uints. It passes a uint by ref as a local, a field and a ref parameter. It tests doubles with `double.IsInteger` and
 `Equals`, writes the text of longs and uints and the text and hash of enums of int and byte, and decodes base64. The
 probe `NumberMembers.Probe` gives .NET's results in every target.
 

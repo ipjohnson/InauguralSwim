@@ -19,10 +19,22 @@ internal enum GlyphFlag : byte
 	End = 200,
 }
 
+/// <summary>A uint field that a method of NumberMembers shifts by ref.</summary>
+internal sealed class Register
+{
+	private uint _bits = 0x80000001u;
+
+	public uint Shifted(uint low)
+	{
+		NumberMembers.Shift(ref _bits, low);
+		return _bits;
+	}
+}
+
 /// <summary>
 /// int.Parse, int.TryParse, uint.Parse and uint.TryParse of a style and of a span, TryFormat of an int, a uint and a long,
 /// ToString of an int with D and X, Math.Round with digits and a MidpointRounding, Math.Min and Math.Max of ints, longs,
-/// uints, shorts, ushorts and bytes, PopCount,
+/// uints, shorts, ushorts and bytes, PopCount, a uint passed by ref,
 /// double.IsInteger and double.Equals, the text and hash of an enum, and Convert.FromBase64String.
 /// </summary>
 internal static class NumberMembers
@@ -187,6 +199,13 @@ internal static class NumberMembers
 		sum = Mix(sum, UIntBounds(0x80000000u));
 		sum = Mix(sum, UIntBounds(uint.MaxValue));
 
+		var bits = 0x0FFFFFFFu;
+		Shift(ref bits, 0xAu);
+		sum = Mix(sum, (int)(bits % 1000u));
+		ShiftTwice(ref bits, 0x5u);
+		sum = Mix(sum, (int)(bits % 1000u));
+		sum = Mix(sum, (int)(new Register().Shifted(0x3u) % 1000u));
+
 		ushort wide = 60000;
 		byte small = 200;
 		short negative = -300;
@@ -203,6 +222,14 @@ internal static class NumberMembers
 		}
 
 		return sum;
+	}
+
+	public static void Shift(ref uint bits, uint low) => bits = (bits << 4) | low;
+
+	private static void ShiftTwice(ref uint bits, uint low)
+	{
+		Shift(ref bits, low);
+		Shift(ref bits, low);
 	}
 
 	private static int UIntBounds(uint value) => Mix((int)(Math.Min(value, 0x10FFFFu) % 1000u), (int)(Math.Max(value, 0x80000001u) % 1000u));

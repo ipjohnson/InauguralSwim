@@ -135,13 +135,14 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Refuses a conversion of a value to another construction of a generic type of the sources or of a delegate of .NET
-	/// than its own or one of its bases and interfaces, which C# makes by variance, and Java's generics do not.
+	/// than its own or one of its bases and interfaces, which C# makes by variance, and Java's generics do not. A list type
+	/// is converted by <see cref="ConvertToList"/>.
 	/// </summary>
 	private void RefuseVariance(TypeInfo info, ExpressionSyntax syntax)
 	{
 		if (info.ConvertedType is not INamedTypeSymbol { IsGenericType: true, IsTupleType: false } to || info.Type is not INamedTypeSymbol from || SymbolEqualityComparer.Default.Equals(from, to))
 			return;
-		if (!IsSource(to) && FunctionName(to) is null && !IsList(to))
+		if ((!IsSource(to) && FunctionName(to) is null) || IsList(to))
 			return;
 		IEnumerable<INamedTypeSymbol> reached = from.AllInterfaces;
 		for (var extended = from.BaseType; extended is not null; extended = extended.BaseType)

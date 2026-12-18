@@ -110,6 +110,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is not NullLiteral => Feature.DictionaryGetValueOrDefault,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
+		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
+		IntrinsicKind.DictionaryPairs => Feature.DictionaryPairs,
 		_ => null,
 	};
 
@@ -612,6 +614,11 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.DictionaryGetValueOrDefault => $"dictionaryGetValueOrDefault<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryTryGetValue => $"dictionaryTryGetValue<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryCopy => $"{TypeName(intrinsic.Type)}.of({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys",
+			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values",
+			IntrinsicKind.DictionaryPairs => $"dictionaryPairs<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
+			IntrinsicKind.OrderedDictionaryIndexOf => $"orderedDictionaryIndexOf<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
+			IntrinsicKind.OrderedDictionaryGetAt => $"orderedDictionaryGetAt<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}] = {Expression(intrinsic.Arguments[2])}",
 			IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => $"{DoubleParseFunction(intrinsic)}({arguments})",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",

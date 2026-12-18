@@ -1,0 +1,222 @@
+# Numbers
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `int` | `number` | `int` | `int` |
+| `double` | `number` | `double` | `double` |
+| `char` | `number`, a UTF-16 unit | `int` | `char` |
+| `a / b` of ints | `Math.trunc(a / b)` | `a ~/ b` | `a / b` |
+| `a % b` | `a % b` | `a.remainder(b)` | `a % b` |
+| `unchecked(a + b)`, `unchecked(a * b)` | `(a + b) \| 0`, `Math.imul(a, b)` | `(a + b).toSigned(32)` | `a + b` |
+| `(int)d` | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
+| `(char)i` | `i & 0xFFFF` | `i & 0xFFFF` | `(char) i` |
+| `Math.Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` | `Math.floor`, `Math.ceil` and so on | `floorToDouble`, `ceilToDouble`, `math.sqrt` and so on | `Math.floor`, `Math.ceil` and so on |
+| `Math.Min(a, b)`, `Math.Max(a, b)` of a short, a ushort, a byte, an sbyte or a uint | `Math.min(a, b)`, `Math.max(a, b)` | `math.min(a, b)`, `math.max(a, b)` | `Math.min(a, b)` of a short to an sbyte, and `MathMinMax.min` of the feature `math_min_max`, C#, of a uint |
+| `Math.Min(a, b)`, `Math.Max(a, b)` of longs | `MathMinMax.minLongLong` of the feature `math_min_max`, C# | `math.min(a, b)` | `Math.min(a, b)` |
+| `Math.Sign(i)`, `Math.Sign(d)` | `Math.sign` | `i.sign`, `d.sign.toInt()` | `Integer.signum(i)`, `(int) Math.signum(d)` |
+| `Math.Clamp(i, lo, hi)`, `Math.Clamp(d, lo, hi)` | `MathClamp.clampIntIntInt`, `MathClamp.clampDoubleDoubleDouble` of the feature `math_clamp` | `i.clamp(lo, hi)`, `MathClamp.clampDoubleDoubleDouble` | `MathClamp.clamp` of the feature `math_clamp` |
+| `double.PositiveInfinity`, `NegativeInfinity`, `NaN` | `Infinity`, `-Infinity`, `NaN` | `double.infinity`, `double.negativeInfinity`, `double.nan` | `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Double.NaN` |
+| `double.IsNaN(d)` | `Number.isNaN(d)` | `d.isNaN` | `Double.isNaN(d)` |
+| `double.IsFinite(d)`, `IsInfinity(d)` | `Number.isFinite(d)`, `Math.abs(d) === Infinity` | `d.isFinite`, `d.isInfinite` | `Double.isFinite(d)`, `Double.isInfinite(d)` |
+| `double.IsPositiveInfinity(d)`, `IsNegativeInfinity(d)` | `d === Infinity`, `d === -Infinity` | `d == double.infinity`, `d == double.negativeInfinity` | `d == Double.POSITIVE_INFINITY`, `d == Double.NEGATIVE_INFINITY` |
+| `Math.Round(d)` | `MathRound.round` of the feature `math_round`, C# | the same | `Math.rint(d)` |
+| `Math.Round(d, n)`, `Math.Round(d, mode)`, `Math.Round(d, n, mode)` | `MathRound` of the feature `math_round`, C#: `Round(d, n)`, `RoundIn(d, 0, 1)` and `RoundIn(d, n, 1)` of `MidpointRounding.AwayFromZero`, whose value is 1 | the same | the same |
+| `BitOperations.PopCount(u)` | `BitCount.PopCount` of the feature `bit_count`, C# | the same | the same |
+| `double.IsInteger(d)`, `d.Equals(e)` | `DoubleTests.IsInteger(d)`, `DoubleTests.Equals(d, e)` of the feature `double_tests`, C# | the same | the same |
+| `Math.Truncate(d)` | `Math.trunc(d)` | `d.truncateToDouble()` | `MathTruncate.truncate` of the feature `math_truncate`, C# |
+| `Math.ScaleB(d, n)` | `MathScaleB.scaleB` of the feature `math_scale_b`, C# | the same | `Math.scalb(d, n)` |
+| `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
+| `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
+| `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
+| `s.CompareTo(t)` of shorts or of ushorts | `s - t` | the same | the same |
+| `char.IsAscii(c)`, `IsAsciiDigit(c)`, `IsAsciiHexDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)`, `IsAsciiLetterUpper(c)`, `IsAsciiLetterOrDigit(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
+| `char.IsWhiteSpace(c)` | `CharIsWhiteSpace` of the feature `char_is_white_space`, C# | the same | the same |
+| `char.IsLetter(c)`, `IsLetterOrDigit(c)`, `IsLower(c)`, `IsControl(c)`, `IsPunctuation(c)`, `IsSymbol(c)` | `CharCategory` of the feature `char_category`, C# | the same | the same |
+| `char.GetUnicodeCategory(c)`, `CharUnicodeInfo.GetUnicodeCategory(c)`, `CharUnicodeInfo.GetUnicodeCategory(codePoint)` | `CharCategory.getUnicodeCategoryChar`, `getUnicodeCategoryInt` of the feature `char_category`, an int | the same | `CharCategory.getUnicodeCategory`, an int |
+| `char.IsSurrogate(c)`, `IsHighSurrogate(c)`, `IsLowSurrogate(c)`, `ConvertToUtf32(high, low)`, `ConvertFromUtf32(codePoint)` | `CharSurrogate` of the feature `char_surrogate`, C# | the same | the same |
+| `BitConverter.DoubleToInt64Bits(d)`, `Int64BitsToDouble(l)` | `doubleToInt64Bits(d)`, `int64BitsToDouble(l)` of the feature `bit_converter` | the same | `Double.doubleToRawLongBits(d)`, `Double.longBitsToDouble(l)` |
+| `long`, `5L` | `bigint`, `5n` | `int`, `5` | `long`, `5L` |
+| `uint`, `5u` | `number`, `5` | `int`, `5` | `int` of the same bits, `5` |
+| `unchecked(a * b)` of longs | `BigInt.asIntN(64, a * b)` | `a * b` | `a * b` |
+| `a << n`, `a >> n` of a long | `BigInt.asIntN(64, a << BigInt(n & 63))`, `a >> BigInt(n & 63)` | `a << (n & 63)`, `a >> (n & 63)` | `a << n`, `a >> n` |
+| `a / b`, `a % b` of longs | `a / b`, `a % b` | `a ~/ b`, `a.remainder(b)` | `a / b`, `a % b` |
+| `unchecked(a * b)`, `unchecked(a + b)` of uints | `Math.imul(a, b) >>> 0`, `(a + b) >>> 0` | `(a * b).toUnsigned(32)` | `a * b`, `a + b` |
+| `a & b`, `a << n`, `a >> n`, `~a` of uints | `(a & b) >>> 0`, `(a << n) >>> 0`, `a >>> n`, `~a >>> 0` | `a & b`, `(a << (n & 31)).toUnsigned(32)`, `a >> (n & 31)`, `(~a).toUnsigned(32)` | `a & b`, `a << n`, `a >>> n`, `~a` |
+| `a / b`, `a % b`, `a < b` of uints | `Math.trunc(a / b)`, `a % b`, `a < b` | `a ~/ b`, `a.remainder(b)`, `a < b` | `Integer.divideUnsigned(a, b)`, `Integer.remainderUnsigned(a, b)`, `Integer.compareUnsigned(a, b) < 0` |
+| an int as a long, `(int)l` | `BigInt(i)`, `Number(BigInt.asIntN(32, l))` | `i`, `l.toSigned(32)` | `(long) i`, `(int) l` |
+| a uint as a long, `(uint)i`, `(int)u` | `BigInt(u)`, `i >>> 0`, `u \| 0` | `u`, `i.toUnsigned(32)`, `u.toSigned(32)` | `Integer.toUnsignedLong(u)`, `i`, `u` |
+| `sbyte`, `new sbyte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `(sbyte)i`, `(sbyte)l`, `(sbyte)u` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
+| `s++`, `s += i` of an sbyte | `s = (s + 1) << 24 >> 24` | `s = (s + 1).toSigned(8)` | `s = (int) (byte) (s + 1)` |
+| `byte`, `new byte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `(byte)i`, `(byte)l`, `(byte)u`, `(byte)c` | `i & 0xFF` | `i & 0xFF` | `i & 0xFF` |
+| `(byte)d` of a double from 0 to 255 | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
+| `b++`, `b += i` of a byte | `b = (b + 1) & 0xFF` | the same | the same |
+| `e++`, `e += i` of an enum of byte | `e = (e + 1) & 0xFF` | the same | the same |
+| `short`, `ushort`, `new short[n]`, `new ushort[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `(short)i`, `(short)l`, `(short)u`, `(short)c` | `i << 16 >> 16` | `i.toSigned(16)` | `(int) (short) i` |
+| `(ushort)i`, `(ushort)l`, `(ushort)u`, `(ushort)c` | `i & 0xFFFF` | the same | the same |
+| `(short)d`, `(ushort)d` of a double in range | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
+| `(short)b`, `(ushort)b`, `(int)s` of a value the type holds | `b` | the same | the same |
+| `s++`, `s += i` of a short, `u++`, `u += i` of a ushort | `s = (s + 1) << 16 >> 16`, `u = (u + 1) & 0xFFFF` | `s = (s + 1).toSigned(16)`, `u = (u + 1) & 0xFFFF` | `s = (int) (short) (s + 1)`, `u = (u + 1) & 0xFFFF` |
+| a long as a double, `(long)d` | `Number(l)`, `BigInt(Math.trunc(d))` | `l.toDouble()`, `d.toInt()` | `(double) l`, `(long) d` |
+
+- **Int arithmetic wraps to 32 bits only inside `unchecked`.** Outside it the C# does not overflow, and the output is
+  plain arithmetic, which is what keeps TypeScript and Dart fast. A library builds with `CheckForOverflowUnderflow`
+  outside Release, so an overflow outside `unchecked` throws in its tests. `++` and `--` are not wrapped and stay
+  outside `unchecked`.
+- **An `sbyte` is an int that every conversion to sbyte wraps to 8 bits**, as C# does outside `checked`: a cast from an
+  int, a char, a uint or a long, `++`, `--` and a compound assignment. An `sbyte[]` is an array of ints. Every value an
+  sbyte holds is in -128 to 127, so a value read of one needs nothing more. `++` and `--` of an sbyte are an assignment
+  of the wrapped value, so a postfix one whose value is read, a cast from a double, and a target with a side effect are
+  refused with the rule `expression`. A checked cast throws in .NET where the targets wrap, as int arithmetic outside
+  `unchecked` does not overflow. **The cost** is a shift pair or a call of `toSigned` at each conversion, and an
+  `sbyte[]` takes four bytes for each element, where .NET takes one.
+- **A `byte` is an int that every conversion to byte wraps to 0 to 255** with `& 0xFF`, as an sbyte is wrapped: a cast
+  from an int, a char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A
+  `byte[]` and a span of bytes are an array of ints, so a read of an element needs nothing more, and Java's own signed
+  `byte` is not used. Arithmetic of bytes is int arithmetic, as C# computes it. A default value of a byte parameter and
+  a constant of byte are folded. A byte is a key of a dictionary and a part of a string, as an int is. The rules of an
+  sbyte's steps above hold for a byte. A cast from a double is of a value in range, as a cast from a double to an int
+  is, and truncates it without a wrap. **The cost** is an `& 0xFF` at each conversion, and a `byte[]` takes
+  four bytes for each element, where .NET takes one. That was not measured.
+- **A `short` and a `ushort` are ints that every conversion to them wraps to 16 bits**, a short with a shift pair, a
+  call of `toSigned(16)` or Java's `(short)`, and a ushort with `& 0xFFFF`, as a byte is wrapped: a cast from an int, a
+  char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A cast from a type
+  whose values the cast's type holds, as a byte to a short, writes nothing. Their arrays, spans, lists, tuples, keys,
+  parts of a string, constants and default values are an int's, and the rules of a byte's steps and casts from a double
+  above hold for them. Java's own `short` is not used. `CompareTo` of two shorts or two ushorts is their difference, as
+  .NET gives it, and not -1, 0 or 1. **The cost** is a wrap at each conversion, and an array takes four bytes for each
+  element, where .NET takes two. That was not measured.
+- **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
+- **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
+  `Sign`, of `int` and `double`, `Min` and `Max` of the other integers but `ulong`, which only compare, `Clamp`, and
+  `Round`, `Truncate`, `ScaleB` and `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`,
+  `Acos`, `Atan`, `Atan2`, their hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that
+  differ between engines. They are refused with the rule `call` and a text that points to a port of the function
+  written in the subset, as SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
+- **`Math.Round` of a double rounds a tie to even** and keeps the sign of a zero, as .NET does. TypeScript's
+  `Math.round` and Dart's `roundToDouble` round a tie away from even, so they write the feature `math_round` of C#. Java's
+  `Math.rint` is .NET's.
+- **`Math.Round` with a number of digits or a `MidpointRounding` is .NET's**: a value under 10^16 is multiplied by
+  10^digits, rounded in the mode and divided again, each step rounded once, and `AwayFromZero` truncates the sum of the
+  value and the double below 0.5 of its sign, as .NET computes it. So `Math.Round(2.675, 2, MidpointRounding.AwayFromZero)`
+  is 2.67, as in .NET, because the product is below 267.5. A count of digits outside 0 to 15 throws
+  `ArgumentOutOfRangeException`, which a catch of `ArgumentException` catches. Every target writes the feature
+  `math_round`, Java too. The mode is a constant, and a mode that is not is refused with the rule `call`, as
+  `Math.Round` of a decimal is. `CSharpFeatureTests` holds the feature to .NET's bits for each count of digits and each
+  mode.
+- **`BitOperations.PopCount` of a uint, `double.IsInteger` and `Equals` of two doubles are features of C#**, bindings of
+  the built-in binding file. A double equals another as `==` gives, and NaN equals NaN, as .NET's `Equals` gives.
+  TypeScript's `Object.is` and Java's `Double.equals` tell -0.0 from 0.0, so they are not used.
+- **`Math.Truncate` is each target's own**, and Java, which has none, writes the feature `math_truncate`.
+- **`Math.ScaleB` multiplies by 2^n and rounds once**, also below the least normal double. The feature `math_scale_b` is a
+  port of musl's `scalbn`, which .NET's is, and Java's `Math.scalb` is specified to give the same.
+- **`Math.FusedMultiplyAdd` rounds x times y plus z once.** Java has `Math.fma`. TypeScript and Dart have none, so the
+  feature `math_fused_multiply_add` computes the sum exactly in longs, after musl's `fma`, and rounds it once.
+  **The cost:** a call does about fifty operations on longs, which are bigints in TypeScript, as a long costs there. It
+  was not timed. `CSharpFeatureTests` holds it to .NET's bits over 500,000 triples.
+- **`CompareTo` of an int or a double gives -1, 0 or 1**, as .NET does. Of a double it orders NaN first, equal to NaN,
+  and -0.0 equal to 0.0, where Java's and Dart's compares of doubles put NaN last and -0.0 before 0.0, so every target
+  writes the feature `number_compare`. Of an int, Dart's and Java's own give -1, 0 or 1.
+- **`double.IsFinite`, `IsInfinity`, `IsPositiveInfinity` and `IsNegativeInfinity` are each target's own.** The
+  ASCII tests of a char are the feature `char_is_ascii` in every target, whose own tests take a string or more than
+  ASCII.
+- **`Math.Clamp` of `int` and `double` is the feature `math_clamp` of C#**, `src/InauguralSwim/Runtime/csharp/MathClamp.cs`,
+  which keeps .NET's results: a NaN value gives NaN, a NaN bound clamps nothing on its side, -0.0 stays -0.0 against a
+  bound of 0.0, and a least past the most throws. Dart writes its own `clamp` of `int`, which throws `ArgumentError`
+  there. Dart's `clamp` of `double` gives the most for NaN, throws for a NaN least and gives 0.0 for -0.0, so Dart
+  writes the feature for `double`. The throw is `ArgumentException` as [Exceptions](exceptions.md) gives it, Dart's
+  `ArgumentError` included, so a catch of `ArgumentException` catches it in every target, as the probe holds.
+  `CSharpFeatureTests` holds the feature's throw to .NET's.
+- **These members of `Math`, `double` and `char`, and `CompareTo`, are bindings of the built-in binding file**,
+  `src/InauguralSwim/bindings.json`, which ships with the transpiler. The table above is its templates. They are written as any binding is, so a call is in
+  brackets inside another expression only when its template is more than one term, as Java's `(int) Math.signum(d)`
+  is. An author's binding file replaces the entry of an id, and binds other members of `Math`, as
+  [escape-hatches.md](../escape-hatches.md#binding-files) gives it.
+- **`char.IsWhiteSpace` is .NET's**, the chars of Unicode's White_Space, which no target's own test is: TypeScript's
+  and Dart's take U+FEFF, and Java's `Character.isWhitespace` leaves U+00A0 and takes U+001C to U+001F. So every target
+  writes the feature `char_is_white_space`. `CSharpFeatureTests` holds it to .NET's for each UTF-16 unit.
+- **The tests of a char's Unicode category are .NET's**, by a table of the category of each code point of .NET 10's
+  `CharUnicodeInfo`, which follows Unicode 16.0. `IsLetter` is a category of letter, `IsLetterOrDigit` one of letter
+  or `DecimalDigitNumber`, `IsLower` `LowercaseLetter`, `IsControl` `Control`, `IsPunctuation` one of punctuation and
+  `IsSymbol` one of symbol, as .NET gives them for every UTF-16 unit. No target's own test is .NET's: Java's
+  `Character.getType` follows the Unicode of its JDK and has other numbers, and TypeScript's `\p{L}` follows the
+  Unicode of the engine's ICU, so every target writes the feature `char_category`. A `UnicodeCategory` is an int, as
+  any enum is, and its values are folded, so `switch`, `is` and `==` of one are of ints.
+  `CharUnicodeInfo.GetUnicodeCategory` of an int that is not a code point throws `ArgumentOutOfRangeException`, which
+  is thrown as `ArgumentException`. `tools/GenerateCharCategories.cs` writes the table,
+  `src/InauguralSwim/Runtime/csharp/CharCategory.Table.cs`, from the .NET it runs on, and `CSharpFeatureTests` holds the
+  feature to .NET for every UTF-16 unit and every code point. **The cost:** the table is a string of 4,605 UTF-16
+  units, each a run of one category, written as about 26 KB of escapes in each target's file. The class reads it once
+  when it is loaded into an array of 4,605 ints and one of 256 for Latin-1. A char of Latin-1 is one read of an array,
+  and another char or code point is a binary search of 13 steps. That was not timed. A later .NET whose Unicode adds letters gives
+  them where the table, written from .NET 10, does not, until the generator is run again.
+- **The surrogate tests and conversions of a char are .NET's**, the feature `char_surrogate`. `ConvertToUtf32` of a
+  unit that is not a high surrogate, or of one that is not a low surrogate, and `ConvertFromUtf32` of a surrogate or of
+  an int that is not a code point throw `ArgumentOutOfRangeException` with .NET's parameter names, which is thrown as
+  `ArgumentException`. TypeScript's `String.fromCodePoint` and Dart's `String.fromCharCode` take a surrogate, so no
+  target's own is used.
+- **`BitConverter` gives a double's bits as a long and back**, as .NET does, without making a NaN canonical. TypeScript
+  and Dart write them through one `DataView` and one `ByteData` of 8 bytes, which the feature `bit_converter` makes
+  when it is loaded, and Java writes its own. **The cost** is a write and a read of 8 bytes in TypeScript and Dart,
+  and the long is a bigint in TypeScript. That was not measured. The bits of `double.NaN` are .NET's constant, a NaN
+  with its sign set, where each target's own NaN has it clear, so code that tests the bits of a NaN it did not make from
+  bits differs. Dart on the web has no 64-bit int, and the feature does not run there.
+- **`Math.Sign` is of a number that is not NaN.** .NET and Dart throw on NaN, TypeScript gives NaN and Java gives 0.
+  TypeScript gives -0 for -0.0, which is 0 as an int.
+- **A long is a bigint in TypeScript**, whose arithmetic is exact. A sum that C# does not overflow needs no wrapping,
+  and a result that C# wraps, inside `unchecked` or by a left shift, is cut back with `BigInt.asIntN(64, ...)`. A bigint
+  and a number do not mix, so an int is widened with `BigInt` wherever C# widens it, and a shift's count is a bigint.
+  **The cost:** V8 may allocate a bigint for an operation whose value passes what it holds inline. That was not
+  measured. The probe's sum of cubes passes 2^53 and gives .NET's results.
+- **Dart writes a long as its int**, which has 64 bits on the VM and in ahead-of-time compilation and wraps as C#'s long
+  does, so it costs nothing there. **On the web** Dart's int is a double. A long past 2^53 loses its low bits there, a
+  literal past 2^53 does not compile, and the bit operators work on 32 bits. A library whose longs pass 2^53 does not
+  run in Dart on the web. That was not measured.
+- **Java's long is C#'s**, and it costs nothing.
+- **A uint is a number from 0 to 2^32 in TypeScript and Dart.** A result that C# wraps, and a bit operator, which gives
+  a signed int in TypeScript, are cut back with `>>> 0` and `toUnsigned(32)`. Java holds a uint as an int of the same
+  bits, so addition, subtraction, multiplication and the bit operators are its own. Its division, remainder, order and
+  widening are Java's unsigned methods, a call each, which the JIT inlines. A uint stays under 2^32, so Dart on the web
+  holds it exactly.
+- **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
+  TypeScript's bigint and Dart.
+- **`ulong`, `float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`.
+- **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
+  `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
+  list of boxed ints where the VM may not unbox them. That was not measured.
+- **A constant is folded** by Roslyn and written as a literal. `long.MinValue` is `(-9223372036854775807 - 1)` in Dart,
+  which has no literal for it. An infinity and NaN have no literal, so each target
+  writes its own name for them. A value of an enum is a constant, so it is folded too. A private constant is not
+  written, because nothing reads it.
+
+`Samples/Bytes.cs` steps and compound-assigns byte locals, fields and elements past 255 and below 0, casts an int, a
+negative int, a long, a uint, a char, an sbyte and a double to byte and a byte to sbyte, computes with bytes as ints,
+steps an enum of byte past 255 and below 0, holds one in a record with a default byte, and reads a table of constant
+bytes, an array of bytes as a span, a slice and a UTF-8 string literal, with a list and a dictionary of bytes. The probe
+`Bytes.Probe` gives .NET's results in every target.
+
+`Samples/Shorts.cs` casts an int, a negative int, a long, a uint, a char and a double to short and to ushort, each to
+the other and to sbyte, byte, char and uint, and widens them to a long, a double and a uint. It steps and
+compound-assigns short and ushort locals, fields and elements past their bounds, computes with them as ints and
+compares them with `CompareTo`. It holds them in arrays, a span, a table of constant ushorts, lists, a list of tuples
+sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, and writes them in a string. The probe
+`Shorts.Probe` gives .NET's results in every target.
+
+`Samples/NumberMembers.cs` parses ints and uints of strings and of spans with `None`, `Integer`, `AllowLeadingSign`,
+`HexNumber`, `AllowHexSpecifier` and a conditional of two styles, into an out uint too, and catches an overflow. It
+formats ints, uints and longs into spans long enough and too short, ints with `x2`, `X8`, `D5` and `x`, and a
+double with `TryFormat` and `"R"`, as SplashTheMusical's `JsNumber` does. It rounds ties and near ties with digits and
+each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uints, shorts, ushorts and bytes and
+`BitOperations.PopCount` of uints. It passes a uint by ref as a local, a field and a ref parameter. It tests doubles with `double.IsInteger` and
+`Equals`, writes the text of longs and uints and the text and hash of enums of int and byte, and decodes base64. The
+probe `NumberMembers.Probe` gives .NET's results in every target.
+
+`Samples/CharClasses.cs` classifies the chars of Latin, Greek, Cyrillic, Arabic, Devanagari, CJK, Hangul and Thai text,
+controls, marks, format chars, punctuation, symbols, surrogate pairs, lone surrogates, private use and unassigned chars
+with each test of a char above, and reads their categories by char and by code point in a `switch`, an `is` of `or`
+patterns and `==`. It reads code points from surrogate pairs with `ConvertToUtf32`, writes them back with
+`ConvertFromUtf32`, and catches the exceptions of a surrogate, of ints that are not code points and of pairs that are
+not surrogates. The probes `CharClasses.ProbeCharTests` and `CharClasses.ProbeCodePoints` give .NET's results in every
+target.

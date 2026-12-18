@@ -7,7 +7,7 @@ namespace InauguralSwim;
 /// <summary>
 /// The front end's part for generics: the type parameters of a class, an interface, a method or a delegate of the
 /// sources and their constraints, the delegates of .NET that every target writes as its own function type, and what is
-/// refused because a target erases a type argument or has no variance. docs/subset.md gives the lowering of each.
+/// refused because a target erases a type argument or has no variance. docs/subset/generics.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {

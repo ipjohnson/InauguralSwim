@@ -4,7 +4,7 @@ namespace InauguralSwim.Tests;
 
 public sealed partial class TranspileTests
 {
-	/// <summary>List&lt;T&gt;, its interfaces and arrays of arrays as docs/subset.md gives their lowering to each target.</summary>
+	/// <summary>List&lt;T&gt;, its interfaces and arrays of arrays as docs/subset/lists.md gives their lowering to each target.</summary>
 	[VerifyTest]
 	public void ListsAreWrittenAsEachTargetsOwnList()
 	{
@@ -59,7 +59,7 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// An array as a list and a list as a list of a base type of its elements, as docs/subset.md gives their lowering to each
+	/// An array as a list and a list as a list of a base type of its elements, as docs/subset/lists.md gives their lowering to each
 	/// target: the array itself in TypeScript and Dart, a view of it in Java, and the list itself or a read-only view.
 	/// </summary>
 	[VerifyTest]
@@ -108,7 +108,7 @@ public sealed partial class TranspileTests
 			writing.Selects(target.Profile).Should().Be(target.Name == "java", target.Name);
 	}
 
-	/// <summary>Dictionary, IReadOnlyDictionary and HashSet as docs/subset.md gives their lowering to each target.</summary>
+	/// <summary>Dictionary, IReadOnlyDictionary and HashSet as docs/subset/dictionaries-and-sets.md gives their lowering to each target.</summary>
 	[VerifyTest]
 	public void DictionariesAndSetsAreWrittenAsEachTargetsOwnMapAndSet()
 	{
@@ -161,7 +161,7 @@ public sealed partial class TranspileTests
 		result.Files["java"]["src/main/java/example/swim/samples/WordTally.java"].Should().Contain("this.counts == that.counts");
 	}
 
-	/// <summary>FrozenSet and FrozenDictionary as docs/subset.md gives their lowering to each target.</summary>
+	/// <summary>FrozenSet and FrozenDictionary as docs/subset/dictionaries-and-sets.md gives their lowering to each target.</summary>
 	[VerifyTest]
 	public void FrozenSetsAndDictionariesAreWrittenAsEachTargetsOwnSetAndMap()
 	{
@@ -192,7 +192,7 @@ public sealed partial class TranspileTests
 		java.Should().Contain("FrozenLookups.Primes.contains(7) ? FrozenLookups.Primes.size() : (-1)");
 	}
 
-	/// <summary>The alternate lookups by a span of chars as docs/subset.md gives their lowering to each target.</summary>
+	/// <summary>The alternate lookups by a span of chars as docs/subset/dictionaries-and-sets.md gives their lowering to each target.</summary>
 	[VerifyTest]
 	public void AnAlternateLookupIsItsCollectionFoundByTheSpansText()
 	{
@@ -220,7 +220,7 @@ public sealed partial class TranspileTests
 		Regex.IsMatch(java, @"boolean (t\d+_f) = lookup\.contains\((t\d+_k)\);\n\t+actual\[0\] = \1 \? \2 : null;").Should().BeTrue(java);
 	}
 
-	/// <summary>An OrderedDictionary by index, a KeyValuePair as a tuple, and the spreads of a dictionary as docs/subset.md gives them.</summary>
+	/// <summary>An OrderedDictionary by index, a KeyValuePair as a tuple, and the spreads of a dictionary as docs/subset/dictionaries-and-sets.md gives them.</summary>
 	[VerifyTest]
 	public void AnOrderedDictionaryIsReadByIndexAndAKeyValuePairIsATuple()
 	{

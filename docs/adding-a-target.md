@@ -98,7 +98,8 @@ The subset grows only by a lowering every target has, as [subset.md](subset.md) 
 every construct the subset has today.
 
 - The target's type, its profile, its emitter and its runtime, as above, and any pass it needs that no target has yet.
-- A column for the target in each table of [subset.md](subset.md), with the cost of each lowering in it.
+- A column for the target in each table of the documents that [subset.md](subset.md#the-documents) lists, with the cost
+  of each lowering in it.
 - Its options in [config.md](config.md), and the form of a binding's `Import` in
   [escape-hatches.md](escape-hatches.md#what-a-file-imports).
 - A test in `TranspileTests` that runs the target's output of the tests' units and compares it to .NET's, as

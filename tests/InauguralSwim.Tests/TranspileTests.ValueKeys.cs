@@ -4,7 +4,7 @@ using InauguralSwim.Tests.Samples;
 namespace InauguralSwim.Tests;
 
 /// <summary>
-/// Holds the keys that C# compares by value as docs/subset.md gives them: tuples, records, readonly structs and classes
+/// Holds the keys that C# compares by value as docs/subset/dictionaries-and-sets.md gives them: tuples, records, readonly structs and classes
 /// that override Equals and GetHashCode, each target's map and set of them, and HashCode.Combine of the feature
 /// hash_code_combine.
 /// </summary>

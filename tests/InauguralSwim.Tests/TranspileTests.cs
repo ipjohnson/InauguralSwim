@@ -317,26 +317,59 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// A nullable tuple is the class of its unit in Java, so a call of another unit's method that returns one is refused,
-	/// and a call in the method's unit is not.
+	/// A tuple's shape is one class in Java of the unit that every unit naming it uses, so a unit reads a tuple, a nullable
+	/// tuple and a member whose type holds a tuple of a unit it uses as its own: the shape of ints is a class of the unit
+	/// every other unit uses, and a shape that holds a type of the sources is a class of that type's unit.
 	/// </summary>
 	[VerifyTest]
-	public void ANullableTupleIsReadInTheUnitOfTheMethodThatReturnsIt()
+	public void ATupleOfAnotherUnitIsAClassOfTheUnitBothUse()
 	{
-		var below = new SourceFile("Below.cs", "internal static class Below\n{\n\tpublic static (int, int)? Pair(bool given) => given ? (1, 2) : null;\n\n\tpublic static int First()\n\t{\n\t\tvar pair = Pair(true);\n\t\treturn pair?.Item1 ?? 0;\n\t}\n}\n");
-		var above = new SourceFile("Above.cs", "internal static class Above\n{\n\tpublic static bool Has() => Below.Pair(true).HasValue;\n}\n");
+		var below = new SourceFile("Below.cs", """
+			internal sealed record Spot(int X);
+
+			internal static class Below
+			{
+				public static (int, int) Pair() => (1, 2);
+
+				public static (int, int)? Maybe(bool given) => given ? (1, 2) : null;
+
+				public static int Count(List<(int, int)> pairs) => pairs.Count;
+
+				public static (Spot, int) Placed() => (new Spot(1), 2);
+			}
+
+			""");
+		var above = new SourceFile("Above.cs", """
+			internal static class Above
+			{
+				public static int Use()
+				{
+					var pairs = new List<(int, int)>();
+					pairs.Add(Below.Pair());
+					var spots = new List<(Spot, int)> { Below.Placed() };
+					return Below.Count(pairs) + (Below.Maybe(true).HasValue ? 1 : 0) + spots.Count;
+				}
+			}
+
+			""");
 
 		var result = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
 
-		Single(result.Problems).Should().Be(new Problem("Above.cs", 3, "tuple", "Pair returns a nullable tuple, which is read in its own unit, below."));
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"];
+		java.Should().ContainKey("swim/below/BelowTupleIntInt.java");
+		java.Should().ContainKey("swim/below/BelowTupleSpotInt.java");
+		java.Keys.Where(path => path.StartsWith("swim/above/AboveTuple", StringComparison.Ordinal)).Should().BeEmpty();
+		java["swim/above/Above.java"].Should().Contain("import swim.below.BelowTupleIntInt;");
 	}
 
 	/// <summary>
-	/// A tuple is the class of its unit in Java, so a member of another unit whose type holds a tuple is refused, and so is
-	/// a tuple of another unit's method read as one value. It is deconstructed, read by element or held in a tuple local.
+	/// A tuple's shape is a class of each unit that names it in Java when no unit that they all use holds it, so a
+	/// nullable tuple of such a unit's method is read in its unit, and so is a member of such a unit whose type holds a
+	/// tuple, and a tuple of its method read as one value. It is deconstructed, read by element or held in a tuple local.
 	/// </summary>
 	[VerifyTest]
-	public void ATupleOfAnotherUnitIsReadByItsElements()
+	public void ATupleOfAnUnsharedShapeIsReadByItsElements()
 	{
 		var below = new SourceFile("Below.cs", """
 			internal static class Below
@@ -346,9 +379,12 @@ public sealed partial class TranspileTests
 				public static int Count(List<(int, int)> pairs) => pairs.Count;
 
 				public static int First((int A, int B) pair) => pair.A;
+
+				public static (int, int)? Maybe(bool given) => given ? (1, 2) : null;
 			}
 
 			""");
+		var aside = new SourceFile("Aside.cs", "internal static class Aside\n{\n\tpublic static (int, int) Pair() => (3, 4);\n}\n");
 		var above = new SourceFile("Above.cs", """
 			internal static class Above
 			{
@@ -359,15 +395,17 @@ public sealed partial class TranspileTests
 					var pairs = new List<(int, int)>();
 					pairs.Add(Below.Pair());
 					pairs.Add(pair);
-					return x + y + Below.Pair().Item2 + Below.Count(pairs) + Below.First(pair);
+					return x + y + Below.Pair().Item2 + Below.Count(pairs) + Below.First(pair) + Aside.Pair().Item1;
 				}
+
+				public static bool Has() => Below.Maybe(true).HasValue;
 			}
 
 			""");
 
-		var result = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
+		var result = Transpile([new Unit("below", [], [below]), new Unit("aside", [], [aside]), new Unit("above", ["below", "aside"], [above])]);
 
-		result.Problems.Where(problem => problem.Rule == "tuple").Select(problem => (problem.File, problem.Line)).Should().Equal([("Above.cs", 8), ("Above.cs", 10)]);
+		result.Problems.Where(problem => problem.Rule == "tuple").Select(problem => (problem.File, problem.Line)).Should().Equal([("Above.cs", 8), ("Above.cs", 10), ("Above.cs", 13)]);
 	}
 
 	/// <summary>Each unit is a module of its own, so two units may each declare a type of one name, and one unit may not.</summary>
@@ -447,7 +485,6 @@ public sealed partial class TranspileTests
 		("public static List<(T, int)> Pair<T>(T value) => [(value, 1)];", "tuple", 3),
 		("public static bool Same((int, int) a) => a == Next();\n\tpublic static (int, int) Next() => (1, 2);", "tuple", 3),
 		("public static void Swap(int[] v, int i)\n\t{\n\t\t(v[i], v[0]) = (v[0], i++);\n\t}", "tuple", 5),
-		("public static (int, int) Pair() => (1, 2);\n\tpublic static (long, long) Wide() => Pair();", "tuple", 4),
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
 		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
 		("public static bool Same(int? a) => a == 3;", "nullable", 3),
@@ -508,9 +545,18 @@ public sealed partial class TranspileTests
 			}
 			""", "out", 3),
 		("""
-			public static void Fill(int[] values) => Set(out values[0]);
-			public static void Set(out int value) => value = 1;
-			""", "out", 3),
+			public static void Fill(int[] values)
+			{
+				while (Set(out values[0]))
+				{
+				}
+			}
+			public static bool Set(out int value)
+			{
+				value = 1;
+				return false;
+			}
+			""", "out", 5),
 		("""
 			public static int Pick(int a, int b) => a - b;
 			public static int Use() => Pick(b: 1, a: 2);
@@ -1015,19 +1061,17 @@ public sealed partial class TranspileTests
 			}
 			""", "initializer", 12),
 		("""
-			internal delegate bool Test(int value);
-
-			internal static class Sample
+			internal sealed class Sample
 			{
+				private readonly bool _parsed = Parse(1, out var digit);
+
 				public static bool Parse(int value, out int digit)
 				{
 					digit = value;
 					return true;
 				}
-
-				public static Test Make() => value => Parse(value, out var digit);
 			}
-			""", "out", 11),
+			""", "out", 3),
 		("""
 			internal sealed class Sample
 			{
@@ -1115,9 +1159,7 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Moved(Point p, bool given, bool far)\n\t{\n\t\twhile (given && (far ? p with { X = 9 } : p).X > 0)\n\t\t\tgiven = false;\n\t}\n}\n", "initializer", 7),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Fill(Point?[] points, int i) => points[i] = new Point(i++) { X = 1 };\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
-		("internal sealed record Ends((int, int) Pair);\n", "tuple", 1),
-		("internal readonly struct Ends\n{\n\tpublic (int, int) Pair { get; }\n}\n", "tuple", 3),
-		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 7),
+		("internal sealed class Point\n{\n\tpublic int X;\n\n\tpublic void Deconstruct(out int x, out int y)\n\t{\n\t\tx = X;\n\t\ty = X;\n\t}\n}\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 17),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
@@ -1464,15 +1506,16 @@ public sealed partial class TranspileTests
 		ts["src/probe/TranspileProbe.ts"].Should().Contain("TranspileProbe.mix(0, (a.equals(b)) ? 1 : 0)");
 		dart["lib/src/probe/transpile_probe.dart"].Should().Contain("TranspileProbe.mix(0, (a == b) ? 1 : 0)");
 
-		// A tuple is an array in TypeScript, a record in Dart, and a class of its unit in Java. A tuple local is a local per element.
+		// A tuple is an array in TypeScript, a record in Dart, and a class in Java of the unit every other unit uses, helpers. A tuple local is a local per element.
 		ts["src/samples/Pairs.ts"].Should().Contain("static divMod(value: number, by: number): [number, number] {\n\t\treturn [Math.trunc(value / by), value % by];");
 		dart["lib/src/samples/pairs.dart"].Should().Contain("static (int, int) divMod(int value, int by) {\n\t\treturn (value ~/ by, value.remainder(by));");
-		java[Samples + "Pairs.java"].Should().Contain("return new SamplesTupleIntInt(value / by, value % by);");
-		java[Samples + "SamplesTupleIntInt.java"].Should().Contain("public SamplesTupleIntInt(int item1, int item2) {");
+		java[Samples + "Pairs.java"].Should().Contain("return new HelpersTupleIntInt(value / by, value % by);");
+		java["src/main/java/example/swim/helpers/HelpersTupleIntInt.java"].Should().Contain("public HelpersTupleIntInt(int item1, int item2) {");
+		java.Keys.Should().NotContain(Samples + "SamplesTupleIntInt.java");
 		java.Keys.Should().NotContain("src/main/java/example/swim/probe/ProbeTupleIntInt.java");
 		Regex.IsMatch(ts["src/probe/TranspileProbe.ts"], @"let (t\d+_t): \[number, number\] = Pairs\.divMod\(47, 5\);\n\t\tlet quotient: number = \1\[0\];").Should().BeTrue();
 		Regex.IsMatch(dart["lib/src/probe/transpile_probe.dart"], @"\(int, int\) (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.\$1;").Should().BeTrue();
-		Regex.IsMatch(java["src/main/java/example/swim/probe/TranspileProbe.java"], @"SamplesTupleIntInt (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.item1;").Should().BeTrue();
+		Regex.IsMatch(java["src/main/java/example/swim/probe/TranspileProbe.java"], @"HelpersTupleIntInt (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.item1;").Should().BeTrue();
 		ts["src/samples/Pairs.ts"].Should().Contain("let pair_1: string = name;");
 		ts.Keys.Should().NotContain("src/samples/SamplesTupleIntInt.ts");
 
@@ -1482,7 +1525,7 @@ public sealed partial class TranspileTests
 		ts["src/samples/Placed.ts"].Should().Contain("let same: number = ((this._named[0] === name) && (this._named[1] === 1)) ? 1 : 0;");
 		dart["lib/src/samples/placed.dart"].Should().Contain("static (double, double) shift((double, double) point, double by) {\n\t\treturn (point.$1 + by, point.$2 * 2.0);");
 		dart["lib/src/samples/placed.dart"].Should().Contain("(int, int) Function(int) around = (int v) => (v - 1, v + 1);");
-		java[Samples + "Placed.java"].Should().Contain("this._edges.set(e, new SamplesTupleIntIntDouble(from, to, Math.max(weight, this._edges.get(e).item3)));");
+		java[Samples + "Placed.java"].Should().Contain("this._edges.set(e, new HelpersTupleIntIntDouble(from, to, Math.max(weight, this._edges.get(e).item3)));");
 		java[Samples + "Placed.java"].Should().Contain("int same = ((java.util.Objects.equals(this._named.item1, name)) && (this._named.item2 == 1)) ? 1 : 0;");
 
 		// A nullable value is a number or null in TypeScript, int? in Dart and a boxed Integer in Java, where ?? is a conditional.

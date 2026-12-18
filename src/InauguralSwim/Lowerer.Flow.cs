@@ -405,8 +405,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function. It declares no generic parameter and no tuple of its own, and is not async. It captures what a
-	/// lambda may. One that returns a span returns a slice of one of its span parameters, as a method does, because the
+	/// A local function. It declares no generic parameter and is not async. It captures what a lambda may, and returns a
+	/// tuple as a method does. One that returns a span returns a slice of one of its span parameters, as a method does, because the
 	/// caller takes the array from the argument.
 	/// </summary>
 	private LocalFunction LowerLocalFunction(LocalFunctionStatementSyntax function)
@@ -416,8 +416,6 @@ internal sealed partial class Lowerer
 			Report(function.TypeParameterList, "local-function", "A generic local function has no lowering.");
 		if (symbol.IsAsync || function.Modifiers.Any(SyntaxKind.ExternKeyword) || function.Modifiers.Any(SyntaxKind.UnsafeKeyword))
 			Report(function, "local-function", "An async, extern or unsafe local function has no lowering.");
-		if (IsTuple(symbol.ReturnType))
-			Report(function.ReturnType, "local-function", "A local function returns no tuple.");
 		if (IsSpan(symbol.ReturnType) && RootOf(symbol).Kind is RootKind.Field or RootKind.ArrayField)
 			Report(function.ReturnType, "span-return", $"The local function {symbol.Name} returns a slice of a field. A local function returns a slice of one of its span parameters.");
 		var name = LocalFunctionName(symbol);
@@ -434,8 +432,10 @@ internal sealed partial class Lowerer
 			.ToList();
 		var (returnsSpan, tupleReturn, before, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _unchecked);
 		(_returnsSpan, _tupleReturn, _unchecked) = (IsSpan(symbol.ReturnType), null, 0);
+		if (symbol.ReturnType is INamedTypeSymbol { IsTupleType: true } tuple)
+			_tupleReturn = (tuple, TupleType(tuple, _unit.Name, function.ReturnType));
 		var parameters = Parameters(symbol, function);
-		var returnType = _returnsSpan ? IrType.Packed : IsTuple(symbol.ReturnType) ? IrType.Int : Map(symbol.ReturnType, function.ReturnType);
+		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(symbol.ReturnType, function.ReturnType);
 		var body = new List<Stmt>();
 		if (function.Body is { } block)
 		{
@@ -528,7 +528,7 @@ internal sealed partial class Lowerer
 				IParameterSymbol parameter => parameter.Type,
 				_ => null,
 			};
-			if (IsSpan(type) || (symbol is ILocalSymbol && IsTuple(type)))
+			if (IsSpan(type) || (symbol is ILocalSymbol tupleLocal && IsTuple(type) && !IsBoxed(tupleLocal)))
 				Report(function, rule, $"{name} is a {(IsSpan(type) ? "span" : "tuple")}, which a lambda or a local function does not capture.");
 			else if (symbol is IParameterSymbol { RefKind: not RefKind.Out } parameter && Changes(parameter))
 				Report(function, rule, $"{name} is a parameter that changes, which Java's lambdas do not capture. Copy it to a local.");

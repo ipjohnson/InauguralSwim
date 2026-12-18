@@ -346,18 +346,18 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Close();
 	}
 
-	private static string FieldEquals(FieldDecl field)
+	private static string FieldEquals(FieldDecl field) => ValueEquals("this." + field.Identifier, "other." + field.Identifier, field.Type);
+
+	/// <summary>Whether two values of a type are equal as C# compares a record's fields: a tuple, which is an array, by its elements.</summary>
+	private static string ValueEquals(string mine, string other, IrType type) => type switch
 	{
-		var mine = "this." + field.Identifier;
-		var other = "other." + field.Identifier;
-		return field.Type switch
-		{
-			{ Kind: Kind.Double } => $"({mine} === {other} || (Number.isNaN({mine}) && Number.isNaN({other})))",
-			{ Kind: Kind.Object, Reference.IsValue: true, Nullable: false } => $"{mine}.equals({other})",
-			{ Kind: Kind.Object, Reference.IsValue: true } => $"({mine} === null ? {other} === null : {other} !== null && {mine}.equals({other}))",
-			_ => $"{mine} === {other}",
-		};
-	}
+		{ Kind: Kind.Double } => $"({mine} === {other} || (Number.isNaN({mine}) && Number.isNaN({other})))",
+		{ Kind: Kind.Object, Reference.IsValue: true, Nullable: false } => $"{mine}.equals({other})",
+		{ Kind: Kind.Object, Reference.IsValue: true } => $"({mine} === null ? {other} === null : {other} !== null && {mine}.equals({other}))",
+		{ Kind: Kind.Tuple, Nullable: false } => $"({string.Join(" && ", type.Elements!.Select((element, i) => ValueEquals($"{mine}[{i}]", $"{other}[{i}]", element)))})",
+		{ Kind: Kind.Tuple } => $"({mine} === null ? {other} === null : {other} !== null && {ValueEquals(mine, other, type with { Nullable = false })})",
+		_ => $"{mine} === {other}",
+	};
 
 	/// <summary>An interface: a getter is a property, which is readonly without a setter, and a method is its signature.</summary>
 	private void Interface(ClassDecl declaration)

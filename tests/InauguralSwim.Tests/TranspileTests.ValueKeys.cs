@@ -35,11 +35,11 @@ public sealed partial class TranspileTests
 		dart.Should().Contain("for (final (int, int) t");
 		dart.Should().Contain("cells[(i.toDouble(), j.toDouble())] = 7;");
 		dart.Should().Contain("identical(first, again)");
-		java.Should().Contain("java.util.LinkedHashSet<SamplesTupleIntInt> pairs = new java.util.LinkedHashSet<SamplesTupleIntInt>();");
-		java.Should().Contain("pairs.add((v < w) ? (new SamplesTupleIntInt(v, w)) : (new SamplesTupleIntInt(w, v)));");
+		java.Should().Contain("java.util.LinkedHashSet<HelpersTupleIntInt> pairs = new java.util.LinkedHashSet<HelpersTupleIntInt>();");
+		java.Should().Contain("pairs.add((v < w) ? (new HelpersTupleIntInt(v, w)) : (new HelpersTupleIntInt(w, v)));");
 
-		var tuple = result.Files["java"]["src/main/java/example/swim/samples/SamplesTupleIntInt.java"];
-		tuple.Should().Contain("public boolean equals(Object other) {\n\t\treturn other instanceof SamplesTupleIntInt that && this.item1 == that.item1 && this.item2 == that.item2;");
+		var tuple = result.Files["java"]["src/main/java/example/swim/helpers/HelpersTupleIntInt.java"];
+		tuple.Should().Contain("public boolean equals(Object other) {\n\t\treturn other instanceof HelpersTupleIntInt that && this.item1 == that.item1 && this.item2 == that.item2;");
 		tuple.Should().Contain("public int hashCode() {");
 
 		var tsTile = result.Files["ts"]["src/samples/Tile.ts"];
@@ -56,8 +56,9 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// A dictionary or a set of tuple keys stays in its unit, and so does a tuple a method returns as a key, because Java
-	/// makes each unit's tuple a class of its own. A tuple read into a local is the unit's own.
+	/// A dictionary or a set of tuple keys stays in its unit when no unit that every unit uses holds the tuple's shape, and so
+	/// does a tuple a method returns as a key, because Java makes the shape a class of each unit then. A tuple read into a
+	/// local is the unit's own.
 	/// </summary>
 	[VerifyTest]
 	public void ATupleKeyOfAnotherUnitIsRefused()
@@ -86,7 +87,9 @@ public sealed partial class TranspileTests
 
 			""");
 
-		var result = Transpile([new Unit("below", [], [below]), new Unit("above", ["below"], [above])]);
+		var aside = new SourceFile("Aside.cs", "internal static class Aside\n{\n}\n");
+
+		var result = Transpile([new Unit("below", [], [below]), new Unit("aside", [], [aside]), new Unit("above", ["below", "aside"], [above])]);
 
 		result.Problems.Select(problem => (problem.File, problem.Line, problem.Rule)).Should().Equal([("Above.cs", 6, "tuple"), ("Above.cs", 9, "tuple")]);
 	}

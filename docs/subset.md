@@ -55,7 +55,8 @@ over the ones it uses, as .NET projects do.
   writes its full name, `swim.layout.PathData`, and does not import it. No name of C# holds `$`, so no local hides the
   alias or the prefix. A type of a name that the unit sees once is written by its name. Where a method's overloads or
   a tuple's class are named by their types, as [Types, members and statements](#types-members-and-statements) and
-  [Tuples](#tuples) give, such a type's word is its unit's name and its own, as `LayoutPathData`.
+  [Tuples](#tuples) give, such a type's word is its unit's name and its own, as `LayoutPathData`. A tuple's class is
+  named in the unit that holds it.
 - **A unit is `<unit>.ts`, `<unit>.dart` and the Java package `<package>.<unit>`**, each under its target's out
   folder, or under `src`, `lib` and `src/main/java` of the package that swim.json names.
   `<package>` is the root package of swim.json, `swim` by default. What C# leaves `internal` is `public` in
@@ -1104,8 +1105,9 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   the probe `ParamsCalls.Probe` gives .NET's results in every target.
 - **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
   that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
-  that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
-  lowers but a tuple, a nullable value and a span, which are refused with the rule `out`. An int, a long, a
+  that holds it: before a loop, for a loop's condition, and at the start of a lambda whose body is an expression. `out _`
+  passes a new array. The value is of any type the subset lowers but a nullable value and a span, which are refused with
+  the rule `out`. A tuple is in an array of its object, as [Tuples](#tuples) gives. An int, a long, a
   double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
   generic are in the array of their type. Any other value, as a uint, a list, a dictionary, a set, an array, a delegate, a
   generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a
@@ -1129,19 +1131,24 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
   of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
   time such a local is declared.
-- **A ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
+- **An out or ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
   of one element holds such a place for its whole life, so the output reads the object and the index that name it into
   locals, copies the place into a new array of one element, and runs the call before its statement in a `try` whose
   `finally` writes the element back to the place. So the place holds what the callee wrote when the call returns, and
   when it throws. The call's value is read into a local that the statement reads, and a void call is its statement.
   `Swap(ref _count, ref marks[i]);` is `let t1_r = new Int32Array(1); t1_r[0] = this._count; let t2_r = ...; try {
   swap(t1_r, t2_r); } finally { this._count = t1_r[0]; marks[i] = t2_r[0]; }` in TypeScript, and the same in Dart and
-  Java. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or writes the place
+  Java. An out argument is copied in too, so a callee that throws before it writes the parameter leaves the place as it
+  was, as C# does. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or writes the place
   another way during the call, as through the field of `this`, sees it change when it writes the parameter, and the
   output's does not. The call is read before its statement only where that keeps C#'s order, as a call with a binding
-  is, and its object and its other arguments have no side effect, or are lambdas. Otherwise, as in a loop's condition, it
-  is refused with the rule `out`. **The cost** is an array of one element per such argument at each call. A ref
-  argument of anything else is refused with the rule `out`.
+  is, and its object and its other arguments have no side effect, or are lambdas. The right of `&&` and `||` and a
+  branch of a conditional are read in an `if` of their own before the statement, so `count == numbers.Length ||
+  !TryNumber(text, out numbers[count])` reads the call only when C# does. An operand of an operator that evaluates both
+  operands, as `&`, may be such a call too, as `Read(a, out n[0]) & Read(b, out n[1])`, because it is read before the
+  statement in its turn. Otherwise, as in a loop's condition, it is refused with the rule `out`. **The cost** is an array
+  of one element per such argument at each call. An out or ref argument of anything else is refused with the rule
+  `out`.
 - **An `in` or a `ref readonly` parameter is a value parameter**, which the callee does not write. A struct that is not
   readonly is passed as its object without a copy, as .NET passes a reference, and a member of it that is not readonly
   is called on a copy, as C# calls it. An int, a string, an object of a class and a readonly struct are passed as their
@@ -1152,8 +1159,8 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   `RefParameters.ProbeInts`, `RefParameters.ProbePlaces`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs`
   give .NET's results in every target. `ProbePlaces` passes fields, elements of an array and a parameter by ref, and a
   callee that writes its ref parameter and throws.
-- **An out argument is a local, an out or ref parameter of the method or a discard**, and `out var` in a lambda's
-  expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
+- **An out argument is a local, an out or ref parameter of the method, a field, an element of an array, a parameter
+  passed by value or a discard**, and `out var` in a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
   element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
   JIT may remove the array when it inlines the call, and that was not measured.
 - **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
@@ -1249,7 +1256,7 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   the interface.
 - **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
   readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
-  of the unit's class of the tuple's shape, which is not generic, so it takes no feature.
+  of the class of the tuple's shape, which is not generic, so it takes no feature.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
 of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives
@@ -1522,15 +1529,15 @@ made once and never written. Each of them enumerates in the order of insertion. 
   those, and a tuple by its elements. The owner decided on 2026-12-14 that these keys are compared by value in every
   target, with a hash of the transpiler's own. An element of a set takes the same types.
 - **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or an
-  object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is a tuple of its
-  unit, as [Tuples](#tuples) gives, so a call of another unit's method that returns a tuple is read into a local first,
-  with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's `Keys` of tuples or over its pairs gives each
+  object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is an object of its
+  shape's class, as [Tuples](#tuples) gives, so where no unit shares the shape a call of another unit's method that
+  returns a tuple is read into a local first, with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's `Keys` of tuples or over its pairs gives each
   tuple as a local of its own elements, as a tuple local is, or deconstructs it, as `foreach (var (a, b) in s)` and
   `foreach (var ((name, side), count) in d)`. `pair.Key.Item1` reads an element of a pair's key.
 - **Each target compares these keys by value its own way.** Dart's `Map` and `Set` call `==` and `hashCode`, which a
   Dart record has, which the output gives a record and a readonly struct, and which call a class's overrides of `Equals`
   and `GetHashCode`. Java's `LinkedHashMap` and `LinkedHashSet` call `equals` and `hashCode`, which `TuplesAsClasses`
-  gives each class of a tuple too, so a tuple key is a new object of its unit's class. TypeScript's `Map` and `Set`
+  gives each class of a tuple too, so a tuple key is a new object of its shape's class. TypeScript's `Map` and `Set`
   compare an object by its reference, so `ValueKeysAsFeature` makes a map or a set of such keys a `ValueMap` or a
   `ValueSet` of the feature `value_keys`, which extend `Map` and `Set`. They find a key by its hash among the keys they
   hold, and hold the key they found, so they enumerate in the order of insertion and every helper of a dictionary takes
@@ -1600,7 +1607,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
   as .NET does. The output reads the dictionary and the key twice, so they have no side effect, or the rule `expression`
   refuses it.
 - **A `KeyValuePair<TKey, TValue>` is a tuple of the key and the value**, as [Tuples](#tuples) gives one held outside a
-  local: an array in TypeScript, a record in Dart and an object of the unit's class of the tuple in Java, whose first
+  local: an array in TypeScript, a record in Dart and an object of the class of the tuple's shape in Java, whose first
   element is `Key` and second `Value`. `KeyValuePair.Create(key, value)`, `new KeyValuePair<TKey, TValue>(key, value)` and
   `new(key, value)` make a new one. It is a local, a parameter, a field, a property, an element of a list or what a
   method returns, it is read with `Key` and `Value`, and `var (key, value) = pair` and `foreach (var (key, value) in
@@ -1611,7 +1618,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
 - **A spread of a dictionary adds its pairs, its `Keys` or its `Values` in its order**, to a list, a set or an array of
   the KeyValuePair, the key or the value type, as `[.. d]`, `[.. d.Keys]` and `[.. d.Values]`. Each is a copy in .NET
   too. TypeScript spreads its map's entries, which are its tuples, Dart writes the feature `dictionary_pairs`, a record
-  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the unit's class of the tuple of each
+  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the class of the tuple's shape of each
   entry with its constructor.
 - **A dictionary read as an `IReadOnlyDictionary` is copied by the constructor of a dictionary**, as `new
   OrderedDictionary<string, V>(value.Entries, StringComparer.Ordinal)`, where C# converts it to an
@@ -2187,8 +2194,8 @@ type parameter is a type parameter in each, and the output writes each type argu
 
 - **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
-  compared by its characters, a field of a record or a readonly struct by its own fields, and any other object by its
-  reference. Dart and Java hash the same fields, so the objects are keys of the targets' own maps. A record compared
+  compared by its characters, a field of a record or a readonly struct by its own fields, a field of a tuple or a
+  KeyValuePair by its elements, as [Tuples](#tuples) gives, and any other object by its reference. Dart and Java hash the same fields, so the objects are keys of the targets' own maps. A record compared
   with `==` is not null, because the output calls `equals` on it, and a record compared with null is compared as a
   reference. These are refused with the rule `record`: a value type's own `Equals`, `GetHashCode`, `ToString` or
   `PrintMembers`, a member whose name in the output is `copy`, `equals` or `hashCode`, and a call of a member that C#
@@ -2281,7 +2288,7 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `(int Q, string R) M()`, `return (a, b);` | `[number, string]`, `return [a, b];` | `(int, String)`, `return (a, b);` | `SamplesTupleIntString`, a class of the unit, `return new SamplesTupleIntString(a, b);` |
+| `(int Q, string R) M()`, `return (a, b);` | `[number, string]`, `return [a, b];` | `(int, String)`, `return (a, b);` | `SamplesTupleIntString`, a class of the shape's unit, `return new SamplesTupleIntString(a, b);` |
 | `var (q, r) = M();` | `let t1_t = m(); let q = t1_t[0]; let r = t1_t[1];` | `t1_t.$1`, `t1_t.$2` | `t1_t.item1`, `t1_t.item2` |
 | `M().R` | `m()[1]` | `m().$2` | `m().item2` |
 | `var t = (1, x); t.Item1++;` | `let t_1 = 1; let t_2 = x; t_1++;` | the same | the same |
@@ -2294,14 +2301,19 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
 | `var (from, _) = edges[i];` | `let t1_t = edges[i]; let from = t1_t[0];` | `t1_t.$1` | `t1_t.item1` |
 | `foreach (var (a, b) in edges)`, `foreach (var e in edges)` of a list | a `for` over the indexes, then `let t1_e = t2_l[t3_i]; let a = t1_e[0];` | `t1_e.$1` | `t1_e.item1` |
 | `t == (a, 1)`, `t != u` | `t[0] === a && t[1] === 1`, `!(t[0] === u[0] && t[1] === u[1])` | `t.$1 == a && t.$2 == 1` and so on | `t.item1 == a && t.item2 == 1` and so on |
+| `bool Split(out (string H, string T) p)`, `p = (a, b);`, `Split(out var p)`, `p.T` | `p: ([string, string] \| null)[]`, `p[0] = [a, b];`, `p[0]![1]` | `List<(String, String)?> p`, `p[0] = (a, b);`, `p[0]!.$2` | `SamplesTupleStringString[] p`, `p[0] = new SamplesTupleStringString(a, b);`, `p[0].item2` |
+| `ranges.TryGetValue(k, out var r)` of `(double, double)` values | `dictionaryTryGetValue(ranges, k, r, [0.0, 0.0])` | `dictionaryTryGetValue<String, (double, double)>(ranges, k, r, (0.0, 0.0))` | `DictionaryTryGetValue.tryGetValue(ranges, k, r, new SamplesTupleDoubleDouble(0.0, 0.0))` |
+| `(double X, long Y) w = pair;` of `(int, int)` | `let w_1: number = pair_1; let w_2: bigint = BigInt(pair_2);` | `double w_1 = pair_1.toDouble(); int w_2 = pair_2;` | `double w_1 = (double) pair_1; long w_2 = (long) pair_2;` |
+| `var (s, e) = new Stretch(3, 7);` of a positional record | `let t1_r = new Stretch(3, 7); let s = t1_r.start; let e = t1_r.end;` | the same | the same |
+| `(Memo(k).Count, Memo(k).Unit) = (4, "ms");` | `let t1_p = memo(k); let t2_p = memo(k); t1_p.count = 4; t2_p.unit = "ms";` | the same | the same |
 
 - **A tuple local is a local for each element**, `t_1`, `t_2` and on, so it allocates nothing in any target, and a copy
   of it copies its elements, as C#'s does. A whole tuple local is assigned, deconstructed, returned or read as one value,
   and its elements are read and written. A tuple local without a value declares its elements' locals without one, as C#
   assigns every element before it reads one. `foreach` over a list of tuples gives each as a tuple local or
   deconstructs it.
-- **A tuple anywhere else is one object**: an array in TypeScript, a record in Dart and an object of a class of the unit
-  in Java. That is a method's return, a parameter, a field, a property, an element of a list or a value of a dictionary,
+- **A tuple anywhere else is one object**: an array in TypeScript, a record in Dart and an object of the class of its
+  shape in Java. That is a method's return, a parameter, a field, a property, an element of a list or a value of a dictionary,
   and a lambda's parameter or return. A tuple literal or a tuple local read as one value is a new object, and a conditional
   of tuples is the object of its branch. **The output writes no element of a tuple object**, so a copy of one is the
   object itself, and C#'s copy on assignment holds without a copy. An element of a tuple object is read, and the tuple is
@@ -2313,29 +2325,54 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
   allocation of a tuple that does not leave its method. That was not measured. Dart's VM may hold a record without
   allocating, and that was not measured either.
 - **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It
-  declares locals, or writes a local, a parameter, a field or a property of this or of a type, an element of a tuple
-  local, or a member or an element of a local or a parameter at indices of locals, parameters and constants, as
-  `(list[i], list[i + 1]) = (list[i + 1], list[i])`, when its values assign nothing. C# finds such a place before it
-  reads the values, and the output finds it after, which gives the same place only then. A discard reads its value and
-  keeps none. A tuple object is held in a local, `t1_t`, and then each element is read from it.
+  declares locals, or writes a local, a parameter, a field, a property, an element of a tuple local, or an element of an
+  array or a list. C# finds each place before it reads the values, so the object of a member and the array and the
+  index of an element are read into locals, `t1_p`, in order before the values, unless they are names or constants or
+  the place is a member or an element of a local or a parameter at indices of locals, parameters and constants that the
+  values do not assign, as `(list[i], list[i + 1]) = (list[i + 1], list[i])`. A discard reads its value and keeps none. A
+  tuple object is held in a local, `t1_t`, and then each element is read from it.
+- **A deconstruction of a positional record of the sources reads its properties**, as `var (start, end) = stretch;`,
+  which C#'s Deconstruct of a positional record writes. The record is held in a local, `t1_r`, and each value is the
+  property of its parameter. The Deconstruct that a type declares is refused with the rule `tuple`.
+- **An out tuple is in an array of one element of the tuple object**, as [Types, members and
+  statements](#types-members-and-statements) gives for other values: `([string, string] | null)[]` in TypeScript,
+  `List<(String, String)?>` in Dart and an array of the tuple's class in Java. A local passed as out is that array for its
+  whole life, so it is one object and not a local for each element, and a lambda captures it. A method writes the
+  parameter whole, and its elements are read from the object. `TryGetValue` of a dictionary whose values are tuples
+  writes a tuple of each element's zero when the key is not found, as .NET's default of the tuple, or null when an
+  element is a reference that is not null, as a tuple field's zero is. **The cost** is the array of one element and the
+  tuple object.
+- **A tuple converts to a tuple of other element types element by element**, as C# converts it: a tuple local's locals
+  and a tuple object's elements are read, each converted to the element type it becomes, and a new tuple is made of them
+  where one object is needed. An element converts when C# converts it implicitly to the same type, to a base or an
+  interface, to a nullable value or struct, or to a wider number, as `(double X, long Y) w = pair;` of `(int, int)` does.
+  Another conversion of an element is refused with the rule `tuple`.
 - **A field of a tuple holds .NET's zero, a tuple of each element's zero, until it is assigned.** A tuple with an element
   of a reference that is not null has no zero in Dart, so a field of one holds nothing until it is assigned, as a field
   of such a reference does.
-- **Java has no tuples**, so `TuplesAsClasses` makes each shape of tuple that a unit names a class of the unit. Its name
-  is the unit's, `Tuple` and the element types, such as `SamplesTupleIntString`, and its fields are `item1` and on. A
-  method returns its own unit's class, so a tuple that it returns from a call of another unit's method is copied into
-  its own. A member of another unit whose type holds a tuple, other than a method that returns one, and a tuple of
-  another unit's method read as one value, are refused with the rule `tuple`, because the two units' classes differ.
+- **Java has no tuples**, so `TuplesAsClasses` makes each shape of tuple a class of one unit, which every unit that
+  names the shape uses or is, so the units share it. A shape whose elements hold types of the sources, through their type
+  arguments and arrays too, is a class of the unit of those types that uses the units of the others. Any other shape is
+  a class of the unit that every other unit of the run uses, such as `helpers` of the tests, which writes the class
+  though it may not name the shape. Its name is that unit's, `Tuple` and the element types, such as
+  `SamplesTupleIntString`, and its fields are `item1` and on. So a unit reads a tuple, a nullable tuple and a member
+  whose type holds a tuple of a unit it uses as its own. When no unit is shared so, as for two units that use neither
+  each other nor a unit below both, the shape is a class of each unit that names it, and a member of another unit whose
+  type holds such a tuple, other than a method that returns one, and such a tuple of another unit's method read as one
+  value, are refused with the rule `tuple`, because the two units' classes differ. A feature of C# keeps its own
+  classes.
 - **`==` and `!=` of two tuples compare their elements in order**, as C# does. Each side is a tuple literal, a tuple local
   or a tuple object without a side effect, and each element is a number, a char, a bool, a string or an enum. Another
   comparison of tuples is refused with the rule `tuple`. `Contains` and `IndexOf` of a list of tuples are refused with
   the rule `call`, because TypeScript compares an array by its reference.
 - **A tuple has 2 to 7 elements, none a tuple, a span or a type parameter.** A nullable tuple is one object, as
-  [Nullable values](#nullable-values) gives. A nested tuple or deconstruction, an out value of a tuple, the Deconstruct
-  of a record outside a `foreach`, a tuple field of a record or a readonly struct, whose equality TypeScript would write
-  by the tuple's reference, and a tuple assigned to a tuple of other element types unless it is a literal are refused
-  with the rule `tuple`. An array of tuples is in the subset, as
-  [Types, members and statements](#types-members-and-statements) gives.
+  [Nullable values](#nullable-values) gives. A nested tuple or deconstruction is refused with the rule `tuple`. An array
+  of tuples is in the subset, as [Types, members and statements](#types-members-and-statements) gives.
+- **A record or a readonly struct compares a tuple field by its elements**, as .NET's tuple compares them with each
+  element's default comparer. TypeScript compares each element of the array, and a double as the record compares one,
+  so NaN equals itself. Dart compares each element of the record too, because a record's `==` finds NaN unequal to
+  itself, and Java calls `equals` of the tuple's class. A nullable tuple field is null in both, or its elements are
+  equal. A `KeyValuePair` field is a tuple of two.
 - **A `KeyValuePair<TKey, TValue>` is a tuple object of its key and its value**, as
   [Dictionaries and sets](#dictionaries-and-sets) gives.
 - **A tuple is one value as a key of a dictionary or an element of a set**, as [Dictionaries and sets](#dictionaries-and-sets)
@@ -2345,7 +2382,13 @@ exception's, a struct's that a copy keeps apart, and a record's initializer that
 parameters, fields, a property, elements of a list and values of a dictionary, a lambda's return and parameters, their
 whole assignments and deconstructions, a copy of a tuple field written apart from it, `==` and `!=` of tuples, and swaps
 of two properties of a local and of two elements of an array. The probes `TranspileProbe.ProbeTuples` and `Placed.Probe` give .NET's results in every
-target.
+target. `Samples/TuplePlaces.cs` reads tuples from `TryGetValue`, found, not found and in a lambda's expression, passes
+out tuples of a method on, reads, deconstructs and captures them, passes elements of an array and fields as out
+arguments, reads tuple members of the unit `helpers`, compares records and a readonly struct with tuple fields that hold
+NaN, converts tuples element by element, deconstructs a record and into fields of a call's object and an element at a
+call's index, and calls local functions that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`,
+`ProbeTupleOutParts`, `ProbeOutElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`,
+`ProbeDeconstructions` and `ProbeLocalTupleReturns` give .NET's results in every target.
 
 ## Nullable values
 
@@ -2383,13 +2426,14 @@ target.
   one with the rule `struct`. `a == b` of two nullable records is refused with the rule `record`, as a record compared
   with null is. **The cost** is nothing more than the struct's own object, because the output allocates one for each
   struct already.
-- **A nullable tuple is the tuple's one object or null**: an array in TypeScript, a record in Dart and the unit's class
-  of its shape in Java, as a tuple object is in [Tuples](#tuples). So it is a local, a parameter, a field or a method's
+- **A nullable tuple is the tuple's one object or null**: an array in TypeScript, a record in Dart and the class of its
+  shape in Java, as a tuple object is in [Tuples](#tuples). So it is a local, a parameter, a field or a method's
   return, where a tuple local is a local for each element. A tuple literal or a tuple local converted to one, as in `c ? (a, b) : null`,
   is a new tuple, and a call's tuple is the one the call gives. `Value` and a pattern's local read its elements, and a
-  deconstruction of its `Value` holds it in a local first. Java's class is its unit's, so a call of a method of another
-  unit that returns a nullable tuple, and a tuple of a call of another unit converted to one, are refused with the rule
-  `tuple`, as is `GetValueOrDefault()` of a nullable tuple. **The cost** is one allocation for each tuple made, as for a
+  deconstruction of its `Value` holds it in a local first. Where no unit shares the shape, as [Tuples](#tuples) gives,
+  Java's class is each unit's, so a call of a method of another unit that returns a nullable tuple, and a tuple of a call
+  of another unit converted to one, are refused with the rule `tuple`. `GetValueOrDefault()` of a nullable tuple is
+  refused with the rule `tuple`. **The cost** is one allocation for each tuple made, as for a
   tuple a method returns.
 - **`Value` of null throws in .NET, Dart and Java**, and TypeScript's `x!` gives null. Java's `Value` of a nullable
   struct or tuple is the reference itself, so it throws only where the code reads a member of it. As with an index,
@@ -2452,10 +2496,12 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileP
 - **What is refused**, with the rule `lambda` or `local-function`: a capture of a parameter that changes, which Java
   cannot hold, so copy it to a local; a capture of a span or a tuple local; a capture of a `for` statement's local by a
   lambda, which C# shares between the loop's rounds and TypeScript and Dart make anew for each; a capture of a catch
-  clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
-  one that returns a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate, and two
+  clause's exception that changes. A tuple local passed as out is its array, which a lambda captures. With the rule
+  `local-function`: a generic, async, extern or unsafe local function, a generic local function or one of a ref, out,
+  span or tuple value as a delegate, and two
   local functions of one name in a member. A local function that returns a span returns a slice of one of its span
-  parameters, as [A span that a method returns](#a-span-that-a-method-returns) gives. With the rule `binding`: an instance method with a binding as a
+  parameters, as [A span that a method returns](#a-span-that-a-method-returns) gives, and one that returns a tuple
+  returns its object, as a method does. With the rule `binding`: an instance method with a binding as a
   delegate.
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,

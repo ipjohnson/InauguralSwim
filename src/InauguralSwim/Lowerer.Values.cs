@@ -23,10 +23,11 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A tuple as one object, which a method returns or a parameter, a field, a property, an element of a collection or a
 	/// lambda holds. Its shape names it, as <c>TupleIntString</c>, and a target without tuples makes a class of
-	/// <paramref name="unit"/> for each shape.
+	/// the shape's unit, as <see cref="TupleUnit"/> gives, for each shape.
 	/// </summary>
 	private IrType TupleType(INamedTypeSymbol tuple, string unit, SyntaxNode at)
 	{
+		unit = TupleUnit(tuple, unit) ?? unit;
 		if (tuple.TupleElements.Length > 7)
 			Report(at, "tuple", "A tuple has 2 to 7 elements.");
 		var elements = new List<IrType>();
@@ -46,6 +47,45 @@ internal sealed partial class Lowerer
 		return new IrType(Kind.Tuple, Reference: new TypeReference(TypeWord(tuple, unit), unit, false), Elements: elements);
 	}
 
+	/// <summary>
+	/// The unit whose class a tuple's shape is in a target without tuples, which every unit that names the shape uses or is,
+	/// so the units share one class of it: the unit of the types of the sources its elements hold that uses the units of
+	/// the others, or, when they hold none, the unit that every other unit of the run uses. Null when there is no such unit,
+	/// or when <paramref name="unit"/> is a feature of C#, so the shape is a class of each unit that names it.
+	/// </summary>
+	private string? TupleUnit(INamedTypeSymbol tuple, string unit)
+	{
+		if (units.All(other => other.Name != unit))
+			return null;
+		var named = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var element in tuple.TupleElements)
+			SourceUnits(element.Type, named);
+		if (named.Count == 0)
+			return units.FirstOrDefault(bottom => units.All(other => other == bottom || other.Uses.Contains(bottom.Name)))?.Name;
+		return named.FirstOrDefault(top => named.All(other => other == top || units.Any(used => used.Name == top && used.Uses.Contains(other))));
+	}
+
+	/// <summary>The units of the types of the sources that a type names, through its type arguments and its arrays' elements.</summary>
+	private void SourceUnits(ITypeSymbol type, HashSet<string> into)
+	{
+		switch (type)
+		{
+			case IArrayTypeSymbol array:
+				SourceUnits(array.ElementType, into);
+				break;
+			case INamedTypeSymbol { IsTupleType: true } tuple:
+				foreach (var element in tuple.TupleElements)
+					SourceUnits(element.Type, into);
+				break;
+			case INamedTypeSymbol named:
+				if (IsSource(named))
+					into.Add(UnitOf(named));
+				foreach (var argument in named.TypeArguments)
+					SourceUnits(argument, into);
+				break;
+		}
+	}
+
 	/// <summary>The type of a call's value: the tuple of a method that returns one is of the unit of the method.</summary>
 	private IrType ReturnType(IMethodSymbol method, SyntaxNode at)
 	{
@@ -53,7 +93,7 @@ internal sealed partial class Lowerer
 			return TupleType((INamedTypeSymbol)method.ReturnType, UnitOf(method.ContainingType), at);
 		if (IsKeyValuePair(method.ReturnType) && IsSource(method))
 			return TupleType(PairTuple(method.ReturnType), UnitOf(method.ContainingType), at);
-		if (NullableTuple(method.ReturnType) is not null && IsSource(method) && UnitOf(method.ContainingType) != _unit.Name)
+		if (NullableTuple(method.ReturnType) is { } nullable && IsSource(method) && UnitOf(method.ContainingType) != _unit.Name && TupleUnit(nullable, _unit.Name) is null)
 			Report(at, "tuple", $"{method.Name} returns a nullable tuple, which is read in its own unit, {UnitOf(method.ContainingType)}.");
 		return Map(method.ReturnType, at);
 	}
@@ -106,17 +146,21 @@ internal sealed partial class Lowerer
 
 				return values;
 			case IdentifierNameSyntax when IsTupleLocal(syntax) && _model.GetSymbolInfo(syntax).Symbol is ILocalSymbol { Type: INamedTypeSymbol shape } local:
-				SameShape(shape, target, syntax);
-				return [.. shape.TupleElements.Select((element, i) => Copied(element.Type, new Name(ElementName(local, i), Map(element.Type, syntax)), syntax))];
+				if (!SameCount(shape, target, syntax))
+					return [.. Enumerable.Repeat(Zero, count)];
+				return [.. shape.TupleElements.Select((element, i) =>
+					ConvertedElement(Copied(element.Type, new Name(ElementName(local, i), Map(element.Type, syntax)), syntax), element.Type, target.TupleElements[i].Type, syntax))];
 			case not TupleExpressionSyntax when _model.GetTypeInfo(syntax).Type is INamedTypeSymbol given && (given.IsTupleType || IsKeyValuePair(given)):
 				var whole = given.IsTupleType ? given : PairTuple(given);
-				SameShape(whole, target, syntax);
+				if (!SameCount(whole, target, syntax))
+					return [.. Enumerable.Repeat(Zero, count)];
 				var tuple = LowerValue(syntax);
 				if (tuple.Type is not { Kind: Kind.Tuple, Elements: { } elements } || elements.Count != count)
 					return [.. Enumerable.Repeat(Zero, count)];
 				var held = new Name(Fresh("t"), tuple.Type with { Nullable = false });
 				into.Add(new Declare(held.Identifier, held.Type, tuple));
-				return [.. elements.Select((type, i) => Copied(whole.TupleElements[i].Type, new TupleItem(held, i, type), syntax))];
+				return [.. elements.Select((type, i) =>
+					ConvertedElement(Copied(whole.TupleElements[i].Type, new TupleItem(held, i, type), syntax), whole.TupleElements[i].Type, target.TupleElements[i].Type, syntax))];
 		}
 
 		Report(syntax, "tuple", "A tuple converts to a tuple of other element types only as a tuple literal.");
@@ -134,16 +178,12 @@ internal sealed partial class Lowerer
 			? new TupleNew([.. tuple.TupleElements.Select(element => AbsentOf(element.Type, at))], TupleType(tuple, _unit.Name, at))
 			: null;
 
-	/// <summary>Refuses a tuple field of a record or a readonly struct, whose equality TypeScript would write by the tuple's reference.</summary>
-	private void RefuseValueTuple(ITypeSymbol type, SyntaxNode at)
-	{
-		if ((IsTuple(type) || IsKeyValuePair(type)) && IsValueType(_type))
-			Report(at, "tuple", $"{_type.Name} is compared by value, and a tuple or KeyValuePair field of it has no lowering, because TypeScript compares a tuple by its reference.");
-	}
-
-	/// <summary>A tuple local, which is a local for each element, and not the local of a pattern that holds a tuple object.</summary>
+	/// <summary>
+	/// A tuple local, which is a local for each element, and not the local of a pattern that holds a tuple object or a
+	/// local passed as out, whose array holds a tuple object.
+	/// </summary>
 	private bool IsTupleLocal(ExpressionSyntax syntax) =>
-		Unwrap(syntax) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is ILocalSymbol local && IsTuple(local.Type) && !_aliases.ContainsKey(local);
+		Unwrap(syntax) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is ILocalSymbol local && IsTuple(local.Type) && !_aliases.ContainsKey(local) && !IsBoxed(local);
 
 	/// <summary>
 	/// A tuple as one object, of the type C# converts it to: a new one of a tuple literal's elements or of a tuple local's
@@ -214,7 +254,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr? NullableTupleOf(ExpressionSyntax syntax)
 	{
-		if (!IsTuple(_model.GetTypeInfo(syntax).Type) || NullableTuple(_model.GetTypeInfo(syntax).ConvertedType) is not { } target)
+		// A tuple literal of null has no type of its own, as (width, null).
+		if ((!IsTuple(_model.GetTypeInfo(syntax).Type) && syntax is not TupleExpressionSyntax) || NullableTuple(_model.GetTypeInfo(syntax).ConvertedType) is not { } target)
 			return null;
 		var type = Map(_model.GetTypeInfo(syntax).ConvertedType, syntax);
 		var into = new List<Stmt>();
@@ -224,18 +265,35 @@ internal sealed partial class Lowerer
 		_convertingTuple = outer;
 		if (into.Count == 0)
 			return new TupleNew(values, type with { Nullable = false });
-		if (into is [Declare { Value: { } call }] && call.Type.Reference?.Unit == _unit.Name)
+		if (into is [Declare { Value: { } call }] && call.Type.Reference?.Unit == type.Reference?.Unit)
 			return call;
 		Report(syntax, "tuple", "A tuple converts to a nullable tuple as a literal, a tuple local or a call of a method of its unit.");
 		return Zero;
 	}
 
-	/// <summary>Refuses a tuple of other element types, which C# converts element by element, unless it is a literal.</summary>
-	private void SameShape(INamedTypeSymbol from, INamedTypeSymbol to, SyntaxNode at)
+	/// <summary>Refuses a tuple of another count of elements, which C# converts only as a literal.</summary>
+	private bool SameCount(INamedTypeSymbol from, INamedTypeSymbol to, SyntaxNode at)
 	{
-		if (from.TupleElements.Length != to.TupleElements.Length
-			|| from.TupleElements.Zip(to.TupleElements).Any(pair => !SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)))
-			Report(at, "tuple", "A tuple converts to a tuple of other element types only as a tuple literal.");
+		if (from.TupleElements.Length == to.TupleElements.Length)
+			return true;
+		Report(at, "tuple", "A tuple converts to a tuple of another count of elements only as a tuple literal.");
+		return false;
+	}
+
+	/// <summary>
+	/// An element of a tuple converted to the element type of the tuple it becomes, as C# converts a tuple element by
+	/// element: unchanged for the same type, a reference conversion, or a value or a struct that becomes nullable, and widened
+	/// for an implicit conversion of numbers. Another conversion is refused with the rule <c>tuple</c>.
+	/// </summary>
+	private Expr ConvertedElement(Expr value, ITypeSymbol from, ITypeSymbol to, SyntaxNode at)
+	{
+		if (SymbolEqualityComparer.Default.Equals(from, to))
+			return value;
+		var conversion = Compilation.ClassifyConversion(from, to);
+		if (conversion.IsIdentity || (conversion.IsImplicit && (conversion.IsReference || conversion.IsNullable || conversion.IsNumeric)))
+			return Widen(value, to, at);
+		Report(at, "tuple", $"A tuple's element of {Display(from)} converts to {Display(to)} only in a tuple literal.");
+		return value;
 	}
 
 	/// <summary>The tuple a method returns: a tuple object of the same type, or a new one of the values.</summary>
@@ -262,16 +320,21 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private void Deconstruct(AssignmentExpressionSyntax assignment, List<Stmt> into)
 	{
+		var given = _model.GetTypeInfo(assignment.Right).Type;
+		var record = Unwrap(assignment.Right) is not TupleExpressionSyntax && !IsTuple(given) && !IsKeyValuePair(given)
+			&& _model.GetDeconstructionInfo(assignment).Method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true } deconstruct && IsSource(deconstruct.ContainingType)
+				? deconstruct
+				: null;
 		if (_model.GetTypeInfo(assignment.Left).Type is not INamedTypeSymbol { IsTupleType: true } target
-			|| (Unwrap(assignment.Right) is not TupleExpressionSyntax && !IsTuple(_model.GetTypeInfo(assignment.Right).Type) && !IsKeyValuePair(_model.GetTypeInfo(assignment.Right).Type)))
+			|| (Unwrap(assignment.Right) is not TupleExpressionSyntax && !IsTuple(given) && !IsKeyValuePair(given) && record is null))
 		{
-			Report(assignment, "tuple", "A deconstruction takes a tuple or a KeyValuePair. The Deconstruct of a record or of another type has no lowering.");
+			Report(assignment, "tuple", "A deconstruction takes a tuple, a KeyValuePair or a positional record of the sources. The Deconstruct a type declares has no lowering.");
 			return;
 		}
 
-		if (Slots(assignment.Left, assignment.Right) is not { } slots)
+		if (Slots(assignment.Left, assignment.Right, into) is not { } slots)
 			return;
-		var values = TupleValues(assignment.Right, target, into);
+		var values = record is null ? TupleValues(assignment.Right, target, into) : RecordValues(assignment.Right, record, target, into);
 		if (values.Count != slots.Count)
 			return;
 
@@ -302,8 +365,30 @@ internal sealed partial class Lowerer
 		}
 	}
 
-	/// <summary>The places a deconstruction writes, in order, or null when it is refused.</summary>
-	private List<Slot>? Slots(ExpressionSyntax left, ExpressionSyntax right)
+	/// <summary>
+	/// The values a positional record of the sources deconstructs into, each read from the property of its parameter of the
+	/// record's Deconstruct, as C# writes it, after the record is read into a local of its own.
+	/// </summary>
+	private List<Expr> RecordValues(ExpressionSyntax syntax, IMethodSymbol deconstruct, INamedTypeSymbol target, List<Stmt> into)
+	{
+		if (deconstruct.Parameters.Length != target.TupleElements.Length)
+			return [];
+		var record = LowerValue(syntax);
+		var held = new Name(Fresh("r"), record.Type with { Nullable = false });
+		into.Add(new Declare(held.Identifier, held.Type, record));
+		return [.. deconstruct.Parameters.Select((parameter, i) =>
+		{
+			var property = deconstruct.ContainingType.GetMembers(parameter.Name).OfType<IPropertySymbol>().First();
+			return ConvertedElement(Copied(property.Type, Member(held, property, syntax), syntax), property.Type, target.TupleElements[i].Type, syntax);
+		})];
+	}
+
+	/// <summary>
+	/// The places a deconstruction writes, in order, or null when it is refused. The object and the index of a place that
+	/// may name another place once the values are read are read into locals of <paramref name="into"/> first, in order, as
+	/// C# reads them before the values.
+	/// </summary>
+	private List<Slot>? Slots(ExpressionSyntax left, ExpressionSyntax right, List<Stmt> into)
 	{
 		var slots = new List<Slot>();
 		switch (left)
@@ -345,12 +430,10 @@ internal sealed partial class Lowerer
 					}
 					else
 					{
+						var write = LowerTarget(expression);
 						if (!IsFixed(expression) && !(IsSteadyPlace(Unwrap(expression)) && !WritesLocal(right)))
-							Report(
-								expression, "tuple",
-								"A deconstruction writes a local, a parameter, a field or a property of this or of a type, or a member or an element of a local or a parameter "
-								+ "at locals, parameters and constants that its values do not assign.");
-						slots.Add(new Slot(null, LowerTarget(expression)));
+							write = HeldPlace(write, expression, into);
+						slots.Add(new Slot(null, write));
 					}
 				}
 
@@ -361,6 +444,35 @@ internal sealed partial class Lowerer
 
 		Report(left, "tuple", "A tuple is assigned to a tuple local or deconstructed into locals.");
 		return null;
+	}
+
+	/// <summary>A place whose object and index are read into locals of <paramref name="into"/>, unless they are names or constants.</summary>
+	private Expr HeldPlace(Expr place, ExpressionSyntax at, List<Stmt> into)
+	{
+		Expr Hold(Expr value)
+		{
+			if (IsName(value))
+				return value;
+			var held = new Name(Fresh("p"), value.Type);
+			into.Add(new Declare(held.Identifier, held.Type, value));
+			return held;
+		}
+
+		switch (place)
+		{
+			case FieldRef { Target: { } target } field:
+				return field with { Target = Hold(target) };
+			case Call { IsGetter: true, Target: { } target, Arguments.Count: 0 } getter:
+				return getter with { Target = Hold(target) };
+			case Element element:
+				var array = Hold(element.Array);
+				return element with { Array = array, Index = Hold(element.Index) };
+			case Name or FieldRef or Call { IsGetter: true, Target: null }:
+				return place;
+		}
+
+		Report(at, "tuple", "A deconstruction writes a local, a parameter, a field, a property or an element of an array or a list.");
+		return place;
 	}
 
 	/// <summary>

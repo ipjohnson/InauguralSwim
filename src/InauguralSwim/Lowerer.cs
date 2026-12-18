@@ -660,7 +660,6 @@ internal sealed partial class Lowerer(
 			if (symbol.GetMembers().Any(member => !SymbolEqualityComparer.Default.Equals(member, property) && OutputName(member) == name))
 				Report(at, "member", $"The property {property.Name} is the field {name}, which is the name of another member of {symbol.Name}.");
 			var fieldType = Map(parameter.Type, at);
-			RefuseValueTuple(parameter.Type, at);
 			fields.Add(new FieldDecl(name, fieldType, false, false, false, null, PlaceOf(at)));
 			body.Add(new Evaluate(new Assign(new FieldRef(This(), owner, name, fieldType), new Name(Rename(parameter.Name), fieldType), fieldType)));
 		}
@@ -941,8 +940,6 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
-		if (!isStatic)
-			RefuseValueTuple(fieldType, at);
 		if (isStatic && ReplacingFeature(fieldType) == "utf8_encoding")
 			Report(at, "static-state", "A static field's encoding is an object the output makes at load. Use Encoding.UTF8 or new UTF8Encoding(...) where the encoding is used.");
 		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType)) || IsReplaced(fieldType)))
@@ -1250,9 +1247,9 @@ internal sealed partial class Lowerer(
 	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
 	{
 		var kind = Primitive(type);
-		if (IsTuple(type) || NullableValue(type) is not null || IsNullable(type) || IsSpan(type))
+		if (NullableValue(type) is not null || IsNullable(type) || IsSpan(type))
 		{
-			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a tuple, a nullable value and a span.");
+			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering. It is of a type the subset lowers, other than a nullable value and a span.");
 			return IrType.ArrayOf(Kind.Int);
 		}
 

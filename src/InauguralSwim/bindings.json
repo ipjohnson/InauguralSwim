@@ -1,213 +1,8 @@
 {
-  "M:System.Math.Floor(System.Double)": {
-    "ts": { "template": "Math.floor({0})" },
-    "dart": { "template": "{0}.floorToDouble()" },
-    "java": { "template": "Math.floor({0})" }
-  },
-  "M:System.Math.Ceiling(System.Double)": {
-    "ts": { "template": "Math.ceil({0})" },
-    "dart": { "template": "{0}.ceilToDouble()" },
-    "java": { "template": "Math.ceil({0})" }
-  },
-  "M:System.Math.Sqrt(System.Double)": {
-    "ts": { "template": "Math.sqrt({0})" },
-    "dart": { "template": "math.sqrt({0})", "import": "dart:math as math" },
-    "java": { "template": "Math.sqrt({0})" }
-  },
-  "M:System.Math.Abs(System.Int32)": {
-    "ts": { "template": "Math.abs({0})" },
-    "dart": { "template": "{0}.abs()" },
-    "java": { "template": "Math.abs({0})" }
-  },
-  "M:System.Math.Abs(System.Double)": {
-    "ts": { "template": "Math.abs({0})" },
-    "dart": { "template": "{0}.abs()" },
-    "java": { "template": "Math.abs({0})" }
-  },
-  "M:System.Math.Min(System.Int32,System.Int32)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Min(System.Double,System.Double)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Max(System.Int32,System.Int32)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Max(System.Double,System.Double)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Min(System.Int16,System.Int16)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Min(System.UInt16,System.UInt16)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Min(System.Byte,System.Byte)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Min(System.SByte,System.SByte)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Min(System.Int64,System.Int64)": {
-    "ts": { "feature": "math_min_max" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.min({0}, {1})" }
-  },
-  "M:System.Math.Min(System.UInt32,System.UInt32)": {
-    "ts": { "template": "Math.min({0}, {1})" },
-    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
-    "java": { "feature": "math_min_max" }
-  },
-  "M:System.Math.Max(System.Int16,System.Int16)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Max(System.UInt16,System.UInt16)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Max(System.Byte,System.Byte)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Max(System.SByte,System.SByte)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Max(System.Int64,System.Int64)": {
-    "ts": { "feature": "math_min_max" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "template": "Math.max({0}, {1})" }
-  },
-  "M:System.Math.Max(System.UInt32,System.UInt32)": {
-    "ts": { "template": "Math.max({0}, {1})" },
-    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
-    "java": { "feature": "math_min_max" }
-  },
-  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
-    "ts": { "feature": "math_clamp" },
-    "dart": { "template": "{0}.clamp({1}, {2})" },
-    "java": { "feature": "math_clamp" }
-  },
-  "M:System.Math.Clamp(System.Double,System.Double,System.Double)": {
-    "ts": { "feature": "math_clamp" },
-    "dart": { "feature": "math_clamp" },
-    "java": { "feature": "math_clamp" }
-  },
-  "M:System.Math.Sign(System.Int32)": {
-    "ts": { "template": "Math.sign({0})" },
-    "dart": { "template": "{0}.sign" },
-    "java": { "template": "Integer.signum({0})" }
-  },
-  "M:System.Math.Sign(System.Double)": {
-    "ts": { "template": "Math.sign({0})" },
-    "dart": { "template": "{0}.sign.toInt()" },
-    "java": { "template": "(int) Math.signum({0})" }
-  },
-  "M:System.Double.IsNaN(System.Double)": {
-    "ts": { "template": "Number.isNaN({0})" },
-    "dart": { "template": "{0}.isNaN" },
-    "java": { "template": "Double.isNaN({0})" }
-  },
-  "M:System.Math.Truncate(System.Double)": {
-    "ts": { "template": "Math.trunc({0})" },
-    "dart": { "template": "{0}.truncateToDouble()" },
-    "java": { "feature": "math_truncate" }
-  },
-  "M:System.Math.Round(System.Double)": {
-    "ts": { "feature": "math_round" },
-    "dart": { "feature": "math_round" },
-    "java": { "template": "Math.rint({0})" }
-  },
-  "M:System.Math.Round(System.Double,System.Int32)": {
-    "ts": { "feature": "math_round" },
-    "dart": { "feature": "math_round" },
-    "java": { "feature": "math_round" }
-  },
-  "M:System.Double.IsInteger(System.Double)": {
-    "ts": { "feature": "double_tests" },
-    "dart": { "feature": "double_tests" },
-    "java": { "feature": "double_tests" }
-  },
-  "M:System.Double.Equals(System.Double)": {
-    "ts": { "feature": "double_tests" },
-    "dart": { "feature": "double_tests" },
-    "java": { "feature": "double_tests" }
-  },
-  "M:System.Numerics.BitOperations.PopCount(System.UInt32)": {
-    "ts": { "feature": "bit_count" },
-    "dart": { "feature": "bit_count" },
-    "java": { "feature": "bit_count" }
-  },
-  "M:System.Convert.FromBase64String(System.String)": {
-    "ts": { "feature": "base64" },
-    "dart": { "feature": "base64" },
-    "java": { "feature": "base64" }
-  },
-  "M:System.Math.ScaleB(System.Double,System.Int32)": {
-    "ts": { "feature": "math_scale_b" },
-    "dart": { "feature": "math_scale_b" },
-    "java": { "template": "Math.scalb({0}, {1})" }
-  },
-  "M:System.Math.FusedMultiplyAdd(System.Double,System.Double,System.Double)": {
-    "ts": { "feature": "math_fused_multiply_add" },
-    "dart": { "feature": "math_fused_multiply_add" },
-    "java": { "template": "Math.fma({0}, {1}, {2})" }
-  },
-  "M:System.Double.IsFinite(System.Double)": {
-    "ts": { "template": "Number.isFinite({0})" },
-    "dart": { "template": "{0}.isFinite" },
-    "java": { "template": "Double.isFinite({0})" }
-  },
-  "M:System.Double.IsInfinity(System.Double)": {
-    "ts": { "template": "Math.abs({0}) === Infinity" },
-    "dart": { "template": "{0}.isInfinite" },
-    "java": { "template": "Double.isInfinite({0})" }
-  },
-  "M:System.Double.IsPositiveInfinity(System.Double)": {
-    "ts": { "template": "{0} === Infinity" },
-    "dart": { "template": "{0} == double.infinity" },
-    "java": { "template": "{0} == Double.POSITIVE_INFINITY" }
-  },
-  "M:System.Double.IsNegativeInfinity(System.Double)": {
-    "ts": { "template": "{0} === -Infinity" },
-    "dart": { "template": "{0} == double.negativeInfinity" },
-    "java": { "template": "{0} == Double.NEGATIVE_INFINITY" }
-  },
-  "M:System.Int32.CompareTo(System.Int32)": {
-    "ts": { "feature": "number_compare" },
-    "dart": { "template": "{this}.compareTo({0})" },
-    "java": { "template": "Integer.compare({this}, {0})" }
-  },
-  "M:System.Int16.CompareTo(System.Int16)": {
-    "ts": { "template": "{this} - {0}" },
-    "dart": { "template": "{this} - {0}" },
-    "java": { "template": "{this} - {0}" }
-  },
-  "M:System.UInt16.CompareTo(System.UInt16)": {
-    "ts": { "template": "{this} - {0}" },
-    "dart": { "template": "{this} - {0}" },
-    "java": { "template": "{this} - {0}" }
+  "M:System.ArgumentException.#ctor(System.String)": {
+    "ts": { "template": "new ArgumentException({0})", "feature": "exceptions" },
+    "dart": { "template": "ArgumentError({0})" },
+    "java": { "template": "new IllegalArgumentException({0})" }
   },
   "M:System.BitConverter.DoubleToInt64Bits(System.Double)": {
     "ts": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
@@ -219,12 +14,32 @@
     "dart": { "template": "int64BitsToDouble({0})", "feature": "bit_converter" },
     "java": { "template": "Double.longBitsToDouble({0})" }
   },
-  "M:System.Double.CompareTo(System.Double)": {
-    "ts": { "feature": "number_compare" },
-    "dart": { "feature": "number_compare" },
-    "java": { "feature": "number_compare" }
+  "M:System.Char.ConvertFromUtf32(System.Int32)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
+  "M:System.Char.ConvertToUtf32(System.Char,System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
+  "M:System.Char.GetUnicodeCategory(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsAscii(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
   },
   "M:System.Char.IsAsciiDigit(System.Char)": {
+    "ts": { "feature": "char_is_ascii" },
+    "dart": { "feature": "char_is_ascii" },
+    "java": { "feature": "char_is_ascii" }
+  },
+  "M:System.Char.IsAsciiHexDigit(System.Char)": {
     "ts": { "feature": "char_is_ascii" },
     "dart": { "feature": "char_is_ascii" },
     "java": { "feature": "char_is_ascii" }
@@ -239,12 +54,7 @@
     "dart": { "feature": "char_is_ascii" },
     "java": { "feature": "char_is_ascii" }
   },
-  "M:System.Char.IsAscii(System.Char)": {
-    "ts": { "feature": "char_is_ascii" },
-    "dart": { "feature": "char_is_ascii" },
-    "java": { "feature": "char_is_ascii" }
-  },
-  "M:System.Char.IsAsciiHexDigit(System.Char)": {
+  "M:System.Char.IsAsciiLetterOrDigit(System.Char)": {
     "ts": { "feature": "char_is_ascii" },
     "dart": { "feature": "char_is_ascii" },
     "java": { "feature": "char_is_ascii" }
@@ -254,10 +64,15 @@
     "dart": { "feature": "char_is_ascii" },
     "java": { "feature": "char_is_ascii" }
   },
-  "M:System.Char.IsAsciiLetterOrDigit(System.Char)": {
-    "ts": { "feature": "char_is_ascii" },
-    "dart": { "feature": "char_is_ascii" },
-    "java": { "feature": "char_is_ascii" }
+  "M:System.Char.IsControl(System.Char)": {
+    "ts": { "feature": "char_category" },
+    "dart": { "feature": "char_category" },
+    "java": { "feature": "char_category" }
+  },
+  "M:System.Char.IsHighSurrogate(System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
   },
   "M:System.Char.IsLetter(System.Char)": {
     "ts": { "feature": "char_category" },
@@ -269,12 +84,12 @@
     "dart": { "feature": "char_category" },
     "java": { "feature": "char_category" }
   },
-  "M:System.Char.IsLower(System.Char)": {
-    "ts": { "feature": "char_category" },
-    "dart": { "feature": "char_category" },
-    "java": { "feature": "char_category" }
+  "M:System.Char.IsLowSurrogate(System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
   },
-  "M:System.Char.IsControl(System.Char)": {
+  "M:System.Char.IsLower(System.Char)": {
     "ts": { "feature": "char_category" },
     "dart": { "feature": "char_category" },
     "java": { "feature": "char_category" }
@@ -284,15 +99,350 @@
     "dart": { "feature": "char_category" },
     "java": { "feature": "char_category" }
   },
+  "M:System.Char.IsSurrogate(System.Char)": {
+    "ts": { "feature": "char_surrogate" },
+    "dart": { "feature": "char_surrogate" },
+    "java": { "feature": "char_surrogate" }
+  },
   "M:System.Char.IsSymbol(System.Char)": {
     "ts": { "feature": "char_category" },
     "dart": { "feature": "char_category" },
     "java": { "feature": "char_category" }
   },
-  "M:System.Char.GetUnicodeCategory(System.Char)": {
-    "ts": { "feature": "char_category" },
-    "dart": { "feature": "char_category" },
-    "java": { "feature": "char_category" }
+  "M:System.Char.IsWhiteSpace(System.Char)": {
+    "ts": { "feature": "char_is_white_space" },
+    "dart": { "feature": "char_is_white_space" },
+    "java": { "feature": "char_is_white_space" }
+  },
+  "M:System.Char.ToLowerInvariant(System.Char)": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.Char.ToString": {
+    "ts": { "template": "String.fromCharCode({this})" },
+    "dart": { "template": "String.fromCharCode({this})" },
+    "java": { "template": "String.valueOf({this})" }
+  },
+  "M:System.Char.ToUpperInvariant(System.Char)": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
+  },
+  "M:System.Collections.Frozen.FrozenDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Frozen.FrozenSet`1.Contains(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)": {
+    "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.Remove(`0)": {
+    "ts": { "template": "{this}.delete({0})" },
+    "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
+    "java": { "template": "{this}.keySet().remove({0})" }
+  },
+  "M:System.Collections.Generic.Dictionary`2.TryAdd(`0,`1)": {
+    "ts": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Generic.HashSet`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "template": "new Set({0})" },
+    "dart": { "template": "Set.of({0})" },
+    "java": { "template": "new java.util.LinkedHashSet<>({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Add(`0)": {
+    "ts": { "template": "hashSetAdd({this}, {0})", "feature": "hash_set_add" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Contains(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.HashSet`1.Remove(`0)": {
+    "ts": { "template": "{this}.delete({0})" },
+    "dart": { "template": "{this}.remove({0})" },
+    "java": { "template": "{this}.remove({0})" }
+  },
+  "M:System.Collections.Generic.ICollection`1.Add(`0)": {
+    "ts": { "template": "{this}.push({0})" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Generic.ICollection`1.Clear": {
+    "ts": { "template": "{this}.length = 0" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.ICollection`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.IList`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.Collections.Generic.IList`1.Insert(System.Int32,`0)": {
+    "ts": { "template": "{this}.splice({0}, 0, {1})" },
+    "dart": { "template": "{this}.insert({0}, {1})" },
+    "java": { "template": "{this}.add({0}, {1})" }
+  },
+  "M:System.Collections.Generic.IList`1.RemoveAt(System.Int32)": {
+    "ts": { "template": "{this}.splice({0}, 1)" },
+    "dart": { "template": "{this}.removeAt({0})" },
+    "java": { "template": "{this}.remove({0})" }
+  },
+  "M:System.Collections.Generic.IReadOnlyDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.KeyNotFoundException.#ctor(System.String)": {
+    "ts": { "template": "new KeyNotFoundException({0})", "feature": "exceptions" },
+    "dart": { "template": "KeyNotFoundException({0})", "feature": "exceptions" },
+    "java": { "template": "new java.util.NoSuchElementException({0})" }
+  },
+  "M:System.Collections.Generic.List`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "template": "Array.from({0})" },
+    "dart": { "template": "List.of({0})" },
+    "java": { "template": "new java.util.ArrayList<>({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Add(`0)": {
+    "ts": { "template": "{this}.push({0})" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Generic.List`1.AddRange(System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "template": "listAddRange({this}, {0})", "feature": "list_add_range" },
+    "dart": { "template": "listAddRange({this}, {0})", "feature": "list_add_range" },
+    "java": { "template": "{this}.addAll({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Clear": {
+    "ts": { "template": "{this}.length = 0" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.List`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Generic.List`1.ConvertAll``1(System.Converter{`0,``0})": {
+    "ts": { "template": "{this}.map({0})" },
+    "dart": { "template": "{this}.map({0}).toList()" },
+    "java": { "template": "{this}.stream().map({0}).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))" }
+  },
+  "M:System.Collections.Generic.List`1.Exists(System.Predicate{`0})": {
+    "ts": { "template": "{this}.some({0})" },
+    "dart": { "template": "{this}.any({0})" },
+    "java": { "template": "{this}.stream().anyMatch({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Find(System.Predicate{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.FindAll(System.Predicate{`0})": {
+    "ts": { "template": "{this}.filter({0})" },
+    "dart": { "template": "{this}.where({0}).toList()" },
+    "java": { "template": "{this}.stream().filter({0}).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))" }
+  },
+  "M:System.Collections.Generic.List`1.FindIndex(System.Predicate{`0})": {
+    "ts": { "template": "{this}.findIndex({0})" },
+    "dart": { "template": "{this}.indexWhere({0})" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.FindLast(System.Predicate{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.GetRange(System.Int32,System.Int32)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.Collections.Generic.List`1.Insert(System.Int32,`0)": {
+    "ts": { "template": "{this}.splice({0}, 0, {1})" },
+    "dart": { "template": "{this}.insert({0}, {1})" },
+    "java": { "template": "{this}.add({0}, {1})" }
+  },
+  "M:System.Collections.Generic.List`1.InsertRange(System.Int32,System.Collections.Generic.IEnumerable{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.Remove(`0)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "template": "{this}.remove({0})" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.RemoveAll(System.Predicate{`0})": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.RemoveAt(System.Int32)": {
+    "ts": { "template": "{this}.splice({0}, 1)" },
+    "dart": { "template": "{this}.removeAt({0})" },
+    "java": { "template": "{this}.remove({0})" }
+  },
+  "M:System.Collections.Generic.List`1.RemoveRange(System.Int32,System.Int32)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.Reverse": {
+    "ts": { "template": "{this}.reverse()" },
+    "dart": { "template": "listReverse({this})", "feature": "list_reverse" },
+    "java": { "template": "java.util.Collections.reverse({this})" }
+  },
+  "M:System.Collections.Generic.List`1.Reverse(System.Int32,System.Int32)": {
+    "ts": { "feature": "list_members" },
+    "dart": { "feature": "list_members" },
+    "java": { "feature": "list_members" }
+  },
+  "M:System.Collections.Generic.List`1.Sort": {
+    "ts": { "template": "{this}.sort((a, b) => a - b)" },
+    "dart": { "template": "{this}.sort()" },
+    "java": { "template": "{this}.sort(null)" }
+  },
+  "M:System.Collections.Generic.List`1.Sort(System.Comparison{`0})": {
+    "ts": { "template": "{this}.sort({0})" },
+    "dart": { "template": "{this}.sort({0})" },
+    "java": { "template": "{this}.sort({0})" }
+  },
+  "M:System.Collections.Generic.List`1.TrueForAll(System.Predicate{`0})": {
+    "ts": { "template": "{this}.every({0})" },
+    "dart": { "template": "{this}.every({0})" },
+    "java": { "template": "{this}.stream().allMatch({0})" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.Add(`0,`1)": {
+    "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.Remove(`0)": {
+    "ts": { "template": "{this}.delete({0})" },
+    "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
+    "java": { "template": "{this}.keySet().remove({0})" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.TryAdd(`0,`1)": {
+    "ts": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
+    "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
+  },
+  "M:System.Collections.Immutable.ImmutableArray`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.Immutable.ImmutableArray`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.Collections.ObjectModel.ReadOnlyCollection`1.Contains(`0)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.Collections.ObjectModel.ReadOnlyCollection`1.IndexOf(`0)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.Convert.FromBase64String(System.String)": {
+    "ts": { "feature": "base64" },
+    "dart": { "feature": "base64" },
+    "java": { "feature": "base64" }
+  },
+  "M:System.Double.CompareTo(System.Double)": {
+    "ts": { "feature": "number_compare" },
+    "dart": { "feature": "number_compare" },
+    "java": { "feature": "number_compare" }
+  },
+  "M:System.Double.Equals(System.Double)": {
+    "ts": { "feature": "double_tests" },
+    "dart": { "feature": "double_tests" },
+    "java": { "feature": "double_tests" }
+  },
+  "M:System.Double.IsFinite(System.Double)": {
+    "ts": { "template": "Number.isFinite({0})" },
+    "dart": { "template": "{0}.isFinite" },
+    "java": { "template": "Double.isFinite({0})" }
+  },
+  "M:System.Double.IsInfinity(System.Double)": {
+    "ts": { "template": "Math.abs({0}) === Infinity" },
+    "dart": { "template": "{0}.isInfinite" },
+    "java": { "template": "Double.isInfinite({0})" }
+  },
+  "M:System.Double.IsInteger(System.Double)": {
+    "ts": { "feature": "double_tests" },
+    "dart": { "feature": "double_tests" },
+    "java": { "feature": "double_tests" }
+  },
+  "M:System.Double.IsNaN(System.Double)": {
+    "ts": { "template": "Number.isNaN({0})" },
+    "dart": { "template": "{0}.isNaN" },
+    "java": { "template": "Double.isNaN({0})" }
+  },
+  "M:System.Double.IsNegativeInfinity(System.Double)": {
+    "ts": { "template": "{0} === -Infinity" },
+    "dart": { "template": "{0} == double.negativeInfinity" },
+    "java": { "template": "{0} == Double.NEGATIVE_INFINITY" }
+  },
+  "M:System.Double.IsPositiveInfinity(System.Double)": {
+    "ts": { "template": "{0} === Infinity" },
+    "dart": { "template": "{0} == double.infinity" },
+    "java": { "template": "{0} == Double.POSITIVE_INFINITY" }
+  },
+  "M:System.FormatException.#ctor(System.String)": {
+    "ts": { "template": "new FormatException({0})", "feature": "exceptions" },
+    "dart": { "template": "FormatException({0})" },
+    "java": { "template": "new Exceptions.FormatException({0})", "feature": "exceptions" }
   },
   "M:System.Globalization.CharUnicodeInfo.GetUnicodeCategory(System.Char)": {
     "ts": { "feature": "char_category" },
@@ -304,55 +454,260 @@
     "dart": { "feature": "char_category" },
     "java": { "feature": "char_category" }
   },
-  "M:System.Char.IsSurrogate(System.Char)": {
-    "ts": { "feature": "char_surrogate" },
-    "dart": { "feature": "char_surrogate" },
-    "java": { "feature": "char_surrogate" }
+  "M:System.IO.InvalidDataException.#ctor(System.String)": {
+    "ts": { "template": "new InvalidDataException({0})", "feature": "exceptions" },
+    "dart": { "template": "InvalidDataException({0})", "feature": "exceptions" },
+    "java": { "template": "new Exceptions.InvalidDataException({0})", "feature": "exceptions" }
   },
-  "M:System.Char.IsHighSurrogate(System.Char)": {
-    "ts": { "feature": "char_surrogate" },
-    "dart": { "feature": "char_surrogate" },
-    "java": { "feature": "char_surrogate" }
+  "M:System.IndexOutOfRangeException.#ctor(System.String)": {
+    "ts": { "template": "new IndexOutOfRangeException({0})", "feature": "exceptions" },
+    "dart": { "template": "RangeError({0})" },
+    "java": { "template": "new IndexOutOfBoundsException({0})" }
   },
-  "M:System.Char.IsLowSurrogate(System.Char)": {
-    "ts": { "feature": "char_surrogate" },
-    "dart": { "feature": "char_surrogate" },
-    "java": { "feature": "char_surrogate" }
+  "M:System.Int16.CompareTo(System.Int16)": {
+    "ts": { "template": "{this} - {0}" },
+    "dart": { "template": "{this} - {0}" },
+    "java": { "template": "{this} - {0}" }
   },
-  "M:System.Char.ConvertToUtf32(System.Char,System.Char)": {
-    "ts": { "feature": "char_surrogate" },
-    "dart": { "feature": "char_surrogate" },
-    "java": { "feature": "char_surrogate" }
+  "M:System.Int32.CompareTo(System.Int32)": {
+    "ts": { "feature": "number_compare" },
+    "dart": { "template": "{this}.compareTo({0})" },
+    "java": { "template": "Integer.compare({this}, {0})" }
   },
-  "M:System.Char.ConvertFromUtf32(System.Int32)": {
-    "ts": { "feature": "char_surrogate" },
-    "dart": { "feature": "char_surrogate" },
-    "java": { "feature": "char_surrogate" }
+  "M:System.Int32.Parse(System.String)": {
+    "ts": { "feature": "int_parse" },
+    "dart": { "feature": "int_parse" },
+    "java": { "feature": "int_parse" }
   },
-  "M:System.Char.IsWhiteSpace(System.Char)": {
-    "ts": { "feature": "char_is_white_space" },
-    "dart": { "feature": "char_is_white_space" },
-    "java": { "feature": "char_is_white_space" }
+  "M:System.Int32.Parse(System.String,System.IFormatProvider)": {
+    "ts": { "feature": "int_parse" },
+    "dart": { "feature": "int_parse" },
+    "java": { "feature": "int_parse" }
   },
-  "M:System.Char.ToUpperInvariant(System.Char)": {
-    "ts": { "feature": "invariant_case" },
-    "dart": { "feature": "invariant_case" },
-    "java": { "feature": "invariant_case" }
+  "M:System.Int32.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Integer.toString({this})" }
   },
-  "M:System.Char.ToLowerInvariant(System.Char)": {
-    "ts": { "feature": "invariant_case" },
-    "dart": { "feature": "invariant_case" },
-    "java": { "feature": "invariant_case" }
+  "M:System.Int32.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Integer.toString({this})" }
   },
-  "M:System.String.ToUpperInvariant": {
-    "ts": { "feature": "invariant_case" },
-    "dart": { "feature": "invariant_case" },
-    "java": { "feature": "invariant_case" }
+  "M:System.Int32.TryParse(System.String,System.IFormatProvider,System.Int32@)": {
+    "ts": { "feature": "int_parse" },
+    "dart": { "feature": "int_parse" },
+    "java": { "feature": "int_parse" }
   },
-  "M:System.String.ToLowerInvariant": {
-    "ts": { "feature": "invariant_case" },
-    "dart": { "feature": "invariant_case" },
-    "java": { "feature": "invariant_case" }
+  "M:System.Int32.TryParse(System.String,System.Int32@)": {
+    "ts": { "feature": "int_parse" },
+    "dart": { "feature": "int_parse" },
+    "java": { "feature": "int_parse" }
+  },
+  "M:System.Int64.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Long.toString({this})" }
+  },
+  "M:System.Int64.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Long.toString({this})" }
+  },
+  "M:System.InvalidOperationException.#ctor(System.String)": {
+    "ts": { "template": "new InvalidOperationException({0})", "feature": "exceptions" },
+    "dart": { "template": "StateError({0})" },
+    "java": { "template": "new IllegalStateException({0})" }
+  },
+  "M:System.Math.Abs(System.Double)": {
+    "ts": { "template": "Math.abs({0})" },
+    "dart": { "template": "{0}.abs()" },
+    "java": { "template": "Math.abs({0})" }
+  },
+  "M:System.Math.Abs(System.Int32)": {
+    "ts": { "template": "Math.abs({0})" },
+    "dart": { "template": "{0}.abs()" },
+    "java": { "template": "Math.abs({0})" }
+  },
+  "M:System.Math.Ceiling(System.Double)": {
+    "ts": { "template": "Math.ceil({0})" },
+    "dart": { "template": "{0}.ceilToDouble()" },
+    "java": { "template": "Math.ceil({0})" }
+  },
+  "M:System.Math.Clamp(System.Double,System.Double,System.Double)": {
+    "ts": { "feature": "math_clamp" },
+    "dart": { "feature": "math_clamp" },
+    "java": { "feature": "math_clamp" }
+  },
+  "M:System.Math.Clamp(System.Int32,System.Int32,System.Int32)": {
+    "ts": { "feature": "math_clamp" },
+    "dart": { "template": "{0}.clamp({1}, {2})" },
+    "java": { "feature": "math_clamp" }
+  },
+  "M:System.Math.Floor(System.Double)": {
+    "ts": { "template": "Math.floor({0})" },
+    "dart": { "template": "{0}.floorToDouble()" },
+    "java": { "template": "Math.floor({0})" }
+  },
+  "M:System.Math.FusedMultiplyAdd(System.Double,System.Double,System.Double)": {
+    "ts": { "feature": "math_fused_multiply_add" },
+    "dart": { "feature": "math_fused_multiply_add" },
+    "java": { "template": "Math.fma({0}, {1}, {2})" }
+  },
+  "M:System.Math.Max(System.Byte,System.Byte)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Double,System.Double)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Int16,System.Int16)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Int32,System.Int32)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.Int64,System.Int64)": {
+    "ts": { "feature": "math_min_max" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.SByte,System.SByte)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.UInt16,System.UInt16)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.max({0}, {1})" }
+  },
+  "M:System.Math.Max(System.UInt32,System.UInt32)": {
+    "ts": { "template": "Math.max({0}, {1})" },
+    "dart": { "template": "math.max({0}, {1})", "import": "dart:math as math" },
+    "java": { "feature": "math_min_max" }
+  },
+  "M:System.Math.Min(System.Byte,System.Byte)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Double,System.Double)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Int16,System.Int16)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Int32,System.Int32)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.Int64,System.Int64)": {
+    "ts": { "feature": "math_min_max" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.SByte,System.SByte)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.UInt16,System.UInt16)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "template": "Math.min({0}, {1})" }
+  },
+  "M:System.Math.Min(System.UInt32,System.UInt32)": {
+    "ts": { "template": "Math.min({0}, {1})" },
+    "dart": { "template": "math.min({0}, {1})", "import": "dart:math as math" },
+    "java": { "feature": "math_min_max" }
+  },
+  "M:System.Math.Round(System.Double)": {
+    "ts": { "feature": "math_round" },
+    "dart": { "feature": "math_round" },
+    "java": { "template": "Math.rint({0})" }
+  },
+  "M:System.Math.Round(System.Double,System.Int32)": {
+    "ts": { "feature": "math_round" },
+    "dart": { "feature": "math_round" },
+    "java": { "feature": "math_round" }
+  },
+  "M:System.Math.ScaleB(System.Double,System.Int32)": {
+    "ts": { "feature": "math_scale_b" },
+    "dart": { "feature": "math_scale_b" },
+    "java": { "template": "Math.scalb({0}, {1})" }
+  },
+  "M:System.Math.Sign(System.Double)": {
+    "ts": { "template": "Math.sign({0})" },
+    "dart": { "template": "{0}.sign.toInt()" },
+    "java": { "template": "(int) Math.signum({0})" }
+  },
+  "M:System.Math.Sign(System.Int32)": {
+    "ts": { "template": "Math.sign({0})" },
+    "dart": { "template": "{0}.sign" },
+    "java": { "template": "Integer.signum({0})" }
+  },
+  "M:System.Math.Sqrt(System.Double)": {
+    "ts": { "template": "Math.sqrt({0})" },
+    "dart": { "template": "math.sqrt({0})", "import": "dart:math as math" },
+    "java": { "template": "Math.sqrt({0})" }
+  },
+  "M:System.Math.Truncate(System.Double)": {
+    "ts": { "template": "Math.trunc({0})" },
+    "dart": { "template": "{0}.truncateToDouble()" },
+    "java": { "feature": "math_truncate" }
+  },
+  "M:System.Numerics.BitOperations.PopCount(System.UInt32)": {
+    "ts": { "feature": "bit_count" },
+    "dart": { "feature": "bit_count" },
+    "java": { "feature": "bit_count" }
+  },
+  "M:System.String.CompareOrdinal(System.String,System.String)": {
+    "ts": { "feature": "string_compare_ordinal" },
+    "dart": { "feature": "string_compare_ordinal" },
+    "java": { "feature": "string_compare_ordinal" }
+  },
+  "M:System.String.Contains(System.Char)": {
+    "ts": { "template": "{this}.includes(String.fromCharCode({0}))" },
+    "dart": { "template": "{this}.contains(String.fromCharCode({0}))" },
+    "java": { "template": "{this}.indexOf({0}) >= 0" }
+  },
+  "M:System.String.Contains(System.Char,System.StringComparison)": {
+    "ts": { "template": "{this}.includes(String.fromCharCode({0}))" },
+    "dart": { "template": "{this}.contains(String.fromCharCode({0}))" },
+    "java": { "template": "{this}.indexOf({0}) >= 0" }
+  },
+  "M:System.String.Contains(System.String)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.String.Contains(System.String,System.StringComparison)": {
+    "ts": { "template": "{this}.includes({0})" },
+    "dart": { "template": "{this}.contains({0})" },
+    "java": { "template": "{this}.contains({0})" }
+  },
+  "M:System.String.EndsWith(System.Char)": {
+    "ts": { "template": "{this}.endsWith(String.fromCharCode({0}))" },
+    "dart": { "template": "{this}.endsWith(String.fromCharCode({0}))" },
+    "java": { "template": "{this}.endsWith(String.valueOf({0}))" }
+  },
+  "M:System.String.EndsWith(System.String,System.StringComparison)": {
+    "ts": { "template": "{this}.endsWith({0})" },
+    "dart": { "template": "{this}.endsWith({0})" },
+    "java": { "template": "{this}.endsWith({0})" }
   },
   "M:System.String.Equals(System.String,System.String)": {
     "ts": { "template": "{0} === {1}" },
@@ -369,76 +724,6 @@
     "dart": { "template": "{this} == {0}" },
     "java": { "template": "{this}.equals({0})" }
   },
-  "M:System.String.CompareOrdinal(System.String,System.String)": {
-    "ts": { "feature": "string_compare_ordinal" },
-    "dart": { "feature": "string_compare_ordinal" },
-    "java": { "feature": "string_compare_ordinal" }
-  },
-  "M:System.Int32.ToString": {
-    "ts": { "template": "String({this})" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "Integer.toString({this})" }
-  },
-  "M:System.Int32.ToString(System.IFormatProvider)": {
-    "ts": { "template": "String({this})" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "Integer.toString({this})" }
-  },
-  "M:System.Int64.ToString": {
-    "ts": { "template": "String({this})" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "Long.toString({this})" }
-  },
-  "M:System.UInt32.ToString": {
-    "ts": { "template": "String({this})" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "Integer.toUnsignedString({this})" }
-  },
-  "M:System.Int64.ToString(System.IFormatProvider)": {
-    "ts": { "template": "String({this})" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "Long.toString({this})" }
-  },
-  "M:System.UInt32.ToString(System.IFormatProvider)": {
-    "ts": { "template": "String({this})" },
-    "dart": { "template": "{this}.toString()" },
-    "java": { "template": "Integer.toUnsignedString({this})" }
-  },
-  "M:System.Int32.Parse(System.String)": {
-    "ts": { "feature": "int_parse" },
-    "dart": { "feature": "int_parse" },
-    "java": { "feature": "int_parse" }
-  },
-  "M:System.Int32.Parse(System.String,System.IFormatProvider)": {
-    "ts": { "feature": "int_parse" },
-    "dart": { "feature": "int_parse" },
-    "java": { "feature": "int_parse" }
-  },
-  "M:System.Int32.TryParse(System.String,System.Int32@)": {
-    "ts": { "feature": "int_parse" },
-    "dart": { "feature": "int_parse" },
-    "java": { "feature": "int_parse" }
-  },
-  "M:System.Int32.TryParse(System.String,System.IFormatProvider,System.Int32@)": {
-    "ts": { "feature": "int_parse" },
-    "dart": { "feature": "int_parse" },
-    "java": { "feature": "int_parse" }
-  },
-  "M:System.Char.ToString": {
-    "ts": { "template": "String.fromCharCode({this})" },
-    "dart": { "template": "String.fromCharCode({this})" },
-    "java": { "template": "String.valueOf({this})" }
-  },
-  "M:System.String.Substring(System.Int32)": {
-    "ts": { "template": "{this}.substring({0})" },
-    "dart": { "template": "{this}.substring({0})" },
-    "java": { "template": "{this}.substring({0})" }
-  },
-  "M:System.String.Substring(System.Int32,System.Int32)": {
-    "ts": { "template": "{this}.substring({0}, {0} + {1})" },
-    "dart": { "template": "{this}.substring({0}, {0} + {1})" },
-    "java": { "template": "{this}.substring({0}, {0} + {1})" }
-  },
   "M:System.String.IndexOf(System.Char)": {
     "ts": { "template": "{this}.indexOf(String.fromCharCode({0}))" },
     "dart": { "template": "{this}.indexOf(String.fromCharCode({0}))" },
@@ -454,55 +739,85 @@
     "dart": { "template": "{this}.indexOf(String.fromCharCode({0}))" },
     "java": { "template": "{this}.indexOf({0})" }
   },
-  "M:System.String.IndexOf(System.String,System.StringComparison)": {
-    "ts": { "template": "{this}.indexOf({0})" },
-    "dart": { "template": "{this}.indexOf({0})" },
-    "java": { "template": "{this}.indexOf({0})" }
-  },
   "M:System.String.IndexOf(System.String,System.Int32,System.StringComparison)": {
     "ts": { "template": "{this}.indexOf({0}, {1})" },
     "dart": { "template": "{this}.indexOf({0}, {1})" },
     "java": { "template": "{this}.indexOf({0}, {1})" }
   },
-  "M:System.String.StartsWith(System.String,System.StringComparison)": {
-    "ts": { "template": "{this}.startsWith({0})" },
-    "dart": { "template": "{this}.startsWith({0})" },
-    "java": { "template": "{this}.startsWith({0})" }
+  "M:System.String.IndexOf(System.String,System.StringComparison)": {
+    "ts": { "template": "{this}.indexOf({0})" },
+    "dart": { "template": "{this}.indexOf({0})" },
+    "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.String.IsNullOrEmpty(System.String)": {
+    "ts": { "template": "!{0}" },
+    "dart": { "template": "({0} ?? \"\").isEmpty" },
+    "java": { "template": "java.util.Objects.requireNonNullElse({0}, \"\").isEmpty()" }
+  },
+  "M:System.String.IsNullOrWhiteSpace(System.String)": {
+    "ts": { "feature": "char_is_white_space" },
+    "dart": { "feature": "char_is_white_space" },
+    "java": { "feature": "char_is_white_space" }
+  },
+  "M:System.String.Join(System.Char,System.String[])": {
+    "ts": { "feature": "string_join" },
+    "dart": { "feature": "string_join" },
+    "java": { "feature": "string_join" }
+  },
+  "M:System.String.Join(System.String,System.String[])": {
+    "ts": { "feature": "string_join" },
+    "dart": { "feature": "string_join" },
+    "java": { "feature": "string_join" }
+  },
+  "M:System.String.Replace(System.Char,System.Char)": {
+    "ts": { "feature": "string_replace" },
+    "dart": { "feature": "string_replace" },
+    "java": { "feature": "string_replace" }
+  },
+  "M:System.String.Replace(System.String,System.String)": {
+    "ts": { "feature": "string_replace" },
+    "dart": { "feature": "string_replace" },
+    "java": { "feature": "string_replace" }
+  },
+  "M:System.String.Replace(System.String,System.String,System.StringComparison)": {
+    "ts": { "feature": "string_replace" },
+    "dart": { "feature": "string_replace" },
+    "java": { "feature": "string_replace" }
+  },
+  "M:System.String.Split(System.Char,System.StringSplitOptions)": {
+    "ts": { "template": "{this}.split(String.fromCharCode({0}))" },
+    "dart": { "template": "{this}.split(String.fromCharCode({0}))" },
+    "java": { "feature": "string_split" }
   },
   "M:System.String.StartsWith(System.Char)": {
     "ts": { "template": "{this}.startsWith(String.fromCharCode({0}))" },
     "dart": { "template": "{this}.startsWith(String.fromCharCode({0}))" },
     "java": { "template": "{this}.startsWith(String.valueOf({0}))" }
   },
-  "M:System.String.EndsWith(System.String,System.StringComparison)": {
-    "ts": { "template": "{this}.endsWith({0})" },
-    "dart": { "template": "{this}.endsWith({0})" },
-    "java": { "template": "{this}.endsWith({0})" }
+  "M:System.String.StartsWith(System.String,System.StringComparison)": {
+    "ts": { "template": "{this}.startsWith({0})" },
+    "dart": { "template": "{this}.startsWith({0})" },
+    "java": { "template": "{this}.startsWith({0})" }
   },
-  "M:System.String.EndsWith(System.Char)": {
-    "ts": { "template": "{this}.endsWith(String.fromCharCode({0}))" },
-    "dart": { "template": "{this}.endsWith(String.fromCharCode({0}))" },
-    "java": { "template": "{this}.endsWith(String.valueOf({0}))" }
+  "M:System.String.Substring(System.Int32)": {
+    "ts": { "template": "{this}.substring({0})" },
+    "dart": { "template": "{this}.substring({0})" },
+    "java": { "template": "{this}.substring({0})" }
   },
-  "M:System.String.Contains(System.String)": {
-    "ts": { "template": "{this}.includes({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
+  "M:System.String.Substring(System.Int32,System.Int32)": {
+    "ts": { "template": "{this}.substring({0}, {0} + {1})" },
+    "dart": { "template": "{this}.substring({0}, {0} + {1})" },
+    "java": { "template": "{this}.substring({0}, {0} + {1})" }
   },
-  "M:System.String.Contains(System.String,System.StringComparison)": {
-    "ts": { "template": "{this}.includes({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
+  "M:System.String.ToLowerInvariant": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
   },
-  "M:System.String.Contains(System.Char)": {
-    "ts": { "template": "{this}.includes(String.fromCharCode({0}))" },
-    "dart": { "template": "{this}.contains(String.fromCharCode({0}))" },
-    "java": { "template": "{this}.indexOf({0}) >= 0" }
-  },
-  "M:System.String.Contains(System.Char,System.StringComparison)": {
-    "ts": { "template": "{this}.includes(String.fromCharCode({0}))" },
-    "dart": { "template": "{this}.contains(String.fromCharCode({0}))" },
-    "java": { "template": "{this}.indexOf({0}) >= 0" }
+  "M:System.String.ToUpperInvariant": {
+    "ts": { "feature": "invariant_case" },
+    "dart": { "feature": "invariant_case" },
+    "java": { "feature": "invariant_case" }
   },
   "M:System.String.Trim": {
     "ts": { "feature": "string_trim" },
@@ -515,21 +830,6 @@
     "java": { "feature": "string_trim" }
   },
   "M:System.String.Trim(System.Char[])": {
-    "ts": { "feature": "string_trim" },
-    "dart": { "feature": "string_trim" },
-    "java": { "feature": "string_trim" }
-  },
-  "M:System.String.TrimStart": {
-    "ts": { "feature": "string_trim" },
-    "dart": { "feature": "string_trim" },
-    "java": { "feature": "string_trim" }
-  },
-  "M:System.String.TrimStart(System.Char)": {
-    "ts": { "feature": "string_trim" },
-    "dart": { "feature": "string_trim" },
-    "java": { "feature": "string_trim" }
-  },
-  "M:System.String.TrimStart(System.Char[])": {
     "ts": { "feature": "string_trim" },
     "dart": { "feature": "string_trim" },
     "java": { "feature": "string_trim" }
@@ -549,50 +849,20 @@
     "dart": { "feature": "string_trim" },
     "java": { "feature": "string_trim" }
   },
-  "M:System.String.Split(System.Char,System.StringSplitOptions)": {
-    "ts": { "template": "{this}.split(String.fromCharCode({0}))" },
-    "dart": { "template": "{this}.split(String.fromCharCode({0}))" },
-    "java": { "feature": "string_split" }
+  "M:System.String.TrimStart": {
+    "ts": { "feature": "string_trim" },
+    "dart": { "feature": "string_trim" },
+    "java": { "feature": "string_trim" }
   },
-  "M:System.String.Join(System.String,System.String[])": {
-    "ts": { "feature": "string_join" },
-    "dart": { "feature": "string_join" },
-    "java": { "feature": "string_join" }
+  "M:System.String.TrimStart(System.Char)": {
+    "ts": { "feature": "string_trim" },
+    "dart": { "feature": "string_trim" },
+    "java": { "feature": "string_trim" }
   },
-  "M:System.String.Join(System.Char,System.String[])": {
-    "ts": { "feature": "string_join" },
-    "dart": { "feature": "string_join" },
-    "java": { "feature": "string_join" }
-  },
-  "M:System.String.Replace(System.String,System.String)": {
-    "ts": { "feature": "string_replace" },
-    "dart": { "feature": "string_replace" },
-    "java": { "feature": "string_replace" }
-  },
-  "M:System.String.Replace(System.String,System.String,System.StringComparison)": {
-    "ts": { "feature": "string_replace" },
-    "dart": { "feature": "string_replace" },
-    "java": { "feature": "string_replace" }
-  },
-  "M:System.String.Replace(System.Char,System.Char)": {
-    "ts": { "feature": "string_replace" },
-    "dart": { "feature": "string_replace" },
-    "java": { "feature": "string_replace" }
-  },
-  "M:System.String.IsNullOrWhiteSpace(System.String)": {
-    "ts": { "feature": "char_is_white_space" },
-    "dart": { "feature": "char_is_white_space" },
-    "java": { "feature": "char_is_white_space" }
-  },
-  "M:System.String.IsNullOrEmpty(System.String)": {
-    "ts": { "template": "!{0}" },
-    "dart": { "template": "({0} ?? \"\").isEmpty" },
-    "java": { "template": "java.util.Objects.requireNonNullElse({0}, \"\").isEmpty()" }
-  },
-  "T:System.Text.StringBuilder": {
-    "ts": { "type": "StringBuilder", "feature": "string_builder" },
-    "dart": { "type": "StringBuffer" },
-    "java": { "type": "StringBuilder" }
+  "M:System.String.TrimStart(System.Char[])": {
+    "ts": { "feature": "string_trim" },
+    "dart": { "feature": "string_trim" },
+    "java": { "feature": "string_trim" }
   },
   "M:System.Text.StringBuilder.#ctor": {
     "ts": { "template": "new StringBuilder()", "feature": "string_builder" },
@@ -604,80 +874,125 @@
     "dart": { "template": "StringBuffer()" },
     "java": { "template": "new StringBuilder()" }
   },
-  "M:System.Text.StringBuilder.Append(System.Text.StringBuilder)": {
-    "ts": { "template": "{this}.append({0}?.toString() ?? null)" },
-    "dart": { "template": "({this}..write({0} ?? \"\"))" },
-    "java": { "template": "{this}.append(java.util.Objects.<CharSequence>requireNonNullElse({0}, \"\"))" }
+  "M:System.Text.StringBuilder.Append(System.Char)": {
+    "ts": { "template": "{this}.append(String.fromCharCode({0}))" },
+    "dart": { "template": "({this}..writeCharCode({0}))" },
+    "java": { "template": "{this}.append({0})" }
   },
   "M:System.Text.StringBuilder.Append(System.Char,System.Int32)": {
     "ts": { "feature": "string_builder_append" },
     "dart": { "feature": "string_builder_append" },
     "java": { "feature": "string_builder_append" }
   },
-  "M:System.Text.StringBuilder.Clear": {
-    "ts": { "template": "{this}.clear()" },
-    "dart": { "template": "({this}..clear())" },
-    "java": { "template": "{this}.delete(0, Integer.MAX_VALUE)" }
+  "M:System.Text.StringBuilder.Append(System.Int32)": {
+    "ts": { "template": "{this}.append(String({0}))" },
+    "dart": { "template": "({this}..write({0}))" },
+    "java": { "template": "{this}.append({0})" }
   },
   "M:System.Text.StringBuilder.Append(System.String)": {
     "ts": { "template": "{this}.append({0})" },
     "dart": { "template": "({this}..write({0} ?? \"\"))" },
     "java": { "template": "{this}.append(java.util.Objects.toString({0}, \"\"))" }
   },
-  "M:System.Text.StringBuilder.Append(System.Char)": {
-    "ts": { "template": "{this}.append(String.fromCharCode({0}))" },
-    "dart": { "template": "({this}..writeCharCode({0}))" },
-    "java": { "template": "{this}.append({0})" }
+  "M:System.Text.StringBuilder.Append(System.Text.StringBuilder)": {
+    "ts": { "template": "{this}.append({0}?.toString() ?? null)" },
+    "dart": { "template": "({this}..write({0} ?? \"\"))" },
+    "java": { "template": "{this}.append(java.util.Objects.<CharSequence>requireNonNullElse({0}, \"\"))" }
   },
-  "M:System.Text.StringBuilder.Append(System.Int32)": {
-    "ts": { "template": "{this}.append(String({0}))" },
-    "dart": { "template": "({this}..write({0}))" },
-    "java": { "template": "{this}.append({0})" }
-  },
-  "P:System.Text.StringBuilder.Length": {
-    "ts": { "template": "{this}.length" },
-    "dart": { "template": "{this}.length" },
-    "java": { "template": "{this}.length()" }
-  },
-  "P:System.Text.StringBuilder.Item(System.Int32)": {
-    "ts": { "template": "{this}.charCodeAt({0})" },
-    "dart": { "template": "{this}.toString().codeUnitAt({0})" },
-    "java": { "template": "{this}.charAt({0})" }
+  "M:System.Text.StringBuilder.Clear": {
+    "ts": { "template": "{this}.clear()" },
+    "dart": { "template": "({this}..clear())" },
+    "java": { "template": "{this}.delete(0, Integer.MAX_VALUE)" }
   },
   "M:System.Text.StringBuilder.ToString": {
     "ts": { "template": "{this}.toString()" },
     "dart": { "template": "{this}.toString()" },
     "java": { "template": "{this}.toString()" }
   },
+  "M:System.UInt16.CompareTo(System.UInt16)": {
+    "ts": { "template": "{this} - {0}" },
+    "dart": { "template": "{this} - {0}" },
+    "java": { "template": "{this} - {0}" }
+  },
+  "M:System.UInt32.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Integer.toUnsignedString({this})" }
+  },
+  "M:System.UInt32.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "Integer.toUnsignedString({this})" }
+  },
+  "P:System.Collections.Generic.ICollection`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Collections.Generic.IReadOnlyCollection`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Collections.Generic.List`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Collections.Immutable.ImmutableArray`1.IsEmpty": {
+    "ts": { "template": "{this}.length === 0" },
+    "dart": { "template": "{this}.isEmpty" },
+    "java": { "template": "{this}.isEmpty()" }
+  },
+  "P:System.Collections.Immutable.ImmutableArray`1.Length": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Collections.ObjectModel.ReadOnlyCollection`1.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Text.StringBuilder.Item(System.Int32)": {
+    "ts": { "template": "{this}.charCodeAt({0})" },
+    "dart": { "template": "{this}.toString().codeUnitAt({0})" },
+    "java": { "template": "{this}.charAt({0})" }
+  },
+  "P:System.Text.StringBuilder.Length": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.length()" }
+  },
   "T:System.ArgumentException": {
     "ts": { "type": "ArgumentException", "feature": "exceptions" },
     "dart": { "type": "ArgumentError" },
     "java": { "type": "IllegalArgumentException" }
   },
-  "M:System.ArgumentException.#ctor(System.String)": {
-    "ts": { "template": "new ArgumentException({0})", "feature": "exceptions" },
-    "dart": { "template": "ArgumentError({0})" },
-    "java": { "template": "new IllegalArgumentException({0})" }
+  "T:System.Collections.Generic.KeyNotFoundException": {
+    "ts": { "type": "KeyNotFoundException", "feature": "exceptions" },
+    "dart": { "type": "KeyNotFoundException", "feature": "exceptions" },
+    "java": { "type": "java.util.NoSuchElementException" }
   },
-  "T:System.InvalidOperationException": {
-    "ts": { "type": "InvalidOperationException", "feature": "exceptions" },
-    "dart": { "type": "StateError" },
-    "java": { "type": "IllegalStateException" }
+  "T:System.FormatException": {
+    "ts": { "type": "FormatException", "feature": "exceptions" },
+    "dart": { "type": "FormatException" },
+    "java": { "type": "Exceptions.FormatException", "feature": "exceptions" }
   },
-  "M:System.InvalidOperationException.#ctor(System.String)": {
-    "ts": { "template": "new InvalidOperationException({0})", "feature": "exceptions" },
-    "dart": { "template": "StateError({0})" },
-    "java": { "template": "new IllegalStateException({0})" }
+  "T:System.IO.InvalidDataException": {
+    "ts": { "type": "InvalidDataException", "feature": "exceptions" },
+    "dart": { "type": "InvalidDataException", "feature": "exceptions" },
+    "java": { "type": "Exceptions.InvalidDataException", "feature": "exceptions" }
   },
   "T:System.IndexOutOfRangeException": {
     "ts": { "type": "IndexOutOfRangeException", "feature": "exceptions" },
     "dart": { "type": "RangeError" },
     "java": { "type": "IndexOutOfBoundsException" }
   },
-  "M:System.IndexOutOfRangeException.#ctor(System.String)": {
-    "ts": { "template": "new IndexOutOfRangeException({0})", "feature": "exceptions" },
-    "dart": { "template": "RangeError({0})" },
-    "java": { "template": "new IndexOutOfBoundsException({0})" }
+  "T:System.InvalidOperationException": {
+    "ts": { "type": "InvalidOperationException", "feature": "exceptions" },
+    "dart": { "type": "StateError" },
+    "java": { "type": "IllegalStateException" }
   },
   "T:System.Text.DecoderFallbackException": {
     "ts": { "type": "DecoderFallbackException", "feature": "exceptions" },
@@ -689,324 +1004,9 @@
     "dart": { "type": "EncoderFallbackException", "feature": "exceptions" },
     "java": { "type": "Exceptions.EncoderFallbackException", "feature": "exceptions" }
   },
-  "T:System.FormatException": {
-    "ts": { "type": "FormatException", "feature": "exceptions" },
-    "dart": { "type": "FormatException" },
-    "java": { "type": "Exceptions.FormatException", "feature": "exceptions" }
-  },
-  "M:System.FormatException.#ctor(System.String)": {
-    "ts": { "template": "new FormatException({0})", "feature": "exceptions" },
-    "dart": { "template": "FormatException({0})" },
-    "java": { "template": "new Exceptions.FormatException({0})", "feature": "exceptions" }
-  },
-  "T:System.IO.InvalidDataException": {
-    "ts": { "type": "InvalidDataException", "feature": "exceptions" },
-    "dart": { "type": "InvalidDataException", "feature": "exceptions" },
-    "java": { "type": "Exceptions.InvalidDataException", "feature": "exceptions" }
-  },
-  "M:System.IO.InvalidDataException.#ctor(System.String)": {
-    "ts": { "template": "new InvalidDataException({0})", "feature": "exceptions" },
-    "dart": { "template": "InvalidDataException({0})", "feature": "exceptions" },
-    "java": { "template": "new Exceptions.InvalidDataException({0})", "feature": "exceptions" }
-  },
-  "M:System.Collections.Generic.List`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
-    "ts": { "template": "Array.from({0})" },
-    "dart": { "template": "List.of({0})" },
-    "java": { "template": "new java.util.ArrayList<>({0})" }
-  },
-  "P:System.Collections.Generic.List`1.Count": {
-    "ts": { "template": "{this}.length" },
-    "dart": { "template": "{this}.length" },
-    "java": { "template": "{this}.size()" }
-  },
-  "M:System.Collections.Generic.List`1.Add(`0)": {
-    "ts": { "template": "{this}.push({0})" },
-    "dart": { "template": "{this}.add({0})" },
-    "java": { "template": "{this}.add({0})" }
-  },
-  "M:System.Collections.Generic.List`1.AddRange(System.Collections.Generic.IEnumerable{`0})": {
-    "ts": { "template": "listAddRange({this}, {0})", "feature": "list_add_range" },
-    "dart": { "template": "listAddRange({this}, {0})", "feature": "list_add_range" },
-    "java": { "template": "{this}.addAll({0})" }
-  },
-  "M:System.Collections.Generic.List`1.Insert(System.Int32,`0)": {
-    "ts": { "template": "{this}.splice({0}, 0, {1})" },
-    "dart": { "template": "{this}.insert({0}, {1})" },
-    "java": { "template": "{this}.add({0}, {1})" }
-  },
-  "M:System.Collections.Generic.List`1.RemoveAt(System.Int32)": {
-    "ts": { "template": "{this}.splice({0}, 1)" },
-    "dart": { "template": "{this}.removeAt({0})" },
-    "java": { "template": "{this}.remove({0})" }
-  },
-  "M:System.Collections.Generic.List`1.Clear": {
-    "ts": { "template": "{this}.length = 0" },
-    "dart": { "template": "{this}.clear()" },
-    "java": { "template": "{this}.clear()" }
-  },
-  "P:System.Collections.ObjectModel.ReadOnlyCollection`1.Count": {
-    "ts": { "template": "{this}.length" },
-    "dart": { "template": "{this}.length" },
-    "java": { "template": "{this}.size()" }
-  },
-  "M:System.Collections.ObjectModel.ReadOnlyCollection`1.Contains(`0)": {
-    "ts": { "template": "{this}.includes({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
-  },
-  "M:System.Collections.ObjectModel.ReadOnlyCollection`1.IndexOf(`0)": {
-    "ts": { "template": "{this}.indexOf({0})" },
-    "dart": { "template": "{this}.indexOf({0})" },
-    "java": { "template": "{this}.indexOf({0})" }
-  },
-  "M:System.Collections.Generic.List`1.Contains(`0)": {
-    "ts": { "template": "{this}.includes({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
-  },
-  "M:System.Collections.Generic.List`1.IndexOf(`0)": {
-    "ts": { "template": "{this}.indexOf({0})" },
-    "dart": { "template": "{this}.indexOf({0})" },
-    "java": { "template": "{this}.indexOf({0})" }
-  },
-  "P:System.Collections.Immutable.ImmutableArray`1.Length": {
-    "ts": { "template": "{this}.length" },
-    "dart": { "template": "{this}.length" },
-    "java": { "template": "{this}.size()" }
-  },
-  "P:System.Collections.Immutable.ImmutableArray`1.IsEmpty": {
-    "ts": { "template": "{this}.length === 0" },
-    "dart": { "template": "{this}.isEmpty" },
-    "java": { "template": "{this}.isEmpty()" }
-  },
-  "M:System.Collections.Immutable.ImmutableArray`1.Contains(`0)": {
-    "ts": { "template": "{this}.includes({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
-  },
-  "M:System.Collections.Immutable.ImmutableArray`1.IndexOf(`0)": {
-    "ts": { "template": "{this}.indexOf({0})" },
-    "dart": { "template": "{this}.indexOf({0})" },
-    "java": { "template": "{this}.indexOf({0})" }
-  },
-  "M:System.Collections.Generic.List`1.Reverse": {
-    "ts": { "template": "{this}.reverse()" },
-    "dart": { "template": "listReverse({this})", "feature": "list_reverse" },
-    "java": { "template": "java.util.Collections.reverse({this})" }
-  },
-  "M:System.Collections.Generic.List`1.Sort(System.Comparison{`0})": {
-    "ts": { "template": "{this}.sort({0})" },
-    "dart": { "template": "{this}.sort({0})" },
-    "java": { "template": "{this}.sort({0})" }
-  },
-  "M:System.Collections.Generic.List`1.Sort": {
-    "ts": { "template": "{this}.sort((a, b) => a - b)" },
-    "dart": { "template": "{this}.sort()" },
-    "java": { "template": "{this}.sort(null)" }
-  },
-  "M:System.Collections.Generic.List`1.Exists(System.Predicate{`0})": {
-    "ts": { "template": "{this}.some({0})" },
-    "dart": { "template": "{this}.any({0})" },
-    "java": { "template": "{this}.stream().anyMatch({0})" }
-  },
-  "M:System.Collections.Generic.List`1.TrueForAll(System.Predicate{`0})": {
-    "ts": { "template": "{this}.every({0})" },
-    "dart": { "template": "{this}.every({0})" },
-    "java": { "template": "{this}.stream().allMatch({0})" }
-  },
-  "M:System.Collections.Generic.List`1.Find(System.Predicate{`0})": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.FindLast(System.Predicate{`0})": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.FindIndex(System.Predicate{`0})": {
-    "ts": { "template": "{this}.findIndex({0})" },
-    "dart": { "template": "{this}.indexWhere({0})" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.FindAll(System.Predicate{`0})": {
-    "ts": { "template": "{this}.filter({0})" },
-    "dart": { "template": "{this}.where({0}).toList()" },
-    "java": { "template": "{this}.stream().filter({0}).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))" }
-  },
-  "M:System.Collections.Generic.List`1.ConvertAll``1(System.Converter{`0,``0})": {
-    "ts": { "template": "{this}.map({0})" },
-    "dart": { "template": "{this}.map({0}).toList()" },
-    "java": { "template": "{this}.stream().map({0}).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))" }
-  },
-  "M:System.Collections.Generic.List`1.Remove(`0)": {
-    "ts": { "feature": "list_members" },
-    "dart": { "template": "{this}.remove({0})" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.RemoveAll(System.Predicate{`0})": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.GetRange(System.Int32,System.Int32)": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.RemoveRange(System.Int32,System.Int32)": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.InsertRange(System.Int32,System.Collections.Generic.IEnumerable{`0})": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "M:System.Collections.Generic.List`1.Reverse(System.Int32,System.Int32)": {
-    "ts": { "feature": "list_members" },
-    "dart": { "feature": "list_members" },
-    "java": { "feature": "list_members" }
-  },
-  "P:System.Collections.Generic.ICollection`1.Count": {
-    "ts": { "template": "{this}.length" },
-    "dart": { "template": "{this}.length" },
-    "java": { "template": "{this}.size()" }
-  },
-  "M:System.Collections.Generic.ICollection`1.Add(`0)": {
-    "ts": { "template": "{this}.push({0})" },
-    "dart": { "template": "{this}.add({0})" },
-    "java": { "template": "{this}.add({0})" }
-  },
-  "M:System.Collections.Generic.ICollection`1.Clear": {
-    "ts": { "template": "{this}.length = 0" },
-    "dart": { "template": "{this}.clear()" },
-    "java": { "template": "{this}.clear()" }
-  },
-  "M:System.Collections.Generic.ICollection`1.Contains(`0)": {
-    "ts": { "template": "{this}.includes({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
-  },
-  "M:System.Collections.Generic.IList`1.Insert(System.Int32,`0)": {
-    "ts": { "template": "{this}.splice({0}, 0, {1})" },
-    "dart": { "template": "{this}.insert({0}, {1})" },
-    "java": { "template": "{this}.add({0}, {1})" }
-  },
-  "M:System.Collections.Generic.IList`1.RemoveAt(System.Int32)": {
-    "ts": { "template": "{this}.splice({0}, 1)" },
-    "dart": { "template": "{this}.removeAt({0})" },
-    "java": { "template": "{this}.remove({0})" }
-  },
-  "M:System.Collections.Generic.IList`1.IndexOf(`0)": {
-    "ts": { "template": "{this}.indexOf({0})" },
-    "dart": { "template": "{this}.indexOf({0})" },
-    "java": { "template": "{this}.indexOf({0})" }
-  },
-  "P:System.Collections.Generic.IReadOnlyCollection`1.Count": {
-    "ts": { "template": "{this}.length" },
-    "dart": { "template": "{this}.length" },
-    "java": { "template": "{this}.size()" }
-  },
-  "T:System.Collections.Generic.KeyNotFoundException": {
-    "ts": { "type": "KeyNotFoundException", "feature": "exceptions" },
-    "dart": { "type": "KeyNotFoundException", "feature": "exceptions" },
-    "java": { "type": "java.util.NoSuchElementException" }
-  },
-  "M:System.Collections.Generic.KeyNotFoundException.#ctor(System.String)": {
-    "ts": { "template": "new KeyNotFoundException({0})", "feature": "exceptions" },
-    "dart": { "template": "KeyNotFoundException({0})", "feature": "exceptions" },
-    "java": { "template": "new java.util.NoSuchElementException({0})" }
-  },
-  "M:System.Collections.Generic.Dictionary`2.ContainsKey(`0)": {
-    "ts": { "template": "{this}.has({0})" },
-    "dart": { "template": "{this}.containsKey({0})" },
-    "java": { "template": "{this}.containsKey({0})" }
-  },
-  "M:System.Collections.Generic.Dictionary`2.Add(`0,`1)": {
-    "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
-  },
-  "M:System.Collections.Generic.Dictionary`2.TryAdd(`0,`1)": {
-    "ts": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
-  },
-  "M:System.Collections.Generic.Dictionary`2.Remove(`0)": {
-    "ts": { "template": "{this}.delete({0})" },
-    "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
-    "java": { "template": "{this}.keySet().remove({0})" }
-  },
-  "M:System.Collections.Generic.Dictionary`2.Clear": {
-    "ts": { "template": "{this}.clear()" },
-    "dart": { "template": "{this}.clear()" },
-    "java": { "template": "{this}.clear()" }
-  },
-  "M:System.Collections.Generic.OrderedDictionary`2.ContainsKey(`0)": {
-    "ts": { "template": "{this}.has({0})" },
-    "dart": { "template": "{this}.containsKey({0})" },
-    "java": { "template": "{this}.containsKey({0})" }
-  },
-  "M:System.Collections.Generic.OrderedDictionary`2.Add(`0,`1)": {
-    "ts": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "dart": { "template": "dictionaryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "java": { "template": "DictionaryAdd.add({this}, {0}, {1})", "feature": "dictionary_add" }
-  },
-  "M:System.Collections.Generic.OrderedDictionary`2.TryAdd(`0,`1)": {
-    "ts": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
-    "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
-  },
-  "M:System.Collections.Generic.OrderedDictionary`2.Remove(`0)": {
-    "ts": { "template": "{this}.delete({0})" },
-    "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
-    "java": { "template": "{this}.keySet().remove({0})" }
-  },
-  "M:System.Collections.Generic.OrderedDictionary`2.Clear": {
-    "ts": { "template": "{this}.clear()" },
-    "dart": { "template": "{this}.clear()" },
-    "java": { "template": "{this}.clear()" }
-  },
-  "M:System.Collections.Generic.IReadOnlyDictionary`2.ContainsKey(`0)": {
-    "ts": { "template": "{this}.has({0})" },
-    "dart": { "template": "{this}.containsKey({0})" },
-    "java": { "template": "{this}.containsKey({0})" }
-  },
-  "M:System.Collections.Generic.HashSet`1.#ctor(System.Collections.Generic.IEnumerable{`0})": {
-    "ts": { "template": "new Set({0})" },
-    "dart": { "template": "Set.of({0})" },
-    "java": { "template": "new java.util.LinkedHashSet<>({0})" }
-  },
-  "M:System.Collections.Generic.HashSet`1.Add(`0)": {
-    "ts": { "template": "hashSetAdd({this}, {0})", "feature": "hash_set_add" },
-    "dart": { "template": "{this}.add({0})" },
-    "java": { "template": "{this}.add({0})" }
-  },
-  "M:System.Collections.Generic.HashSet`1.Remove(`0)": {
-    "ts": { "template": "{this}.delete({0})" },
-    "dart": { "template": "{this}.remove({0})" },
-    "java": { "template": "{this}.remove({0})" }
-  },
-  "M:System.Collections.Generic.HashSet`1.Contains(`0)": {
-    "ts": { "template": "{this}.has({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
-  },
-  "M:System.Collections.Generic.HashSet`1.Clear": {
-    "ts": { "template": "{this}.clear()" },
-    "dart": { "template": "{this}.clear()" },
-    "java": { "template": "{this}.clear()" }
-  },
-  "M:System.Collections.Frozen.FrozenSet`1.Contains(`0)": {
-    "ts": { "template": "{this}.has({0})" },
-    "dart": { "template": "{this}.contains({0})" },
-    "java": { "template": "{this}.contains({0})" }
-  },
-  "M:System.Collections.Frozen.FrozenDictionary`2.ContainsKey(`0)": {
-    "ts": { "template": "{this}.has({0})" },
-    "dart": { "template": "{this}.containsKey({0})" },
-    "java": { "template": "{this}.containsKey({0})" }
+  "T:System.Text.StringBuilder": {
+    "ts": { "type": "StringBuilder", "feature": "string_builder" },
+    "dart": { "type": "StringBuffer" },
+    "java": { "type": "StringBuilder" }
   }
 }

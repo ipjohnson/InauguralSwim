@@ -186,9 +186,10 @@ internal sealed partial class Lowerer
 		}
 
 		var arguments = invocation.ArgumentList.Arguments;
-		if (method.ReducedFrom is null || invocation.Expression is not MemberAccessExpressionSyntax { Expression: var text } || arguments.Any(argument => argument.NameColon is not null))
+		if (method.ReducedFrom is null || invocation.Expression is not MemberAccessExpressionSyntax { Expression: var text } || arguments.Any(argument => argument.NameColon is not null)
+			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32))
 		{
-			Report(invocation, "call", "AsMemory is called on its string, with its start and length in order and without names.");
+			Report(invocation, "call", "AsMemory is called on its string, with an int start and length in order and without names. An Index or a Range has no lowering.");
 			return Zero;
 		}
 

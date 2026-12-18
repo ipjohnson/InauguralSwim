@@ -193,11 +193,15 @@ internal static class SpanElements
 		return sum;
 	}
 
+	private static int Joined(string[] heads, ReadOnlySpan<int> values) => heads[0].Length * 100 + values.Length * 10 + values[0];
+
+	/// <summary>Spreads into spans, one after an argument that is a new array, as STM's styles pass them.</summary>
 	public static int Spread(List<int> values)
 	{
 		ReadOnlySpan<int> all = [.. values, 100];
 		var empty = ReadOnlySpan<int>.Empty;
-		return all.Length * 10 + empty.Length + all[^1];
+		var sum = Joined(["h" + values.Count], [.. values]);
+		return Mix(sum, all.Length * 10 + empty.Length + all[^1]);
 	}
 
 	/// <summary>Whether the name is among the memories, as STM's BlockDb keeps the names it found.</summary>

@@ -697,6 +697,7 @@ public sealed partial class TranspileTests
 			""", "span", 5),
 		("public static int Size(int[] values) => values.AsMemory().Length;", "type", 3),
 		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
+		("public static int Size(string text) => text.AsMemory(1..).Length;", "call", 3),
 		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
 		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),

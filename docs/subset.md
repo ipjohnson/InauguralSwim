@@ -275,8 +275,8 @@ run's chars, because the output's span of chars is an array, and its length.
 
 - **Each constructor is `AsMemory` of a string and throws where it throws**, and a string that is null is the empty
   memory, as in .NET. `CSharpFeatureTests` holds each member to .NET's.
-- **`AsMemory` takes its start and length in order and without names**, and another call is refused with the rule
-  `call`. `AsMemory` of an array makes a `Memory<T>`, which is refused with the rule `type`, and so is any other
+- **`AsMemory` takes an int start and length in order and without names**, and another call, as one of an `Index` or a
+  `Range`, is refused with the rule `call`. `AsMemory` of an array makes a `Memory<T>`, which is refused with the rule `type`, and so is any other
   `Memory<T>` or `ReadOnlyMemory<T>`.
 - **The cost:** `AsMemory` copies the run's chars, where .NET shares the string.
 

@@ -2142,8 +2142,9 @@ type patterns with and without locals, and `when` in switch statements and switc
   `ThrowIfGreaterThanOrEqual`, `ThrowIfLessThan` and `ThrowIfLessThanOrEqual` test an int or a long. A double is refused
   with the rule `call`, because .NET tests its sign, so -0.0 is negative, and orders NaN below every number. The tested
   value is read into a local when it is not a name, and the name the exception gives is the argument's text or a
-  constant `paramName`. A call that is not a statement, and a `paramName` that is not a constant, are refused with the
-  rule `call`. Their cost is the test, as in .NET.
+  constant `paramName`. Of constants, whose result C# knows, the output writes nothing, or throws in `if (true)`, because
+  tsc refuses a test of constants, as `!""`, and Java a statement after a `throw`. A call that is not a statement, and a
+  `paramName` that is not a constant, are refused with the rule `call`. Their cost is the test, as in .NET.
 - **`Message` is read of an exception of the sources.** .NET writes its own text for its exceptions, which the targets
   do not, so `Message` of one of .NET is refused with the rule `exception`, a bound one's included: the text of a
   `FormatException` that `int.Parse` throws differs between .NET and the targets.

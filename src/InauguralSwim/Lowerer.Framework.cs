@@ -597,10 +597,21 @@ internal sealed partial class Lowerer
 			return;
 		}
 
+		var argumentException = Compilation.GetTypeByMetadataName("System.ArgumentException")!;
+		var outOfRange = Compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
+		if (ConstantThrowIf(test, argumentValue, test.Other ? given[method.Parameters[1]] : null) is { } thrown)
+		{
+			// tsc refuses a test of constants, as !"", and Java a statement after a throw, so the output throws in an if of true.
+			var error = thrown == "ArgumentOutOfRangeException" ? outOfRange : thrown == "ArgumentNullException" ? Compilation.GetTypeByMetadataName("System.ArgumentNullException")! : argumentException;
+			into.Add(new IfElse(new Literal(true, IrType.Bool), new Throw($"{thrown}: {name}", BoundError(error)), null));
+			return;
+		}
+
+		if (IsConstant(argumentValue) && (!test.Other || IsConstant(given[method.Parameters[1]])))
+			return;
 		var value = Widen(LowerValue(argumentValue), type, argumentValue);
 		if (!IsName(value))
 			value = Held(value);
-		var argumentException = Compilation.GetTypeByMetadataName("System.ArgumentException")!;
 		if (test.Of is { } stringTest)
 		{
 			var nullException = Compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
@@ -621,8 +632,46 @@ internal sealed partial class Lowerer
 
 		var kind = type.SpecialType == SpecialType.System_Int64 ? IrType.Long : IrType.Int;
 		Expr other = test.Other ? Widen(LowerValue(given[method.Parameters[1]]), type, given[method.Parameters[1]]) : kind == IrType.Long ? new Literal(0L, IrType.Long) : Zero;
-		var outOfRange = Compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
 		into.Add(new IfElse(new Binary(test.Op, value, other, false, IrType.Bool), new Throw("ArgumentOutOfRangeException: " + name, BoundError(outOfRange)), null));
+	}
+
+	private bool IsConstant(ExpressionSyntax value) => _model.GetConstantValue(value).HasValue;
+
+	/// <summary>
+	/// The name of the exception a ThrowIf method throws of constants, which C# knows, or null when its values are not
+	/// constants or it does not throw.
+	/// </summary>
+	private string? ConstantThrowIf((string? Of, BinaryOp Op, bool Other) test, ExpressionSyntax value, ExpressionSyntax? other)
+	{
+		if (_model.GetConstantValue(value) is not { HasValue: true, Value: var tested })
+			return null;
+		if (test.Of is { } stringTest)
+		{
+			var text = tested as string;
+			if (text is null)
+				return "ArgumentNullException";
+			return (stringTest == "IsNullOrEmpty" ? text.Length == 0 : string.IsNullOrWhiteSpace(text)) ? "ArgumentException" : null;
+		}
+
+		long against = 0;
+		if (other is not null)
+		{
+			if (_model.GetConstantValue(other) is not { HasValue: true, Value: var given })
+				return null;
+			against = System.Convert.ToInt64(given, CultureInfo.InvariantCulture);
+		}
+
+		var number = System.Convert.ToInt64(tested, CultureInfo.InvariantCulture);
+		var throws = test.Op switch
+		{
+			BinaryOp.Equal => number == against,
+			BinaryOp.NotEqual => number != against,
+			BinaryOp.Less => number < against,
+			BinaryOp.LessOrEqual => number <= against,
+			BinaryOp.Greater => number > against,
+			_ => number >= against,
+		};
+		return throws ? "ArgumentOutOfRangeException" : null;
 	}
 
 	/// <summary>

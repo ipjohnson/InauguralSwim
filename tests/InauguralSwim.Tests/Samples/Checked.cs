@@ -140,7 +140,7 @@ internal static class Checked
 		sum = Mix(sum, Decode([0x61, 0xFF]));
 		sum = Mix(sum, Decode([0x61, 0x62]));
 		for (var which = 0; which < 13; which++)
-			sum = Mix(sum, Argument(which));
+			sum = Mix(sum, Argument(which, which < 0 ? "given" : null, which + 1));
 		return sum;
 	}
 
@@ -225,9 +225,8 @@ internal static class Checked
 		}
 	}
 
-	private static int Argument(int which)
+	private static int Argument(int which, string? none, int next)
 	{
-		string? none = null;
 		long bytes = which - 9;
 		var items = new List<int>();
 		try
@@ -266,10 +265,10 @@ internal static class Checked
 					ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(bytes, 0);
 					break;
 				case 10:
-					ArgumentOutOfRangeException.ThrowIfEqual(which, 10);
+					ArgumentOutOfRangeException.ThrowIfEqual(next, 11);
 					break;
 				case 11:
-					ArgumentOutOfRangeException.ThrowIfNotEqual(which, 10);
+					ArgumentOutOfRangeException.ThrowIfNotEqual(next, 11);
 					break;
 				default:
 					ArgumentException.ThrowIfNullOrWhiteSpace(" x ");

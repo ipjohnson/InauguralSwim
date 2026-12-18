@@ -491,7 +491,7 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
-			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone or IntrinsicKind.CopyOfRange }
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone or IntrinsicKind.CopyOfRange or IntrinsicKind.Substring }
 			|| (expression is Intrinsic { Function: IntrinsicKind.EmptyArray } && !text.Contains(' '))
 			|| (expression is Intrinsic { Function: IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList } view && ListViewIsTerm(view))
 			|| (expression is Concat && ConcatIsTerm)
@@ -504,13 +504,11 @@ internal abstract class Emitter
 
 	protected string List(IReadOnlyList<Expr> arguments) => string.Join(", ", arguments.Select(Expression));
 
-	/// <summary>The start and the end of the run of <see cref="IntrinsicKind.CopyOfRange"/>, from its offset and its length.</summary>
-	protected string RangeOf(Intrinsic copy)
-	{
-		var (offset, length) = (copy.Arguments[1], copy.Arguments[2]);
-		var end = offset is Literal { Value: 0 } ? length : new Binary(BinaryOp.Add, offset, length, false, IrType.Int);
-		return $"{Expression(offset)}, {Expression(end)}";
-	}
+	/// <summary>
+	/// The start and the end of the run of <see cref="IntrinsicKind.CopyOfRange"/> or <see cref="IntrinsicKind.Substring"/>,
+	/// from its offset and its length.
+	/// </summary>
+	protected string RangeOf(Intrinsic copy) => $"{Expression(copy.Arguments[1])}, {End(copy.Arguments[1], copy.Arguments[2])}";
 
 	protected virtual string LiteralText(Literal literal) => literal.Value switch
 	{
@@ -701,8 +699,13 @@ internal abstract class Emitter
 	protected string ParameterList(IReadOnlyList<Parameter> parameters, Func<Parameter, string> one) => string.Join(", ", parameters.Select(one));
 
 	/// <summary>The end of a run of an array, its offset plus its length. Both have no side effect, as the front end holds.</summary>
-	protected string End(Expr offset, Expr count) =>
-		offset is Literal { Value: 0 } ? Expression(count) : Expression(new Binary(BinaryOp.Add, offset, count, false, IrType.Int));
+	/// <summary>The end of a run, its offset plus its count. A count of <c>end - offset</c>, as a range's, gives <c>end</c>.</summary>
+	protected string End(Expr offset, Expr count) => count switch
+	{
+		_ when offset is Literal { Value: 0 } => Expression(count),
+		Binary { Op: BinaryOp.Subtract, Left: var end, Right: var start } when start == offset => Expression(end),
+		_ => Expression(new Binary(BinaryOp.Add, offset, count, false, IrType.Int)),
+	};
 
 	/// <summary>Whether a run is its whole array, as in <c>Array.Fill(a, v)</c>.</summary>
 	protected static bool IsWhole(Expr array, Expr offset, Expr count) => offset is Literal { Value: 0 } && count is Length { Operand: var of } && of == array;

@@ -468,6 +468,11 @@ public sealed partial class TranspileTests
 		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
 		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }", "span", 3),
+		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static Cell[] Tail(Cell[] cells) => cells[1..];", "struct-copy", 8),
+		("public static int[] Make() => [1, 2];\n\tpublic static int Count()\n\t{\n\t\tvar n = 0;\n\t\twhile (Make()[1..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "expression", 7),
+		("public static int Cut(string text, int at)\n\t{\n\t\tvar n = 0;\n\t\twhile (text[(at++)..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "span", 6),
+		("public static System.Collections.Immutable.ImmutableArray<int> Tail(System.Collections.Immutable.ImmutableArray<int> values) => values[1..];", "expression", 3),
+		("public static int Kind(ReadOnlySpan<char> text, int at) => text[..at] is \"ab\" ? 1 : 0;", "span", 3),
 		("public static bool Bump(ref int at) => at++ < 3;\n\tprivate static int _at;\n\tpublic static void Use()\n\t{\n\t\twhile (Bump(ref _at))\n\t\t{\n\t\t}\n\t}", "out", 7),
 		("public static int Bump(ref int at, int by) => at += by;\n\tpublic static int Next() => 1;\n\tpublic static int Use(int[] values) => Bump(ref values[0], Next());", "out", 5),
 		("public static int Bump(ref int at) => at++;\n\tpublic static void Use(int at)\n\t{\n\t\tfor (var i = 0; Bump(ref at) < 3; i++)\n\t\t{\n\t\t}\n\t}", "out", 6),
@@ -561,7 +566,7 @@ public sealed partial class TranspileTests
 		("public static int? First(int[]? values) => values?[0];", "expression", 3),
 		("public static int Size(string?[]? texts, int at) => texts?[at++]?.Length ?? 0;", "expression", 3),
 		("public static int Size(string?[]? texts, int[] sizes) => texts?[0]?.Length ?? sizes[Next()];\n\tpublic static int Next() => 0;", "expression", 3),
-		("public static int Count(int[]? values) => values?[1..].Length ?? 0;", "expression", 3),
+		("public static int Count(List<int>? values) => values?[1..].Count ?? 0;", "expression", 3),
 		("public static int Next(int value) => unchecked(value++);", "expression", 3),
 		("""
 			public static int Pick(int value)

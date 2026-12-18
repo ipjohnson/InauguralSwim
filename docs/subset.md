@@ -749,6 +749,7 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
 | `StringComparer.Ordinal.GetHashCode(s)` | `HashCodeCombine` of the feature `hash_code_combine`, C# | the same | the same |
 | `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
+| `s[i..j]`, `s[..j]`, `s[i..]`, `s[1..^1]` | `s.substring(i, j)`, `s.substring(0, j)`, `s.substring(i, s.length)`, `s.substring(1, s.length - 1)` | the same | `s.substring(i, j)` and so on, with `s.length()` |
 | `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
 | `b.Append(span)` | `b.append(text)` of the span's text, as `b.Append(s)` | the same | the same |
@@ -950,7 +951,8 @@ is a feature of C# of [runtime.md](runtime.md), which that target transpiles. Ev
   a char of a string, the value of a dictionary's key, which throws for a missing key as `d[k]` does, and a call of the
   getter of an indexer of the sources, of one index or more. An index from the end, `a?[^1]`, reads the length of `a`.
   `a?[i]` follows the rules of `?.`: `a` has no side effect, and an `a?[i]` that gives a struct, as an int or a char, is
-  the left of `??`. A range in `?[]` is refused with the rule `expression`.
+  the left of `??`. A range in `?[]` of an array or a string is a new array or string, as `a[i..j]` is, and of a list
+  or another collection is refused with the rule `expression`.
 - **A chain of `?.` and `?[]` on the left of `??` is one conditional for each link**, as `a?[i]?.b ?? c` is `a == null ?
   c : a[i] == null ? c : a[i].b`, when the last member gives a struct or C# knows it is not null. The output writes `c`
   once for each link, so it has no side effect, and one that may is refused with the rule `expression`. The links
@@ -1283,6 +1285,21 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 | `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {...})` |
 | `rows.ToArray()` of a `List<List<int>>` | `rows.slice()` | `List<List<int>?>.of(rows, growable: false)` | `rows.toArray(GenericArray.<java.util.List<Integer>>of(java.util.List.class, 0))` |
 | `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
+| `a[i..j]`, `a[i..]`, `a[1..^1]` | `a.slice(i, j)`, `a.slice(i, a.length)`, `a.slice(1, a.length - 1)` | `a.sublist(i, j)` and so on | `java.util.Arrays.copyOfRange(a, i, j)` and so on |
+| `Make()[1..]`, `a[Next()..]` | `let t1_r = make();` before the statement, then `t1_r.slice(1, t1_r.length)`, and `let t2_s = next();`, then `a.slice(t2_s, a.length)` | the same | the same |
+
+- **A range of an array is a new array of the run, and a range of a string a new string**, as in .NET, so a later
+  write to the array is not seen through it. A range of a span is a slice of the span, which [Spans](#spans) gives, and
+  sees the array's writes. A bound with a side effect is read into a local before the statement, because the output
+  writes the start twice. A collection with a side effect is too, where the range has no end or an index from the end,
+  which read its length, or where a bound is read into a local. Where a local before the statement would change what
+  runs first, as in the condition of a loop, either is refused with the rule `span` or `expression`. A range of an array
+  of structs that are not readonly is refused with the rule `struct-copy`, because the new array would share each struct
+  with the old. As with an index, the output does not check a range: TypeScript's `slice` and `substring` clamp a run
+  past the end where .NET throws, and Java's `copyOfRange` pads it. A range of a `List<T>` is its `GetRange`, as
+  [Lists](#lists) gives. A range of a span of chars that a switch or a pattern tests is refused with the rule `span`, as
+  a switch over the span is. A range of another collection, as an `ImmutableArray<T>`, is refused with the rule
+  `expression`.
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
   where C# knows it is not null. It costs nothing more than the arrays it holds.
@@ -1313,6 +1330,11 @@ of nullable lists, of dictionaries, of a type parameter, of a generic class and 
 element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
 `Discards.Probe` gives .NET's results in every target.
 
+`tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings, lists and spans, from the start, to the
+end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the
+slices. It reads indexes that choose between the start and the end, as `part[atStart ? 0 : ^1]`, and `^1` of a value
+C# is told is not null, as `a![^1]`. The probe `Ranges.Probe` gives .NET's results in every target.
+
 ## Lists
 
 `List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.List` in Java, which
@@ -1342,6 +1364,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
+| `l[i..j]`, `l[..^1]` of a `List<T>` | `ListMembers.getRange<number>(l, i, j - i)`, `getRange(l, 0, l.length - 1)` of the feature `list_members` | the same | `ListMembers.<Integer>getRange(l, i, j - i)` and so on |
 | `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
 | `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |
@@ -1454,8 +1477,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 - **A capacity is Java's only**, so TypeScript and Dart leave it out, and it has no side effect, or the rule `expression`
   refuses it. `new List<T>(other)` copies the list.
 - **`^n` of an index is the length less n**, of a list, an array, a string or a span, and of the start or the end of a
-  span's range, as `span[1..^1]`. The output reads the collection twice, so it has no side effect, or the rule
-  `expression` refuses it. As with any index, the output does not check it.
+  range of a span, an array or a string, as `span[1..^1]`. A conditional of a `System.Index`, as `a[c ? 0 : ^1]`, is the
+  conditional of each branch's position, `a[c ? 0 : a.length - 1]`. The output reads the collection twice, so it has no
+  side effect, or the rule `expression` refuses it. `a![^1]` has none when `a` has none. Another `System.Index` value, as
+  a local of the type, is refused with the rule `type`. As with any index, the output does not check it.
 - **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
   `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
 - **`ImmutableArray<T>` is made by a collection expression**, and read with `Length`, `IsEmpty`, the indexer, `Contains`,

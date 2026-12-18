@@ -12,12 +12,12 @@ internal sealed class Holding
 }
 
 /// <summary>A readonly struct with a constructor, which a ref parameter replaces whole.</summary>
-internal readonly struct Caret
+internal readonly struct LinePosition
 {
 	public readonly int Line;
 	public readonly int Column;
 
-	public Caret(int line, int column)
+	public LinePosition(int line, int column)
 	{
 		Line = line;
 		Column = column;
@@ -141,7 +141,7 @@ internal static class RefParameters
 	}
 
 	/// <summary>A readonly struct by ref, which the callee replaces whole, and one that is not, which it changes in place.</summary>
-	public static void Down(ref Caret mark) => mark = new Caret(mark.Line + 1, 0);
+	public static void Down(ref LinePosition mark) => mark = new LinePosition(mark.Line + 1, 0);
 
 	public static void Push(ref Nib pen)
 	{
@@ -158,7 +158,7 @@ internal static class RefParameters
 		return pen.Sum * 100 + copy.Sum;
 	}
 
-	public static int Read(in int value, in Caret mark, in Holding tally) => value + mark.Code + tally.Count;
+	public static int Read(in int value, in LinePosition mark, in Holding tally) => value + mark.Code + tally.Count;
 
 	public static int Peek(ref readonly Nib pen) => pen.Sum;
 
@@ -247,7 +247,7 @@ internal static class RefParameters
 	/// <summary>Structs by ref, by in and by ref readonly.</summary>
 	public static int ProbeStructs()
 	{
-		var mark = new Caret(2, 5);
+		var mark = new LinePosition(2, 5);
 		var kept = mark;
 		Down(ref mark);
 

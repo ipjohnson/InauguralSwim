@@ -62,6 +62,7 @@
   "array_buffer_writer": { "needs": [], "sources": ["ArrayBufferWriter.cs"] },
   "binary_primitives": { "needs": [], "sources": ["BinaryPrimitives.cs"] },
   "rune": { "needs": [], "sources": ["Rune.cs"] },
+  "char_memory": { "needs": [], "sources": ["CharMemory.cs"] },
   "ascii": { "needs": [], "sources": ["Ascii.cs"] },
   "utf8_encoding": { "needs": [], "sources": ["Utf8Encoding.cs"] },
   "number_format": { "needs": [], "sources": ["NumberFormat.cs"] },

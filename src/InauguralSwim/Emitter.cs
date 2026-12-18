@@ -493,10 +493,14 @@ internal abstract class Emitter
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
 			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone or IntrinsicKind.CopyOfRange }
 			|| (expression is Intrinsic { Function: IntrinsicKind.EmptyArray } && !text.Contains(' '))
+			|| (expression is Intrinsic { Function: IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList } view && ListViewIsTerm(view))
 			|| (expression is Concat && ConcatIsTerm)
 			|| expression is TupleNew or TupleItem or LocalCall or MessageOf;
 		return isTerm ? text : $"({text})";
 	}
+
+	/// <summary>Whether a target writes an array as a list, or a list as a list of a base type, as a term: its operand or a call.</summary>
+	protected virtual bool ListViewIsTerm(Intrinsic view) => true;
 
 	protected string List(IReadOnlyList<Expr> arguments) => string.Join(", ", arguments.Select(Expression));
 

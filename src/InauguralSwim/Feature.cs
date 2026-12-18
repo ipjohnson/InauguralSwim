@@ -44,6 +44,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>A list of elements and spreads of a collection expression, which Java adds in a chain of calls.</summary>
 	public const string ListSpread = "list_spread";
 
+	/// <summary>An array as a list and a list as a list of a base type of its elements, each a view, which Java makes with a class or a cast.</summary>
+	public const string ListViews = "list_views";
+
 	/// <summary>An array of a type parameter or of a generic type, which Java makes with an unchecked cast.</summary>
 	public const string GenericArray = "generic_array";
 

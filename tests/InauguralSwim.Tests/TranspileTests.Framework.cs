@@ -83,6 +83,82 @@ public sealed partial class TranspileTests
 		java.Should().Contain("throw new IllegalArgumentException(\"ArgumentNullException: node\");");
 	}
 
+	/// <summary>
+	/// A ThrowIf method is an if that throws the target's ArgumentException, HashCode is the struct of the feature
+	/// hash_code, which a ref parameter passes as the object and a copy copies, and a class's Equals of IEquatable of itself
+	/// is named as an overload beside equals in TypeScript and Dart. FormatException and InvalidDataException are bound.
+	/// </summary>
+	[VerifyTest]
+	public void ThrowIfHashCodeIEquatableAndTheBoundExceptionsAreWrittenAsTheSubsetGivesThem()
+	{
+		var source = new SourceFile("Sample.cs", """
+			using System.IO;
+
+			internal sealed class Tile : IEquatable<Tile>
+			{
+				public int Rank;
+
+				public bool Equals(Tile? other) => other is not null && Rank == other.Rank;
+
+				public override bool Equals(object? obj) => obj is Tile other && Equals(other);
+
+				public override int GetHashCode() => Rank;
+			}
+
+			internal static class Sample
+			{
+				public static int Hash(string text, long size)
+				{
+					ArgumentOutOfRangeException.ThrowIfNegative(size);
+					var hash = new HashCode();
+					hash.Add(text, StringComparer.Ordinal);
+					Fill(ref hash);
+					var copy = hash;
+					return copy.ToHashCode();
+				}
+
+				private static void Fill(ref HashCode hash) => hash.Add(1);
+
+				public static int Pick(int value)
+				{
+					try
+					{
+						throw new FormatException($"bad {value}");
+					}
+					catch (FormatException)
+					{
+						throw new InvalidDataException("data");
+					}
+				}
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("if (size < 0n) {\n\t\t\tthrow new ArgumentException(\"ArgumentOutOfRangeException: size\");\n\t\t}");
+		ts.Should().Contain("let hash: HashCode = new HashCode();\n\t\thash.add(HashCodeCombine.hashString(text));\n\t\tSample.fill(hash);\n\t\tlet copy: HashCode = hash.copy();");
+		ts.Should().Contain("throw new FormatException(`bad ${value}`);");
+		ts.Should().Contain("if (t1_e instanceof FormatException) {\n\t\t\t\tthrow new InvalidDataException(\"data\");");
+		result.Files["ts"]["code/Tile.ts"].Should().Contain("equalsTile(other: Tile | null): boolean {");
+		result.Files["ts"]["code/Tile.ts"].Should().Contain("equals(obj: unknown): boolean {");
+		result.Files["ts"]["code/Tile.ts"].Should().Contain("&& this.equalsTile(other!);");
+		dart.Should().Contain("throw ArgumentError(\"ArgumentOutOfRangeException: size\");");
+		dart.Should().Contain("HashCode copy = hash.copy();");
+		dart.Should().Contain("if (t1_e is FormatException) {\n\t\t\t\tthrow InvalidDataException(\"data\");");
+		result.Files["dart"]["code/tile.dart"].Should().Contain("bool equalsTile(Tile? other) {");
+		result.Files["dart"]["code/tile.dart"].Should().Contain("bool operator ==(Object other) => equals(other);");
+		java.Should().Contain("if (size < 0L) {\n\t\t\tthrow new IllegalArgumentException(\"ArgumentOutOfRangeException: size\");\n\t\t}");
+		java.Should().Contain("hash.add(HashCodeCombine.hash(text));");
+		java.Should().Contain("} catch (Exceptions.FormatException t1_e) {\n\t\t\tthrow new Exceptions.InvalidDataException(\"data\");");
+		result.Files["java"]["swim/code/Tile.java"].Should().Contain("public boolean equals(Tile other) {");
+		result.Files["java"]["swim/code/Tile.java"].Should().Contain("public boolean equals(Object obj) {");
+	}
+
 	/// <summary>A function of Math whose results differ between engines is refused with a text that points to a port in the subset.</summary>
 	[VerifyTest]
 	[Row("Sin(value)")]
@@ -166,8 +242,57 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A double's text calls Format of the feature double_to_string: ToString() and "R" in the invariant culture, and a
+	/// double in an interpolated string and in +. TryFormat into a span of chars calls its TryFormat with the span's array,
+	/// offset and length, and the out value's array. The feature reads the digits of String in TypeScript, toString in Dart
+	/// and Double.toString in Java, and calls double_parse.
+	/// </summary>
+	[VerifyTest]
+	public void ADoublesTextCallsTheFeatureDoubleToString()
+	{
+		const string source = """
+			using System.Globalization;
+
+			internal static class Sample
+			{
+				public static string Plain(double value) => value.ToString();
+
+				public static string Round(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+
+				public static string Pair(double x, double y) => $"{x},{y}";
+
+				public static string Pixels(double value) => value + "px";
+
+				public static bool Write(double value, Span<char> text, out int written) => value.TryFormat(text, out written, provider: CultureInfo.InvariantCulture);
+			}
+
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("import { DoubleToString } from '../runtime/double_to_string.ts';");
+		ts.Should().Contain("return DoubleToString.format(value);");
+		ts.Should().Contain("${DoubleToString.format(x)},${DoubleToString.format(y)}");
+		ts.Should().Contain("DoubleToString.tryFormat(value, text_a, text_o, text_n, written)");
+		result.Files["ts"]["runtime/double_to_string.ts"].Should().Contain("String(magnitude)");
+		result.Files["ts"].Keys.Should().Contain("runtime/double_parse.ts");
+		result.Files["dart"]["code.dart"].Should().Contain("import 'runtime/double_to_string.dart';");
+		dart.Should().Contain("return DoubleToString.format(value);");
+		result.Files["dart"]["runtime/double_to_string.dart"].Should().Contain("magnitude.toString()");
+		java.Should().Contain("import swim.runtime.DoubleToString;");
+		java.Should().Contain("return DoubleToString.format(value);");
+		java.Should().Contain("DoubleToString.tryFormat(value, text_a, text_o, text_n, written)");
+		result.Files["java"]["swim/runtime/DoubleToString.java"].Should().Contain("Double.toString(magnitude)");
+	}
+
+	/// <summary>
 	/// double.Parse and double.TryParse of another style, of another culture, of the current culture, with named
-	/// arguments or of UTF-8 bytes are refused at their line, and so are the text of a double and TryFormat.
+	/// arguments or of UTF-8 bytes are refused at their line, and so are a double's text in another format or culture and
+	/// TryFormat into UTF-8 bytes.
 	/// </summary>
 	[VerifyTest]
 	[RowSource(nameof(RefusedDoubleParses))]
@@ -191,8 +316,9 @@ public sealed partial class TranspileTests
 		("\tpublic static double Of(string text, NumberStyles style) => double.Parse(text, style, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static double Of(string text) => double.Parse(provider: CultureInfo.InvariantCulture, s: text);", "call"),
 		("\tpublic static double Of(ReadOnlySpan<byte> text) => double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);", "call"),
-		("\tpublic static string Of(double value) => value.ToString(CultureInfo.InvariantCulture);", "format"),
-		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
+		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, \"F2\", CultureInfo.InvariantCulture);", "format"),
+		("\tpublic static bool Of(double value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.CurrentCulture);", "culture"),
+		("\tpublic static bool Of(double value, Span<byte> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static bool Of(int value, Span<char> text, out int written) => value.TryFormat(text, out written, default, CultureInfo.InvariantCulture);", "call"),
 	];
 
@@ -208,5 +334,10 @@ public sealed partial class TranspileTests
 		("\tpublic static void Check(int value) => ArgumentNullException.ThrowIfNull(value);", 7),
 		("\tpublic static int[] Grow(int[][] all)\n\t{\n\t\tArray.Resize(ref all[0], 2);\n\t\treturn all[0];\n\t}", 9),
 		("\tpublic static void Check(Node? node)\n\t{\n\t\tfor (var i = 0; i < 1; ArgumentNullException.ThrowIfNull(node))\n\t\t\ti++;\n\t}", 9),
+		("\tpublic static void Check(double value) => ArgumentOutOfRangeException.ThrowIfNegative(value);", 7),
+		("\tpublic static void Check(int value, string name) => ArgumentOutOfRangeException.ThrowIfZero(value, name);", 7),
+		("\tpublic static void Check(string? text)\n\t{\n\t\tfor (var i = 0; i < 1; ArgumentException.ThrowIfNullOrEmpty(text))\n\t\t\ti++;\n\t}", 9),
+		("\tpublic static int Hash(string text)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.Add(text, StringComparer.OrdinalIgnoreCase);\n\t\treturn hash.ToHashCode();\n\t}", 10),
+		("\tpublic static int Hash(byte[] bytes)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.AddBytes(bytes);\n\t\treturn hash.ToHashCode();\n\t}", 10),
 	];
 }

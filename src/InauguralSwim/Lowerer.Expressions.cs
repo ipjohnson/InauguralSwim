@@ -735,6 +735,9 @@ internal sealed partial class Lowerer
 				return LowerNew(creation, constructor);
 			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var count] }] } creation when NewReplacedStructs(creation) is { } element:
 				return LowerNewReplacedStructs(creation, element, count);
+			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [var rows, var columns] }] } creation
+				when _model.GetTypeInfo(creation).Type is IArrayTypeSymbol { Rank: 2 } rectangular && IsRectangular(rectangular):
+				return LowerNewRectangular(creation, rows, columns);
 			// An array of arrays gives its own length, and its elements are null until they are written.
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }, ..] } creation
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
@@ -987,7 +990,7 @@ internal sealed partial class Lowerer
 				return SpanOf(access.Expression).Count;
 			if (IsSpan(receiver) && member == "IsEmpty")
 				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
-			if ((receiver is IArrayTypeSymbol || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
+			if ((receiver is IArrayTypeSymbol { Rank: 1 } || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
 				return new Length(LowerValue(access.Expression));
 			if (IsNullable(receiver) && member is "HasValue" or "Value")
 				return NullableMember(access, member);
@@ -1038,6 +1041,10 @@ internal sealed partial class Lowerer
 				return TupleOf(read);
 			case IParameterSymbol { Type: var type } when IsPrimaryParameter(symbol) && !InInitializer(syntax):
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
+			case ILocalSymbol local when _refLocals.TryGetValue(local, out var element):
+				return element;
+			case ILocalSymbol local when _refLocals.TryGetValue(local, out var referenced):
+				return referenced;
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol local:
@@ -1081,15 +1088,26 @@ internal sealed partial class Lowerer
 		{
 			if (indexer.SetMethod is null && (indexer.ReturnsByRef || indexer.ReturnsByRefReadonly) && IsWrittenThrough(element))
 			{
-				Report(element, "expression", $"The indexer of {indexer.ContainingType.Name} gives a ref, which the output reads as the element's value. An element of it is not written, stepped or passed by ref.");
+				Report(element, "expression", $"The indexer of {indexer.ContainingType.Name} gives a ref, which the output reads as the element's value. An element of it is not passed by ref or out, and a ref local of it holds a struct that is not readonly.");
 				return Zero;
 			}
 
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
-			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
+			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, IndexerArguments(element, indexer, indexed), false, Map(indexer.Type, element), Signature(get));
 		}
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
+		if (InlineArrayElement(receiver) is { } inline && element.ArgumentList.Arguments is [{ Expression: var slot }] && !IsFromEnd(slot) && slot is not RangeExpressionSyntax)
+			return new Element(LowerValue(element.Expression), LowerValue(slot), Map(inline.Element, element));
+		if (receiver is IArrayTypeSymbol { Rank: 2 } rectangular && IsRectangular(rectangular)
+			&& element.ArgumentList.Arguments is [{ Expression: var row }, { Expression: var column }] && !IsFromEnd(row) && !IsFromEnd(column)
+			&& row is not RangeExpressionSyntax && column is not RangeExpressionSyntax)
+		{
+			var grid = LowerValue(element.Expression);
+			var line = new Element(grid, LowerValue(row), grid.Type.ElementType());
+			return new Element(new NonNull(line, line.Type with { Nullable = false }), LowerValue(column), line.Type.ElementType());
+		}
+
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
 		{
 			Report(element, "expression", "An element access of more than one index has no lowering.");
@@ -1151,6 +1169,31 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>new T[rows, columns]</c>, an array of <c>rows</c> arrays of <c>columns</c> elements each, made before the statement
+	/// that holds it: the array of rows, the count of columns, and a loop that makes each row.
+	/// </summary>
+	private Expr LowerNewRectangular(ArrayCreationExpressionSyntax creation, ExpressionSyntax rows, ExpressionSyntax columns)
+	{
+		if (_before is null || !Hoists(creation))
+		{
+			Report(creation, "expression", "An array of two dimensions is made before its statement, because the output makes each row in a loop, and here that would change what runs first.");
+			return Zero;
+		}
+
+		var type = TypeOf(creation) with { Nullable = false };
+		var row = type.ElementType();
+		var grid = new Name(Fresh("grid"), type);
+		var width = new Name(Fresh("w"), IrType.Int);
+		var at = new Name(Fresh("i"), IrType.Int);
+		_before.Add(new Declare(grid.Identifier, type, new NewArray(LowerValue(rows), type)));
+		_before.Add(new Declare(width.Identifier, IrType.Int, LowerValue(columns)));
+		_before.Add(new ForLoop(
+			[new Declare(at.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, at, new Length(grid), false, IrType.Bool),
+			[new Step(at, true, false, IrType.Int)], new Evaluate(new Assign(new Element(grid, at, row), new NewArray(width, row), row))));
+		return grid;
+	}
+
+	/// <summary>
 	/// Whether an expression is in the getter of an indexer that gives a ref, which returns <c>ref</c> of an element that the
 	/// output's getter returns the value of.
 	/// </summary>
@@ -1159,8 +1202,9 @@ internal sealed partial class Lowerer
 		&& (indexer.ReturnsByRef || indexer.ReturnsByRefReadonly) && IsLoweredIndexer(indexer);
 
 	/// <summary>Whether an element is taken by ref, as <c>ref s[i]</c> or an argument passed by ref, out or in.</summary>
-	private static bool IsWrittenThrough(ElementAccessExpressionSyntax element) =>
-		element.Parent is RefExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword or (int)SyntaxKind.InKeyword };
+	private bool IsWrittenThrough(ElementAccessExpressionSyntax element) =>
+		element.Parent is RefExpressionSyntax { Parent: not EqualsValueClauseSyntax } or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword or (int)SyntaxKind.InKeyword }
+		|| (element.Parent is RefExpressionSyntax && !IsCopiedStruct(_model.GetTypeInfo(element).Type));
 
 	/// <summary>
 	/// The indexer of the sources that an element access reads or writes, or the one of a feature's class that replaces an
@@ -1168,9 +1212,33 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
 		FeatureSymbol(_model.GetSymbolInfo(element).Symbol) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
-		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
+		&& (element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
+			|| (element.ArgumentList.Arguments is [{ Expression: PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } }] && CountOf(indexer) is not null))
 			? indexer
 			: null;
+
+	/// <summary>
+	/// The property <c>Count</c> or <c>Length</c> of an int of the sources of the type of an indexer of one int, which C#
+	/// reads for an index from the end, as <c>items[^1]</c> is <c>items[items.Count - 1]</c>, or null.
+	/// </summary>
+	private static IPropertySymbol? CountOf(IPropertySymbol indexer) =>
+		indexer.Parameters is [{ Type.SpecialType: SpecialType.System_Int32 }]
+			? indexer.ContainingType.GetMembers("Count").Concat(indexer.ContainingType.GetMembers("Length")).OfType<IPropertySymbol>()
+				.FirstOrDefault(count => count is { IsStatic: false, IsIndexer: false, Type.SpecialType: SpecialType.System_Int32, GetMethod: not null } && IsSource(count))
+			: null;
+
+	/// <summary>
+	/// The indexes of an element of an indexer of the sources. An index from the end, <c>^n</c>, is the property Count or
+	/// Length of <paramref name="receiver"/> less n, which writes the object twice, so it has no side effect.
+	/// </summary>
+	private List<Expr> IndexerArguments(ElementAccessExpressionSyntax element, IPropertySymbol indexer, Expr receiver)
+	{
+		if (element.ArgumentList.Arguments is not [{ Expression: PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd }] || CountOf(indexer) is not { } count)
+			return Arguments(element.ArgumentList, indexer.GetMethod!, element);
+		if (!IsPure(element.Expression))
+			Report(element.Expression, "expression", "The collection of an index from the end is written twice in the output, so it has no side effect.");
+		return [Subtract(Member(receiver, count, element), LowerValue(fromEnd.Operand))];
+	}
 
 	/// <summary>
 	/// An assignment, a compound assignment, <c>++</c> or <c>--</c> of an element of an indexer of the sources: a call of
@@ -1186,15 +1254,15 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (indexer is not { GetMethod: { } get, SetMethod: { } set })
+		if (indexer is not { GetMethod: { } get } || (indexer.SetMethod is null && !indexer.ReturnsByRef))
 		{
-			Report(syntax, "expression", "An indexer that is assigned has a getter and a setter.");
+			Report(syntax, "expression", "An indexer that is assigned has a getter, and a setter or a ref that is not readonly.");
 			return Zero;
 		}
 
 		var receiver = LowerValue(element.Expression);
 		var owner = Owner(indexer.ContainingType, element);
-		var indexes = Arguments(element.ArgumentList, get, element);
+		var indexes = IndexerArguments(element, indexer, receiver);
 		var type = Map(indexer.Type, element);
 		Expr value;
 		if (op is not { } compound)
@@ -1219,7 +1287,7 @@ internal sealed partial class Lowerer
 				value = new Convert(narrowing, value, IrType.Int);
 		}
 
-		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, Signature(set));
+		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, SetterSignature(indexer));
 	}
 
 	/// <summary>

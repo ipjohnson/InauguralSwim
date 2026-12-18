@@ -575,11 +575,19 @@ internal sealed partial class Lowerer
 	/// <summary>A value of the C# type <paramref name="type"/> where C# copies it, as <see cref="LowerCopy"/> gives it.</summary>
 	private Expr Copied(ITypeSymbol? type, Expr lowered, SyntaxNode syntax)
 	{
-		if (IsFresh(lowered))
+		// The getter of an indexer that gives a ref returns the element itself, which is not a copy.
+		if (IsFresh(lowered) && !(syntax is ExpressionSyntax expression && Unwrap(expression) is ElementAccessExpressionSyntax element
+			&& _model.GetSymbolInfo(element).Symbol is IPropertySymbol { ReturnsByRef: true } or IPropertySymbol { ReturnsByRefReadonly: true }))
 			return lowered;
 		if (type is ITypeParameterSymbol { HasValueTypeConstraint: true } parameter)
 		{
 			Report(syntax, "struct-copy", $"This copies a value of {parameter.Name}, a type parameter constrained to struct, and the output has no copy of a type parameter's value. Pass it by ref.");
+			return lowered;
+		}
+
+		if (InlineArrayElement(type) is not null)
+		{
+			Report(syntax, "struct-copy", "An inline array is read and written by its elements, and a copy of it whole has no lowering.");
 			return lowered;
 		}
 
@@ -691,8 +699,9 @@ internal sealed partial class Lowerer
 	/// constructors makes it with the constructor without parameters that the output gives it. Null for a struct that
 	/// declares a constructor without parameters, whose zero the output has no form of.
 	/// </summary>
-	private New? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
-		IsReplacedStruct(type) ? StructZero(type, at)
+	private Expr? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
+		InlineArrayElement(type) is { } inline ? new NewArray(new Literal(inline.Length, IrType.Int), Map(type, at))
+		: IsReplacedStruct(type) ? StructZero(type, at)
 		: type is INamedTypeSymbol named && IsSourceStruct(named) && HasZero(named)
 			? new New(Owner(named, at), [], [], Map(named, at) with { Nullable = false })
 			: null;
@@ -714,6 +723,8 @@ internal sealed partial class Lowerer
 	{
 		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is IParameterSymbol { RefKind: RefKind.Ref } parameter && !IsBoxedParameter(parameter))
 			Report(assignment, "struct-copy", $"This assigns the whole struct of the ref parameter {parameter.Name}, which the output has no lowering of. Assign its fields.");
+		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is ILocalSymbol { IsRef: true } local && IsCopiedStruct(local.Type))
+			Report(assignment, "struct-copy", $"This assigns the whole struct of the ref local {local.Name}, which the output has no lowering of. Assign its fields.");
 	}
 
 	/// <summary>

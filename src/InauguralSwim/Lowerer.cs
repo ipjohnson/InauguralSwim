@@ -1135,6 +1135,17 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (BackingField(property) is { } backing)
+		{
+			var name = BackingName(property);
+			if (property.ContainingType.GetMembers().Any(member => OutputName(member) == name))
+				Report(declaration, "member", $"The field of the property {property.Name} is {name} in the output, which is the name of another member of {property.ContainingType.Name}.");
+			if (property.IsStatic)
+				Report(declaration, "static-state", "A static property whose accessors read field holds global mutable state.");
+			else
+				LowerField(name, BackingType(backing), false, false, false, true, declaration.Initializer?.Value, declaration, fields);
+		}
+
 		_returnsSpan = IsSpan(property.Type);
 		_tupleReturn = null;
 		if (_returnsSpan)
@@ -1262,6 +1273,16 @@ internal sealed partial class Lowerer(
 				&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null)));
 
 	private static string AutoName(IPropertySymbol property) => Rename(Emitter.Camel(property.Name));
+
+	/// <summary>The field that C#'s <c>field</c> names in the accessors of a property with bodies, or null when they do not name it.</summary>
+	private static IFieldSymbol? BackingField(IPropertySymbol property) =>
+		property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+
+	/// <summary>The type of the field of a property, which holds null until an accessor assigns it when it is a reference.</summary>
+	private static ITypeSymbol BackingType(IFieldSymbol field) => field.Type.IsReferenceType ? field.Type.WithNullableAnnotation(NullableAnnotation.Annotated) : field.Type;
+
+	/// <summary>The name in the output of the field of a property whose accessors have bodies and read <c>field</c>.</summary>
+	private static string BackingName(IPropertySymbol property) => "_" + Emitter.Camel(property.Name);
 
 	/// <summary>The name a member of the sources has in the output, or null when it has none of its own.</summary>
 	private static string? OutputName(ISymbol member) => member switch
@@ -1458,6 +1479,8 @@ internal sealed partial class Lowerer(
 			LowerThrow(thrown.Expression, thrown, statements);
 		else if (_returnsSpan)
 			statements.Add(SpanReturn(arrow.Expression));
+		else if (isVoid && arrow.Expression is ConditionalAccessExpressionSyntax access)
+			statements.Add(LowerConditionalEffect(access));
 		else if (isVoid)
 			LowerEffect(arrow.Expression, statements);
 		else

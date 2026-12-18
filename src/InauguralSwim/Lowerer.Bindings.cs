@@ -433,6 +433,7 @@ internal sealed partial class Lowerer
 					members.Expressions.TakeWhile(value => value != child).All(IsQuietMember),
 				WithExpressionSyntax with => child == with.Expression || IsQuiet(with.Expression),
 				IsPatternExpressionSyntax test => child == test.Expression,
+				ConditionalAccessExpressionSyntax conditional => child == conditional.Expression,
 				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax,
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),

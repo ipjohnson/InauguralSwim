@@ -225,14 +225,30 @@ internal sealed partial class Lowerer
 	private Expr LowerTypeTest(ExpressionSyntax value, TypeSyntax type, SyntaxNode at) =>
 		Tested(value, type, at) is { } tested ? new TypeTest(LowerValue(value), tested, PlaceOf(at)) : new Literal(false, IrType.Bool);
 
-	/// <summary><c>x as T</c>, whose operand each target writes twice, so it has no side effect.</summary>
+	/// <summary>
+	/// <c>x as T</c>, whose operand each target writes twice. An operand with a side effect is read into a local before
+	/// the statement, where that keeps C#'s order.
+	/// </summary>
 	private Expr LowerTypeAs(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)
 	{
 		if (Tested(value, type, at) is not { } tested)
 			return new NullLiteral(new IrType(Kind.Object, Nullable: true));
-		if (!IsPure(value))
-			Report(value, "expression", "The object of as is written twice in the output, so it has no side effect.");
-		return new TypeAs(LowerValue(value), tested, new IrType(Kind.Object, Reference: tested, Nullable: true), PlaceOf(at));
+		return new TypeAs(HeldOnce(value, "The object of as"), tested, new IrType(Kind.Object, Reference: tested, Nullable: true), PlaceOf(at));
+	}
+
+	/// <summary>
+	/// A value that the output writes twice: as it is when it has no side effect, or read into a local before the statement
+	/// when that keeps C#'s order. Refused with the rule <c>expression</c> otherwise, as <paramref name="what"/>.
+	/// </summary>
+	private Expr HeldOnce(ExpressionSyntax value, string what)
+	{
+		var lowered = LowerValue(value);
+		if (IsPure(value))
+			return lowered;
+		if (_before is not null && Hoists(value))
+			return Held(lowered);
+		Report(value, "expression", $"{what} is written twice in the output, so it has no side effect, or it is read into a local before its statement, which here would change what runs first.");
+		return lowered;
 	}
 
 	/// <summary>Whether the member that declares a local names it anywhere after its declaration.</summary>

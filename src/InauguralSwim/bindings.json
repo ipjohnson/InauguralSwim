@@ -4,6 +4,11 @@
     "dart": { "template": "ArgumentError({0})" },
     "java": { "template": "new IllegalArgumentException({0})" }
   },
+  "M:System.ArgumentException.#ctor(System.String,System.String)": {
+    "ts": { "template": "new ArgumentException({0})", "feature": "exceptions" },
+    "dart": { "template": "ArgumentError({0})" },
+    "java": { "template": "new IllegalArgumentException({0})" }
+  },
   "M:System.BitConverter.DoubleToInt64Bits(System.Double)": {
     "ts": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
     "dart": { "template": "doubleToInt64Bits({0})", "feature": "bit_converter" },
@@ -873,6 +878,16 @@
     "ts": { "template": "new StringBuilder()", "feature": "string_builder" },
     "dart": { "template": "StringBuffer()" },
     "java": { "template": "new StringBuilder()" }
+  },
+  "M:System.Text.StringBuilder.#ctor(System.String)": {
+    "ts": { "template": "new StringBuilder().append({0})", "feature": "string_builder" },
+    "dart": { "template": "(StringBuffer()..write({0} ?? \"\"))" },
+    "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }
+  },
+  "M:System.Text.StringBuilder.#ctor(System.String,System.Int32)": {
+    "ts": { "template": "new StringBuilder().append({0})", "feature": "string_builder" },
+    "dart": { "template": "(StringBuffer()..write({0} ?? \"\"))" },
+    "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }
   },
   "M:System.Text.StringBuilder.Append(System.Char)": {
     "ts": { "template": "{this}.append(String.fromCharCode({0}))" },

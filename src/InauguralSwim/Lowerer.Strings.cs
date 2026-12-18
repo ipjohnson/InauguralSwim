@@ -205,9 +205,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private (Expr Receiver, Expr Value) ConditionalParts(ConditionalAccessExpressionSyntax access, ExpressionSyntax? otherwise = null)
 	{
-		if (!IsPure(access.Expression))
-			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
-		var receiver = LowerValue(access.Expression);
+		var receiver = HeldOnce(access.Expression, "The object of ?.");
 		var (outer, outerType) = (_conditional, _conditionalType);
 		_conditional = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
 		_conditionalType = _model.GetTypeInfo(access.Expression).Type;

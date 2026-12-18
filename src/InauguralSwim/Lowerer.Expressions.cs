@@ -374,7 +374,7 @@ internal sealed partial class Lowerer
 
 	private static bool IsPure(ExpressionSyntax syntax) => syntax switch
 	{
-		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax => true,
+		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax or FieldExpressionSyntax => true,
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
 		MemberBindingExpressionSyntax => true,
@@ -699,13 +699,19 @@ internal sealed partial class Lowerer
 			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
 				when _model.GetTypeInfo(syntax).ConvertedType is { } type && IsSourceStruct(type):
 				return ZeroOrRefuse(type, syntax);
+			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
+				when _model.GetTypeInfo(syntax).ConvertedType is INamedTypeSymbol { IsTupleType: true } tuple && Lowers(tuple):
+				if (TupleZero(tuple, syntax) is { } zero)
+					return zero;
+				Report(syntax, "tuple", "default of a tuple with an element of a reference that is not null has no lowering, because Dart's tuple type does not let the element hold null.");
+				return Zero;
 			case RefExpressionSyntax { Parent: ReturnStatementSyntax or ArrowExpressionClauseSyntax, Expression: var referenced } when IsRefIndexerGetter(syntax):
 				return LowerValue(referenced);
 			case ThisExpressionSyntax:
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
 				return new BaseRef(TypeOf(syntax));
-			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax:
+			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or FieldExpressionSyntax:
 				return LowerName(syntax);
 			case ConditionalAccessExpressionSyntax access:
 				return LowerConditionalAccess(access, null);
@@ -1043,6 +1049,8 @@ internal sealed partial class Lowerer
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
 			case ILocalSymbol local when _refLocals.TryGetValue(local, out var element):
 				return element;
+			case IFieldSymbol { AssociatedSymbol: IPropertySymbol property } backing when IsSource(property) && !IsAuto(property):
+				return new FieldRef(backing.IsStatic ? null : This(), Owner(property.ContainingType, syntax), BackingName(property), Map(BackingType(backing), syntax));
 			case ILocalSymbol local when _refLocals.TryGetValue(local, out var referenced):
 				return referenced;
 			case ILocalSymbol local when IsBoxed(local):
@@ -1248,15 +1256,17 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerIndexerWrite(ExpressionSyntax syntax, ElementAccessExpressionSyntax element, IPropertySymbol indexer, BinaryOp? op, ExpressionSyntax? right, Expr? made)
 	{
-		if (!IsEffect(syntax))
-		{
-			Report(syntax, "expression", "An assignment to an indexer is a statement of its own, because the method of its setter gives no value.");
-			return Zero;
-		}
-
 		if (indexer is not { GetMethod: { } get } || (indexer.SetMethod is null && !indexer.ReturnsByRef))
 		{
 			Report(syntax, "expression", "An indexer that is assigned has a getter, and a setter or a ref that is not readonly.");
+			return Zero;
+		}
+
+		if (!IsEffect(syntax))
+		{
+			if (op is null && made is null && right is not null && _before is not null && Hoists(syntax))
+				return LowerIndexerAssignmentValue(element, indexer, right);
+			Report(syntax, "expression", "An assignment to an indexer whose value is read is an assignment of a value, which the output makes before its statement, as here it cannot, because the method of its setter gives no value.");
 			return Zero;
 		}
 
@@ -1288,6 +1298,29 @@ internal sealed partial class Lowerer
 		}
 
 		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, SetterSignature(indexer));
+	}
+
+	/// <summary>
+	/// <c>a[i] = v</c> of an indexer of the sources whose value is read, as <c>x = a[i] = v</c>: the object, the indexes and
+	/// the value are read into locals before the statement in C#'s order, the setter is called there, and the expression is
+	/// the local of the value.
+	/// </summary>
+	private Expr LowerIndexerAssignmentValue(ElementAccessExpressionSyntax element, IPropertySymbol indexer, ExpressionSyntax right)
+	{
+		var receiver = Fixed(LowerValue(element.Expression));
+		var indexes = IndexerArguments(element, indexer, receiver).Select(Fixed).ToList();
+		var value = Fixed(LowerCopy(right));
+		_before!.Add(new Evaluate(new Call(receiver, Owner(indexer.ContainingType, element), SetItem, [.. indexes, value], false, IrType.Void, SetterSignature(indexer))));
+		return IsCopiedStruct(indexer.Type) ? CopyCall(value) : value;
+
+		Expr Fixed(Expr read)
+		{
+			if (read is Literal or NullLiteral or ThisRef)
+				return read;
+			var held = new Name(Fresh("v"), read.Type);
+			_before!.Add(new Declare(held.Identifier, held.Type, read));
+			return held;
+		}
 	}
 
 	/// <summary>
@@ -1514,6 +1547,7 @@ internal sealed partial class Lowerer
 		var given = new ArgumentSyntax?[method.Parameters.Length];
 		var spread = new List<ExpressionSyntax>();
 		var last = -1;
+		var outOfOrder = false;
 		foreach (var (argument, index) in (list?.Arguments ?? []).Select((argument, index) => (argument, index)))
 		{
 			var ordinal = argument.NameColon is { } named ? method.Parameters.FirstOrDefault(parameter => parameter.Name == named.Name.Identifier.Text)?.Ordinal ?? -1 : index;
@@ -1529,14 +1563,39 @@ internal sealed partial class Lowerer
 				return arguments;
 			}
 
-			if (ordinal <= last)
+			if (ordinal <= last && given[ordinal] is not null)
 			{
-				Report(argument, "call", "Named arguments are written in the order of the parameters, so the output evaluates them in C#'s order.");
+				Report(argument, "call", "A call gives no more than one argument of a parameter.");
 				return arguments;
 			}
 
+			outOfOrder |= ordinal <= last;
 			given[ordinal] = argument;
-			last = ordinal;
+			last = Math.Max(last, ordinal);
+		}
+
+		// The output writes the arguments in the order of the parameters, so when names put them in another order, each
+		// argument that is not a constant is read into a local before the statement, in C#'s order.
+		var held = new Dictionary<ArgumentSyntax, Expr>();
+		if (outOfOrder)
+		{
+			var read = list!.Arguments.Where(argument => !_model.GetConstantValue(argument.Expression).HasValue).ToList();
+			var holds = read.Count == 0 || (_before is not null && Hoists(read[0].Expression));
+			foreach (var argument in read)
+			{
+				var parameter = method.Parameters[Array.IndexOf(given, argument)];
+				if (!holds || parameter.RefKind != RefKind.None || parameter.IsParams || IsSpan(parameter.Type)
+					|| FixedOf(parameter) != Fixed.None || IsBoxedParameter(parameter))
+				{
+					Report(argument, "call", "Named arguments out of the order of the parameters are read into locals before the statement, in C#'s order, each a value passed by value, which here would change what runs first.");
+					return arguments;
+				}
+
+				var value = LowerCopy(argument.Expression);
+				var local = new Name(Fresh("arg"), value.Type);
+				_before!.Add(new Declare(local.Identifier, local.Type, value));
+				held[argument] = local;
+			}
 		}
 
 		for (var i = 0; i < method.Parameters.Length; i++)
@@ -1557,6 +1616,12 @@ internal sealed partial class Lowerer
 			if (given[i] is not { } argument)
 			{
 				arguments.Add(DefaultOf(parameter, list ?? at));
+				continue;
+			}
+
+			if (held.TryGetValue(argument, out var heldValue))
+			{
+				arguments.Add(heldValue);
 				continue;
 			}
 
@@ -2016,7 +2081,7 @@ internal sealed partial class Lowerer
 			SyntaxKind.DivideExpression => BinaryOp.Divide,
 			SyntaxKind.ModuloExpression => BinaryOp.Remainder,
 			SyntaxKind.LeftShiftExpression => BinaryOp.ShiftLeft,
-			SyntaxKind.RightShiftExpression => BinaryOp.ShiftRight,
+			SyntaxKind.RightShiftExpression or SyntaxKind.UnsignedRightShiftExpression => BinaryOp.ShiftRight,
 			SyntaxKind.BitwiseAndExpression => BinaryOp.BitAnd,
 			SyntaxKind.BitwiseOrExpression => BinaryOp.BitOr,
 			SyntaxKind.ExclusiveOrExpression => BinaryOp.BitXor,
@@ -2040,6 +2105,8 @@ internal sealed partial class Lowerer
 
 		if (IsLiftable(op) && (IsLifted(binary.Left) || IsLifted(binary.Right)))
 			return LowerLifted(binary, op);
+		if (op == BinaryOp.ShiftRight && binary.IsKind(SyntaxKind.UnsignedRightShiftExpression))
+			return LowerUnsignedShift(binary);
 		RefuseTypeParameterEquality(binary);
 		if (op is not (BinaryOp.Equal or BinaryOp.NotEqual) && StructOperator(binary) is { } structOperator)
 			return LowerStructOperator(structOperator, binary, binary.Left, binary.Right);
@@ -2066,6 +2133,28 @@ internal sealed partial class Lowerer
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
 			Report(binary, "expression", "An operator on strings other than ==, != and + has no lowering.");
 		return new Binary(op, left, right, Wraps(op, type), type);
+	}
+
+	/// <summary>
+	/// <c>a &gt;&gt;&gt; n</c>: of a uint, <c>a &gt;&gt; n</c>, and of an int, the int of the uint of <c>a</c> shifted right,
+	/// which fills the left with zeros as C# does. A long has no unsigned type in the subset, so it is refused.
+	/// </summary>
+	private Expr LowerUnsignedShift(BinaryExpressionSyntax binary)
+	{
+		var type = TypeOf(binary);
+		var left = LowerValue(binary.Left);
+		var count = LowerValue(binary.Right);
+		switch (type.Kind)
+		{
+			case Kind.UInt:
+				return new Binary(BinaryOp.ShiftRight, left, count, false, type);
+			case Kind.Int:
+				var shifted = new Binary(BinaryOp.ShiftRight, new Convert(Conversion.IntToUInt, left, IrType.UInt), count, false, IrType.UInt);
+				return new Convert(Conversion.UIntToInt, shifted, IrType.Int);
+			default:
+				Report(binary, "expression", ">>> shifts an int or a uint.");
+				return Zero;
+		}
 	}
 
 	private bool Wraps(BinaryOp op, IrType type) =>

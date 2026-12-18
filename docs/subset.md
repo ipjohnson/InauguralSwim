@@ -398,8 +398,11 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 | `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
 | `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
 | `s.CompareTo(t)` of shorts or of ushorts | `s - t` | the same | the same |
-| `char.IsAsciiDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
+| `char.IsAscii(c)`, `IsAsciiDigit(c)`, `IsAsciiHexDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)`, `IsAsciiLetterUpper(c)`, `IsAsciiLetterOrDigit(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
 | `char.IsWhiteSpace(c)` | `CharIsWhiteSpace` of the feature `char_is_white_space`, C# | the same | the same |
+| `char.IsLetter(c)`, `IsLetterOrDigit(c)`, `IsLower(c)`, `IsControl(c)`, `IsPunctuation(c)`, `IsSymbol(c)` | `CharCategory` of the feature `char_category`, C# | the same | the same |
+| `char.GetUnicodeCategory(c)`, `CharUnicodeInfo.GetUnicodeCategory(c)`, `CharUnicodeInfo.GetUnicodeCategory(codePoint)` | `CharCategory.getUnicodeCategoryChar`, `getUnicodeCategoryInt` of the feature `char_category`, an int | the same | `CharCategory.getUnicodeCategory`, an int |
+| `char.IsSurrogate(c)`, `IsHighSurrogate(c)`, `IsLowSurrogate(c)`, `ConvertToUtf32(high, low)`, `ConvertFromUtf32(codePoint)` | `CharSurrogate` of the feature `char_surrogate`, C# | the same | the same |
 | `BitConverter.DoubleToInt64Bits(d)`, `Int64BitsToDouble(l)` | `doubleToInt64Bits(d)`, `int64BitsToDouble(l)` of the feature `bit_converter` | the same | `Double.doubleToRawLongBits(d)`, `Double.longBitsToDouble(l)` |
 | `long`, `5L` | `bigint`, `5n` | `int`, `5` | `long`, `5L` |
 | `uint`, `5u` | `number`, `5` | `int`, `5` | `int` of the same bits, `5` |
@@ -503,6 +506,26 @@ and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds e
 - **`char.IsWhiteSpace` is .NET's**, the chars of Unicode's White_Space, which no target's own test is: TypeScript's
   and Dart's take U+FEFF, and Java's `Character.isWhitespace` leaves U+00A0 and takes U+001C to U+001F. So every target
   writes the feature `char_is_white_space`. `CSharpFeatureTests` holds it to .NET's for each UTF-16 unit.
+- **The tests of a char's Unicode category are .NET's**, by a table of the category of each code point of .NET 10's
+  `CharUnicodeInfo`, which follows Unicode 16.0. `IsLetter` is a category of letter, `IsLetterOrDigit` one of letter
+  or `DecimalDigitNumber`, `IsLower` `LowercaseLetter`, `IsControl` `Control`, `IsPunctuation` one of punctuation and
+  `IsSymbol` one of symbol, as .NET gives them for every UTF-16 unit. No target's own test is .NET's: Java's
+  `Character.getType` follows the Unicode of its JDK and has other numbers, and TypeScript's `\p{L}` follows the
+  Unicode of the engine's ICU, so every target writes the feature `char_category`. A `UnicodeCategory` is an int, as
+  any enum is, and its values are folded, so `switch`, `is` and `==` of one are of ints.
+  `CharUnicodeInfo.GetUnicodeCategory` of an int that is not a code point throws `ArgumentOutOfRangeException`, which
+  is thrown as `ArgumentException`. `tools/GenerateCharCategories.cs` writes the table,
+  `src/InauguralSwim/Runtime/csharp/CharCategory.Table.cs`, from the .NET it runs on, and `CSharpFeatureTests` holds the
+  feature to .NET for every UTF-16 unit and every code point. **The cost:** the table is a string of 4,605 UTF-16
+  units, each a run of one category, written as about 26 KB of escapes in each target's file. The class reads it once
+  when it is loaded into an array of 4,605 ints and one of 256 for Latin-1. A char of Latin-1 is one read of an array,
+  and another char or code point is a binary search of 13 steps. That was not timed. A later .NET whose Unicode adds letters gives
+  them where the table, written from .NET 10, does not, until the generator is run again.
+- **The surrogate tests and conversions of a char are .NET's**, the feature `char_surrogate`. `ConvertToUtf32` of a
+  unit that is not a high surrogate, or of one that is not a low surrogate, and `ConvertFromUtf32` of a surrogate or of
+  an int that is not a code point throw `ArgumentOutOfRangeException` with .NET's parameter names, which is thrown as
+  `ArgumentException`. TypeScript's `String.fromCodePoint` and Dart's `String.fromCharCode` take a surrogate, so no
+  target's own is used.
 - **`BitConverter` gives a double's bits as a long and back**, as .NET does, without making a NaN canonical. TypeScript
   and Dart write them through one `DataView` and one `ByteData` of 8 bytes, which the feature `bit_converter` makes
   when it is loaded, and Java writes its own. **The cost** is a write and a read of 8 bytes in TypeScript and Dart,
@@ -551,12 +574,20 @@ sorted by `CompareTo` and spread into arrays, a record struct and a dictionary, 
 `Shorts.Probe` gives .NET's results in every target.
 
 `Samples/NumberMembers.cs` parses ints and uints of strings and of spans with `None`, `Integer`, `AllowLeadingSign`,
-`HexNumber`, `AllowHexSpecifier` and a conditional of two styles, into an out uint too, and catches an overflow. It formats ints, uints and longs into
-spans long enough and too short, and ints with `x2`, `X8`, `D5` and `x`. It rounds ties and near ties with digits and
-each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uints, shorts, ushorts and bytes and
-`BitOperations.PopCount` of uints. It tests doubles with `double.IsInteger` and `Equals`, writes the text of longs and
-uints and the text and hash of enums of int and byte, and decodes base64. The probe
-`NumberMembers.Probe` gives .NET's results in every target.
+`HexNumber`, `AllowHexSpecifier` and a conditional of two styles, into an out uint too, and catches an overflow. It
+formats ints, uints and longs into spans long enough and too short, and ints with `x2`, `X8`, `D5` and `x`. It rounds
+ties and near ties with digits and each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uints,
+shorts, ushorts and bytes and `BitOperations.PopCount` of uints. It tests doubles with `double.IsInteger` and
+`Equals`, writes the text of longs and uints and the text and hash of enums of int and byte, and decodes base64. The
+probe `NumberMembers.Probe` gives .NET's results in every target.
+
+`Samples/CharClasses.cs` classifies the chars of Latin, Greek, Cyrillic, Arabic, Devanagari, CJK, Hangul and Thai text,
+controls, marks, format chars, punctuation, symbols, surrogate pairs, lone surrogates, private use and unassigned chars
+with each test of a char above, and reads their categories by char and by code point in a `switch`, an `is` of `or`
+patterns and `==`. It reads code points from surrogate pairs with `ConvertToUtf32`, writes them back with
+`ConvertFromUtf32`, and catches the exceptions of a surrogate, of ints that are not code points and of pairs that are
+not surrogates. The probes `CharClasses.ProbeCharTests` and `CharClasses.ProbeCodePoints` give .NET's results in every
+target.
 
 ## Strings
 

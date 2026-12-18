@@ -340,8 +340,10 @@ internal sealed partial class Lowerer
 		ElementBindingExpressionSyntax binding => binding.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
 		ConditionalAccessExpressionSyntax access => IsPure(access.Expression) && IsPure(access.WhenNotNull),
 		CastExpressionSyntax cast => IsPure(cast.Expression),
+		PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } suppressed => IsPure(suppressed.Operand),
 		CheckedExpressionSyntax inner => IsPure(inner.Expression),
 		BinaryExpressionSyntax binary => IsPure(binary.Left) && IsPure(binary.Right),
+		ConditionalExpressionSyntax conditional => IsPure(conditional.Condition) && IsPure(conditional.WhenTrue) && IsPure(conditional.WhenFalse),
 		PrefixUnaryExpressionSyntax unary => !unary.IsKind(SyntaxKind.PreIncrementExpression) && !unary.IsKind(SyntaxKind.PreDecrementExpression) && IsPure(unary.Operand),
 		ElementAccessExpressionSyntax element => IsPure(element.Expression) && element.ArgumentList.Arguments.All(argument => IsPure(argument.Expression)),
 		TupleExpressionSyntax tuple => tuple.Arguments.All(argument => IsPure(argument.Expression)),
@@ -450,7 +452,7 @@ internal sealed partial class Lowerer
 	private Expr? SpanCallElement(ExpressionSyntax span, ExpressionSyntax index)
 	{
 		span = Unwrap(span);
-		if ((_before is not null && Hoists(span)) || index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })
+		if ((_before is not null && Hoists(span)) || IsFromEnd(index))
 			return null;
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(span).Symbol);
 		var receiver = span switch
@@ -1042,6 +1044,8 @@ internal sealed partial class Lowerer
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
 			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
 		}
+		if (IsRangeCopy(element))
+			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
 		{
 			Report(element, "expression", "An element access has one index, and a range gives a span.");
@@ -1166,16 +1170,80 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// Whether an element access is a range of an array or a string, whose collection <see cref="LowerRangeCopy"/> reads
+	/// into a local before the statement when a bound is read into one.
+	/// </summary>
+	private bool IsRangeCopy(ElementAccessExpressionSyntax element) =>
+		element.ArgumentList.Arguments is [{ Expression: RangeExpressionSyntax }]
+		&& _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
+
+	/// <summary>
+	/// <c>a[x..y]</c> of an array, a new array of the run, or of a string, a new string of it. A bound with a side effect
+	/// is read into a local before the statement, because the output writes the start twice. A collection with a side
+	/// effect is too, when the range reads its length, as a range without an end or with an index from the end does, or
+	/// when a bound is read before it. An array of structs that are not readonly is refused, because the new array would
+	/// share each struct with the old.
+	/// </summary>
+	private Expr LowerRangeCopy(ElementAccessExpressionSyntax element, RangeExpressionSyntax range, ITypeSymbol receiver)
+	{
+		if (receiver is IArrayTypeSymbol { ElementType: var item } && IsCopiedStruct(item))
+		{
+			Report(element, "struct-copy", $"A range of an array of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			return Zero;
+		}
+
+		var collection = LowerValue(element.Expression);
+		var readsLength = range.RightOperand is null or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }
+			|| range.LeftOperand is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression };
+		var heldBounds = range.LeftOperand is { } left && !IsPure(left) || range.RightOperand is { } right && !IsPure(right);
+		if ((readsLength || heldBounds) && !IsPure(element.Expression))
+		{
+			if (_before is null || !Hoists(element))
+			{
+				Report(element.Expression, "expression", "The collection of this range is read into a local before its statement, because the output writes it twice or reads the range's bounds first, and here that would change what runs first.");
+			}
+			else
+			{
+				var held = new Name(Fresh("r"), collection.Type with { Nullable = false });
+				_before.Add(new Declare(held.Identifier, held.Type, collection));
+				collection = held;
+			}
+		}
+
+		var run = Slice(new Triple(collection, Zero, new Length(collection)), range.LeftOperand, range.RightOperand, isEnd: true);
+		var isText = receiver.SpecialType == SpecialType.System_String;
+		return new Intrinsic(isText ? IntrinsicKind.Substring : IntrinsicKind.CopyOfRange, [run.Array, run.Offset, run.Count], isText ? IrType.String : collection.Type with { Nullable = false });
+	}
+
+	/// <summary>
 	/// The index of an element access: its value, or the length less n of <c>^n</c>, which reads the collection twice, so
 	/// it has no side effect.
 	/// </summary>
 	private Expr IndexOf(ElementAccessExpressionSyntax element, ExpressionSyntax index, Expr length)
 	{
-		if (index is not PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+		if (!IsFromEnd(index))
 			return LowerValue(index);
 		if (!IsPure(element.Expression))
 			Report(element.Expression, "expression", "The collection of an index from the end is written twice in the output, so it has no side effect.");
-		return Subtract(length, LowerValue(fromEnd.Operand));
+		return FromStart(index, length);
+	}
+
+	/// <summary>Whether an index is a <c>System.Index</c>, as <c>^n</c> or <c>c ? 0 : ^1</c>, which may count from the end.</summary>
+	private bool IsFromEnd(ExpressionSyntax index) =>
+		index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } || IsSystemType(_model.GetTypeInfo(index).Type as INamedTypeSymbol, "Index");
+
+	/// <summary>
+	/// The position from the start of a <c>System.Index</c> of a collection of <paramref name="length"/>: the length less
+	/// n of <c>^n</c>, an int as it is, and a conditional of the positions of its branches.
+	/// </summary>
+	private Expr FromStart(ExpressionSyntax index, Expr length)
+	{
+		index = Unwrap(index);
+		if (index is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
+			return Subtract(length, LowerValue(fromEnd.Operand));
+		if (index is ConditionalExpressionSyntax conditional && IsFromEnd(conditional))
+			return new Conditional(LowerValue(conditional.Condition), FromStart(conditional.WhenTrue, length), FromStart(conditional.WhenFalse, length), IrType.Int);
+		return LowerValue(index);
 	}
 
 	private Expr LowerInvocation(InvocationExpressionSyntax invocation)

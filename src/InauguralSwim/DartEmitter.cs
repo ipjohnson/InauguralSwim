@@ -600,6 +600,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.EmptyArray => $"const <{ElementText(intrinsic.Type)}>[]",
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.sublist(0)",
 			IntrinsicKind.CopyOfRange => $"{Operand(intrinsic.Arguments[0])}.sublist({RangeOf(intrinsic)})",
+			IntrinsicKind.Substring => $"{Operand(intrinsic.Arguments[0])}.substring({RangeOf(intrinsic)})",
 			IntrinsicKind.Same => $"identical({arguments})",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",

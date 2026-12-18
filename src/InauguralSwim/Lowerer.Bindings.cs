@@ -437,7 +437,7 @@ internal sealed partial class Lowerer
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),
 				InvocationExpressionSyntax invocation => child != invocation.ArgumentList || invocation.Expression is not MemberAccessExpressionSyntax access || IsQuiet(access.Expression),
-				ElementAccessExpressionSyntax element => child == element.Expression || IsQuiet(element.Expression),
+				ElementAccessExpressionSyntax element => child == element.Expression || IsQuiet(element.Expression) || IsRangeCopy(element),
 				RangeExpressionSyntax range => child == range.LeftOperand || range.LeftOperand is null || IsQuiet(range.LeftOperand),
 				ConditionalExpressionSyntax conditional => child == conditional.Condition,
 				BinaryExpressionSyntax binary => child == binary.Left

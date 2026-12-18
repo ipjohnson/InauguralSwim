@@ -241,6 +241,19 @@ internal sealed partial class Lowerer
 		if (symbol is IPropertySymbol { IsIndexer: true, GetMethod: { } get } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
 			&& arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression })))
 			return new Call(receiver, Owner(indexer.ContainingType, binding), GetItem, Arguments(binding.ArgumentList, get, binding), false, Map(indexer.Type, binding), Signature(get));
+		if (arguments is [{ Expression: RangeExpressionSyntax range }] && (type is IArrayTypeSymbol || type?.SpecialType == SpecialType.System_String))
+		{
+			if (type is IArrayTypeSymbol { ElementType: var item } && IsCopiedStruct(item))
+			{
+				Report(binding, "struct-copy", $"A range of an array of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+				return Zero;
+			}
+
+			var run = Slice(new Triple(receiver, Zero, new Length(receiver)), range.LeftOperand, range.RightOperand, isEnd: true);
+			var isText = type.SpecialType == SpecialType.System_String;
+			return new Intrinsic(isText ? IntrinsicKind.Substring : IntrinsicKind.CopyOfRange, [run.Array, run.Offset, run.Count], isText ? IrType.String : receiver.Type with { Nullable = false });
+		}
+
 		if (arguments is not [{ Expression: { } index }] || index is RangeExpressionSyntax)
 		{
 			Report(binding, "expression", "An element access has one index, and a range gives a span.");

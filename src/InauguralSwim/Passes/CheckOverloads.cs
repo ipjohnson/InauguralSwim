@@ -34,7 +34,7 @@ internal sealed class CheckOverloads : Pass
 				{
 					problems.Add(Refuse(
 						method.Place!, "overload",
-						$"Two overloads of {declaration.Identifier}.{method.Identifier} take the same types in the output, where an enum is an int, an out parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart."));
+						$"Two overloads of {declaration.Identifier}.{method.Identifier} take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart."));
 				}
 			}
 		}

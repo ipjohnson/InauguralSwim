@@ -547,7 +547,7 @@ internal sealed partial class Lowerer
 			case ElementAccessExpressionSyntax element:
 				return LowerElement(element);
 			case InvocationExpressionSyntax invocation:
-				return LowerInvocation(invocation);
+				return LowerWritingBack(invocation);
 			case BaseObjectCreationExpressionSyntax creation when DotNetOnly(_model.GetSymbolInfo(creation).Symbol) is not null:
 				return Zero;
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { ContainingType.SpecialType: SpecialType.System_String } constructor:
@@ -872,7 +872,7 @@ internal sealed partial class Lowerer
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol local:
 				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
-			case IParameterSymbol { RefKind: RefKind.Out, Type: var type }:
+			case IParameterSymbol { Type: var type } parameter when IsBoxedParameter(parameter):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
 			case IParameterSymbol { Type: var type }:
 				return new Name(Rename(symbol.Name), Map(type, syntax));
@@ -901,7 +901,7 @@ internal sealed partial class Lowerer
 		return Zero;
 	}
 
-	/// <summary>The value an out parameter or a local passed as one holds, the one element of its array.</summary>
+	/// <summary>The value an out or ref parameter or a local passed as one holds, the one element of its array.</summary>
 	private static Element Unboxed(Name box) => new(box, Zero, box.Type.ElementType());
 
 	private Expr LowerElement(ElementAccessExpressionSyntax element)
@@ -1229,7 +1229,7 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
-			if (parameter.RefKind == RefKind.Out)
+			if (IsBoxedParameter(parameter))
 			{
 				arguments.Add(OutArgument(value, parameter));
 				continue;
@@ -1341,8 +1341,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The array that an out argument passes: of a local that <c>out var</c> declares or that is passed as out, of an out
-	/// parameter of the method, or a new one for a discard. An out parameter of a type parameter takes an int, a long, a
+	/// The array that an out argument or a ref one of <see cref="IsBoxedParameter"/> passes: of a local that <c>out var</c>
+	/// declares or that is passed as out or ref, of an out or ref parameter of the method, or a new one for a discard. An out parameter of a type parameter takes an int, a long, a
 	/// double, a char or a bool in a <see cref="IrType.BoxOf"/>, which a local passed to it is, and which a local passed to
 	/// another out parameter and an out parameter of the method are not, so those are refused with the rule <c>out</c>.
 	/// </summary>
@@ -1366,21 +1366,105 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol local:
 				return OutLocal(local, value, generic);
-			case IParameterSymbol { RefKind: RefKind.Out } outer:
+			case IParameterSymbol outer when IsBoxedParameter(outer):
 				if (generic && Primitive(outer.Type) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
-					Report(value, "out", $"The out parameter {outer.Name} of {Display(outer.Type)} is passed to an out parameter of a type parameter, whose array holds the value boxed in Java. Pass a local, and assign {outer.Name} from it.");
+					Report(value, "out", $"The {outer.RefKind.ToString().ToLowerInvariant()} parameter {outer.Name} of {Display(outer.Type)} is passed to an out or ref parameter of a type parameter, whose array holds the value boxed in Java. Pass a local, and assign {outer.Name} from it.");
 				return new Name(Rename(outer.Name), BoxOf(outer.Type, value));
 		}
 
-		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		if (parameter.RefKind == RefKind.Ref)
+			return CopiedRef(value, parameter);
+		else
+			Report(value, "out", "An out argument is a local, an out or ref parameter of the method or a discard.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// The array of one element of a ref argument that is a field, an element of an array or a parameter passed by value,
+	/// none of which an array holds for its whole life. The place is read into the array before the statement, after the
+	/// values that name it, as an object or an array and an index, are read into locals. The call is read into a local
+	/// before the statement too, in a <c>try</c> whose <c>finally</c> writes the array's element back to the place, as
+	/// <see cref="LowerWritingBack"/> gives.
+	/// </summary>
+	private Expr CopiedRef(ExpressionSyntax value, IParameterSymbol parameter)
+	{
+		var symbol = _model.GetSymbolInfo(value).Symbol;
+		var isPlace = symbol is IFieldSymbol or IParameterSymbol { RefKind: RefKind.None }
+			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol);
+		if (!isPlace || IsPrimaryParameter(symbol!))
+		{
+			Report(value, "out", "A ref argument is a local, a parameter, a field or an element of an array.");
+			return Zero;
+		}
+
+		if (_writeBacks is null || _before is null || value.Parent?.Parent?.Parent is not InvocationExpressionSyntax call || !Hoists(call)
+			|| (call.Expression is MemberAccessExpressionSyntax access && !IsQuiet(access.Expression))
+			|| call.ArgumentList.Arguments.Any(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && argument.Expression is not AnonymousFunctionExpressionSyntax && !IsQuiet(argument.Expression)))
+		{
+			Report(value, "out", "A ref argument of a field, an element or a parameter passed by value is copied into an array of one element before its call and back after it, so the call is read into a local before its statement, and its object and its other arguments have no side effect. Here that would change what runs first. Copy the place to a local, pass the local, and assign it back.");
+			return Zero;
+		}
+
+		var place = LowerValue(value);
+		while (place is NonNull nonNull)
+			place = nonNull.Operand;
+		place = place switch
+		{
+			FieldRef field when field.Target is not null => field with { Target = Held(field.Target) },
+			Element item => item with { Array = Held(item.Array), Index = Held(item.Index) },
+			_ => place,
+		};
+		if (place is not (FieldRef or Element or Name))
+		{
+			Report(value, "out", "A ref argument is a local, a parameter, a field or an element of an array.");
+			return Zero;
+		}
+
+		var type = BoxOf(parameter.Type, value, TakesGenericBox(parameter));
+		var box = new Name(Fresh("r"), type);
+		_before.Add(new Declare(box.Identifier, type, NewBox(type, parameter.Type, value)));
+		_before.Add(new Evaluate(new Assign(Unboxed(box), place, type.ElementType())));
+		_writeBacks.Add((place, box));
+		return box;
+	}
+
+	/// <summary>What a void call that writes back its ref arguments leaves for its statement, which writes nothing more.</summary>
+	private static readonly Expr WrittenBackVoid = new NullLiteral(IrType.Void);
+
+	/// <summary>
+	/// A call. When it takes a field, an element or a parameter by ref, as <see cref="CopiedRef"/> gives, it runs in a
+	/// <c>try</c> before its statement whose <c>finally</c> writes each array's element back to its place, so the place
+	/// holds what the callee wrote when the call returns or throws. Its value is read into a local, which the statement
+	/// reads, and a void call is the statement.
+	/// </summary>
+	private Expr LowerWritingBack(InvocationExpressionSyntax invocation)
+	{
+		var outer = _writeBacks;
+		_writeBacks = [];
+		var call = LowerInvocation(invocation);
+		var writeBacks = _writeBacks;
+		_writeBacks = outer;
+		if (writeBacks.Count == 0)
+			return call;
+
+		List<Stmt> back = [.. writeBacks.Select(written => (Stmt)new Evaluate(new Assign(written.Place, Unboxed(written.Box), written.Place.Type)))];
+		if (call.Type.Kind == Kind.Void)
+		{
+			_before!.Add(new TryStatement([new Evaluate(call)], [], back, Fresh("e")));
+			return WrittenBackVoid;
+		}
+
+		var result = new Name(Fresh("v"), call.Type);
+		_before!.Add(new Declare(result.Identifier, call.Type, null));
+		_before.Add(new TryStatement([new Evaluate(new Assign(result, call, call.Type))], [], back, Fresh("e")));
+		return result;
 	}
 
 	/// <summary>The array of a local passed as an out argument, which is the array of a type parameter's out where <paramref name="generic"/>.</summary>
 	private Name OutLocal(ILocalSymbol local, ExpressionSyntax value, bool generic)
 	{
 		if (!generic && PassesToTypeParameter(local) && Primitive(local.Type) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
-			Report(value, "out", $"{local.Name} is passed to an out parameter of a type parameter and to this one of {Display(local.Type)}, whose arrays differ in Java. Pass a local of its own to each.");
+			Report(value, "out", $"{local.Name} is passed to an out or ref parameter of a type parameter and to this one of {Display(local.Type)}, whose arrays differ in Java. Pass a local of its own to each.");
 		return new Name(Rename(local.Name), LocalBox(local, value));
 	}
 

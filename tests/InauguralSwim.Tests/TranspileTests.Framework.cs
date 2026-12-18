@@ -338,5 +338,8 @@ public sealed partial class TranspileTests
 		("\tpublic static void Check(string? text)\n\t{\n\t\tfor (var i = 0; i < 1; ArgumentException.ThrowIfNullOrEmpty(text))\n\t\t\ti++;\n\t}", 9),
 		("\tpublic static int Hash(string text)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.Add(text, StringComparer.OrdinalIgnoreCase);\n\t\treturn hash.ToHashCode();\n\t}", 10),
 		("\tpublic static int Hash(byte[] bytes)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.AddBytes(bytes);\n\t\treturn hash.ToHashCode();\n\t}", 10),
+		("\tpublic static int Hash(string text) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(text);", 7),
+		("\tpublic static int Hash<T>(T item)\n\t\twhere T : class => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item);", 8),
+		("\tpublic static int[] Cells(int[]? cells) => LazyInitializer.EnsureInitialized(ref cells, () =>\n\t{\n\t\treturn [1];\n\t});", 7),
 	];
 }

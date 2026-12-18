@@ -622,6 +622,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.DictionaryGetValueOrDefault => $"dictionaryGetValueOrDefault<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryTryGetValue => $"dictionaryTryGetValue<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryCopy => $"{TypeName(intrinsic.Type)}.of({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.IdentityHash => $"identityHashCode({arguments})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values",
 			IntrinsicKind.DictionaryPairs => $"dictionaryPairs<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",

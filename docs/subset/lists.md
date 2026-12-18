@@ -169,8 +169,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `IReadOnlyCollection<T>` and the other collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
-  `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type, which is global mutable
-  state. With the rule `expression`: a spread of another type, as of a dictionary or of a list of another element type,
+  `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type other than
+  `ImmutableArray<T>` and `ReadOnlyCollection<T>`, which is global mutable state. With the rule `expression`: a spread of another type, as of a dictionary or of a list of another element type,
   and a collection expression with a spread of another collection than a list, a set or an array. With the rule
   `linq`: LINQ over a list, as [Refused](refused.md) gives.
 

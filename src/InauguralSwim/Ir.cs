@@ -385,6 +385,12 @@ internal enum IntrinsicKind
 	/// whether the text is a number: the arguments of <see cref="DoubleParse"/>, then the array.
 	/// </summary>
 	DoubleTryParse,
+
+	/// <summary>
+	/// <c>RuntimeHelpers.GetHashCode</c>, the hash of an object's identity, which is the same for each call on one object:
+	/// the object.
+	/// </summary>
+	IdentityHash,
 }
 
 internal abstract record Expr(IrType Type);
@@ -397,8 +403,8 @@ internal sealed record NullLiteral(IrType Type) : Expr(Type);
 internal sealed record NonNull(Expr Operand, IrType Type) : Expr(Type);
 
 /// <summary>
-/// A local or a parameter. <see cref="Held"/> is a local that a lambda or a local function captures and that changes
-/// after it is declared, which a target whose lambdas capture no local that changes holds in an array of one element.
+/// A local or a parameter. <see cref="Held"/> is a local or a parameter that a lambda or a local function captures and
+/// that changes, which a target whose lambdas capture no local that changes holds in an array of one element.
 /// </summary>
 internal sealed record Name(string Identifier, IrType Type) : Expr(Type)
 {
@@ -664,7 +670,20 @@ internal sealed record ThisCall(TypeReference Owner, IReadOnlyList<string> Signa
 /// </summary>
 internal sealed record BaseCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments) : Stmt;
 
-internal sealed record Parameter(string Identifier, IrType Type);
+/// <summary>
+/// A parameter. <see cref="Held"/> is a parameter that a lambda or a local function captures and that changes, as a
+/// <see cref="Name"/> that is held, and is null for any other parameter.
+/// </summary>
+internal sealed record Parameter(string Identifier, IrType Type)
+{
+	public HeldParameter? Held { get; init; }
+}
+
+/// <summary>
+/// What a target whose lambdas capture no local that changes needs of a held parameter: <see cref="Identifier"/>, the name
+/// it gives the parameter, whose own name is then a local that holds it, and <see cref="Place"/>, where it is declared.
+/// </summary>
+internal sealed record HeldParameter(string Identifier, Place Place);
 
 /// <summary>A field. <see cref="Place"/> is where it is declared in the C#, which is null for a field a pass adds.</summary>
 internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer, Place? Place = null);
@@ -688,6 +707,9 @@ internal sealed record MethodDecl(
 
 	/// <summary>The type parameters of a generic method.</summary>
 	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
+
+	/// <summary>A getter that a pass made of a field, which keeps the field's name, so a read of the field reads it.</summary>
+	public bool IsField { get; init; }
 }
 
 /// <summary>

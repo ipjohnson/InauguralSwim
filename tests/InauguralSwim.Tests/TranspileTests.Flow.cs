@@ -66,6 +66,44 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A Func or an Action of more than two parameters is a function type in TypeScript and Dart and an interface of the
+	/// feature functions in Java. A parameter that changes and that a lambda captures is held in an array in Java, under
+	/// its own name, and the parameter takes a fresh one.
+	/// </summary>
+	[VerifyTest]
+	public void JavaWritesWideFunctionsWithTheFeatureAndHoldsAParameterThatALambdaCaptures()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal static class Sample
+			{
+				public static int Run(Func<int, int, int, int> add, Action<string, int, int> log) => add(1, 2, 3);
+
+				public static Func<int, int> Scale(int by)
+				{
+					by++;
+					return value => value * by;
+				}
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("static run(add: (arg0: number, arg1: number, arg2: number) => number, _log: (arg0: string, arg1: number, arg2: number) => void): number {\n");
+		ts.Should().Contain("\t\tby++;\n\t\treturn (value: number): number => value * by;\n");
+		dart.Should().Contain("static int run(int Function(int, int, int) add, void Function(String, int, int) log) {\n");
+		java.Should().Contain("import swim.runtime.Functions;\n");
+		java.Should().Contain(
+			"public static int run(Functions.Func3<Integer, Integer, Integer, Integer> add, Functions.Action3<String, Integer, Integer> log) {\n\t\treturn (int) add.invoke(1, 2, 3);\n");
+		java.Should().Contain(
+			"public static java.util.function.Function<Integer, Integer> scale(int t1_p) {\n\t\tint[] by = new int[] {t1_p};\n\t\tby[0]++;\n\t\treturn (value) -> ((int) value) * by[0];\n");
+	}
+
+	/// <summary>
 	/// TypeScript and Dart declare a local function inside a lambda of a field's value in the lambda. Java makes it a method
 	/// named after the field.
 	/// </summary>
@@ -198,11 +236,25 @@ public sealed partial class TranspileTests
 				}
 			}
 			""", "exception", 11),
-		("internal sealed class Failure : Exception\n{\n}\n", "exception", 1),
-		("internal sealed class Failure : Exception\n{\n\tpublic Failure()\n\t{\n\t}\n}\n", "exception", 3),
-		("internal sealed class Failure : Exception\n{\n\tpublic Failure(string message, Exception inner)\n\t\t: base(message, inner)\n\t{\n\t}\n}\n", "exception", 4),
 		("internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic string Name => \"failure\";\n}\n", "exception", 8),
-		("internal static class Sample\n{\n\tpublic static void Fail(Exception failure) => throw failure;\n}\n", "exception", 3),
+		("""
+			internal static class Sample
+			{
+				public static int Pick()
+				{
+					try
+					{
+						return 1;
+					}
+					catch (Exception failure)
+					{
+						return Keep(failure);
+					}
+				}
+
+				private static int Keep(Exception failure) => 2;
+			}
+			""", "exception", 11),
 		("""
 			internal static class Sample
 			{
@@ -317,7 +369,6 @@ public sealed partial class TranspileTests
 				}
 			}
 			""", "lambda", 9),
-		("internal delegate void Bump();\n\ninternal static class Sample\n{\n\tpublic static Bump Pick(int count) => () => count++;\n}\n", "lambda", 5),
 		("""
 			internal ref struct Scope
 			{

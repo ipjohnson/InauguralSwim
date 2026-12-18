@@ -246,7 +246,6 @@ public sealed partial class TranspileTests
 				public int Get() => 1;
 			}
 			""", "type", 6),
-		(Make("public static int Run(Func<int, int, int, int> add) => add(1, 2, 3);"), "type", 3),
 		(Make("""
 			public static T Same<T>(T value) => value;
 

@@ -6,6 +6,7 @@
 | `Add(value)` | `add(value)` | `add(value)` | `Sample.sum_add(value, total)` |
 | `f.Invoke(x)`, `f?.Invoke(x);` | `f(x)`, `if (f !== null) { f!(x); }` | `f(x)`, `if (f != null) { f!(x); }` | `f.apply(x)`, `if (f != null) { f.apply(x); }` |
 | `var count = 0; Visit visit = v => count++;` | `let count: number = 0; let visit: Visit = (v: number): void => { count++; };` | `int count = 0; Visit visit = (int v) => count++;` | `int[] count = new int[] {0}; Visit visit = (int v) -> count[0]++;` |
+| `int Scale(int by) { by++; Func<int, int> f = v => v * by; ... }` | the same, `by++;` | the same, `by++;` | `int scale(int t1_p) { int[] by = new int[] {t1_p}; by[0]++; ... }` |
 
 - **A local function is declared where its block declares the last local it captures**, itself or through the local
   functions it calls, in TypeScript and Dart. Dart names no local before its declaration, and C# calls a local function
@@ -26,13 +27,16 @@
   Dart's closures capture a local as it is, so a write by either is seen by the other. Java's capture only a local that
   does not change, so `HoldCapturedLocals` makes each captured local that changes after its declaration an array of one
   element for its whole life, as an out local is, and each read and write is of its element. A local that a pattern
-  declares is held too, because the output assigns it in the test. **The cost** is an array of one element in Java for
+  declares is held too, because the output assigns it in the test. A parameter of a method, a constructor, a lambda or
+  a local function that changes and that a lambda or a local function inside it captures is held the same way: Java
+  gives the parameter a fresh name, as `t1_p`, and the body starts with a local of the parameter's own name that holds
+  it, after a constructor's call of another constructor, which reads the parameter itself. **The cost** is an array of one element in Java for
   each such local each time it is declared, which a JIT may remove where the lambda does not escape. That was not
-  measured. A held local of a nullable value has no array in Java and is refused with the rule `lambda` when `java`
-  is a target.
-- **What is refused**, with the rule `lambda` or `local-function`: a capture of a parameter that changes, which Java
-  cannot hold, so copy it to a local; a capture of a span or a tuple local; a capture of a `for` statement's local by a
-  lambda, which C# shares between the loop's rounds and TypeScript and Dart make anew for each; a capture of a catch
+  measured. A held local or parameter of a nullable value has no array in Java and is refused with the rule `lambda`
+  when `java` is a target.
+- **What is refused**, with the rule `lambda` or `local-function`: a capture of a span or a tuple local; a capture of
+  a local that a `for` statement's header declares by a lambda, which C# shares between the loop's rounds and
+  TypeScript and Dart make anew for each, where a local of a `foreach` in the loop's body is the round's own; a capture of a catch
   clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
   one that returns a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate, and two
   local functions of one name in a member. A local function that returns a span returns a slice of one of its span
@@ -44,5 +48,8 @@ one of an instance method that reads a field, a lambda that changes two locals a
 the probe `TranspileProbe.ProbeFlows` gives .NET's results in every target. Its probe `Flow.ProbeCapturedWrites` holds a
 lambda and a local function that assign locals only their method reads. `Samples/SpanTables.cs` names a local function as a local is
 named, passes a static one and a capturing one as delegates, and passes `string.CompareOrdinal` to `Sort`, and the
-probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. It also reads the spans that getters return as slices of an array
+probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `Samples/Callbacks.cs` captures
+parameters that change in a lambda, a lambda inside a lambda, a local function and two constructors, one of which calls
+the other, and a `foreach` local inside a `for` statement, and its probes `Callbacks.ProbeChangingParameters` and
+`Callbacks.ProbeForEachInFor` give .NET's results in every target. It also reads the spans that getters return as slices of an array
 field in loops' conditions and steps, and static tables as spans.

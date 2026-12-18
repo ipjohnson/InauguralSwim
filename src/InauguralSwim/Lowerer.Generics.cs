@@ -51,29 +51,11 @@ internal sealed partial class Lowerer
 			: null;
 
 	/// <summary>
-	/// Whether a delegate of .NET takes as many parameters as Java's interfaces of <c>java.util.function</c> do: two at
-	/// most.
-	/// </summary>
-	private static bool IsWritableFunction(INamedTypeSymbol function) => function.Name switch
-	{
-		"Func" => function.Arity is >= 1 and <= 3,
-		"Action" => function.Arity <= 2,
-		"Converter" => true,
-		_ => function.Arity == 1,
-	};
-
-	/// <summary>
 	/// <c>Func</c>, <c>Action</c>, <c>Predicate</c> or <c>Comparison</c>, with its type arguments, or <c>Converter</c>, which
-	/// is the <c>Func</c> of the same type arguments. One of more than two parameters is refused with the rule <c>type</c>.
+	/// is the <c>Func</c> of the same type arguments.
 	/// </summary>
 	private IrType MapFunction(INamedTypeSymbol function, bool nullable, SyntaxNode at)
 	{
-		if (!IsWritableFunction(function))
-		{
-			Report(at, "type", $"{Display(function)} takes more than two parameters, and Java's java.util.function takes two at most. Declare a delegate of the sources.");
-			return IrType.Int;
-		}
-
 		var reference = new TypeReference(function.Name == "Converter" ? "Func" : function.Name, "", true) { Arguments = [.. function.TypeArguments.Select(argument => Map(argument, at))] };
 		return new IrType(Kind.Function, Reference: reference, Nullable: nullable);
 	}

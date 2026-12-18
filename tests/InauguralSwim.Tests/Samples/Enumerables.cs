@@ -152,11 +152,12 @@ internal static class Enumerables
 		return Mix(sum, pairs[1].Key.Length);
 	}
 
-	/// <summary>A nullable KeyValuePair, tested and read.</summary>
+	/// <summary>A nullable KeyValuePair, tested and read, and its Key and Value read with ?.</summary>
 	private static int Maybe(KeyValuePair<string, string>? property)
 	{
 		var held = new KeyValuePair<string, string>?[] { property, null };
 		var sum = held[1].HasValue ? 1 : 2;
+		sum = Mix(sum, (property?.Key ?? "none").Length + (property?.Value ?? "-").Length);
 		if (property is { } pair)
 			return Mix(sum, pair.Key.Length + pair.Value.Length);
 		return Mix(sum, property.HasValue ? 3 : 4);

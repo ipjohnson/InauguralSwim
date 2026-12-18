@@ -1011,6 +1011,9 @@ internal sealed partial class Lowerer
 			return Zero;
 		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Length" } && (_conditionalType is IArrayTypeSymbol || _conditionalType?.SpecialType == SpecialType.System_String))
 			return new Length(_conditional!);
+		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Key" or "Value" } binding && NullablePair(_conditionalType) is not null
+			&& _conditional is { Type: { Kind: Kind.Tuple, Elements: [var pairKey, var pairValue] } })
+			return binding.Name.Identifier.Text == "Key" ? new TupleItem(_conditional, 0, pairKey) : new TupleItem(_conditional, 1, pairValue);
 
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		if (DotNetOnly(symbol) is not null)

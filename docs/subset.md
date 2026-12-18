@@ -1361,7 +1361,8 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
   the pair of the key's and the value's zeros.
 - **An array of a nullable struct, a nullable tuple or a nullable `KeyValuePair` holds null until it is written**, as
   .NET's does, as `TextMark?[]` is `(TextMark | null)[]`, `List<TextMark?>` and `TextMark[]`. A nullable
-  `KeyValuePair` is the tuple of its key and value or null, as a nullable tuple is.
+  `KeyValuePair` is the tuple of its key and value or null, as a nullable tuple is, and `pair?.Key` and `pair?.Value`
+  read an element of it after the test, as `(pair === null) ? 0 : pair![1]`.
 
 `tests/InauguralSwim.Tests/Samples/Enumerables.cs` fills and reads arrays of `KeyValuePair`, of a nullable `KeyValuePair`
 and of a nullable struct, and loops over arrays made in a loop's header, and the probe `Enumerables.ProbeEnumerables`

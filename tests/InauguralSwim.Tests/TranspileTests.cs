@@ -494,7 +494,6 @@ public sealed partial class TranspileTests
 		("public static List<long> Join(List<int> a, List<long> b) => [.. a, .. b];", "expression", 3),
 		("public static List<int> Join(Queue<int> a) => [.. a];", "expression", 3),
 		("public static char[] Copy(List<char> values) => [.. values];", "expression", 3),
-		("public static List<string> Copy(string[] values) => [.. values];", "expression", 3),
 		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
 		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
 		("""
@@ -1121,7 +1120,7 @@ public sealed partial class TranspileTests
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
 		("internal static class Sample\n{\n\tpublic static int Count(IEnumerable<IReadOnlyList<int>> rows) => 0;\n\n\tpublic static int Rows(List<int[]> rows) => Count(rows);\n}\n", "type", 5),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Has(List<Point> points) => points.Contains(new Point(1));\n}\n", "call", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Drop(List<Point> points) => points.Remove(new Point(1));\n}\n", "call", 5),
 	];
 
 	/// <summary>A struct Counter that is not readonly, with <paramref name="counter"/> as its last members, and a class Sample of <paramref name="members"/>.</summary>

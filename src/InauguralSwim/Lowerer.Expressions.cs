@@ -770,6 +770,9 @@ internal sealed partial class Lowerer
 				return new Binary(BinaryOp.NotEqual, LowerValue(test.Expression), new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
 			case IsPatternExpressionSyntax test:
 				return LowerPattern(test);
+			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax constant } test
+				when _model.GetSymbolInfo(constant).Symbol is IFieldSymbol { HasConstantValue: true } or ILocalSymbol { HasConstantValue: true }:
+				return LowerConstantIs(test.Left, constant);
 			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax type } test:
 				return LowerTypeTest(test.Left, type, test);
 			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression, Right: TypeSyntax type } test:
@@ -862,6 +865,8 @@ internal sealed partial class Lowerer
 		var holder = new Name(Fresh("c"), type);
 		before.Add(new Declare(holder.Identifier, type, null));
 		var test = LowerValue(conditional.Condition);
+		var outer = _outer;
+		_outer ??= before;
 		var branches = new[] { conditional.WhenTrue, conditional.WhenFalse }.Select(branch =>
 		{
 			var statements = new List<Stmt>();
@@ -870,7 +875,7 @@ internal sealed partial class Lowerer
 			statements.Add(new Evaluate(new Assign(holder, value, type)));
 			return new Block(statements);
 		}).ToList();
-		_before = before;
+		(_before, _outer) = (before, outer);
 		before.Add(new IfElse(test, branches[0], branches[1]));
 		return holder;
 	}
@@ -882,7 +887,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private T Branch<T>(ExpressionSyntax branch, List<Stmt> into, Func<ExpressionSyntax, T> lower)
 	{
-		var before = _before;
+		var (before, outer) = (_before, _outer);
+		_outer ??= _before;
 		_before = into;
 		_branches.Add(branch);
 		try
@@ -892,7 +898,7 @@ internal sealed partial class Lowerer
 		finally
 		{
 			_branches.Remove(branch);
-			_before = before;
+			(_before, _outer) = (before, outer);
 		}
 	}
 
@@ -931,7 +937,7 @@ internal sealed partial class Lowerer
 		var then = new List<Stmt>();
 		var right = Branch(binary.Right, then, LowerValue);
 		if (then.Count == 0)
-			return new Binary(op, left, right, false, IrType.Bool);
+			return op == BinaryOp.And ? And(left, right) : new Binary(op, left, right, false, IrType.Bool);
 		var held = new Name(Fresh("b"), IrType.Bool);
 		_before!.Add(new Declare(held.Identifier, IrType.Bool, left));
 		then.Add(new Evaluate(new Assign(held, right, IrType.Bool)));
@@ -1927,8 +1933,8 @@ internal sealed partial class Lowerer
 
 		var type = Map(_model.GetTypeInfo(lambda).ConvertedType, lambda);
 		CheckCaptures(lambda, "lambda");
-		var (returnsSpan, tupleReturn, before) = (_returnsSpan, _tupleReturn, _before);
-		(_returnsSpan, _tupleReturn) = (false, null);
+		var (returnsSpan, tupleReturn, before, outer) = (_returnsSpan, _tupleReturn, _before, _outer);
+		(_returnsSpan, _tupleReturn, _outer) = (false, null, null);
 		var parameters = Parameters(symbol, lambda);
 		var returnType = Map(symbol.ReturnType, lambda);
 		var body = new List<Stmt>();
@@ -1944,13 +1950,14 @@ internal sealed partial class Lowerer
 		{
 			_before = body;
 			Hoist(lambda.ExpressionBody!, body, patterns: false);
+			HoistPatterns(lambda.ExpressionBody!, body);
 			if (symbol.ReturnsVoid)
 				LowerEffect(lambda.ExpressionBody!, body);
 			else
 				body.Add(new ReturnValue(IsOwned(lambda.ExpressionBody!) ? LowerValue(lambda.ExpressionBody!) : LowerCopy(lambda.ExpressionBody!)));
 		}
 
-		(_returnsSpan, _tupleReturn, _before) = (returnsSpan, tupleReturn, before);
+		(_returnsSpan, _tupleReturn, _before, _outer) = (returnsSpan, tupleReturn, before, outer);
 		return new Lambda(parameters, returnType, body, type);
 	}
 
@@ -2015,6 +2022,10 @@ internal sealed partial class Lowerer
 			Report(binary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
 			Report(binary, "expression", "An operator on strings other than ==, != and + has no lowering.");
+
+		// A pattern that matches every value, as var, is true.
+		if (op == BinaryOp.And)
+			return And(left, right);
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 

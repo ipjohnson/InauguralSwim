@@ -434,8 +434,8 @@ internal sealed partial class Lowerer
 				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), false),
 			})
 			.ToList();
-		var (returnsSpan, tupleReturn, before, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _unchecked);
-		(_returnsSpan, _tupleReturn, _unchecked) = (IsSpan(symbol.ReturnType), null, 0);
+		var (returnsSpan, tupleReturn, before, outer, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _outer, _unchecked);
+		(_returnsSpan, _tupleReturn, _outer, _unchecked) = (IsSpan(symbol.ReturnType), null, null, 0);
 		if (symbol.ReturnType is INamedTypeSymbol { IsTupleType: true } tuple)
 			_tupleReturn = (tuple, TupleType(tuple, _unit.Name, function.ReturnType));
 		var parameters = Parameters(symbol, function);
@@ -459,7 +459,7 @@ internal sealed partial class Lowerer
 				LowerReturn(arrow.Expression, body);
 		}
 
-		(_returnsSpan, _tupleReturn, _before, _unchecked) = (returnsSpan, tupleReturn, before, isUnchecked);
+		(_returnsSpan, _tupleReturn, _before, _outer, _unchecked) = (returnsSpan, tupleReturn, before, outer, isUnchecked);
 		var isStatic = symbol.IsStatic || _model.GetEnclosingSymbol(function.SpanStart) is { } enclosing && EnclosingMember(enclosing).IsStatic;
 		return new LocalFunction(LocalFunctionName(symbol), parameters, returnType, body, captures, isStatic, PlaceOf(function));
 	}

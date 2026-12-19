@@ -674,7 +674,6 @@ public sealed partial class TranspileTests
 		("public static int Pick(int value) => value switch { 1 => 2, 2 => 3 };", "switch", 3),
 		("public static int Pick(int value) => value switch { 1 => 2, _ when value > 0 => 3 };", "switch", 3),
 		("public static int Pick(int[] values) => values switch { [1] => 2, _ => 3 };", "expression", 3),
-		("public static int Pick(int[] values, int at) => values[at++] switch { 1 => 2, _ => 3 };", "switch", 3),
 		("public static long[] Copy(long[] values) => [.. values];", "expression", 3),
 		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int[] values, bool given)\n\t{\n\t\twhile (given && Sum([.. values]) > 0)\n\t\t\tgiven = false;\n\t}", "span", 6),
 		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int count)\n\t{\n\t\twhile (Sum(stackalloc int[count]) > 0)\n\t\t\tcount--;\n\t}", "span", 6),

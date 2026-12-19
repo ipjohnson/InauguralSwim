@@ -90,6 +90,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The statements before the statement being lowered while a branch of it lowers into statements of its own, or null
+	// outside such a branch.
+	private List<Stmt>? _outer;
+
 	// The places that the call being lowered takes by ref through an array of one element of their own, each with its
 	// array, which the call writes back after it returns, or null outside a call.
 	private List<(Expr Place, Name Box)>? _writeBacks;
@@ -965,20 +969,21 @@ internal sealed partial class Lowerer(
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		_loadNamed.Clear();
+		var initializers = isStatic || initializer is null
+			? null
+			: _structInitializers ?? (_primaryBody is not null && ReadsPrimary(initializer) ? _primaryBody : null);
+		var previousBefore = _before;
+		_before = initializers;
 		var value = initializer is null ? null : LowerCopy(initializer);
+		_before = previousBefore;
 		_staticInitializer = false;
 
 		// An initializer of a struct with constructors is an assignment in each constructor that calls no other, because
 		// its zero, which the output makes by a constructor of its own, does not run it. One of another type that reads a
 		// parameter of the primary constructor is an assignment in that constructor.
-		if (value is not null && !isStatic && _structInitializers is not null)
+		if (value is not null && initializers is not null)
 		{
-			_structInitializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
-			value = null;
-		}
-		else if (value is not null && !isStatic && _primaryBody is not null && ReadsPrimary(initializer!))
-		{
-			_primaryBody.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
+			initializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
 			value = null;
 		}
 
@@ -1902,9 +1907,12 @@ internal sealed partial class Lowerer(
 			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
 		}
 
-		if (!patterns)
-			return;
+		if (patterns)
+			HoistPatterns(scope, into);
+	}
 
+	private void HoistPatterns(SyntaxNode scope, List<Stmt> into)
+	{
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
@@ -2210,7 +2218,7 @@ internal sealed partial class Lowerer(
 						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
 						break;
 					case CaseSwitchLabelSyntax { Value: var constant }:
-						test = Or(test, OfValue(value, input, present => Equal(present, LowerValue(constant))));
+						test = Or(test, ConstantTest(value, input, constant));
 						break;
 					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
 						var matched = PatternTest(value, input, pattern, null);
@@ -2276,8 +2284,6 @@ internal sealed partial class Lowerer(
 	{
 		var type = TypeOf(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
-		if (!IsPure(switching.GoverningExpression))
-			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
 			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
@@ -2286,17 +2292,20 @@ internal sealed partial class Lowerer(
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var branching = _before is not null && Hoists(switching);
-		var value = LowerValue(switching.GoverningExpression);
+		var value = SwitchValue(switching, out var source, out var first);
 		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
 		foreach (var arm in switching.Arms)
 		{
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
-				if (arm.WhenClause is { } when)
-					test = And(test, LowerValue(when.Condition));
+				test = PatternTest(value, input, arm.Pattern, source);
 			}
+
+			if (arms.Count == 0)
+				test = FirstArm(switching, test, first);
+			if (arm.WhenClause is { } when)
+				test = And(test, LowerValue(when.Condition));
 
 			var before = new List<Stmt>();
 			arms.Add((test, before, branching ? Branch(arm.Expression, before, LowerValue) : LowerValue(arm.Expression)));

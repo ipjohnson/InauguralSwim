@@ -149,9 +149,15 @@ internal sealed partial class Lowerer
 	/// <summary>The type a pattern narrows its value to, which the right of <c>and</c> takes.</summary>
 	private ITypeSymbol? NarrowedBy(PatternSyntax pattern) => (_model.GetOperation(pattern) as IPatternOperation)?.NarrowedType;
 
-	/// <summary>Whether a pattern of the type is of a type the value has already, which is a test against null for a reference.</summary>
+	/// <summary>
+	/// Whether a pattern of the type is of a type the value has already, which is a test against null for a reference. A
+	/// list interface of the element type of a list's is one, as <c>ICollection&lt;T&gt;</c> of an
+	/// <c>IReadOnlyCollection&lt;T&gt;</c>, because every list of the subset implements it.
+	/// </summary>
 	private bool IsSameType(ITypeSymbol? input, ITypeSymbol? tested) =>
-		input is not null && tested is not null && Compilation.ClassifyConversion(input, tested) is { IsIdentity: true } or { IsImplicit: true, IsReference: true } or { IsNullable: true, IsImplicit: false };
+		input is not null && tested is not null
+		&& (Compilation.ClassifyConversion(input, tested) is { IsIdentity: true } or { IsImplicit: true, IsReference: true } or { IsNullable: true, IsImplicit: false }
+			|| (IsList(input) && IsListInterface(tested) && IsOneType(((INamedTypeSymbol)input).TypeArguments[0], ((INamedTypeSymbol)tested).TypeArguments[0])));
 
 	/// <summary><c>T</c> as a pattern: a test of its type, or of null when the value is a <c>T</c> already.</summary>
 	private Expr TypeOnly(Expr value, ITypeSymbol? input, TypeSyntax type, SyntaxNode at)

@@ -32,6 +32,8 @@
   "hash_set_add": { "needs": [] },
   "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] },
+  "linked_list": { "needs": [], "sources": ["LinkedList.cs"] },
+  "linked_list_node": { "needs": [], "sources": ["LinkedListNode.cs"] },
   "list_add_range": { "needs": [] },
   "list_members": { "needs": [], "sources": ["ListMembers.cs"] },
   "list_reverse": { "needs": [] },

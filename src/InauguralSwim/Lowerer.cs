@@ -964,7 +964,7 @@ internal sealed partial class Lowerer(
 			RefuseValueTuple(fieldType, at);
 		if (isStatic && ReplacingFeature(fieldType) == "utf8_encoding")
 			Report(at, "static-state", "A static field's encoding is an object the output makes at load. Use Encoding.UTF8 or new UTF8Encoding(...) where the encoding is used.");
-		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType)) || IsReplaced(fieldType)))
+		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType) && !IsReadOnlyCollection(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType)) || IsReplaced(fieldType)))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		_loadNamed.Clear();
@@ -1486,7 +1486,8 @@ internal sealed partial class Lowerer(
 				LowerEffect(assignment, into);
 				break;
 			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
-				into.Add(LowerConditionalEffect(access));
+				if (!LowerConditionalSpanAddRange(access, into))
+					into.Add(LowerConditionalEffect(access));
 				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left):

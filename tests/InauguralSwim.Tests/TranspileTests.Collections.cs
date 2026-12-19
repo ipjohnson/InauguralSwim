@@ -269,6 +269,48 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("ListMembers.findLast<OrderedPairsLeg>(legs, ");
 	}
 
+	/// <summary>
+	/// ICollection&lt;T&gt; and IReadOnlyCollection&lt;T&gt; as the target's list, IReadOnlySet&lt;T&gt; as its set, a type
+	/// pattern of one list interface on another as a test of null, Array.AsReadOnly as a view of the array, AddRange of a
+	/// span as a loop of Add, UnionWith, and LinkedList&lt;T&gt; and LinkedListNode&lt;T&gt; as the classes of their
+	/// features, as docs/subset/lists.md, docs/subset/dictionaries-and-sets.md and docs/subset/queues-and-stacks.md give them.
+	/// </summary>
+	[VerifyTest]
+	public void TheCollectionInterfacesAreListsAndSetsAndALinkedListIsItsFeature()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/CollectionViews.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/collection_views.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/CollectionViews.java"];
+
+		ts.Should().Contain("private static gather(into: Remark[] | null, text: string): number {");
+		dart.Should().Contain("static int gather(List<Remark>? into, String text) {");
+		java.Should().Contain("private static int gather(java.util.List<Remark> into, String text) {");
+		ts.Should().Contain("sum = CollectionViews.mix(sum, ((none !== null) && (none.length === 0)) ? 3 : 4);");
+		ts.Should().Contain("sum = CollectionViews.mix(sum, view.size);");
+		java.Should().Contain("sum = CollectionViews.mix(sum, view.size());");
+
+		// UnionWith adds each element with the set's own add, so a set of value keys adds as its class does.
+		Regex.IsMatch(ts, @"t\d+_b\.forEach\(held\.add, held\);").Should().BeTrue(ts);
+		Regex.IsMatch(dart, @"held\.addAll\(t\d+_b\);").Should().BeTrue(dart);
+		Regex.IsMatch(java, @"held\.addAll\(t\d+_b\);").Should().BeTrue(java);
+
+		// AddRange of a span adds each element of its array from its offset.
+		Regex.IsMatch(ts, @"ints\.push\(t\d+_a\[t\d+_o \+ t\d+_i\]\);").Should().BeTrue(ts);
+		Regex.IsMatch(java, @"ints\.add\(t\d+_a\[t\d+_o \+ t\d+_i\]\);").Should().BeTrue(java);
+
+		ts.Should().Contain("let view: number[] = values as unknown as number[];");
+		java.Should().Contain("private static final java.util.List<Integer> KindList = ListViews.of(CollectionViews.Kinds);");
+
+		ts.Should().Contain("new LinkedList<string>().ofIEnumerable([\"a\", \"bb\", \"ccc\"])");
+		java.Should().Contain("import example.swim.runtime.LinkedList;");
+		java.Should().Contain("LinkedList<Integer> other = new LinkedList<Integer>();");
+		result.Files["ts"].Keys.Should().Contain(key => key.EndsWith("linked_list_node.ts", StringComparison.Ordinal));
+		result.Files["dart"].Keys.Should().Contain(key => key.EndsWith("linked_list.dart", StringComparison.Ordinal));
+	}
+
 	[VerifyTest]
 	[RowSource(nameof(RefusedCollections))]
 	public void ADictionaryOrASetOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
@@ -368,7 +410,12 @@ public sealed partial class TranspileTests
 		("public static bool Drop(List<Point> values, Point point) => values.Remove(point);", "call", 1),
 		("public static Mutable? First(List<Mutable> values) => values.Find(value => value.X > 1);", "call", 1),
 		("public static int Last(List<int> values) => values.FindLast(value => value > 1);", "call", 1),
-		("public static IReadOnlyList<int> Wrap(int[] values) => Array.AsReadOnly(values);", "call", 1),
+		("public static ICollection<int> View(HashSet<int> values) => values;", "type", 1),
+		("public static IReadOnlySet<int> View(SortedSet<int> values) => values;", "type", 1),
+		("public static void Grow(List<Mutable> values, Mutable[] more) => values.AddRange(more.AsSpan());", "struct-copy", 1),
+		("public static void Put(LinkedList<int> values, LinkedListNode<int> node) => values.AddFirst(node);", "call", 1),
+		("public static bool Drop(LinkedList<int> values) => values.Remove(1);", "call", 1),
+		("private static readonly LinkedList<int> Pending = new();", "static-state", 1),
 		("public static int Find(double[] values) => Array.BinarySearch(values, 1.5);", "call", 1),
 		("public static int Find(string[] names) => Array.BinarySearch(names, \"a\");", "call", 1),
 		("public static int Find(string[] names) => Array.BinarySearch(names, \"a\", StringComparer.OrdinalIgnoreCase);", "call", 1),

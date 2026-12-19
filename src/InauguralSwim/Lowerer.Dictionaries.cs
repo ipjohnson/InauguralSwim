@@ -42,10 +42,23 @@ internal sealed partial class Lowerer
 		&& creation.ArgumentList?.Arguments is [{ NameColon: null, Expression: var comparer }]
 		&& _model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
-	/// <summary>Whether a type is <c>HashSet&lt;T&gt;</c> or <c>FrozenSet&lt;T&gt;</c>.</summary>
+	/// <summary>
+	/// Whether a type is <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> or <c>IReadOnlySet&lt;T&gt;</c>, which a value of
+	/// either of the others converts to.
+	/// </summary>
 	private static bool IsSet(ITypeSymbol? type) =>
-		(type is INamedTypeSymbol { Arity: 1, Name: "HashSet" } named && IsCollectionsGeneric(named))
+		(type is INamedTypeSymbol { Arity: 1, Name: "HashSet" or "IReadOnlySet" } named && IsCollectionsGeneric(named))
 		|| (type is INamedTypeSymbol { Arity: 1, Name: "FrozenSet" } frozen && IsCollectionsFrozen(frozen));
+
+	/// <summary>
+	/// Refuses a value that C# converts to <c>IReadOnlySet&lt;T&gt;</c>, which the output writes as its set, when the value
+	/// is not a HashSet or a FrozenSet, as a SortedSet, whose class of a feature is not the target's set.
+	/// </summary>
+	private void RefuseSetConversion(TypeInfo info, ExpressionSyntax syntax)
+	{
+		if (info.ConvertedType is INamedTypeSymbol { Name: "IReadOnlySet" } to && IsSet(to) && info.Type is not (null or IErrorTypeSymbol) && !IsSet(info.Type))
+			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, which every target writes as its set, and the value is not a HashSet or a FrozenSet. Make a HashSet<T> of it.");
+	}
 
 	/// <summary>
 	/// Whether a type is <c>FrozenSet&lt;T&gt;</c> or <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, a set or a map that no

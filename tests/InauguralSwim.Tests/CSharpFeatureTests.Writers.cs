@@ -57,8 +57,8 @@ public sealed partial class CSharpFeatureTests
 				var wide = (long)number * 10_000_000_000L;
 				var real = JsonDoubles[random.Next(JsonDoubles.Length)];
 				var flag = random.Next(2) == 0;
-				var want = JsonOutcome(() => JsonCall(expected, call, name!, text, number, wide, real, flag));
-				var got = JsonOutcome(() => JsonCall(actual, call, name!, text, number, wide, real, flag));
+				var want = WriterOutcome(() => JsonCall(expected, call, name!, text, number, wide, real, flag));
+				var got = WriterOutcome(() => JsonCall(actual, call, name!, text, number, wide, real, flag));
 				// .NET's writer commits to a buffer writer whenever the memory it took runs out, and the feature's at Flush, so
 				// their counts and output are held equal for a buffer writer after Flush and at the end.
 				var compared = toStream || call == 19;
@@ -135,7 +135,7 @@ public sealed partial class CSharpFeatureTests
 		made.MaxDepth.Should().Be(net.MaxDepth);
 		made.Encoder!.Relaxed.Should().BeTrue();
 		F.JavaScriptEncoder.Default.Relaxed.Should().BeFalse();
-		JsonOutcome(() => zero.WithMaxDepth(-1)).Split(':')[0].Should().Be(JsonOutcome(() => new JsonWriterOptions { MaxDepth = -1 }).Split(':')[0]);
+		WriterOutcome(() => zero.WithMaxDepth(-1)).Split(':')[0].Should().Be(WriterOutcome(() => new JsonWriterOptions { MaxDepth = -1 }).Split(':')[0]);
 	}
 
 	/// <summary>
@@ -280,7 +280,7 @@ public sealed partial class CSharpFeatureTests
 		}
 
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(10)));
-		JsonOutcome(() => new F.StringReader(null!)).Should().StartWith("ArgumentNullException");
+		WriterOutcome(() => new F.StringReader(null!)).Should().StartWith("ArgumentNullException");
 	}
 
 	/// <summary>
@@ -306,7 +306,7 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 		F.ArrayPool.RentLength(1 << 30).Should().Be(1 << 30);
 		F.ArrayPool.RentLength((1 << 30) + 1).Should().Be((1 << 30) + 1);
-		JsonOutcome(() => F.ArrayPool.RentLength(-1)).Should().StartWith(JsonOutcome(() => ArrayPool<byte>.Shared.Rent(-1)).Split(':')[0]);
+		WriterOutcome(() => F.ArrayPool.RentLength(-1)).Should().StartWith(WriterOutcome(() => ArrayPool<byte>.Shared.Rent(-1)).Split(':')[0]);
 	}
 
 	/// <summary>The options of .NET's writer and the feature's for each of the eight kinds the tests write with.</summary>
@@ -367,7 +367,7 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>"done", or the type and the message of the exception the call throws.</summary>
-	private static string JsonOutcome(Action call)
+	private static string WriterOutcome(Action call)
 	{
 		try
 		{

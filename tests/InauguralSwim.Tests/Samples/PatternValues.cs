@@ -45,6 +45,13 @@ internal enum Stage
 	Last,
 }
 
+internal readonly struct PatternField(CallCount counter)
+{
+	private readonly bool _small = counter.Reading is > 0 and < 4;
+
+	public bool Small => _small;
+}
+
 internal abstract class Piece
 {
 }
@@ -236,6 +243,9 @@ internal static class PatternValues
 		};
 		string? word = reads == 7 ? "yes" : null;
 		var knownType = word is string ? 1 : 0;
-		return getter * 100000 + member * 10000 + cast * 1000 + reads * 100 + selected + knownType + counter.Calls * 10;
+		var fieldCounter = new CallCount();
+		var field = new PatternField(fieldCounter);
+		var fieldResult = field.Small ? fieldCounter.Calls : 0;
+		return getter * 100000 + member * 10000 + cast * 1000 + reads * 100 + selected + knownType + counter.Calls * 10 + fieldResult;
 	}
 }

@@ -40,8 +40,8 @@ the restrictions in [Spans](spans.md).
 - **The local that holds a value is declared before the statement.** Where the test is on the right of `&&` or `||`
   and the statement reads that operand into locals before it, the operand's if statement assigns the local, which
   starts as its type's default. A lambda that captures a pattern's local of a value captures the local that holds it,
-  which Java holds in an array of one element. A value with a side effect that a field's initializer tests is refused,
-  because the initializer has no statement to declare the local before. This is refused with the rule `expression`,
+  which Java holds in an array of one element. Field initializers emitted in a constructor can declare the local
+  there. Other field initializers that need a temporary are refused with the rule `expression`,
   or `switch` for a switch expression. A test that uses no part of the value evaluates its assignment in an identity
   comparison and ignores the comparison's result. This keeps the value evaluation inside a condition or loop.
 - **A property pattern reads each member once per test**, where C# reads it once. A getter with a body runs once for

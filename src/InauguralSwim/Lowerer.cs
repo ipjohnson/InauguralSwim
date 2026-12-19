@@ -969,20 +969,21 @@ internal sealed partial class Lowerer(
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		_loadNamed.Clear();
+		var initializers = isStatic || initializer is null
+			? null
+			: _structInitializers ?? (_primaryBody is not null && ReadsPrimary(initializer) ? _primaryBody : null);
+		var previousBefore = _before;
+		_before = initializers;
 		var value = initializer is null ? null : LowerCopy(initializer);
+		_before = previousBefore;
 		_staticInitializer = false;
 
 		// An initializer of a struct with constructors is an assignment in each constructor that calls no other, because
 		// its zero, which the output makes by a constructor of its own, does not run it. One of another type that reads a
 		// parameter of the primary constructor is an assignment in that constructor.
-		if (value is not null && !isStatic && _structInitializers is not null)
+		if (value is not null && initializers is not null)
 		{
-			_structInitializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
-			value = null;
-		}
-		else if (value is not null && !isStatic && _primaryBody is not null && ReadsPrimary(initializer!))
-		{
-			_primaryBody.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
+			initializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
 			value = null;
 		}
 

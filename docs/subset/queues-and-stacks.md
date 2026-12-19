@@ -28,7 +28,7 @@ target, as `CSharpFeatureTests` holds it to .NET's `Queue<T>`. Each member is th
   nothing. The body does not enqueue or dequeue, as in .NET, which throws where it does. The output does not check it.
 - **What stays refused.** With the rule `call`: `TryPeek`, `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a
   constructor other than `new()`. With the rule `static-state`: a static field of a queue. With the rule `linq`: LINQ over
-  a queue. The other collections of .NET but `Stack<T>`, `SortedSet<T>` and `SortedDictionary<TKey, TValue>` are
+  a queue. The other collections of .NET but `Stack<T>`, `LinkedList<T>`, `SortedSet<T>` and `SortedDictionary<TKey, TValue>` are
   refused with the rule `type`.
 
 `Stack<T>` is the class `Stack<T>` of the feature `stack`, C# of the subset in `src/InauguralSwim/Runtime/csharp/Stack.cs`,
@@ -52,11 +52,42 @@ so the two do not share a name.
 - **What stays refused.** With the rule `call`: `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a constructor
   other than `new()`. With the rule `static-state`: a static field of a stack.
 
+`LinkedList<T>` is the class `LinkedList<T>` of the feature `linked_list`, and `LinkedListNode<T>` the class
+`LinkedListNode<T>` of the feature `linked_list_node`, C# of the subset in `src/InauguralSwim/Runtime/csharp/LinkedList.cs`
+and `LinkedListNode.cs`. Each target writes them as `linked_list.ts` and `linked_list_node.ts`, `linked_list.dart` and
+`linked_list_node.dart`, and `LinkedList.java` and `LinkedListNode.java` in its runtime, as `CSharpFeatureTests` holds
+them to .NET's. A feature of C# is one class, so each type is a feature, and each uses the other. Each member is the
+class's member of its name and of the same parameters, a node where .NET's takes a node and a value where it takes a value.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `new LinkedList<string>()`, `new LinkedList<string>(list)` | `new LinkedList<string>().of()`, `new LinkedList<string>().ofIEnumerable(list)` | `LinkedList<String>.of()`, `LinkedList<String>.ofIEnumerable(list)` | `new LinkedList<String>()`, `new LinkedList<String>(list)` |
+| `l.Count`, `l.First`, `l.Last` | `l.count`, `l.first`, `l.last` | the same | `l.count()`, `l.first()`, `l.last()` |
+| `l.AddFirst(x)`, `l.AddLast(x)`, `l.AddBefore(n, x)`, `l.AddAfter(n, x)` | `l.addFirst(x)` and so on, each giving the new node | the same | the same |
+| `l.Remove(n)`, `l.RemoveFirst()`, `l.RemoveLast()`, `l.Clear()` | `l.remove(n)`, `l.removeFirst()`, `l.removeLast()`, `l.clear()` | the same | the same |
+| `n.Value`, `n.Value = x`, `n.Next`, `n.Previous`, `n.List` | `n.value`, `n.value = x`, `n.next`, `n.previous`, `n.list` | the same | `n.value`, `n.value = x`, `n.next()`, `n.previous()`, `n.list()` |
+| `foreach (var x in l)` | a `for` over an index, of `l.at(i)` | the same | the same |
+
+- **The list is nodes linked both ways**, as .NET's is: each member that adds or removes takes constant time. `First`
+  and `Last` are null when it is empty, and `Next` of the last node and `Previous` of the first are null. A node that
+  `Remove`, `RemoveFirst`, `RemoveLast` or `Clear` takes out belongs to no list and links to no node, as in .NET.
+- **`RemoveFirst` and `RemoveLast` of an empty list throw `InvalidOperationException`**, and so do `Remove`, `AddBefore`
+  and `AddAfter` of a node of another list or of none, as .NET's do.
+- **`foreach` reads the list and its count once**, from the first node, over the feature's `At`, which keeps the node it
+  read last, so each step reads one node. The body does not add or remove, as in .NET, which throws where it does.
+- **What stays refused.** With the rule `call`: `AddFirst`, `AddLast`, `AddBefore` and `AddAfter` of a node, `Remove`
+  of a value, `Contains`, `Find`, `FindLast` and `CopyTo`, by their parameters. With the rule `static-state`: a static
+  field of a linked list.
+
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` walks links breadth first, grows a ring with its head in the middle,
 enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empty queue, and holds null in a queue of
 strings, and the probe `TranspileProbe.ProbeOutsAndQueues` gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
 enumerates and empties stacks of ints, of strings that may be null and of lists, walks a tree in pre-order with one,
-and throws from `Pop` of an empty stack, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `Samples/OutValues.cs` passes out values of each
+and throws from `Pop` of an empty stack, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target.
+`Samples/CollectionViews.cs` fills a `LinkedList<string>` from a list, from each end and around its nodes, walks it by
+`foreach` and by its nodes both ways, sets a node's value, empties it from its first node, and throws from
+`RemoveFirst` of an empty list and from `AddAfter` of a node of another list, and the probe `CollectionViews.Probe` gives
+.NET's results in every target. `Samples/OutValues.cs` passes out values of each
 type, and the probe `TranspileProbe.ProbeOutsAndQueues` gives them. `Samples/OptionalOuts.cs` passes out values of a
 nullable enum, a nullable struct that is not readonly, a `bool?`, a `double?`, an `int?`, a `uint` and a span of chars,
 through locals that out var declares, locals declared before, out parameters passed on and discards, reads

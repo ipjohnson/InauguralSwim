@@ -257,21 +257,20 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The call of a resource's <c>Dispose</c>, when it is not null. A resource is of a class of the sources, or of a type of
-	/// .NET that a class of a feature replaces, as <c>MemoryStream</c>, whose <c>Dispose</c> it calls.
+	/// The call of a resource's <c>Dispose</c>, when it is not null. A resource is of a class of the sources, or of a class of
+	/// .NET that the class of a feature replaces, as <c>JsonDocument</c>, whose Dispose is the feature's.
 	/// </summary>
 	private Stmt? Dispose(ITypeSymbol? type, Name resource, SyntaxNode at)
 	{
-		var dispose = type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
+		var owner = type is INamedTypeSymbol replaced && IsReplaced(replaced) ? FeatureClass(replaced) : type;
+		var dispose = owner is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
 			? Compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers("Dispose").FirstOrDefault() is { } member
 				? named.FindImplementationForInterfaceMember(member) as IMethodSymbol
 				: null
-			: type is INamedTypeSymbol replaced && IsReplaced(replaced) && FeatureClass(replaced) is { } feature
-				? feature.GetMembers("Dispose").OfType<IMethodSymbol>().FirstOrDefault(method => method.Parameters.Length == 0)
-				: null;
+			: null;
 		if (dispose is null || !IsSource(dispose) || dispose.MethodKind != MethodKind.Ordinary)
 		{
-			Report(at, "statement", "using disposes of an object of a class of the sources that implements IDisposable with a public Dispose, or of a type of .NET whose class of a feature has one.");
+			Report(at, "statement", "using disposes of an object of a class of the sources, or of a class of .NET that a feature replaces, that implements IDisposable with a public Dispose.");
 			return null;
 		}
 
@@ -410,8 +409,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function. It declares no generic parameter and no tuple of its own, and is not async. It captures what a
-	/// lambda may. One that returns a span returns a slice of one of its span parameters, as a method does, because the
+	/// A local function. It declares no generic parameter and is not async. It captures what a lambda may, and returns a
+	/// tuple as a method does. One that returns a span returns a slice of one of its span parameters, as a method does, because the
 	/// caller takes the array from the argument.
 	/// </summary>
 	private LocalFunction LowerLocalFunction(LocalFunctionStatementSyntax function)
@@ -421,8 +420,6 @@ internal sealed partial class Lowerer
 			Report(function.TypeParameterList, "local-function", "A generic local function has no lowering.");
 		if (symbol.IsAsync || function.Modifiers.Any(SyntaxKind.ExternKeyword) || function.Modifiers.Any(SyntaxKind.UnsafeKeyword))
 			Report(function, "local-function", "An async, extern or unsafe local function has no lowering.");
-		if (IsTuple(symbol.ReturnType))
-			Report(function.ReturnType, "local-function", "A local function returns no tuple.");
 		if (IsSpan(symbol.ReturnType) && RootOf(symbol).Kind is RootKind.Field or RootKind.ArrayField)
 			Report(function.ReturnType, "span-return", $"The local function {symbol.Name} returns a slice of a field. A local function returns a slice of one of its span parameters.");
 		var name = LocalFunctionName(symbol);
@@ -437,10 +434,12 @@ internal sealed partial class Lowerer
 				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), false),
 			})
 			.ToList();
-		var (returnsSpan, tupleReturn, before, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _unchecked);
-		(_returnsSpan, _tupleReturn, _unchecked) = (IsSpan(symbol.ReturnType), null, 0);
+		var (returnsSpan, tupleReturn, before, outer, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _outer, _unchecked);
+		(_returnsSpan, _tupleReturn, _outer, _unchecked) = (IsSpan(symbol.ReturnType), null, null, 0);
+		if (symbol.ReturnType is INamedTypeSymbol { IsTupleType: true } tuple)
+			_tupleReturn = (tuple, TupleType(tuple, _unit.Name, function.ReturnType));
 		var parameters = Parameters(symbol, function);
-		var returnType = _returnsSpan ? IrType.Packed : IsTuple(symbol.ReturnType) ? IrType.Int : Map(symbol.ReturnType, function.ReturnType);
+		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(symbol.ReturnType, function.ReturnType);
 		var body = new List<Stmt>();
 		if (function.Body is { } block)
 		{
@@ -460,7 +459,7 @@ internal sealed partial class Lowerer
 				LowerReturn(arrow.Expression, body);
 		}
 
-		(_returnsSpan, _tupleReturn, _before, _unchecked) = (returnsSpan, tupleReturn, before, isUnchecked);
+		(_returnsSpan, _tupleReturn, _before, _outer, _unchecked) = (returnsSpan, tupleReturn, before, outer, isUnchecked);
 		var isStatic = symbol.IsStatic || _model.GetEnclosingSymbol(function.SpanStart) is { } enclosing && EnclosingMember(enclosing).IsStatic;
 		return new LocalFunction(LocalFunctionName(symbol), parameters, returnType, body, captures, isStatic, PlaceOf(function));
 	}
@@ -533,7 +532,7 @@ internal sealed partial class Lowerer
 				IParameterSymbol parameter => parameter.Type,
 				_ => null,
 			};
-			if (IsSpan(type) || (symbol is ILocalSymbol && IsTuple(type)))
+			if (IsSpan(type) || (symbol is ILocalSymbol tupleLocal && IsTuple(type) && !IsBoxed(tupleLocal)))
 				Report(function, rule, $"{name} is a {(IsSpan(type) ? "span" : "tuple")}, which a lambda or a local function does not capture.");
 			else if (symbol is IParameterSymbol { RefKind: not RefKind.Out } parameter && Changes(parameter))
 				Report(function, rule, $"{name} is a parameter that changes, which Java's lambdas do not capture. Copy it to a local.");

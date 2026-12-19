@@ -37,8 +37,9 @@ internal sealed partial class Lowerer
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
 	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span, and the members of numbers and
 	/// enums of <see cref="LowerNumber"/>. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
-	/// <c>Array.Clone</c> are refused here, where they are not a statement of their own or the operand of a cast, and
-	/// <c>Array.AsReadOnly</c> everywhere. Null for any other member.
+	/// <c>Array.Clone</c> and <c>CollectionExtensions.AddRange</c> of a span are refused here, where they are not a statement
+	/// of their own or the operand of a cast. <c>Array.AsReadOnly</c> is a view of the array as a list. Null for any other
+	/// member.
 	/// </summary>
 	private Expr? LowerFramework(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -90,10 +91,10 @@ internal sealed partial class Lowerer
 			case "ThrowIfNull" when IsSystemType(owner, "ArgumentNullException"):
 				Report(invocation, "call", "ArgumentNullException.ThrowIfNull is a statement of its own.");
 				return Zero;
-			case "AsReadOnly" when isArray:
-				Report(
-					invocation, "call",
-					"Array.AsReadOnly has no lowering, because .NET's collection is a view of the array, and Java's array is not a list, so the output could only copy it. Make a list of the array, as [.. array], and read that.");
+			case "AsReadOnly" when isArray && invocation.ArgumentList.Arguments is [{ Expression: var array }]:
+				return ArrayAsReadOnly(array, method, invocation);
+			case "AddRange" when IsSpanAddRange(method):
+				Report(invocation, "call", "AddRange of a span is a statement of its own.");
 				return Zero;
 			case var name when ThrowIfTest(method) is not null:
 				Report(invocation, "call", $"{owner.Name}.{name} is a statement of its own.");
@@ -112,8 +113,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A statement that is a call of <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> or <c>ArrayPool&lt;T&gt;.Shared.Return</c>, which each lowers to
-	/// statements. False for any other statement.
+	/// Lowers framework calls that need statement lowering, including span <c>AddRange</c> and
+	/// <c>ArrayPool&lt;T&gt;.Shared.Return</c>. Returns false for other calls.
 	/// </summary>
 	private bool LowerFrameworkStatement(InvocationExpressionSyntax invocation, List<Stmt> into)
 	{
@@ -122,6 +123,12 @@ internal sealed partial class Lowerer
 		if (method.Name == "Resize" && IsSystemType(method.ContainingType, "Array"))
 		{
 			Resize(invocation, into);
+			return true;
+		}
+
+		if (IsSpanAddRange(method))
+		{
+			LowerSpanAddRange(invocation, method, into);
 			return true;
 		}
 

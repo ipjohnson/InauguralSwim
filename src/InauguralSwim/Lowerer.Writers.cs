@@ -18,6 +18,8 @@ internal sealed partial class Lowerer
 	/// <summary>Whether a constructor makes a <c>Utf8JsonWriter</c>.</summary>
 	private static bool IsJsonWriterConstructor(IMethodSymbol constructor) => ReplacingFeature(constructor.ContainingType) == "utf8_json_writer";
 
+	private static bool IsJsonWriterOptions(INamedTypeSymbol type) => ReplacingStructFeature(type) == "json_writer_options";
+
 	/// <summary>
 	/// <c>new Utf8JsonWriter(output)</c> or <c>new Utf8JsonWriter(output, options)</c>, as the constructor of the feature's
 	/// class of the output's type: an <c>ArrayBufferWriter&lt;byte&gt;</c>, which C# passes as the
@@ -56,11 +58,11 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A replaced struct made with an object initializer, as <c>new JsonWriterOptions { Indented = true }</c>: the struct's
+	/// <c>JsonWriterOptions</c> made with an object initializer, as <c>new JsonWriterOptions { Indented = true }</c>: the struct's
 	/// zero, then a call of the feature's <c>With</c> method of each member set, in the initializer's order, each of which
 	/// gives a copy with the member set. It is one expression, so a static field's value may be one.
 	/// </summary>
-	private Expr LowerReplacedStructInitializer(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
+	private Expr LowerJsonWriterOptionsInitializer(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
 	{
 		Expr made = LowerNew(creation, constructor);
 		var feature = constructor.ContainingType;
@@ -94,13 +96,12 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Refuses an assignment of a member of a replaced struct, as <c>options.Indented = true</c>, with the rule
-	/// <c>initializer</c>, because the feature's struct is readonly and its object initializer sets its members. Gives
-	/// whether it refused it.
+	/// Refuses assignments such as <c>options.Indented = true</c> because the feature's <c>JsonWriterOptions</c> is
+	/// readonly and only its object initializer can set its members.
 	/// </summary>
-	private bool RefuseReplacedStructMember(AssignmentExpressionSyntax assignment)
+	private bool RefuseJsonWriterOptionsAssignment(AssignmentExpressionSyntax assignment)
 	{
-		if (_model.GetSymbolInfo(assignment.Left).Symbol is not IPropertySymbol { ContainingType: var owner } property || !IsReplacedStruct(owner))
+		if (_model.GetSymbolInfo(assignment.Left).Symbol is not IPropertySymbol { ContainingType: var owner } property || !IsJsonWriterOptions(owner))
 			return false;
 		Report(assignment, "initializer", $"{owner.Name}.{property.Name} is set in the object initializer that makes the {owner.Name}.");
 		return true;

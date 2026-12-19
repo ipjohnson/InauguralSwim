@@ -113,8 +113,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A statement that is a call of <c>Array.Resize</c> or <c>ArgumentNullException.ThrowIfNull</c>, which each lowers to
-	/// statements. False for any other statement.
+	/// Lowers framework calls that need statement lowering, including span <c>AddRange</c> and
+	/// <c>ArrayPool&lt;T&gt;.Shared.Return</c>. Returns false for other calls.
 	/// </summary>
 	private bool LowerFrameworkStatement(InvocationExpressionSyntax invocation, List<Stmt> into)
 	{
@@ -131,6 +131,9 @@ internal sealed partial class Lowerer
 			LowerSpanAddRange(invocation, method, into);
 			return true;
 		}
+
+		if (LowerArrayPoolReturn(invocation, method, into))
+			return true;
 
 		if (method.Name == "ThrowIfNull" && IsSystemType(method.ContainingType, "ArgumentNullException") && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }, ..])
 		{

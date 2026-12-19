@@ -10,8 +10,8 @@ namespace InauguralSwim;
 /// which the readonly struct of the feature <c>rune</c> replaces, <c>System.HashCode</c>, which the struct of the
 /// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it,
 /// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces, and the
-/// structs of <c>System.Text.Json</c>, <c>Utf8JsonReader</c>, its options and a document's options, elements, properties and
-/// enumerators, which the structs of the features of docs/subset/json.md replace. It gives their type, their
+/// structs of <c>System.Text.Json</c>, including <c>Utf8JsonReader</c>, reader and writer options, and a document's
+/// options, elements, properties and enumerators. It gives their type, their
 /// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
 /// HashCode, their object initializers, <c>foreach</c> over an enumerator, and their operators, which are the struct's static
 /// methods named after them. <c>==</c> and <c>!=</c> compare
@@ -30,6 +30,7 @@ internal sealed partial class Lowerer
 		{
 			"Utf8JsonReader" => "utf8_json_reader",
 			"JsonReaderOptions" => "json_reader_options",
+			"JsonWriterOptions" => "json_writer_options",
 			"JsonDocumentOptions" => "json_document_options",
 			"JsonElement" => "json_element",
 			"JsonProperty" => "json_property",

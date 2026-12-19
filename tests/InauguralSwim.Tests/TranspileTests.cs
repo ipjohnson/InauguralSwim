@@ -891,6 +891,66 @@ public sealed partial class TranspileTests
 			}
 			""", "type", 3),
 		("""
+			internal sealed class Output : System.Buffers.IBufferWriter<byte>
+			{
+				private readonly System.Buffers.ArrayBufferWriter<byte> _inner = new();
+
+				public void Advance(int count) => _inner.Advance(count);
+
+				public Memory<byte> GetMemory(int sizeHint = 0) => _inner.GetMemory(sizeHint);
+
+				public Span<byte> GetSpan(int sizeHint = 0) => _inner.GetSpan(sizeHint);
+
+				public static void Write(Output output)
+				{
+					using var json = new System.Text.Json.Utf8JsonWriter(output);
+				}
+			}
+			""", "type", 13),
+		("""
+			internal static class Sample
+			{
+				public static int Size() => System.Buffers.ArrayPool<int>.Create().Rent(4).Length;
+			}
+			""", "call", 3),
+		("""
+			internal static class Sample
+			{
+				public static void Write(System.IO.Stream stream, byte[] bytes) => stream.Write(bytes.AsSpan());
+			}
+			""", "call", 3),
+		("""
+			internal static class Sample
+			{
+				public static void Write(System.IO.TextWriter writer) => writer.Write(42);
+			}
+			""", "call", 3),
+		("""
+			internal static class Sample
+			{
+				public static System.Text.Json.JsonWriterOptions Indented()
+				{
+					var options = new System.Text.Json.JsonWriterOptions();
+					options.Indented = true;
+					return options;
+				}
+			}
+			""", "initializer", 6),
+		("""
+			internal static class Sample
+			{
+				public static readonly System.Text.Json.JsonWriterOptions Options = new() { NewLine = "\n" };
+			}
+			""", "initializer", 3),
+		("""
+			internal static class Sample
+			{
+				private static readonly System.IO.StringWriter Log = new();
+
+				public static void Write(string text) => Log.Write(text);
+			}
+			""", "static-state", 3),
+		("""
 			internal sealed class Cells
 			{
 				private readonly int[] _values = new int[4];

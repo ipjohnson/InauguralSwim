@@ -50,6 +50,7 @@ in the document of its area, and a new document is a new area.
 - [Sorted sets and dictionaries](subset/sorted-sets-and-dictionaries.md)
 - [TimeSpan](subset/timespan.md)
 - [Buffer writers](subset/buffer-writers.md)
+- [Writers, streams and pools](subset/writers-and-streams.md)
 - [UTF-8, Ascii and Rune](subset/utf-8-ascii-and-rune.md)
 - [JSON](subset/json.md)
 - [Interfaces and inheritance](subset/interfaces-and-inheritance.md)

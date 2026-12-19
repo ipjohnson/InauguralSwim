@@ -13,7 +13,7 @@ namespace InauguralSwim.Tests;
 /// </summary>
 public sealed partial class CSharpFeatureTests
 {
-	private static readonly string?[] JsonTexts =
+	private static readonly string?[] JsonWriterTexts =
 	[
 		null, "", "a", "plain text", "quote\"back\\slash/", "<tag>&'+`", "\b\f\n\r\t", Chars(0x01, 0x1F, 0x7F, 0x80, 0xA0, 0xE9),
 		Chars(0x2028, 0x2029, 0xFEFF, 0xAD, 0x378, 0xE000, 0xFFFF, 0x3000, 0x20AC), Chars('x', 0xD83D, 0xDE00, 'y'), Chars(0xD800), Chars('a', 0xDC00, 0xD800, 'b'),
@@ -38,7 +38,7 @@ public sealed partial class CSharpFeatureTests
 		for (var seed = 0; seed < 400 && differ.Count == 0; seed++)
 		{
 			var random = new Random(seed);
-			var (expectedOptions, actualOptions) = JsonOptions(seed % 8);
+			var (expectedOptions, actualOptions) = WriterOptions(seed % 8);
 			var expectedBuffer = new ArrayBufferWriter<byte>();
 			var actualBuffer = new F.ArrayBufferWriter();
 			var expectedStream = new System.IO.MemoryStream();
@@ -51,8 +51,8 @@ public sealed partial class CSharpFeatureTests
 			for (var step = 0; step < 60 && differ.Count == 0; step++)
 			{
 				var call = random.Next(20);
-				var name = random.Next(30) == 0 ? null : JsonTexts[1 + random.Next(JsonTexts.Length - 1)];
-				var text = JsonTexts[random.Next(JsonTexts.Length)];
+				var name = random.Next(30) == 0 ? null : JsonWriterTexts[1 + random.Next(JsonWriterTexts.Length - 1)];
+				var text = JsonWriterTexts[random.Next(JsonWriterTexts.Length)];
 				var number = random.Next(-1000, 1000);
 				var wide = (long)number * 10_000_000_000L;
 				var real = JsonDoubles[random.Next(JsonDoubles.Length)];
@@ -87,7 +87,7 @@ public sealed partial class CSharpFeatureTests
 		var differ = new List<string>();
 		for (var options = 0; options < 3; options++)
 		{
-			var (expectedOptions, actualOptions) = JsonOptions(options);
+			var (expectedOptions, actualOptions) = WriterOptions(options);
 			for (var unit = 0; unit <= char.MaxValue && differ.Count < 20; unit++)
 			{
 				if (char.IsSurrogate((char)unit))
@@ -310,7 +310,7 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>The options of .NET's writer and the feature's for each of the eight kinds the tests write with.</summary>
-	private static (JsonWriterOptions Expected, F.JsonWriterOptions Actual) JsonOptions(int kind) => kind switch
+	private static (JsonWriterOptions Expected, F.JsonWriterOptions Actual) WriterOptions(int kind) => kind switch
 	{
 		0 => (new JsonWriterOptions(), new F.JsonWriterOptions()),
 		1 => (new JsonWriterOptions { Encoder = JavaScriptEncoder.Default }, new F.JsonWriterOptions().WithEncoder(F.JavaScriptEncoder.Default)),

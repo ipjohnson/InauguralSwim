@@ -666,7 +666,6 @@ internal sealed partial class Lowerer(
 			if (symbol.GetMembers().Any(member => !SymbolEqualityComparer.Default.Equals(member, property) && OutputName(member) == name))
 				Report(at, "member", $"The property {property.Name} is the field {name}, which is the name of another member of {symbol.Name}.");
 			var fieldType = Map(parameter.Type, at);
-			RefuseValueTuple(parameter.Type, at);
 			fields.Add(new FieldDecl(name, fieldType, false, false, false, null, PlaceOf(at)));
 			body.Add(new Evaluate(new Assign(new FieldRef(This(), owner, name, fieldType), new Name(Rename(parameter.Name), fieldType), fieldType)));
 		}
@@ -960,8 +959,6 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
-		if (!isStatic)
-			RefuseValueTuple(fieldType, at);
 		if (isStatic && ReplacingFeature(fieldType) == "utf8_encoding")
 			Report(at, "static-state", "A static field's encoding is an object the output makes at load. Use Encoding.UTF8 or new UTF8Encoding(...) where the encoding is used.");
 		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType) && !IsReadOnlyCollection(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType)) || IsReplaced(fieldType)))
@@ -1243,8 +1240,8 @@ internal sealed partial class Lowerer(
 
 			if (IsBoxedParameter(parameter))
 			{
-				if (parameter.RefKind == RefKind.Ref && (NullableValue(parameter.Type) is not null || NullableStruct(parameter.Type) is not null))
-					Report(at, "out", $"The ref parameter {parameter.Name} of {Display(parameter.Type)} has no lowering. A ref value is of a type the subset lowers other than a tuple, a nullable value and a span.");
+				if (parameter.RefKind == RefKind.Ref && (NullableValue(parameter.Type) is not null || NullableStruct(parameter.Type) is not null || NullableTuple(parameter.Type) is not null))
+					Report(at, "out", $"The ref parameter {parameter.Name} of {Display(parameter.Type)} has no lowering. A ref value is of a type the subset lowers other than a nullable value, a nullable struct, a nullable tuple and a span.");
 				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)));
 				continue;
 			}
@@ -1271,7 +1268,8 @@ internal sealed partial class Lowerer(
 	/// <c>ref</c> parameter that <see cref="IsBoxedParameter"/>. An int, a
 	/// long, a double, a char, a bool, a string, and an object of a class, an interface or a struct of the sources that is
 	/// not generic each have an array of their own. Any other type the subset lowers is in a <see cref="IrType.BoxOf"/>, as a
-	/// uint, an out nullable value and an out nullable struct are, whose box holds null until it is written. With
+	/// uint and a tuple object are, and an out nullable value, nullable struct and nullable tuple, whose box holds null until
+	/// it is written. With
 	/// <paramref name="generic"/>, as for a local passed to an out parameter of a type parameter, an int, a long, a double, a
 	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter. A span
 	/// is in the three arrays of <see cref="SpanBoxes"/>.
@@ -1279,11 +1277,11 @@ internal sealed partial class Lowerer(
 	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
 	{
 		var kind = Primitive(type);
-		if (NullableValue(type) is not null || NullableStruct(type) is not null)
+		if (NullableValue(type) is not null || NullableStruct(type) is not null || NullableTuple(type) is not null)
 			return IrType.BoxOf(Map(type, at));
-		if (IsTuple(type) || IsNullable(type) || IsSpan(type))
+		if (IsNullable(type) || IsSpan(type))
 		{
-			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering here. An out or ref value is of a type the subset lowers other than a tuple or a nullable tuple, and an out span is a parameter, a local or an argument.");
+			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering here. An out or ref value is of a type the subset lowers, and an out span is a parameter, a local or an argument.");
 			return IrType.ArrayOf(Kind.Int);
 		}
 
@@ -1878,9 +1876,10 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Declares the locals that <c>out var</c> declares in a statement, outside the statements and lambdas inside it,
-	/// before the statement runs. A loop's condition declares its local once, before the loop.
+	/// before the statement runs, and with <paramref name="patterns"/> the locals of its patterns of objects. A loop's
+	/// condition declares its local once, before the loop.
 	/// </summary>
-	private void Hoist(SyntaxNode scope, List<Stmt> into)
+	private void Hoist(SyntaxNode scope, List<Stmt> into, bool patterns = true)
 	{
 		var declared = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<DeclarationExpressionSyntax>()
@@ -1900,6 +1899,9 @@ internal sealed partial class Lowerer(
 			var box = LocalBox(local, declaration);
 			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
 		}
+
+		if (!patterns)
+			return;
 
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))

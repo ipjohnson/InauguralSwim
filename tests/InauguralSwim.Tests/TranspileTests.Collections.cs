@@ -234,7 +234,7 @@ public sealed partial class TranspileTests
 		// IndexOf and GetAt call the feature ordered_dictionary, and GetAt gives a tuple of the unit.
 		ts.Should().Contain("entryAt(index: number): [string, number] {\n\t\treturn orderedDictionaryGetAt(this._entries, index);");
 		dart.Should().Contain("(String, int) entryAt(int index) {\n\t\treturn orderedDictionaryGetAt<String, int>(this._entries, index);");
-		java.Should().Contain("public SamplesTupleStringInt entryAt(int index) {\n\t\treturn OrderedDictionary.getAt(this._entries, index, SamplesTupleStringInt::new);");
+		java.Should().Contain("public HelpersTupleStringInt entryAt(int index) {\n\t\treturn OrderedDictionary.getAt(this._entries, index, HelpersTupleStringInt::new);");
 		ts.Should().Contain("return orderedDictionaryIndexOf(this._entries, key);");
 		java.Should().Contain("return OrderedDictionary.indexOf(this._entries, key);");
 
@@ -249,13 +249,13 @@ public sealed partial class TranspileTests
 		// A pair of a foreach over a dictionary that the body reads whole is a new tuple of the entry.
 		Regex.IsMatch(ts, @"for \(const \[(t\d+_k), (t\d+_v)\] of entries\) \{\n\t+let pair: \[string, number\] = \[\1, \2\];\n\t+\{\n\t+held\.push\(pair\);\n\t+sum = OrderedPairs\.mix\(sum, \2\);").Should().BeTrue(ts);
 		java.Should().Contain("held.add(pair);");
-		java.Should().Contain("pairs.add(new SamplesTupleStringInt(\"vvvvv\", 50));");
+		java.Should().Contain("pairs.add(new HelpersTupleStringInt(\"vvvvv\", 50));");
 		dart.Should().Contain("sum = OrderedPairs.mix(sum, pair.$2 - pair.$1.length);");
 
 		// A spread of a dictionary adds its pairs, its keys or its values.
 		ts.Should().Contain("let pairs: ([string, number])[] = [...(entries)];");
 		dart.Should().Contain("List<(String, int)> pairs = <(String, int)>[...(dictionaryPairs<String, int>(entries))];");
-		java.Should().Contain("new ListSpread<SamplesTupleStringInt>().addAll(DictionaryPairs.pairs(entries, SamplesTupleStringInt::new)).toList()");
+		java.Should().Contain("new ListSpread<HelpersTupleStringInt>().addAll(DictionaryPairs.pairs(entries, HelpersTupleStringInt::new)).toList()");
 		ts.Should().Contain("let keys: string[] = [...(entries.keys()), \"end\"];");
 		java.Should().Contain("new ListSpread<String>().addAll(entries.keySet()).add(\"end\").toList()");
 
@@ -354,7 +354,6 @@ public sealed partial class TranspileTests
 		("public static int Get(Dictionary<string, int> counts) => counts.GetValueOrDefault(key: \"a\");", "call", 1),
 		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(Next(), out _);\n\tpublic static string Next() => \"a\";", "expression", 1),
 		("public static bool Take(Dictionary<string, int> counts) => counts.Remove(value: out _, key: \"a\");", "call", 1),
-		("public static int Name(Dictionary<int, (int, int)?> values) => values.TryGetValue(1, out var value) ? 1 : 0;", "out", 1),
 		("public static int Find(OrderedDictionary<(int, int), int> counts) => counts.IndexOf((1, 2));", "call", 1),
 		("public static void Put(OrderedDictionary<string, int> counts) => counts.SetAt(0, 1);", "call", 1),
 		("public static void Put(OrderedDictionary<string, int> counts) => counts.Insert(0, \"a\", 1);", "call", 1),
@@ -381,7 +380,6 @@ public sealed partial class TranspileTests
 		("public static bool Same(KeyValuePair<string, int> pair, KeyValuePair<string, int> other) => pair.Equals(other);", "call", 1),
 		("public static int Size(KeyValuePair<(int, int), int> pair) => pair.Value;", "tuple", 1),
 		("public static bool Has(List<KeyValuePair<string, int>> pairs) => pairs.Contains(new(\"a\", 1));", "call", 1),
-		("public sealed record Entry(KeyValuePair<string, int> Pair);", "tuple", 1),
 		("public static List<long> Keys(Dictionary<int, int> counts) => [.. counts.Keys];", "expression", 1),
 		("public static IEnumerable<string> Names(Dictionary<string, int> counts) => counts.Keys;", "type", 1),
 		("public static int Count(Dictionary<string, int> counts) => counts.Keys.Count;", "type", 1),

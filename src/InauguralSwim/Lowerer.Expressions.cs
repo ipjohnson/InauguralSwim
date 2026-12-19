@@ -1035,7 +1035,7 @@ internal sealed partial class Lowerer
 				return alias;
 			case IFieldSymbol { ContainingType.IsTupleType: true } element:
 				return TupleElement(syntax, element);
-			case ILocalSymbol local when IsTuple(local.Type) && syntax is ExpressionSyntax read:
+			case ILocalSymbol local when IsTuple(local.Type) && !IsBoxed(local) && syntax is ExpressionSyntax read:
 				return TupleOf(read);
 			case IParameterSymbol { Type: var type } when IsPrimaryParameter(symbol) && !InInitializer(syntax):
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
@@ -1348,7 +1348,7 @@ internal sealed partial class Lowerer
 		if (method.MethodKind == MethodKind.LocalFunction)
 			return new LocalCall(
 				LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation),
-				IsSpan(method.ReturnType) ? IrType.Packed : IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
+				IsSpan(method.ReturnType) ? IrType.Packed : method.ReturnType is INamedTypeSymbol { IsTupleType: true } tuple ? TupleType(tuple, _unit.Name, invocation) : Map(method.ReturnType, invocation));
 		if (method is { Name: "ToArray", Parameters: [] } && IsListClass(method.ContainingType))
 			return LowerListToArray(invocation, method);
 		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })
@@ -1629,7 +1629,7 @@ internal sealed partial class Lowerer
 				var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
 				if (_hoisted.Contains(local))
 					return OutLocal(local, value, generic);
-				Report(value, "out", "out var declares its local in a statement of a method's body, which the output declares it before.");
+				Report(value, "out", "out var declares its local in a statement of a body or in a lambda's expression, which the output declares it before.");
 				return Zero;
 			case DeclarationExpressionSyntax { Designation: DiscardDesignationSyntax }:
 			case IdentifierNameSyntax when _model.GetSymbolInfo(value).Symbol is IDiscardSymbol:
@@ -1646,28 +1646,21 @@ internal sealed partial class Lowerer
 				return new Name(Rename(outer.Name), BoxOf(outer.Type, value));
 		}
 
-		if (parameter.RefKind == RefKind.Ref)
-			return CopiedRef(value, parameter);
-		else
-			Report(value, "out", "An out argument is a local, an out or ref parameter of the method or a discard.");
-		return Zero;
+		return CopiedRef(value, parameter);
 	}
 
 	/// <summary>
-	/// The array of one element of a ref argument that is a field, an element of an array or a parameter passed by value,
-	/// none of which an array holds for its whole life. The place is read into the array before the statement, after the
+	/// The array of one element of an out or ref argument that is a field, an element of an array or a span or a parameter
+	/// passed by value, none of which an array holds for its whole life. The place is read into the array before the statement, after the
 	/// values that name it, as an object or an array and an index, are read into locals. The call is read into a local
 	/// before the statement too, in a <c>try</c> whose <c>finally</c> writes the array's element back to the place, as
 	/// <see cref="LowerWritingBack"/> gives.
 	/// </summary>
 	private Expr CopiedRef(ExpressionSyntax value, IParameterSymbol parameter)
 	{
-		var symbol = _model.GetSymbolInfo(value).Symbol;
-		var isPlace = symbol is IFieldSymbol or IParameterSymbol { RefKind: RefKind.None }
-			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol);
-		if (!isPlace || IsPrimaryParameter(symbol!))
+		if (!IsCopiedPlace(value))
 		{
-			Report(value, "out", "A ref argument is a local, a parameter, a field or an element of an array.");
+			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a span, or a discard.");
 			return Zero;
 		}
 
@@ -1675,7 +1668,7 @@ internal sealed partial class Lowerer
 			|| (call.Expression is MemberAccessExpressionSyntax access && !IsQuiet(access.Expression))
 			|| call.ArgumentList.Arguments.Any(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && argument.Expression is not AnonymousFunctionExpressionSyntax && !IsQuiet(argument.Expression)))
 		{
-			Report(value, "out", "A ref argument of a field, an element or a parameter passed by value is copied into an array of one element before its call and back after it, so the call is read into a local before its statement, and its object and its other arguments have no side effect. Here that would change what runs first. Copy the place to a local, pass the local, and assign it back.");
+			Report(value, "out", "An out or ref argument of a field, an element or a parameter passed by value is copied into an array of one element before its call and back after it, so the call is read into a local before its statement, and its object and its other arguments have no side effect. Here that would change what runs first. Copy the place to a local, pass the local, and assign it back.");
 			return Zero;
 		}
 
@@ -1690,7 +1683,7 @@ internal sealed partial class Lowerer
 		};
 		if (place is not (FieldRef or Element or Name))
 		{
-			Report(value, "out", "A ref argument is a local, a parameter, a field or an element of an array.");
+			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a span, or a discard.");
 			return Zero;
 		}
 
@@ -1700,6 +1693,18 @@ internal sealed partial class Lowerer
 		_before.Add(new Evaluate(new Assign(Unboxed(box), place, type.ElementType())));
 		_writeBacks.Add((place, box));
 		return box;
+	}
+
+	/// <summary>
+	/// Whether an out or ref argument is a place that <see cref="CopiedRef"/> copies: a field, an element of an array or a
+	/// span, or a parameter passed by value.
+	/// </summary>
+	private bool IsCopiedPlace(ExpressionSyntax value)
+	{
+		var symbol = _model.GetSymbolInfo(value).Symbol;
+		var isPlace = symbol is IFieldSymbol or IParameterSymbol { RefKind: RefKind.None }
+			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is var type && (type is IArrayTypeSymbol || IsSpan(type)));
+		return isPlace && !IsPrimaryParameter(symbol);
 	}
 
 	/// <summary>What a void call that writes back its ref arguments leaves for its statement, which writes nothing more.</summary>
@@ -1927,6 +1932,7 @@ internal sealed partial class Lowerer
 		else
 		{
 			_before = body;
+			Hoist(lambda.ExpressionBody!, body, patterns: false);
 			if (symbol.ReturnsVoid)
 				LowerEffect(lambda.ExpressionBody!, body);
 			else

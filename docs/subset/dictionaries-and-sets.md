@@ -73,16 +73,17 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   and a readonly struct are compared by their fields, a class that overrides both `Equals(object)` and `GetHashCode` by
   those, and a tuple by its elements. The owner decided on 2026-12-14 that these keys are compared by value in every
   target, with a hash of the transpiler's own. An element of a set takes the same types.
-- **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or an
-  object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is a tuple of its
-  unit, as [Tuples](tuples.md) gives, so a call of another unit's method that returns a tuple is read into a local first,
-  with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's `Keys` of tuples or over its pairs gives each
-  tuple as a local of its own elements, as a tuple local is, or deconstructs it, as `foreach (var (a, b) in s)` and
-  `foreach (var ((name, side), count) in d)`. `pair.Key.Item1` reads an element of a pair's key.
+- **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or
+  an object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is an object of its
+  shape's class, as [Tuples](tuples.md) gives, so where no unit shares the shape a call of another unit's method that
+  returns a tuple is read into a local first, with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's
+  `Keys` of tuples or over its pairs gives each tuple as a local of its own elements, as a tuple local is, or
+  deconstructs it, as `foreach (var (a, b) in s)` and `foreach (var ((name, side), count) in d)`. `pair.Key.Item1` reads
+  an element of a pair's key.
 - **Each target compares these keys by value its own way.** Dart's `Map` and `Set` call `==` and `hashCode`, which a
   Dart record has, which the output gives a record and a readonly struct, and which call a class's overrides of `Equals`
   and `GetHashCode`. Java's `LinkedHashMap` and `LinkedHashSet` call `equals` and `hashCode`, which `TuplesAsClasses`
-  gives each class of a tuple too, so a tuple key is a new object of its unit's class. TypeScript's `Map` and `Set`
+  gives each class of a tuple too, so a tuple key is a new object of its shape's class. TypeScript's `Map` and `Set`
   compare an object by its reference, so `ValueKeysAsFeature` makes a map or a set of such keys a `ValueMap` or a
   `ValueSet` of the feature `value_keys`, which extend `Map` and `Set`. They find a key by its hash among the keys they
   hold, and hold the key they found, so they enumerate in the order of insertion and every helper of a dictionary takes
@@ -152,7 +153,7 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   as .NET does. The output reads the dictionary and the key twice, so they have no side effect, or the rule `expression`
   refuses it.
 - **A `KeyValuePair<TKey, TValue>` is a tuple of the key and the value**, as [Tuples](tuples.md) gives one held outside a
-  local: an array in TypeScript, a record in Dart and an object of the unit's class of the tuple in Java, whose first
+  local: an array in TypeScript, a record in Dart and an object of the class of the tuple's shape in Java, whose first
   element is `Key` and second `Value`. `KeyValuePair.Create(key, value)`, `new KeyValuePair<TKey, TValue>(key, value)` and
   `new(key, value)` make a new one. It is a local, a parameter, a field, a property, an element of a list or what a
   method returns, it is read with `Key` and `Value`, and `var (key, value) = pair` and `foreach (var (key, value) in
@@ -163,7 +164,7 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 - **A spread of a dictionary adds its pairs, its `Keys` or its `Values` in its order**, to a list, a set or an array of
   the KeyValuePair, the key or the value type, as `[.. d]`, `[.. d.Keys]` and `[.. d.Values]`. Each is a copy in .NET
   too. TypeScript spreads its map's entries, which are its tuples, Dart writes the feature `dictionary_pairs`, a record
-  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the unit's class of the tuple of each
+  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the class of the tuple's shape of each
   entry with its constructor.
 - **A dictionary read as an `IReadOnlyDictionary` is copied by the constructor of a dictionary**, as `new
   OrderedDictionary<string, V>(value.Entries, StringComparer.Ordinal)`, where C# converts it to an

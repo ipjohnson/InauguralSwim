@@ -874,6 +874,11 @@
     "dart": { "feature": "string_trim" },
     "java": { "feature": "string_trim" }
   },
+  "M:System.Text.Json.JsonException.#ctor(System.String)": {
+    "ts": { "template": "new JsonException({0})", "feature": "exceptions" },
+    "dart": { "template": "JsonException({0})", "feature": "exceptions" },
+    "java": { "template": "new Exceptions.JsonException({0})", "feature": "exceptions" }
+  },
   "M:System.Text.StringBuilder.#ctor": {
     "ts": { "template": "new StringBuilder()", "feature": "string_builder" },
     "dart": { "template": "StringBuffer()" },
@@ -1013,6 +1018,11 @@
     "ts": { "type": "EncoderFallbackException", "feature": "exceptions" },
     "dart": { "type": "EncoderFallbackException", "feature": "exceptions" },
     "java": { "type": "Exceptions.EncoderFallbackException", "feature": "exceptions" }
+  },
+  "T:System.Text.Json.JsonException": {
+    "ts": { "type": "JsonException", "feature": "exceptions" },
+    "dart": { "type": "JsonException", "feature": "exceptions" },
+    "java": { "type": "Exceptions.JsonException", "feature": "exceptions" }
   },
   "T:System.Text.StringBuilder": {
     "ts": { "type": "StringBuilder", "feature": "string_builder" },

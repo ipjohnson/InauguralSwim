@@ -5,11 +5,9 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c>, <c>LinkedList&lt;T&gt;</c>,
-/// <c>LinkedListNode&lt;T&gt;</c>, <c>ArrayBufferWriter&lt;byte&gt;</c>, <c>Encoding</c> and <c>UTF8Encoding</c>, and
-/// <c>Ascii</c>, which the classes of the features <c>queue</c>, <c>stack</c>, <c>linked_list</c>,
-/// <c>linked_list_node</c>, <c>array_buffer_writer</c>, <c>utf8_encoding</c> and <c>ascii</c>, C# of the subset, replace in
-/// every target: their types, their creation, their members, which are the class's members of the same names, and
-/// <c>foreach</c> over a queue, a stack or a linked list. docs/subset/queues-and-stacks.md gives the lowering of each.
+/// <c>LinkedListNode&lt;T&gt;</c>, <c>ArrayBufferWriter&lt;byte&gt;</c>, <c>Encoding</c>, <c>UTF8Encoding</c>,
+/// <c>Ascii</c> and <c>JsonDocument</c>. Their runtime classes replace these types, their constructors and their members
+/// in every target. This part also lowers <c>foreach</c> over a queue, a stack or a linked list.
 /// </summary>
 internal sealed partial class Lowerer
 {
@@ -35,6 +33,7 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
+		INamedTypeSymbol { Name: "JsonDocument", Arity: 0, ContainingType: null } document when IsSystemTextJson(document) => "json_document",
 		_ => null,
 	};
 

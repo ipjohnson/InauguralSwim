@@ -1808,6 +1808,8 @@ internal sealed partial class Lowerer(
 		var made = (BaseObjectCreationExpressionSyntax)creation;
 		if (IsSourceCreation(made))
 			return LowerNew(made);
+		if (ReplacedStructConstructor(made) is { } replaced)
+			return LowerNew(made, replaced);
 		_madeBeforeInitializer = made;
 		var dictionary = LowerValue(made);
 		_madeBeforeInitializer = null;
@@ -1821,7 +1823,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private ExpressionSyntax? Initialized(ExpressionSyntax value) => Unwrap(value) switch
 	{
-		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) || IsDictionaryInitializer(creation) => creation,
+		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) || IsDictionaryInitializer(creation) || ReplacedStructConstructor(creation) is not null => creation,
 		WithExpressionSyntax with => with,
 		_ => null,
 	};
@@ -1851,7 +1853,7 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			var target = Member(holder, symbol, member);
+			var target = Member(holder, FeatureSymbol(symbol)!, member);
 			into.Add(new Evaluate(new Assign(target, LowerCopy(assignment.Right), target.Type, target is Call ? PlaceOf(assignment) : null)));
 		}
 	}
@@ -2029,6 +2031,8 @@ internal sealed partial class Lowerer(
 		{
 			if (_model.GetForEachStatementInfo(loop) is { GetEnumeratorMethod: { } getEnumerator } info && IsSource(getEnumerator))
 				LowerEnumeratorForEach(loop, item, info, into);
+			else if (IsReplacedStruct(type))
+				LowerReplacedEnumeratorForEach(loop, item, (INamedTypeSymbol)type!, into);
 			else
 				Report(loop, "statement", "foreach runs over a span, an array, a string, a list, a set, a queue, a stack, a dictionary, its Keys or its Values, or a value whose GetEnumerator is a method of the sources.");
 			return;
@@ -2101,6 +2105,15 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		LowerEnumeratorLoop(loop, item, getEnumerator, moveNext, current, into);
+	}
+
+	/// <summary>
+	/// The loop of <c>foreach</c> over an enumerator: a local of what <paramref name="getEnumerator"/> gives, and a <c>while</c>
+	/// over its <paramref name="moveNext"/> whose body starts with the local of its <paramref name="current"/>.
+	/// </summary>
+	private void LowerEnumeratorLoop(ForEachStatementSyntax loop, ILocalSymbol item, IMethodSymbol getEnumerator, IMethodSymbol moveNext, IPropertySymbol current, List<Stmt> into)
+	{
 		var enumeratorType = Map(getEnumerator.ReturnType, loop) with { Nullable = false };
 		var enumerator = new Name(Fresh("e"), enumeratorType);
 		var made = new Call(LowerValue(loop.Expression), Owner(getEnumerator.ContainingType, loop), getEnumerator.Name, [], false, enumeratorType, Signature(getEnumerator));

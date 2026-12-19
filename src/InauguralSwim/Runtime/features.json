@@ -32,6 +32,13 @@
   "hash_set_add": { "needs": [] },
   "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] },
+  "json_array_enumerator": { "needs": [], "sources": ["JsonArrayEnumerator.cs"] },
+  "json_document": { "needs": [], "sources": ["JsonDocument.cs"] },
+  "json_document_options": { "needs": [], "sources": ["JsonDocumentOptions.cs"] },
+  "json_element": { "needs": [], "sources": ["JsonElement.cs"] },
+  "json_object_enumerator": { "needs": [], "sources": ["JsonObjectEnumerator.cs"] },
+  "json_property": { "needs": [], "sources": ["JsonProperty.cs"] },
+  "json_reader_options": { "needs": [], "sources": ["JsonReaderOptions.cs"] },
   "linked_list": { "needs": [], "sources": ["LinkedList.cs"] },
   "linked_list_node": { "needs": [], "sources": ["LinkedListNode.cs"] },
   "list_add_range": { "needs": [] },
@@ -71,5 +78,6 @@
   "throw_expression": { "needs": [] },
   "time_span": { "needs": [], "sources": ["TimeSpan.cs"] },
   "utf8_encoding": { "needs": [], "sources": ["Utf8Encoding.cs"] },
+  "utf8_json_reader": { "needs": [], "sources": ["Utf8JsonReader.cs"] },
   "value_keys": { "needs": [] }
 }

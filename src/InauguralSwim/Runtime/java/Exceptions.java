@@ -1,7 +1,7 @@
 // The feature exceptions of InauguralSwim's runtime: System.Text.DecoderFallbackException,
-// System.Text.EncoderFallbackException, System.FormatException and System.IO.InvalidDataException, which Java's own
-// library has no exception of. ArgumentException, InvalidOperationException, IndexOutOfRangeException and
-// KeyNotFoundException are Java's own.
+// System.Text.EncoderFallbackException, System.FormatException, System.IO.InvalidDataException and
+// System.Text.Json.JsonException, which Java's own library has no exception of. ArgumentException,
+// InvalidOperationException, IndexOutOfRangeException and KeyNotFoundException are Java's own.
 // InauguralSwim writes it in the package runtime under the root package.
 package swim.runtime;
 
@@ -41,6 +41,15 @@ public final class Exceptions {
 		private static final long serialVersionUID = 1L;
 
 		public InvalidDataException(String message) {
+			super(message);
+		}
+	}
+
+	/** The exception of text that is not JSON, or of JSON past a reader's limits, which a catch of JsonException catches. */
+	public static final class JsonException extends RuntimeException {
+		private static final long serialVersionUID = 1L;
+
+		public JsonException(String message) {
 			super(message);
 		}
 	}

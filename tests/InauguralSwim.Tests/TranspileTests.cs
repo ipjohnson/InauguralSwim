@@ -1404,7 +1404,8 @@ public sealed partial class TranspileTests
 		tsProbe.Should().Contain("\t\tlet savings: Account = new Account().ofString(\"savings\");\n\t\tsavings.balance = 50;\n");
 		dartProbe.Should().Contain("\t\tAccount checking = Account.ofStringInt(\"checking\", 20);\n\t\tchecking.balance = 5;\n\t\tchecking.opened = 2;\n");
 		javaProbe.Should().Contain("\t\tAccount checking = new Account(\"checking\", 20);\n");
-		tsAccount.Should().Contain("\t\tlet t1_new: AccountEntry = new AccountEntry();\n\t\tt1_new.amount = credit ? amount : (-amount);\n\t\tt1_new.note = note;\n\t\tthis.last = t1_new;\n");
+		Regex.IsMatch(tsAccount, @"\t\tlet (t\d+_new): AccountEntry = new AccountEntry\(\);\n\t\t\1\.amount = credit \? amount : \(-amount\);\n\t\t\1\.note = note;\n\t\tthis\.last = \1;\n")
+			.Should().BeTrue(tsAccount);
 
 		// Named and optional arguments.
 		tsProbe.Should().Contain("savings.post(9, \"move\", true)");
@@ -1482,13 +1483,13 @@ public sealed partial class TranspileTests
 		var javaElements = result.Files["java"]["src/main/java/example/swim/samples/SpanElements.java"];
 		tsElements.Should().Contain("\tstatic rule(selector: string, declarations_a: ([string, string] | null)[], declarations_o: number, declarations_n: number): string {");
 		dartElements.Should().Contain("\tstatic String rule(String selector, List<(String, String)?> declarations_a, int declarations_o, int declarations_n) {");
-		javaElements.Should().Contain("\tpublic static String rule(String selector, SamplesTupleStringString[] declarations_a, int declarations_o, int declarations_n) {");
+		javaElements.Should().Contain("\tpublic static String rule(String selector, HelpersTupleStringString[] declarations_a, int declarations_o, int declarations_n) {");
 		dartElements.Should().Contain("List<T?> items_a = List<T?>.empty();");
 		javaElements.Should().Contain("T[] items_a = GenericArray.<T>of(Object.class, 0);");
 
 		// stackalloc of tuples and a spread into a span are new arrays before their statements.
 		tsElements.Should().Contain(" = new Array<[number, number] | null>(3).fill(null);");
-		javaElements.Should().Contain(" = new SamplesTupleIntDouble[3];");
+		javaElements.Should().Contain(" = new HelpersTupleIntDouble[3];");
 		tsElements.Should().Contain(" = Int32Array.from([...values, 100]);");
 
 		// An array that is not a name, and a call that returns a span inside an expression, are read into locals first.

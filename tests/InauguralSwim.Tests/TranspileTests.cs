@@ -496,7 +496,7 @@ public sealed partial class TranspileTests
 		("public static char[] Copy(List<char> values) => [.. values];", "expression", 3),
 		("public static List<string> Copy(string[] values) => [.. values];", "expression", 3),
 		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
-		("public static int Count(ICollection<int> values) => values.Count;", "type", 3),
+		("public static int Count(ISet<int> values) => values.Count;", "type", 3),
 		("""
 			public static bool Name(out (int, int)? value)
 			{
@@ -2156,7 +2156,7 @@ public sealed partial class TranspileTests
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]
 	[Row("public int Read(ref int at) => at;", 6)]
-	[Row("public LinkedList<int> Ticks = new();", 6)]
+	[Row("public System.Collections.ObjectModel.Collection<int> Ticks = new();", 6)]
 	[Row("public int this[int at] => at;", 6)]
 	[Row("public T Echo<T>(T value) => value;", 6)]
 	public void AMemberOfANativeTypeThatOtherTypesCallIsRefusedOutsideTheSubset(string member, int line)

@@ -349,20 +349,6 @@ public sealed partial class TranspileTests
 				public static readonly int Width = Shared.Size is > 0 and var size ? size : 0;
 			}
 			""", "expression", 7),
-		("""
-			internal static class Sample
-			{
-				private static int Next(int[] values, int at) => values[at];
-
-				public static int Pick(int[] values)
-				{
-					var at = 0;
-					while (Next(values, at) is var value && value > 0)
-						at++;
-					return at;
-				}
-			}
-			""", "expression", 8),
 	];
 
 	/// <summary>A try whose catch clause is <paramref name="clause"/>, on line 9.</summary>

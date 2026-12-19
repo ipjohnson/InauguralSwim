@@ -23,6 +23,14 @@ internal sealed class CallCount
 		return Calls * step;
 	}
 
+	public int Reading => Next(3);
+
+	public Piece NextPiece()
+	{
+		Calls++;
+		return new Bar(Calls);
+	}
+
 	public double? Half(int value)
 	{
 		Calls++;
@@ -182,7 +190,7 @@ internal static class PatternValues
 		var wide = new Plot { Width = 12 };
 		var narrow = new Plot { Width = 7 };
 		var graded = Graded(wide) * 100 + Graded(narrow) * 10 - Graded(new Plot());
-		return sorted * 100000 + lambda * 10 + counter.Calls + graded * 1000000;
+		return sorted * 100000 + lambda * 10 + counter.Calls + graded * 100000;
 	}
 
 	public static int Weighed(Plot plot) => plot.Weight is double.NaN or 0 ? 1 : plot.Weight is not double.NaN and > 5 ? 2 : 3;
@@ -207,5 +215,27 @@ internal static class PatternValues
 		Bar? none = null;
 		var other = bar.Equals(none) ? 1 : 0;
 		return length(bar) * 1000 + length(new Pebble()) * 100 + length(new Bar(1)) * 10 + equal * 4 + unequal * 2 + other;
+	}
+
+	public static int ProbeEvaluationOrder()
+	{
+		var counter = new CallCount();
+		var getter = counter.Reading is > 0 and < 4 ? 1 : 0;
+		var member = counter is { Reading: > 5 and < 7 } ? 1 : 0;
+		var cast = counter.NextPiece() is Bar bar ? bar.Length : 0;
+		var reads = counter.Calls;
+		while (counter.Next(1) is var next && next < 5)
+			reads += next;
+
+		var value = 1;
+		var selected = value switch
+		{
+			1 when (value = counter.Calls) == 0 => 10,
+			1 => 20,
+			_ => 30,
+		};
+		string? word = reads == 7 ? "yes" : null;
+		var knownType = word is string ? 1 : 0;
+		return getter * 100000 + member * 10000 + cast * 1000 + reads * 100 + selected + knownType + counter.Calls * 10;
 	}
 }

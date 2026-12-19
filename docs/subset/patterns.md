@@ -1,15 +1,14 @@
 # Patterns
 
-A pattern of `is`, of a switch statement's case and of a switch expression's arm is a test of the value, which reads it
-once per test it makes. A switch statement holds its value in a local. The value of `is` is held in a local when it has
-a side effect, as a call, or when a local of the pattern is the value and the value is not a local or a parameter that
-does not change, as a property or a local that is assigned. The output declares the local before the statement, and the
-test's first read assigns it, as `(t1_p = next()) > 3 && t1_p < 10`, so the value is read once, as C# reads it, and the
-pattern's local keeps the value the test read. A test that reads the value once and declares no local of the value, as
+A switch statement holds its value in a local. An `is` pattern holds a call, a property read or a changing local when
+the test needs several reads or a pattern local needs to keep the value. The output declares the local before the
+statement, and the test's first read assigns it, as `(t1_p = next()) > 3 && t1_p < 10`. A test that reads the value
+once and declares no local of the value, as
 `Next() is { } x` of an object, reads it in its place. A pattern that reads no part of the value, as
-`Next() is var n`, assigns the local before the statement. The value of a switch expression is held by the same rule,
-in a local declared from the value before the statement, or, where the statement cannot read it before, as in a
-lambda's expression, assigned by the first arm's test.
+`Next() is var n`, assigns the local as part of the test. A switch expression that returns an ordinary value assigns
+its local in the first arm's test. A switch with only a discard arm evaluates its value before the statement when
+that preserves evaluation order. A switch that returns a span follows
+the restrictions in [Spans](spans.md).
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -21,8 +20,8 @@ lambda's expression, assigned by the first arm's test.
 | `n is > 0 and var m`, `case var m when m > 3:` | `n > 0`, and `m` is `n` | the same | the same |
 | `int? x is > 0` | `x !== null && x! > 0` | the same | `x != null && x.intValue() > 0` |
 | `plot.X is { } x`, of a `double?` | `(t1_p = plot.x) !== null`, and `x` is `t1_p!` | the same, with `!=` | `(t1_p = plot.x) != null`, and `x` is `t1_p.doubleValue()` |
-| `Next() is var n && n > 0` | `let t1_p = next();` before the statement, then `t1_p > 0` | the same | the same |
-| `plot.Width switch { > 10 and var w => w * 2, _ => 0 }` | `let t1_s = plot.width;` before the statement, then `t1_s > 10 ? t1_s * 2 : 0` | the same | the same |
+| `Next() is var n && n > 0` | `((t1_p = next()) === t1_p \|\| true) && t1_p > 0` | `(identical(t1_p = next(), t1_p) \|\| true) && t1_p > 0` | the same as TypeScript, with `==` |
+| `plot.Width switch { > 10 and var w => w * 2, _ => 0 }` | `(t1_s = plot.width) > 10 ? t1_s * 2 : 0` | the same | the same |
 | `w is double.NaN or 0` | `Number.isNaN(w) \|\| w === 0.0` | `w.isNaN \|\| w == 0.0` | `Double.isNaN(w) \|\| w == 0.0` |
 | `stage is Stage.Last`, a constant C# parses as a type | `stage === 2` | the same, with `==` | the same, with `==` |
 | `case Circle c when c.Radius > 1:` | the pattern's test `&&` the condition | the same | the same |
@@ -42,11 +41,15 @@ lambda's expression, assigned by the first arm's test.
   and the statement reads that operand into locals before it, the operand's if statement assigns the local, which
   starts as its type's default. A lambda that captures a pattern's local of a value captures the local that holds it,
   which Java holds in an array of one element. A value with a side effect that a field's initializer tests is refused,
-  because the initializer has no statement to declare the local before. A pattern that reads no part of a value with a
-  side effect, where the statement cannot read the value before it, as a loop's condition, is refused too. Both are
-  refused with the rule `expression`, and a switch expression's with the rule `switch`.
+  because the initializer has no statement to declare the local before. This is refused with the rule `expression`,
+  or `switch` for a switch expression. A test that uses no part of the value evaluates its assignment in an identity
+  comparison and ignores the comparison's result. This keeps the value evaluation inside a condition or loop.
 - **A property pattern reads each member once per test**, where C# reads it once. A getter with a body runs once for
-  each.
+  each. A member test that needs several reads assigns a temporary while the enclosing property pattern tests that
+  member, after the receiver and preceding members have matched.
+- **A type test of a value already assignable to the tested type** uses its static type. A nullable value or a
+  reference is tested for null. A non-nullable value matches unconditionally. Other runtime type tests follow
+  [Interfaces and inheritance](interfaces-and-inheritance.md).
 - **A constant of NaN is `double.IsNaN`** of the value, as the built-in binding file writes it, because a pattern of
   NaN matches NaN and the output's `==` does not.
 - **`x is E.Member`, which C# parses as a test of a type, is a constant pattern** when the name is a constant, as an
@@ -61,5 +64,5 @@ calls that count their calls with `var` and relational patterns, on the right of
 that changes after the test, a lambda that captures a pattern's local, switch expressions over a property, over a call
 and in a lambda, patterns of NaN, `is` of an enum's member, a type test of the object of `Equals` and a type pattern in
 a lambda's expression. Its probes `PatternValues.ProbePropertyValues`, `PatternValues.ProbeCountedCalls`,
-`PatternValues.ProbeChangingLocal`, `PatternValues.ProbeSwitchValues`, `PatternValues.ProbeNaNAndConstants` and
-`PatternValues.ProbeTypeTests` give .NET's results in every target.
+`PatternValues.ProbeChangingLocal`, `PatternValues.ProbeSwitchValues`, `PatternValues.ProbeNaNAndConstants`,
+`PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target.

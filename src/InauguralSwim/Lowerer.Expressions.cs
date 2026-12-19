@@ -193,6 +193,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Triple SwitchSpan(SwitchExpressionSyntax switching, IrType arrayType)
 	{
+		if (!IsPure(switching.GoverningExpression))
+			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
 			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
@@ -201,7 +203,7 @@ internal sealed partial class Lowerer
 
 		var branching = _before is not null && Hoists(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
-		var value = SwitchValue(switching, out var source, out var first);
+		var value = LowerValue(switching.GoverningExpression);
 		var arms = new List<(Expr Test, List<Stmt> Before, Triple Span)>();
 		var quiet = true;
 		foreach (var arm in switching.Arms)
@@ -209,16 +211,13 @@ internal sealed partial class Lowerer
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, source);
+				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
 				if (arm.WhenClause is { } when)
 				{
 					quiet &= IsPure(when.Condition);
 					test = And(test, LowerValue(when.Condition));
 				}
 			}
-
-			if (arms.Count == 0)
-				test = FirstArm(switching, test, first);
 
 			var before = new List<Stmt>();
 			arms.Add((test, before, branching ? Branch(arm.Expression, before, SpanOf) : SpanOf(arm.Expression)));
@@ -769,7 +768,8 @@ internal sealed partial class Lowerer
 				return new Binary(BinaryOp.NotEqual, LowerValue(test.Expression), new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
 			case IsPatternExpressionSyntax test:
 				return LowerPattern(test);
-			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax constant } test when _model.GetSymbolInfo(constant).Symbol is IFieldSymbol { HasConstantValue: true }:
+			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax constant } test
+				when _model.GetSymbolInfo(constant).Symbol is IFieldSymbol { HasConstantValue: true } or ILocalSymbol { HasConstantValue: true }:
 				return LowerConstantIs(test.Left, constant);
 			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax type } test:
 				return LowerTypeTest(test.Left, type, test);
@@ -1939,6 +1939,7 @@ internal sealed partial class Lowerer
 		{
 			_before = body;
 			Hoist(lambda.ExpressionBody!, body, patterns: false);
+			HoistPatterns(lambda.ExpressionBody!, body);
 			if (symbol.ReturnsVoid)
 				LowerEffect(lambda.ExpressionBody!, body);
 			else

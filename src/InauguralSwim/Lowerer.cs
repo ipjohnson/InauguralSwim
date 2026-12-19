@@ -1904,9 +1904,12 @@ internal sealed partial class Lowerer(
 			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
 		}
 
-		if (!patterns)
-			return;
+		if (patterns)
+			HoistPatterns(scope, into);
+	}
 
+	private void HoistPatterns(SyntaxNode scope, List<Stmt> into)
+	{
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
@@ -2201,7 +2204,7 @@ internal sealed partial class Lowerer(
 						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
 						break;
 					case CaseSwitchLabelSyntax { Value: var constant }:
-						test = Or(test, OfValue(value, input, present => Equal(present, LowerValue(constant))));
+						test = Or(test, ConstantTest(value, input, constant));
 						break;
 					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
 						var matched = PatternTest(value, input, pattern, null);
@@ -2283,12 +2286,12 @@ internal sealed partial class Lowerer(
 			if (arm != last)
 			{
 				test = PatternTest(value, input, arm.Pattern, source);
-				if (arm.WhenClause is { } when)
-					test = And(test, LowerValue(when.Condition));
 			}
 
 			if (arms.Count == 0)
 				test = FirstArm(switching, test, first);
+			if (arm.WhenClause is { } when)
+				test = And(test, LowerValue(when.Condition));
 
 			var before = new List<Stmt>();
 			arms.Add((test, before, branching ? Branch(arm.Expression, before, LowerValue) : LowerValue(arm.Expression)));

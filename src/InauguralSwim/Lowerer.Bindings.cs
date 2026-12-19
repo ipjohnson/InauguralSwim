@@ -417,6 +417,8 @@ internal sealed partial class Lowerer
 					return child == loop.Expression;
 				case ArrowExpressionClauseSyntax arrow:
 					return arrow.Parent is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax;
+				case LambdaExpressionSyntax lambda:
+					return child == lambda.ExpressionBody;
 			}
 
 			var keeps = node switch

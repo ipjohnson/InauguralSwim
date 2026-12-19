@@ -8,15 +8,19 @@ namespace InauguralSwim;
 /// <c>Encoding</c> and <c>UTF8Encoding</c>, and <c>Ascii</c>, which the classes of the features <c>queue</c>,
 /// <c>stack</c>, <c>array_buffer_writer</c>, <c>utf8_encoding</c> and <c>ascii</c>, C# of the subset, replace in every
 /// target: their types, their creation, their members, which are the class's members of the same names, and
-/// <c>foreach</c> over a queue or a stack. docs/subset/queues-and-stacks.md gives the lowering of each.
+/// <c>foreach</c> over a queue or a stack. docs/subset/queues-and-stacks.md gives the lowering of each. The streams, the
+/// text writers and readers, <c>Utf8JsonWriter</c> and <c>JavaScriptEncoder</c> are replaced the same way, as
+/// docs/subset/writers-and-streams.md gives.
 /// </summary>
 internal sealed partial class Lowerer
 {
 	/// <summary>
-	/// The feature whose class replaces a type of .NET, <c>queue</c>, <c>stack</c>, <c>array_buffer_writer</c>,
-	/// <c>utf8_encoding</c> or <c>ascii</c>, or null for another type. The buffer writer is of bytes only, because the subset
-	/// has no span of a type parameter. Every encoding the class makes is UTF-8, so <c>Encoding</c> is the class too, and a
-	/// member of another encoding, as <c>Encoding.ASCII</c>, is one the class does not declare.
+	/// The feature whose class replaces a type of .NET, as <c>queue</c>, <c>array_buffer_writer</c> or <c>memory_stream</c>,
+	/// or null for another type. The buffer writer is of bytes only, because the subset has no span of a type parameter.
+	/// Every encoding the class makes is UTF-8, so <c>Encoding</c> is the class too, and a member of another encoding, as
+	/// <c>Encoding.ASCII</c>, is one the class does not declare. In the same way the one stream, text writer and text reader
+	/// the subset makes are a <c>MemoryStream</c>, a <c>StringWriter</c> and a <c>StringReader</c>, so <c>Stream</c>,
+	/// <c>TextWriter</c> and <c>TextReader</c> are their classes.
 	/// </summary>
 	private static string? ReplacingFeature(ITypeSymbol? type) => type switch
 	{
@@ -31,8 +35,16 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
+		INamedTypeSymbol { Name: "Stream" or "MemoryStream", Arity: 0 } stream when InNamespace(stream, "System.IO") => "memory_stream",
+		INamedTypeSymbol { Name: "TextWriter" or "StringWriter", Arity: 0 } writer when InNamespace(writer, "System.IO") => "string_writer",
+		INamedTypeSymbol { Name: "TextReader" or "StringReader", Arity: 0 } reader when InNamespace(reader, "System.IO") => "string_reader",
+		INamedTypeSymbol { Name: "Utf8JsonWriter", Arity: 0 } json when InNamespace(json, "System.Text.Json") => "utf8_json_writer",
+		INamedTypeSymbol { Name: "JavaScriptEncoder", Arity: 0 } encoder when InNamespace(encoder, "System.Text.Encodings.Web") => "java_script_encoder",
 		_ => null,
 	};
+
+	/// <summary>Whether a type of .NET, not nested in another, is of the namespace of the full name, as <c>System.IO</c>.</summary>
+	private static bool InNamespace(INamedTypeSymbol type, string name) => type.ContainingType is null && type.ContainingNamespace?.ToDisplayString() == name;
 
 	private static bool IsSystemBuffers(INamedTypeSymbol type) =>
 		type is { ContainingType: null, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
@@ -73,14 +85,24 @@ internal sealed partial class Lowerer
 			return null;
 		return member switch
 		{
-			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.FirstOrDefault(made => made.Parameters.Length == constructor.Parameters.Length),
-			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? only
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.Where(made => made.Parameters.Length == constructor.Parameters.Length).ToList() is [var made] ? made
+				: feature.InstanceConstructors.FirstOrDefault(made => SameParameters(made, constructor, feature)),
+			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? Fits(only, method) ? only : null
 				: feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic == method.IsStatic && SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } property => feature.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(),
 			IPropertySymbol { IsIndexer: true } indexer => feature.GetMembers(WellKnownMemberNames.Indexer).OfType<IPropertySymbol>().FirstOrDefault(made => made.Parameters.Length == indexer.Parameters.Length),
 			_ => null,
 		};
 	}
+
+	/// <summary>
+	/// Whether the one method of a name that a feature's class declares takes the arguments of a method of .NET of that
+	/// name: as many or more, as an out value's default after it, and a span where the method takes one. Another overload,
+	/// as <c>Write(ReadOnlySpan&lt;byte&gt;)</c> of a stream whose class declares <c>Write(byte[], int, int)</c>, is one the
+	/// class does not declare.
+	/// </summary>
+	private static bool Fits(IMethodSymbol candidate, IMethodSymbol method) =>
+		candidate.Parameters.Length >= method.Parameters.Length && method.Parameters.Zip(candidate.Parameters).All(pair => IsSpan(pair.First.Type) == IsSpan(pair.Second.Type));
 
 	/// <summary>
 	/// <c>w.Write(bytes)</c>, <c>BuffersExtensions.Write</c> of a replaced buffer writer, as a call of the feature's

@@ -729,7 +729,11 @@ internal sealed partial class Lowerer
 				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } sorted && IsSorted(sorted.ContainingType):
 				return LowerNewSorted(creation, sorted);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } writer && IsJsonWriterConstructor(writer):
+				return LowerNewJsonWriter(creation, writer);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
+				if (creation.Initializer is not null && IsReplacedStruct(dotNet.ContainingType))
+					return LowerReplacedStructInitializer(creation, constructor);
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
 				return LowerNew(creation, constructor);
@@ -1370,6 +1374,8 @@ internal sealed partial class Lowerer
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)
 			return frozen;
+		if (IsArrayPool(method.ContainingType))
+			return LowerArrayPoolCall(invocation, method);
 		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)
@@ -2061,6 +2067,8 @@ internal sealed partial class Lowerer
 	/// <summary><paramref name="made"/> is the value when the statement around the assignment has lowered it already.</summary>
 	private Expr LowerAssignment(AssignmentExpressionSyntax assignment, Expr? made = null)
 	{
+		if (RefuseReplacedStructMember(assignment))
+			return Zero;
 		if (IsSpan(_model.GetTypeInfo(assignment.Left).Type))
 		{
 			Report(assignment, "span", "A span is assigned in a statement of its own.");

@@ -256,17 +256,21 @@ internal sealed partial class Lowerer
 		return statements;
 	}
 
-	/// <summary>The call of a resource's <c>Dispose</c>, when it is not null. A resource is of a class of the sources.</summary>
+	/// <summary>
+	/// The call of a resource's <c>Dispose</c>, when it is not null. A resource is of a class of the sources, or of a class of
+	/// .NET that the class of a feature replaces, as <c>JsonDocument</c>, whose Dispose is the feature's.
+	/// </summary>
 	private Stmt? Dispose(ITypeSymbol? type, Name resource, SyntaxNode at)
 	{
-		var dispose = type is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
+		var owner = type is INamedTypeSymbol replaced && IsReplaced(replaced) ? FeatureClass(replaced) : type;
+		var dispose = owner is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
 			? Compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers("Dispose").FirstOrDefault() is { } member
 				? named.FindImplementationForInterfaceMember(member) as IMethodSymbol
 				: null
 			: null;
 		if (dispose is null || !IsSource(dispose) || dispose.MethodKind != MethodKind.Ordinary)
 		{
-			Report(at, "statement", "using disposes of an object of a class of the sources that implements IDisposable with a public Dispose.");
+			Report(at, "statement", "using disposes of an object of a class of the sources, or of a class of .NET that a feature replaces, that implements IDisposable with a public Dispose.");
 			return null;
 		}
 

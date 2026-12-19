@@ -730,6 +730,8 @@ internal sealed partial class Lowerer
 				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } sorted && IsSorted(sorted.ContainingType):
 				return LowerNewSorted(creation, sorted);
+			case BaseObjectCreationExpressionSyntax { Initializer: not null } creation when ReplacedStructConstructor(creation) is not null:
+				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
@@ -940,6 +942,15 @@ internal sealed partial class Lowerer
 	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>
 	private bool IsSourceCreation(BaseObjectCreationExpressionSyntax creation) =>
 		_model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType);
+
+	/// <summary>
+	/// The constructor of the feature's struct that a creation of a replaced struct calls, as <c>new JsonReaderOptions()</c>,
+	/// whose object initializer sets the struct's properties as one of the sources does, or null for another creation.
+	/// </summary>
+	private IMethodSymbol? ReplacedStructConstructor(BaseObjectCreationExpressionSyntax creation) =>
+		_model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && IsReplacedStruct(constructor.ContainingType)
+			? FeatureMember(constructor) as IMethodSymbol
+			: null;
 
 	/// <summary>
 	/// The object a creation makes, without its initializer, with <paramref name="replaced"/>, the constructor of a feature's
@@ -1581,7 +1592,7 @@ internal sealed partial class Lowerer
 		var kind = Primitive(parameter.Type);
 		switch (parameter.ExplicitDefaultValue)
 		{
-			case null when IsReplacedStruct(parameter.Type):
+			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && _featureUnits.ContainsKey(UnitOf(made))):
 				return ZeroOrRefuse(parameter.Type, at);
 			case null:
 				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });

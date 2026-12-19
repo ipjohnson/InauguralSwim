@@ -19,7 +19,8 @@ internal struct Utf8JsonReader
 	private const string InvalidUtf8 = "Cannot transcode invalid UTF-8 JSON text to UTF-16 string.";
 
 	// What the reader takes next: the first value, a property name or '}', a value or ']', the value of a property, ',' or
-	// the end of the open object or array, what follows a ',', and nothing after the first value.
+	// the end of the open object or array, what follows a ',', nothing after the first value, and after a comment token
+	// that follows a value in an object or an array, ',', the end, or what follows a ',', as .NET's reader takes.
 	private const int ExpectRoot = 0;
 	private const int ExpectObjectStart = 1;
 	private const int ExpectArrayStart = 2;
@@ -27,6 +28,7 @@ internal struct Utf8JsonReader
 	private const int AfterValue = 4;
 	private const int AfterComma = 5;
 	private const int Done = 6;
+	private const int AfterValueComment = 7;
 
 	/// <summary>
 	/// The input, which a caller reads to rebuild the span that ValueSpan returns, so its name has no underscore, which would
@@ -52,7 +54,7 @@ internal struct Utf8JsonReader
 		_containers = "";
 	}
 
-	public Utf8JsonReader(ReadOnlySpan<byte> jsonData, JsonReaderOptions options)
+	public Utf8JsonReader(ReadOnlySpan<byte> jsonData, JsonReaderOptions options = default)
 	{
 		Data = jsonData.ToArray();
 		_maxDepth = options.MaxDepth == 0 ? DefaultMaxDepth : options.MaxDepth;
@@ -95,7 +97,12 @@ internal struct Utf8JsonReader
 			{
 				ReadComment();
 				if (_commentHandling == JsonCommentHandling.Allow)
+				{
+					if (_state == AfterValue)
+						_state = AfterValueComment;
 					return true;
+				}
+
 				continue;
 			}
 
@@ -118,6 +125,7 @@ internal struct Utf8JsonReader
 						ReadValue(next);
 					return true;
 				case AfterValue:
+				case AfterValueComment:
 					if (next == ',')
 					{
 						_position++;
@@ -131,7 +139,13 @@ internal struct Utf8JsonReader
 						return true;
 					}
 
-					throw new JsonException($"'{Shown(next)}' is invalid after a value. Expected either ',', '}}', or ']'.");
+					if (_state == AfterValue)
+						throw new JsonException($"'{Shown(next)}' is invalid after a value. Expected either ',', '}}', or ']'.");
+					if (_containers[_containers.Length - 1] == '{')
+						ReadPropertyName(next);
+					else
+						ReadValue(next);
+					return true;
 				case AfterComma:
 					var inObject = _containers[_containers.Length - 1] == '{';
 					if ((inObject && next == '}') || (!inObject && next == ']'))
@@ -178,16 +192,27 @@ internal struct Utf8JsonReader
 			return null;
 		if (_tokenType != JsonTokenType.String && _tokenType != JsonTokenType.PropertyName)
 			throw new InvalidOperationException($"Cannot get the value of a token type '{TokenName(_tokenType)}' as a string.");
-		return Text(Data, _valueStart, _valueLength, true)!;
+		return Text(Data, _valueStart, _valueLength, true, true)!;
 	}
 
-	/// <summary>Whether the text of a string or a property name is the text given, which is empty for null.</summary>
+	/// <summary>
+	/// Whether the text of a string or a property name is the text given, which is empty for null. As .NET's, it is false
+	/// without reading the value when the lengths of the bytes cannot match, and for a text with a lone surrogate. Otherwise
+	/// a value with escapes is read, so an escape of a lone surrogate throws InvalidOperationException, and invalid UTF-8
+	/// matches no text.
+	/// </summary>
 	public bool ValueTextEquals(string? text)
 	{
 		if (_tokenType != JsonTokenType.String && _tokenType != JsonTokenType.PropertyName)
 			throw new InvalidOperationException($"Cannot compare the value of a token type '{TokenName(_tokenType)}' to text.");
-		var value = Text(Data, _valueStart, _valueLength, false);
-		return value != null && value == (text ?? "");
+		var other = text ?? "";
+		if (_valueLength < other.Length || _valueLength / (_escaped ? 6 : 3) > other.Length)
+			return false;
+		var bytes = Utf8Length(other);
+		if (bytes < 0 || (_escaped && (_valueLength < bytes || _valueLength / 6 > bytes)))
+			return false;
+		var value = Text(Data, _valueStart, _valueLength, false, true);
+		return value != null && value == other;
 	}
 
 	public bool GetBoolean()
@@ -290,10 +315,11 @@ internal struct Utf8JsonReader
 	}
 
 	/// <summary>
-	/// The text of the bytes of a string of JSON, with its escapes read. Invalid UTF-8 and a lone surrogate throw
-	/// InvalidOperationException, as .NET's GetString does, or give null when <paramref name="throws"/> is false.
+	/// The text of the bytes of a string of JSON, with its escapes read. Invalid UTF-8 and an escape of a lone surrogate throw
+	/// InvalidOperationException, as .NET's GetString does, or give null when <paramref name="strictUtf8"/> or
+	/// <paramref name="strictSurrogates"/> is false.
 	/// </summary>
-	internal static string? Text(byte[] data, int start, int length, bool throws)
+	internal static string? Text(byte[] data, int start, int length, bool strictUtf8, bool strictSurrogates)
 	{
 		var chars = new char[length];
 		var count = 0;
@@ -316,14 +342,14 @@ internal struct Utf8JsonReader
 				var unit = Hex(data, i + 2);
 				i += 6;
 				if (unit >= 0xDC00 && unit <= 0xDFFF)
-					return Invalid(throws, $"Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x{HexOf(unit)}'.");
+					return Invalid(strictSurrogates, $"Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x{HexOf(unit)}'.");
 				if (unit >= 0xD800 && unit <= 0xDBFF)
 				{
 					if (i + 6 > end || data[i] != '\\' || data[i + 1] != 'u')
-						return Invalid(throws, "Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.");
+						return Invalid(strictSurrogates, "Cannot read incomplete UTF-16 JSON text as string with missing low surrogate.");
 					var low = Hex(data, i + 2);
 					if (low < 0xDC00 || low > 0xDFFF)
-						return Invalid(throws, $"Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x{HexOf(low)}'.");
+						return Invalid(strictSurrogates, $"Cannot read invalid UTF-16 JSON text as string. Invalid surrogate value: '0x{HexOf(low)}'.");
 					chars[count] = (char)unit;
 					chars[count + 1] = (char)low;
 					count += 2;
@@ -362,17 +388,17 @@ internal struct Utf8JsonReader
 				point = b & 0x07;
 			}
 			else
-				return Invalid(throws, InvalidUtf8);
+				return Invalid(strictUtf8, InvalidUtf8);
 
 			for (var k = 1; k <= following; k++)
 			{
 				if (i + k >= end || (data[i + k] & 0xC0) != 0x80)
-					return Invalid(throws, InvalidUtf8);
+					return Invalid(strictUtf8, InvalidUtf8);
 				point = (point << 6) | (data[i + k] & 0x3F);
 			}
 
 			if ((following == 2 && (point < 0x800 || (point >= 0xD800 && point <= 0xDFFF))) || (following == 3 && (point < 0x10000 || point > 0x10FFFF)))
-				return Invalid(throws, InvalidUtf8);
+				return Invalid(strictUtf8, InvalidUtf8);
 			if (point >= 0x10000)
 			{
 				chars[count] = (char)(0xD800 + ((point - 0x10000) >> 10));
@@ -391,11 +417,36 @@ internal struct Utf8JsonReader
 		return new string(chars, 0, count);
 	}
 
-	private static string? Invalid(bool throws, string message)
+	private static string? Invalid(bool strict, string message)
 	{
-		if (throws)
+		if (strict)
 			throw new InvalidOperationException(message);
 		return null;
+	}
+
+	/// <summary>The length of a text's UTF-8, or -1 for a text with a lone surrogate, which has none.</summary>
+	private static int Utf8Length(string text)
+	{
+		var length = 0;
+		for (var i = 0; i < text.Length; i++)
+		{
+			int unit = text[i];
+			if (unit < 0x80)
+				length++;
+			else if (unit < 0x800)
+				length += 2;
+			else if (unit < 0xD800 || unit > 0xDFFF)
+				length += 3;
+			else if (unit <= 0xDBFF && i + 1 < text.Length && text[i + 1] >= 0xDC00 && text[i + 1] <= 0xDFFF)
+			{
+				length += 4;
+				i++;
+			}
+			else
+				return -1;
+		}
+
+		return length;
 	}
 
 	private static char Escaped(int escape)
@@ -651,7 +702,7 @@ internal struct Utf8JsonReader
 
 	/// <summary>
 	/// A comment at the position, which is a token of its own when the options allow comments, and skipped when they skip
-	/// them. A line or paragraph separator in a comment throws, as .NET's does.
+	/// them. A line or paragraph separator in a comment of one line throws, as .NET's does.
 	/// </summary>
 	private void ReadComment()
 	{
@@ -679,7 +730,6 @@ internal struct Utf8JsonReader
 					throw new JsonException("Expected end of comment, but instead reached end of data.");
 				if (Data[i] == '*' && Data[i + 1] == '/')
 					break;
-				RefuseSeparator(i);
 				i++;
 			}
 

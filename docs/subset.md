@@ -51,6 +51,7 @@ in the document of its area, and a new document is a new area.
 - [TimeSpan](subset/timespan.md)
 - [Buffer writers](subset/buffer-writers.md)
 - [UTF-8, Ascii and Rune](subset/utf-8-ascii-and-rune.md)
+- [JSON](subset/json.md)
 - [Interfaces and inheritance](subset/interfaces-and-inheritance.md)
 - [Generics](subset/generics.md)
 - [Records and structs](subset/records-and-structs.md)

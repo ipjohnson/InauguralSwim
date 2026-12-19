@@ -52,7 +52,7 @@ internal sealed class JsonDocument : IDisposable
 	/// <c>JsonDocument.Parse</c> of a string, whose UTF-16 is read as UTF-8. A lone surrogate throws ArgumentException, as
 	/// .NET's does.
 	/// </summary>
-	public static JsonDocument Parse(string json, JsonDocumentOptions options)
+	public static JsonDocument Parse(string json, JsonDocumentOptions options = default)
 	{
 		var bytes = new byte[json.Length * 3];
 		var count = 0;
@@ -95,7 +95,7 @@ internal sealed class JsonDocument : IDisposable
 	}
 
 	/// <summary><c>JsonDocument.Parse</c> of the bytes of UTF-8 that a <c>ReadOnlyMemory&lt;byte&gt;</c> of an array holds.</summary>
-	public static JsonDocument Parse(byte[] utf8Json, JsonDocumentOptions options) => new(utf8Json, options);
+	public static JsonDocument Parse(byte[] utf8Json, JsonDocumentOptions options = default) => new(utf8Json, options);
 
 	public JsonElement RootElement
 	{
@@ -142,7 +142,7 @@ internal sealed class JsonDocument : IDisposable
 	internal string TextAt(int row)
 	{
 		RefuseDisposed();
-		return Utf8JsonReader.Text(_data, _starts[row], _lengths[row], true)!;
+		return Utf8JsonReader.Text(_data, _starts[row], _lengths[row], true, true)!;
 	}
 
 	internal double NumberAt(int row)

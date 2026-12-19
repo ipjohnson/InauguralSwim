@@ -73,6 +73,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `hash_code_combine`, C# | `HashCode.Combine` and `StringComparer.Ordinal.GetHashCode`, with a hash that every target and .NET give alike | `hash_code_combine.ts`: `HashCodeCombine` | `hash_code_combine.dart`: `HashCodeCombine` | `HashCodeCombine.java` |
 | `hash_set_add` | `HashSet<T>.Add`, which gives whether it added | `hash_set_add.ts`: `hashSetAdd` | none, `add` | none, `add` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse`, `uint.Parse` and `uint.TryParse`, of a string or a span of chars, with a style of the white space, the sign or the hexadecimal digits | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
+| `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
 | `json_array_enumerator`, C# | `JsonElement.ArrayEnumerator`, a struct over a document and the row of the current element | `json_array_enumerator.ts`: `JsonArrayEnumerator` | `json_array_enumerator.dart`: `JsonArrayEnumerator` | `JsonArrayEnumerator.java` |
 | `json_document`, C# | `JsonDocument`: `Parse`, `RootElement` and `Dispose`, a class of the rows of a value's tokens | `json_document.ts`: `JsonDocument` | `json_document.dart`: `JsonDocument` | `JsonDocument.java` |
 | `json_document_options`, C# | `JsonDocumentOptions` | `json_document_options.ts`: `JsonDocumentOptions` | `json_document_options.dart`: `JsonDocumentOptions` | `JsonDocumentOptions.java` |
@@ -80,7 +81,6 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `json_object_enumerator`, C# | `JsonElement.ObjectEnumerator`, a struct over a document and the row of the current property | `json_object_enumerator.ts`: `JsonObjectEnumerator` | `json_object_enumerator.dart`: `JsonObjectEnumerator` | `JsonObjectEnumerator.java` |
 | `json_property`, C# | `JsonProperty`: `Name` and `Value` | `json_property.ts`: `JsonProperty` | `json_property.dart`: `JsonProperty` | `JsonProperty.java` |
 | `json_reader_options`, C# | `JsonReaderOptions` | `json_reader_options.ts`: `JsonReaderOptions` | `json_reader_options.dart`: `JsonReaderOptions` | `JsonReaderOptions.java` |
-| `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
 | `linked_list`, C# | `LinkedList<T>`, nodes linked both ways | `linked_list.ts`: `LinkedList` | `linked_list.dart`: `LinkedList` | `LinkedList.java` |
 | `linked_list_node`, C# | `LinkedListNode<T>`, a node of a `LinkedList<T>` | `linked_list_node.ts`: `LinkedListNode` | `linked_list_node.dart`: `LinkedListNode` | `LinkedListNode.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |

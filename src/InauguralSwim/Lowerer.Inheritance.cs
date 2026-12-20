@@ -291,6 +291,12 @@ internal sealed partial class Lowerer
 		var operand = _model.GetTypeInfo(value).Type;
 		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand)))
 			return Owner((INamedTypeSymbol)tested!, at);
+		if (tested is ITypeParameterSymbol parameter)
+		{
+			Report(at, "expression", $"A type test, as and a cast to the type parameter {parameter.Name} have no lowering, because Java and TypeScript erase a type argument. Test for a class or an interface of the sources, or pass what the test chooses.");
+			return null;
+		}
+
 		Report(at, "expression", IsObject(operand) ? ObjectTestRule : "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from an object.");
 		return null;
 	}
@@ -301,7 +307,10 @@ internal sealed partial class Lowerer
 	private Expr LowerTypeTest(ExpressionSyntax value, TypeSyntax type, SyntaxNode at) =>
 		LowerPatternValue(value, at, false, false, (tested, _) => TypeOnly(tested, _model.GetTypeInfo(value).Type, type, at));
 
-	/// <summary><c>x as T</c>, whose operand each target writes twice, so it has no side effect.</summary>
+	/// <summary>
+	/// <c>x as T</c>, whose operand each target writes twice. An operand with a side effect is read into a local before
+	/// the statement, where that keeps C#'s order.
+	/// </summary>
 	private Expr LowerTypeAs(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)
 	{
 		if (IsObject(_model.GetTypeInfo(value).Type) && _model.GetTypeInfo(type).Type is { SpecialType: SpecialType.System_String } text)
@@ -315,9 +324,22 @@ internal sealed partial class Lowerer
 
 		if (Tested(value, type, at) is not { } tested)
 			return new NullLiteral(new IrType(Kind.Object, Nullable: true));
-		if (!IsPure(value))
-			Report(value, "expression", "The object of as is written twice in the output, so it has no side effect.");
-		return new TypeAs(LowerValue(value), tested, new IrType(Kind.Object, Reference: tested, Nullable: true), PlaceOf(at));
+		return new TypeAs(HeldOnce(value, "The object of as"), tested, new IrType(Kind.Object, Reference: tested, Nullable: true), PlaceOf(at));
+	}
+
+	/// <summary>
+	/// A value that the output writes twice: as it is when it has no side effect, or read into a local before the statement
+	/// when that keeps C#'s order. Refused with the rule <c>expression</c> otherwise, as <paramref name="what"/>.
+	/// </summary>
+	private Expr HeldOnce(ExpressionSyntax value, string what)
+	{
+		var lowered = LowerValue(value);
+		if (IsPure(value))
+			return lowered;
+		if (_before is not null && Hoists(value))
+			return Held(lowered);
+		Report(value, "expression", $"{what} is written twice in the output, so it has no side effect, or it is read into a local before its statement, which here would change what runs first.");
+		return lowered;
 	}
 
 	/// <summary>Whether the member that declares a local names it anywhere after its declaration.</summary>

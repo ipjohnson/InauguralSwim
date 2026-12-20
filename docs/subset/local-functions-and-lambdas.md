@@ -10,6 +10,7 @@
 | `f.Invoke(x)`, `f?.Invoke(x);` | `f(x)`, `if (f !== null) { f!(x); }` | `f(x)`, `if (f != null) { f!(x); }` | `f.apply(x)`, `if (f != null) { f.apply(x); }` |
 | `var count = 0; Visit visit = v => count++;` | `let count: number = 0; let visit: Visit = (v: number): void => { count++; };` | `int count = 0; Visit visit = (int v) => count++;` | `int[] count = new int[] {0}; Visit visit = (int v) -> count[0]++;` |
 | `int Scale(int by) { by++; Func<int, int> f = v => v * by; ... }` | the same, `by++;` | the same, `by++;` | `int scale(int t1_p) { int[] by = new int[] {t1_p}; by[0]++; ... }` |
+| `words.FindAll(kept.Contains)` of a local set of strings | `words.filter((t1_v: string): boolean => kept.has(t1_v))` | `words.where((String t1_v) => kept.contains(t1_v)).toList()` | `words.stream().filter((t1_v) -> kept.contains(t1_v))...` |
 
 - **A local function is declared where its block declares the last local it captures**, itself or through the local
   functions it calls, in TypeScript and Dart. Dart names no local before its declaration, and C# calls a local function
@@ -31,7 +32,11 @@
   read into a local before the statement, where that keeps C#'s order. A method of the sources whose object has a side
   effect, as `new Counter(1).Next`, is read into a local the same way, because TypeScript's `bind` names the object
   twice. Where the local would change what runs first, as in a loop's condition, the delegate is refused with the rule
-  `expression`.
+  `expression`. `Contains`, `IndexOf`, `LastIndexOf` and `Remove` of a list or a set compare elements, so only
+  `Contains` of a `List<T>` or a `HashSet<T>` of ints, chars, strings, bools, longs, enums, or objects of a class of the
+  sources that is not a record and does not override `Equals`, as `nodes.FindAll(allNodes.Contains)`, is made a
+  delegate, whose elements every target compares as .NET does. Its object is a local or a parameter that does not
+  change, or `this`.
 - **Java has no local functions**, so `LocalFunctionsAsMethods` makes each a private method of its class, named after its
   member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
   lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
@@ -61,7 +66,8 @@
   returns a span returns a slice of one of its span parameters, as [A span that a method
   returns](spans.md#a-span-that-a-method-returns) gives, and one that returns a tuple returns its object, as a method
   does. With the rule `binding`: a generic method with a binding, or one of a ref, out, span or tuple value, as a
-  delegate.
+  delegate, `Contains` of other elements, which .NET compares with `Equals`, `Contains` of a field or of another object,
+  and `IndexOf`, `LastIndexOf` and `Remove` of a list or a set as a delegate.
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
 one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and

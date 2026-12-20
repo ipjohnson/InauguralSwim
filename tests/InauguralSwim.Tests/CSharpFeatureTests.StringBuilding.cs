@@ -65,7 +65,8 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature string_builder_members gives StringBuilder's Append of a run, ToString of a run and Remove of each start
-	/// and count, AppendJoin of lists, and Replace of strings and chars, each with .NET's text and its ArgumentException.
+	/// and count, AppendJoin of lists, Replace of strings and chars, and the set of Length to each length, each with .NET's
+	/// text and its ArgumentException.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureStringBuilderMembersGivesTheTextOfStringBuilder()
@@ -73,6 +74,14 @@ public sealed partial class CSharpFeatureTests
 		var differ = new List<string>();
 		foreach (var text in BuiltTexts)
 		{
+			for (var length = -1; length <= text.Length + 2; length++)
+			{
+				var set = length;
+				if (TextOrThrown(() => StringBuilderMembers.SetLength(new StringBuilder(text), set) + ":" + Cut(text, set))
+					!= TextOrThrown(() => set + ":" + new StringBuilder(text) { Length = set }.ToString()))
+					differ.Add($"Length of \"{text}\" set to {set}");
+			}
+
 			for (var start = -1; start <= text.Length + 1; start++)
 			{
 				for (var count = -1; count <= text.Length + 1; count++)
@@ -264,6 +273,14 @@ public sealed partial class CSharpFeatureTests
 		}
 
 		differ.Should().BeEmpty();
+	}
+
+	/// <summary>The text of a builder of <paramref name="text"/> after SetLength of the feature string_builder_members.</summary>
+	private static string Cut(string text, int length)
+	{
+		var builder = new StringBuilder(text);
+		StringBuilderMembers.SetLength(builder, length);
+		return builder.ToString();
 	}
 
 	/// <summary>The text a call gives, or "ArgumentException" for any ArgumentException it throws, as the features throw that kind of each.</summary>

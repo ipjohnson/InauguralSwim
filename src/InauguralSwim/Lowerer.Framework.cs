@@ -149,6 +149,8 @@ internal sealed partial class Lowerer
 				return CharSpanCall(invocation, method, member, null, null);
 			case "IndexOf" or "Contains" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanIndexOf(invocation, method);
+			case "IndexOfAny" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanIndexOfAny(invocation, method);
 			case "BinarySearch" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanBinarySearch(invocation, method);
 			case "StartsWith" or "EndsWith" or "SequenceEqual" when IsSystemType(owner, "MemoryExtensions"):
@@ -292,16 +294,72 @@ internal sealed partial class Lowerer
 		return new Intrinsic(IntrinsicKind.Same, operands, IrType.Bool);
 	}
 
-	/// <summary><c>Array.IndexOf</c> of an array of int, double, char or string, which calls the feature array_index_of.</summary>
+	/// <summary>
+	/// <c>Array.IndexOf</c> of an array of int, double, char or string, which calls the feature array_index_of, or of a
+	/// class of the sources that is not a record and does not override <c>Equals</c>, which .NET compares by reference:
+	/// <c>FindIndex</c> of the feature with a lambda of whether each element is the value.
+	/// </summary>
 	private Expr IndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
+		if (method is { IsGenericMethod: true, TypeArguments: [INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } held] } && IsSource(held) && !OverridesEquals(held))
+			return ObjectIndexOf(invocation, method, held);
 		if (method is not { IsGenericMethod: true, TypeArguments: [var element] } || !(Primitive(element) is Kind.Int or Kind.Double or Kind.Char || element.SpecialType == SpecialType.System_String))
 		{
-			Report(invocation, "call", "Array.IndexOf takes an array of int, double, char or string, whose Equals every target has.");
+			Report(invocation, "call", "Array.IndexOf takes an array of int, double, char or string, whose Equals every target has, or of a class of the sources that is not a record and does not override Equals, which .NET compares by reference.");
 			return Zero;
 		}
 
 		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
+	}
+
+	/// <summary>
+	/// <c>Array.IndexOf</c> of an array of objects that .NET compares by reference. The value is read once, before the
+	/// statement unless it is a constant, a local or a parameter that does not change, or this, because the lambda reads
+	/// it, and the array is read there too when it has a side effect, so the output reads them in C#'s order.
+	/// </summary>
+	private Expr ObjectIndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method, INamedTypeSymbol element)
+	{
+		var arguments = Arguments(invocation.ArgumentList, method, invocation);
+		var syntax = invocation.ArgumentList.Arguments;
+		if (syntax.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", "Array.IndexOf of objects takes its arguments in order, without names.");
+			return Zero;
+		}
+
+		var value = arguments[1];
+		var valueSyntax = syntax[1].Expression;
+		if (_model.GetConstantValue(valueSyntax) is not { HasValue: true } && !IsSteady(valueSyntax) && Unwrap(valueSyntax) is not ThisExpressionSyntax)
+		{
+			if (_before is null || !Hoists(invocation))
+			{
+				Report(valueSyntax, "call", "The value that Array.IndexOf of objects finds is read into a local before the statement, and here that would change what runs first.");
+				return Zero;
+			}
+
+			if (!IsPure(syntax[0].Expression))
+			{
+				var array = new Name(Fresh("a"), arguments[0].Type with { Nullable = false });
+				_before.Add(new Declare(array.Identifier, array.Type, arguments[0]));
+				arguments[0] = array;
+			}
+
+			var local = new Name(Fresh("v"), value.Type);
+			_before.Add(new Declare(local.Identifier, local.Type, value));
+			value = local;
+		}
+
+		var type = Map(element, invocation) with { Nullable = true };
+		var each = new Name(Fresh("e"), type);
+		var annotated = element.WithNullableAnnotation(NullableAnnotation.Annotated);
+		var predicate = Compilation.GetTypeByMetadataName("System.Predicate`1")!.Construct(annotated);
+		var match = new Lambda([new Parameter(each.Identifier, type)], IrType.Bool, [new ReturnValue(new Intrinsic(IntrinsicKind.Same, [each, value], IrType.Bool))], Map(predicate, invocation));
+		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName(ArrayIndexOfFeature), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
+		var findIndex = feature.GetMembers("FindIndex").OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == arguments.Count);
+		return new Call(null, new TypeReference(Joined(feature), ArrayIndexOfFeature, false, Feature: ArrayIndexOfFeature), findIndex.Name, [arguments[0], .. arguments.Skip(2), match], false, IrType.Int, Signature(findIndex))
+		{
+			TypeArguments = [type with { Nullable = false }],
+		};
 	}
 
 	/// <summary>
@@ -434,7 +492,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// <c>MemoryExtensions.IndexOf</c> of a span of int, double, char or string and one value, which calls the feature
 	/// span_index_of with the span, and <c>Contains</c> of one, which is whether that index is 0 or more. A span of byte,
-	/// sbyte, short or ushort is an array of ints in every target, so it calls the method of ints.
+	/// sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. An array that is not a
+	/// name, as <c>text.Split(' ').Contains("a")</c>, calls the feature array_index_of with it, which compares the same way.
 	/// </summary>
 	private Expr SpanIndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -442,20 +501,70 @@ internal sealed partial class Lowerer
 		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			arguments.Insert(0, access.Expression);
+		if (plain is { Name: "IndexOf", IsGenericMethod: true, TypeArguments: [var run], Parameters: [_, var values] } && IsSpan(values.Type) && Primitive(run) == Kind.Int && arguments.Count == 2)
+		{
+			var whole = SpanOf(arguments[0]);
+			var found = SpanOf(arguments[1]);
+			var ints = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Int32));
+			return FeatureMethod(
+				SpanSequenceFeature, "MemoryExtensions.IndexOf", "IndexOf", Compilation.GetSpecialType(SpecialType.System_Int32), [ints, ints],
+				[whole.Array, whole.Offset, whole.Count, found.Array, found.Offset, found.Count], invocation);
+		}
+
 		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [_, var value] }
 			|| !SymbolEqualityComparer.Default.Equals(value.Type, element) || Primitive(element) is not (Kind.Int or Kind.Double or Kind.Char or Kind.String) || arguments.Count != 2)
 		{
-			Report(invocation, "call", $"{plain.Name} of a span finds one int, byte, sbyte, short, ushort, double, char or string in a span of them.");
+			Report(
+				invocation, "call",
+				$"{plain.Name} of a span finds one int, byte, sbyte, short, ushort, double, char or string in a span of them, or a span of ints, bytes, sbytes, shorts or ushorts in another. Of another element, write a loop that compares each element.");
+			return Zero;
+		}
+
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var held = Primitive(element) == Kind.Int ? intType : element;
+		Expr index;
+		if (_model.GetTypeInfo(arguments[0]).Type is IArrayTypeSymbol && !IsPure(arguments[0]))
+		{
+			// An array that is not a name is passed whole, so it is evaluated once wherever the call is.
+			index = FeatureMethod(
+				ArrayIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [Compilation.CreateArrayTypeSymbol(held), held], [LowerValue(arguments[0]), LowerValue(arguments[1])], invocation);
+		}
+		else
+		{
+			var span = SpanOf(arguments[0]);
+			var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
+			index = FeatureMethod(
+				SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+		}
+
+		return plain.Name == "Contains" ? new Binary(BinaryOp.GreaterOrEqual, index, Zero, false, IrType.Bool) : index;
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.IndexOfAny</c> of a span of int, byte, sbyte, short or ushort and two or three values of its
+	/// element, each an int in every target, which calls the feature span_index_of. Of chars it calls char_span, as
+	/// <see cref="CharSpanMember"/> gives.
+	/// </summary>
+	private Expr SpanIndexOfAny(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [_, _, ..] parameters } || Primitive(element) != Kind.Int
+			|| parameters.Skip(1).Any(parameter => !SymbolEqualityComparer.Default.Equals(parameter.Type, element)) || arguments.Count != parameters.Length
+			|| invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", "IndexOfAny of a span finds one of two or three chars, ints, bytes, sbytes, shorts or ushorts in a span of them. Of a span of values or another element, write a loop that compares each element.");
 			return Zero;
 		}
 
 		var span = SpanOf(arguments[0]);
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var held = Primitive(element) == Kind.Int ? intType : element;
-		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
-		var index = FeatureMethod(
-			SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
-		return plain.Name == "Contains" ? new Binary(BinaryOp.GreaterOrEqual, index, Zero, false, IrType.Bool) : index;
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(intType);
+		return FeatureMethod(
+			SpanIndexOfFeature, "MemoryExtensions.IndexOfAny", "IndexOfAny", intType, [readOnly, .. parameters.Skip(1).Select(_ => intType)],
+			[span.Array, span.Offset, span.Count, .. arguments.Skip(1).Select(LowerValue)], invocation);
 	}
 
 	/// <summary>Whether a type is <c>System.Runtime.CompilerServices.RuntimeHelpers</c>.</summary>
@@ -524,8 +633,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>MemoryExtensions.StartsWith</c>, <c>EndsWith</c> and <c>SequenceEqual</c> of two spans of int, byte, sbyte, short
-	/// or ushort, each an array of ints in every target, which call the feature span_sequence with both spans.
+	/// <c>MemoryExtensions.StartsWith</c>, <c>EndsWith</c> and <c>SequenceEqual</c> of two spans of int, byte, sbyte, short,
+	/// ushort, each an array of ints in every target, or double, which call the feature span_sequence with both spans.
 	/// </summary>
 	private Expr SpanSequence(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -533,16 +642,17 @@ internal sealed partial class Lowerer
 		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			arguments.Insert(0, access.Expression);
-		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [var first, var second] } || Primitive(element) != Kind.Int
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element], Parameters: [var first, var second] } || Primitive(element) is not (Kind.Int or Kind.Double)
 			|| !IsSpan(first.Type) || !IsSpan(second.Type) || arguments.Count != 2)
 		{
-			Report(invocation, "call", $"{plain.Name} of a span compares two spans of int, byte, sbyte, short, ushort or char. A comparer and a span of another element have no lowering.");
+			Report(invocation, "call", $"{plain.Name} of a span compares two spans of int, byte, sbyte, short, ushort, double or char. A comparer and a span of another element have no lowering.");
 			return Zero;
 		}
 
 		var span = SpanOf(arguments[0]);
 		var other = SpanOf(arguments[1]);
-		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Int32));
+		var held = Compilation.GetSpecialType(Primitive(element) == Kind.Double ? SpecialType.System_Double : SpecialType.System_Int32);
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
 		return FeatureMethod(SpanSequenceFeature, plain, [readOnly, readOnly], [span.Array, span.Offset, span.Count, other.Array, other.Offset, other.Count], invocation);
 	}
 
@@ -617,7 +727,7 @@ internal sealed partial class Lowerer
 		var comparison = Compilation.GetTypeByMetadataName("System.Comparison`1")!.Construct(element);
 		Expr? compare = last is INamedTypeSymbol { Name: "Comparison", Arity: 1 } && IsSystemType(((INamedTypeSymbol)last).ConstructedFrom, "Comparison")
 			? LowerValue(arguments[^1])
-			: ComparerComparison(arguments[^1], element, comparison);
+			: ComparerComparison(arguments[^1], element, comparison, invocation, arguments.SkipLast(1));
 		if (compare is null)
 			return Zero;
 		if (Primitive(element) == Kind.Int)
@@ -646,9 +756,12 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The comparison of <c>StringComparer.Ordinal</c>: a lambda of <c>CompareOrdinal</c> of the feature
-	/// string_compare_ordinal. Null, with a problem, for another comparer.
+	/// string_compare_ordinal, or of a class or a struct of the sources that implements <c>IComparer&lt;T&gt;</c> with a
+	/// public <c>Compare</c>: a lambda of its <c>Compare</c>, as .NET sorts by it. The comparer is read once, into a local
+	/// before the statement unless it is a name, so the arguments before it have no side effect. Null, with a problem,
+	/// for another comparer.
 	/// </summary>
-	private Lambda? ComparerComparison(ExpressionSyntax comparer, ITypeSymbol element, INamedTypeSymbol comparison)
+	private Lambda? ComparerComparison(ExpressionSyntax comparer, ITypeSymbol element, INamedTypeSymbol comparison, InvocationExpressionSyntax invocation, IEnumerable<ExpressionSyntax> before)
 	{
 		var type = Map(element, comparer) with { Nullable = false };
 		var left = new Name(Fresh("a"), type);
@@ -659,13 +772,42 @@ internal sealed partial class Lowerer
 			var text = Compilation.GetSpecialType(SpecialType.System_String);
 			compared = FeatureMethod("string_compare_ordinal", "StringComparer.Ordinal", "CompareOrdinal", Compilation.GetSpecialType(SpecialType.System_Int32), [text, text], [left, right], comparer);
 		}
+		else if (SourceCompare(_model.GetTypeInfo(comparer).Type, element) is { } compare)
+		{
+			var held = LowerValue(comparer);
+			if (!IsName(held))
+			{
+				if (_before is null || !Hoists(invocation) || !before.All(IsPure))
+				{
+					Report(comparer, "call", "The comparer of Sort is read into a local before the statement, and here that would change what runs first.");
+					return null;
+				}
+
+				held = Held(held);
+			}
+
+			compared = new Call(held, Owner(compare.ContainingType, comparer), compare.Name, [left, right], false, IrType.Int, Signature(compare));
+		}
 		else
 		{
-			Report(comparer, "call", "Sort takes a comparison or StringComparer.Ordinal. Another comparer has no lowering. Pass its Compare as a comparison, as (a, b) => comparer.Compare(a, b).");
+			Report(comparer, "call", "Sort takes a comparison, StringComparer.Ordinal, or a comparer of a class or a struct of the sources whose Compare is public. Another comparer has no lowering. Pass its Compare as a comparison, as (a, b) => comparer.Compare(a, b).");
 			return null;
 		}
 
 		return new Lambda([new Parameter(left.Identifier, type), new Parameter(right.Identifier, type)], IrType.Int, [new ReturnValue(compared)], Map(comparison, comparer));
+	}
+
+	/// <summary>The public <c>Compare</c> of a class or a struct of the sources that implements <c>IComparer&lt;T&gt;</c> of the element, or null.</summary>
+	private static IMethodSymbol? SourceCompare(ITypeSymbol? comparer, ITypeSymbol element)
+	{
+		if (comparer is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } type || !IsSource(type))
+			return null;
+		var implemented = type.AllInterfaces.FirstOrDefault(face => face is { Name: "IComparer", Arity: 1 } && IsCollectionsGeneric(face)
+			&& SymbolEqualityComparer.Default.Equals(face.TypeArguments[0].WithNullableAnnotation(NullableAnnotation.NotAnnotated), element.WithNullableAnnotation(NullableAnnotation.NotAnnotated)));
+		var member = implemented?.GetMembers("Compare").OfType<IMethodSymbol>().FirstOrDefault();
+		return member is not null && type.FindImplementationForInterfaceMember(member) is IMethodSymbol { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Public } found && IsSource(found)
+			? found
+			: null;
 	}
 
 	/// <summary>
@@ -947,7 +1089,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>Array.Resize(ref a, n)</c> of an array that is a local, a parameter or a field: a negative size throws as .NET's
+	/// <c>Array.Resize(ref a, n)</c> of an array that is a local, a parameter or a field, or a local or a parameter that is
+	/// passed as out or ref, which the output holds in an array of one element: a negative size throws as .NET's
 	/// does, a null array becomes a new one, and an array of another length becomes a new one that holds the first of its
 	/// elements. An array of the size stays the same object, as in .NET.
 	/// </summary>
@@ -961,7 +1104,8 @@ internal sealed partial class Lowerer
 
 		RefuseArrayOfZeros(_model.GetTypeInfo(target).Type, invocation, "Array.Resize");
 		var array = LowerTarget(target);
-		if (array is not (Name or FieldRef { Target: null or ThisRef or Name }))
+		var isBoxed = _model.GetSymbolInfo(target).Symbol is ILocalSymbol local && IsBoxed(local) || _model.GetSymbolInfo(target).Symbol is IParameterSymbol parameter && IsBoxedParameter(parameter);
+		if (array is not (Name or FieldRef { Target: null or ThisRef or Name }) && !(isBoxed && array is Element { Array: Name, Index: Literal }))
 		{
 			Report(target, "call", "Array.Resize resizes a local, a parameter, or a field of this, of a type, of a local or of a parameter, which the output reads more than once.");
 			return;

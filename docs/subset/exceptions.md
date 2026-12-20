@@ -38,6 +38,9 @@
   because a type of the sources is not. It costs nothing.
 - **`ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException` and `KeyNotFoundException` are each
   target's own**, bound in the built-in binding file, which writes their type and their constructor of a message.
+  A new bound exception made as a value by another constructor, as `Make() => new ArgumentException(text, name)`, is
+  made by its constructor of a message, with the text of its type and its constant message, as a throw of it is, and
+  its values are not evaluated, as there.
   TypeScript has none of its own, so the feature `exceptions` declares a class of each that extends `Error`. Dart has no
   `KeyNotFoundException`, so the feature declares one there too. A new exception of .NET that derives from
   one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does.

@@ -8,6 +8,9 @@ internal sealed partial class Lowerer
 {
 	// Spans
 
+	// The span locals of CollectionsMarshal.AsSpan of a list, and the type of the list their array is.
+	private readonly Dictionary<ILocalSymbol, IrType> _listSpans = new(SymbolEqualityComparer.Default);
+
 	/// <summary>
 	/// The array, offset and length of a span expression. Each part may be written more than once in the output, so the
 	/// expression is made of names, fields and slices whose arguments have no side effect. An array that is not a name and
@@ -38,7 +41,7 @@ internal sealed partial class Lowerer
 
 			if (_before is null || !Hoists(syntax))
 			{
-				Report(syntax, "span", "An array that becomes a span here is a name. The output writes it twice, and a local before the statement would change what runs first.");
+				Report(syntax, "span", "An array that becomes a span here is not a name. The output writes it twice, and a local before the statement would change what runs first. Assign the array to a local first.");
 				return Empty(Map(type, syntax));
 			}
 
@@ -95,6 +98,8 @@ internal sealed partial class Lowerer
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
+				if (symbol is ILocalSymbol spanLocal && _listSpans.TryGetValue(spanLocal, out var listType))
+					return new Triple(new Name(name + "_a", listType), Zero, new Name(name + "_n", IrType.Int));
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
 			case IFieldSymbol { IsStatic: false } field:
 				var target = FieldTarget(Receiver(syntax));
@@ -102,6 +107,8 @@ internal sealed partial class Lowerer
 				return new Triple(
 					new FieldRef(target, owner, ArrayField(field.Name), arrayType), new FieldRef(target, owner, field.Name + "_o", IrType.Int),
 					new FieldRef(target, owner, field.Name + "_n", IrType.Int));
+			case IPropertySymbol { IsStatic: false } auto when IsSource(auto) && IsAuto(auto):
+				return AutoSpan(FieldTarget(Receiver(syntax)), auto, syntax);
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
@@ -118,29 +125,77 @@ internal sealed partial class Lowerer
 				return TrimmedSpan(trimmed, trim, arrayType);
 			case IPropertySymbol { Name: "Empty", IsStatic: true } empty when IsSpan(empty.ContainingType):
 				return Empty(arrayType);
+			case IMethodSymbol { Name: "AsSpan", ContainingType: var marshal } when IsCollectionsMarshal(marshal)
+				&& syntax is InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: var list }] } listSpan:
+				return ListSpan(listSpan, list, arrayType);
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
 			case IMethodSymbol or IPropertySymbol when IsSource(symbol):
 				if (_before is null || !Hoists(syntax) || SpanCall(syntax) is not { } call)
 				{
-					Report(syntax, "span-return", "A call that returns a span is read into locals before its statement, and here that would change what runs first.");
+					if (InPlaceSpanCall(syntax) is { } inPlace)
+						return inPlace;
+					Report(
+						syntax, "span-return",
+						"A call that returns a span is read into locals before its statement, and here that would change what runs first. Assign the span to a local before the statement, or call a member that only reads fields and slices them.");
 					return Empty(arrayType);
 				}
 
-				var packed = new Name(Fresh("p"), IrType.Packed);
-				var spanArray = new Name(Fresh("a"), arrayType);
-				var offset = new Name(Fresh("o"), IrType.Int);
-				var count = new Name(Fresh("n"), IrType.Int);
-				_before.Add(new Declare(packed.Identifier, IrType.Packed, call.Packed));
-				_before.Add(new Declare(spanArray.Identifier, arrayType, call.Array));
-				_before.Add(new Declare(offset.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
-				_before.Add(new Declare(count.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
-				return Hold(syntax, new Triple(spanArray, offset, count));
+				return Hold(syntax, HoldSpanCall(call, arrayType, _before));
 		}
 
-		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
+		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}. A span is a local, a parameter, a field, a slice, an array, a string or a call of the sources that returns one.");
 		return Empty(arrayType);
+	}
+
+	/// <summary>The three fields of a span auto-property of a ref struct, which the output writes as a span field of its name.</summary>
+	private Triple AutoSpan(Expr? target, IPropertySymbol auto, SyntaxNode at)
+	{
+		var name = AutoName(auto);
+		var owner = Owner(auto.ContainingType, at);
+		return new Triple(
+			new FieldRef(target, owner, ArrayField(name), SpanArray(auto.Type, at)), new FieldRef(target, owner, name + "_o", IrType.Int), new FieldRef(target, owner, name + "_n", IrType.Int));
+	}
+
+	private static bool IsCollectionsMarshal(INamedTypeSymbol? type) =>
+		type is { Name: "CollectionsMarshal", ContainingType: null, ContainingNamespace: { Name: "InteropServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } };
+
+	/// <summary>
+	/// <c>CollectionsMarshal.AsSpan(list)</c> where C# converts it to a <c>ReadOnlySpan</c>: a new array of the list's
+	/// elements, of the list's length. A list that is not a name is read into a local before the statement, as an array
+	/// that is not a name. The array shares the list's
+	/// objects, as .NET's span views them. A <c>Span</c> that writes the list, and a list of numbers other than ints and
+	/// doubles, of chars or of bools, which Java's lists hold boxed, are refused.
+	/// </summary>
+	private Triple ListSpan(InvocationExpressionSyntax invocation, ExpressionSyntax list, IrType arrayType)
+	{
+		var converted = _model.GetTypeInfo(invocation).ConvertedType;
+		var element = ((INamedTypeSymbol)_model.GetTypeInfo(invocation).Type!).TypeArguments[0];
+		if (converted is not INamedTypeSymbol { Name: "ReadOnlySpan" })
+		{
+			Report(invocation, "span", "CollectionsMarshal.AsSpan here is a Span that writes the list, which has no lowering here, because a list is not an array in every target. Make it the initializer of a span local, whose array is the list, or pass it where a ReadOnlySpan is taken, which reads a copy of the list.");
+			return Empty(arrayType);
+		}
+
+		if (Primitive(element) is not (Kind.Int or Kind.Double or Kind.String or Kind.Object))
+		{
+			Report(invocation, "span", $"CollectionsMarshal.AsSpan of a List<{Display(element)}> has no lowering, because Java holds its elements boxed and has no stream to unbox them. Hold the values in an array.");
+			return Empty(arrayType);
+		}
+
+		// The copy of a list that is a name is written in place, and its length is the list's.
+		if (IsPure(list))
+			return new Triple(new Intrinsic(IntrinsicKind.ListToArray, [LowerValue(list)], arrayType), Zero, new Length(LowerValue(list)));
+		if (_before is null || !Hoists(invocation))
+		{
+			Report(invocation, "span", "CollectionsMarshal.AsSpan of a list with a side effect is a copy of the list before its statement, and here a local there would change what runs first. Assign the list to a local first.");
+			return Empty(arrayType);
+		}
+
+		var array = new Name(Fresh("a"), arrayType);
+		_before.Add(new Declare(array.Identifier, arrayType, new Intrinsic(IntrinsicKind.ListToArray, [LowerValue(list)], arrayType)));
+		return Hold(invocation, new Triple(array, Zero, new Length(array)));
 	}
 
 	/// <summary>The part of a span from the start to the end of a part of a loop over Split.</summary>
@@ -445,9 +500,10 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A call of a method, a local function, a getter or an indexer of the sources that returns a span: the packed value
-	/// and the array it views.
+	/// and the array it views, or the tuple of a member that carries its array, as <see cref="Carries"/> gives, and no
+	/// array.
 	/// </summary>
-	private (Expr Packed, Expr Array)? SpanCall(ExpressionSyntax syntax)
+	private (Expr Value, Expr? Array)? SpanCall(ExpressionSyntax syntax)
 	{
 		syntax = Unwrap(syntax);
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
@@ -455,6 +511,8 @@ internal sealed partial class Lowerer
 			return null;
 		if (syntax is InvocationExpressionSyntax invocation && symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method && IsSpan(method.ReturnType))
 		{
+			if (Carries(method))
+				return (CallOf(invocation, method, CarriedType(method.ReturnType, method, syntax)), null);
 			var arrayType = SpanArray(method.ReturnType, syntax);
 			var root = RootOf(method);
 			Expr array = root.Kind switch
@@ -468,6 +526,8 @@ internal sealed partial class Lowerer
 
 		if (syntax is InvocationExpressionSyntax local && symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction } function && IsSpan(function.ReturnType))
 		{
+			if (Carries(function))
+				return (new LocalCall(LocalFunctionName(function), Arguments(local.ArgumentList, function, local), CarriedType(function.ReturnType, function, syntax)), null);
 			var arrayType = SpanArray(function.ReturnType, syntax);
 			var root = RootOf(function);
 			Expr array = root.Kind == RootKind.Parameter
@@ -483,15 +543,19 @@ internal sealed partial class Lowerer
 			var root = RootOf(indexer);
 			var target = Receiving(element, LowerValue(element.Expression), indexer);
 			var owner = Owner(indexer.ContainingType, syntax);
+			if (Carries(indexer))
+				return (new Call(target, owner, GetItem, Arguments(element.ArgumentList, get, element), false, CarriedType(indexer.Type, indexer, syntax), Signature(get)), null);
 			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField ? RootArray(target, owner, root, arrayType) : new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
 			return (new Call(target, owner, GetItem, Arguments(element.ArgumentList, get, element), false, IrType.Packed, Signature(get)), array);
 		}
 
-		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type) && StaticData(property) is null)
+		if (syntax is IdentifierNameSyntax or MemberAccessExpressionSyntax && symbol is IPropertySymbol property && IsSpan(property.Type) && StaticData(property) is null && !IsAuto(property))
 		{
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
 			var target = property.IsStatic ? null : Receiver(syntax);
+			if (Carries(property))
+				return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, CarriedType(property.Type, property, syntax)), null);
 			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField
 				? RootArray(target, Owner(property.ContainingType, syntax), root, arrayType)
 				: new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
@@ -544,9 +608,44 @@ internal sealed partial class Lowerer
 			_ => null,
 		};
 		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
-			|| RootOf(symbol).Kind is not (RootKind.Field or RootKind.ArrayField) || !ReadsOnly(symbol) || SpanCall(span) is not { } call)
+			|| RootOf(symbol).Kind is not (RootKind.Field or RootKind.ArrayField) || Carries(symbol) || !ReadsOnly(symbol) || SpanCall(span) is not { Array: { } array } call)
 			return null;
-		return new Element(call.Array, Add(new Intrinsic(IntrinsicKind.PackedOffset, [call.Packed], IrType.Int), LowerValue(index)), call.Array.Type.ElementType());
+		return new Element(array, Add(new Intrinsic(IntrinsicKind.PackedOffset, [call.Value], IrType.Int), LowerValue(index)), array.Type.ElementType());
+	}
+
+	/// <summary>
+	/// A call that returns a span where it cannot be read into locals before its statement, as in a loop's condition or a
+	/// <c>when</c>, written in place for each part of the span: <c>t.Low</c> is the field's array, the offset of the call
+	/// and the length of the call. So the call is a getter or a method that assigns nothing and calls nothing but AsSpan
+	/// and Slice, and its object and arguments have no side effect. Null when it is not such a call.
+	/// </summary>
+	private Triple? InPlaceSpanCall(ExpressionSyntax syntax)
+	{
+		syntax = Unwrap(syntax);
+		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
+		var receiver = syntax switch
+		{
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access } => access.Expression,
+			MemberAccessExpressionSyntax access => access.Expression,
+			ElementAccessExpressionSyntax access => access.Expression,
+			_ => null,
+		};
+		var arguments = syntax switch
+		{
+			InvocationExpressionSyntax invocation => invocation.ArgumentList.Arguments,
+			ElementAccessExpressionSyntax access => access.ArgumentList.Arguments,
+			_ => default,
+		};
+		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
+			|| arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || !IsPure(argument.Expression)) || !ReadsOnly(symbol) || SpanCall(syntax) is not { } call)
+			return null;
+		if (call.Array is not { } array)
+		{
+			var arrayType = call.Value.Type.Elements![0];
+			return new Triple(new TupleItem(call.Value, 0, arrayType), new TupleItem(call.Value, 1, IrType.Int), new TupleItem(call.Value, 2, IrType.Int));
+		}
+
+		return new Triple(array, new Intrinsic(IntrinsicKind.PackedOffset, [call.Value], IrType.Int), new Intrinsic(IntrinsicKind.PackedLength, [call.Value], IrType.Int));
 	}
 
 	/// <summary>Whether a member's body assigns nothing and calls nothing but AsSpan and Slice.</summary>
@@ -577,10 +676,88 @@ internal sealed partial class Lowerer
 			.Concat(syntax.DescendantNodes().OfType<ReturnStatementSyntax>().Where(statement => statement.Expression is not null && IsOwn(statement)).Select(statement => statement.Expression!));
 		foreach (var value in returned)
 			root = Merge(root, RootOfExpression(value, model, syntax, new HashSet<ISymbol>(SymbolEqualityComparer.Default)));
-		if (root.Kind == RootKind.Unknown)
-			Report(syntax, "span-return", $"{member.Name} returns a span that is not a slice of one span parameter or of one span field of this.");
 		_roots[member] = root;
 		return root;
+	}
+
+	/// <summary>
+	/// Whether a member that returns a span returns its array with it, as a tuple of the array, the offset and the length,
+	/// because the caller cannot take the array from what it passed: the span is not a slice of one span parameter, one
+	/// span field of <c>this</c> or one array field of <c>this</c>, or it is a local function's slice of a field, which Java
+	/// writes as a method of the class.
+	/// </summary>
+	private bool Carries(ISymbol member) =>
+		(member is IMethodSymbol { ReturnType: var returned } ? IsSpan(returned) : member is IPropertySymbol { Type: var type } && IsSpan(type))
+		&& StaticData(member) is null
+		&& member.DeclaringSyntaxReferences.Length > 0
+		&& RootOf(member).Kind switch
+		{
+			RootKind.Unknown => true,
+			RootKind.Field or RootKind.ArrayField => member is IMethodSymbol { MethodKind: MethodKind.LocalFunction },
+			_ => false,
+		};
+
+	/// <summary>The tuple that a member of <see cref="Carries"/> returns: the span's array, its offset and its length.</summary>
+	private IrType CarriedType(ITypeSymbol span, ISymbol member, SyntaxNode at)
+	{
+		var element = ((INamedTypeSymbol)span).TypeArguments[0];
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var tuple = Compilation.CreateTupleTypeSymbol([Compilation.CreateArrayTypeSymbol(element), intType, intType]);
+		var unit = member.ContainingType is { } owner && IsSource(owner) ? UnitOf(owner) : _unit.Name;
+		unit = TupleUnit(tuple, unit) ?? unit;
+		return new IrType(Kind.Tuple, Reference: new TypeReference(TypeWord(tuple, unit), unit, false), Elements: [SpanArray(span, at), IrType.Int, IrType.Int]);
+	}
+
+	/// <summary>The type a member that returns a span gives in the output: the tuple of <see cref="CarriedType"/>, or the packed number.</summary>
+	private IrType SpanReturnType(ITypeSymbol span, ISymbol member, SyntaxNode at)
+	{
+		_carried = Carries(member) ? CarriedType(span, member, at) : null;
+		if (Overridden(member) is { } overridden && Carries(overridden) != (_carried is not null))
+			Report(at, "span-return", $"{member.Name} returns a span that is not a slice of one span parameter or of one span field of this, and {overridden.Name}, which it overrides or implements, returns such a slice, or the other way. Return the same kind of span from both.");
+		return _carried ?? IrType.Packed;
+	}
+
+	/// <summary>The member of the sources that a member overrides, or the first member of an interface of the sources it implements.</summary>
+	private static ISymbol? Overridden(ISymbol member)
+	{
+		ISymbol? overridden = member switch
+		{
+			IMethodSymbol method => method.OverriddenMethod,
+			IPropertySymbol property => property.OverriddenProperty,
+			_ => null,
+		};
+		if (overridden is not null && IsSource(overridden))
+			return overridden;
+		var type = member.ContainingType;
+		return type?.AllInterfaces.SelectMany(face => face.GetMembers()).FirstOrDefault(candidate =>
+			IsSource(candidate) && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(candidate), member));
+	}
+
+	/// <summary>
+	/// The locals of a call that returns a span, declared in <paramref name="into"/>: the packed number and the array the
+	/// caller takes from what it passed, or the tuple of a member that carries its array.
+	/// </summary>
+	private Triple HoldSpanCall((Expr Value, Expr? Array) call, IrType arrayType, List<Stmt> into, string? name = null)
+	{
+		var spanArray = new Name(name is null ? Fresh("a") : name + "_a", arrayType);
+		var offset = new Name(name is null ? Fresh("o") : name + "_o", IrType.Int);
+		var count = new Name(name is null ? Fresh("n") : name + "_n", IrType.Int);
+		var value = new Name(name is null ? Fresh(call.Array is null ? "r" : "p") : name + (call.Array is null ? "_r" : "_p"), call.Value.Type);
+		into.Add(new Declare(value.Identifier, value.Type, call.Value));
+		if (call.Array is null)
+		{
+			into.Add(new Declare(spanArray.Identifier, arrayType, new TupleItem(value, 0, arrayType)));
+			into.Add(new Declare(offset.Identifier, IrType.Int, new TupleItem(value, 1, IrType.Int)));
+			into.Add(new Declare(count.Identifier, IrType.Int, new TupleItem(value, 2, IrType.Int)));
+		}
+		else
+		{
+			into.Add(new Declare(spanArray.Identifier, arrayType, call.Array));
+			into.Add(new Declare(offset.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [value], IrType.Int)));
+			into.Add(new Declare(count.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [value], IrType.Int)));
+		}
+
+		return new Triple(spanArray, offset, count);
 	}
 
 	private Root RootOfExpression(ExpressionSyntax syntax, SemanticModel model, SyntaxNode member, HashSet<ISymbol> visiting)
@@ -615,6 +792,8 @@ internal sealed partial class Lowerer
 				return new Root(RootKind.Field, Field: field.Name);
 			case IFieldSymbol { IsStatic: false, Type: IArrayTypeSymbol } field when IsOnThis(syntax):
 				return new Root(RootKind.ArrayField, Field: field.Name);
+			case IPropertySymbol { IsStatic: false } auto when IsSource(auto) && IsAuto(auto) && IsSpan(auto.Type) && IsOnThis(syntax):
+				return new Root(RootKind.Field, Field: AutoName(auto));
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
 				&& model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol:
 				return RootOfExpression(access.Expression, model, member, visiting);
@@ -643,6 +822,8 @@ internal sealed partial class Lowerer
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
 				return RootOfExpression(access.Expression, model, member, visiting);
 			case IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && syntax is InvocationExpressionSyntax call:
+				if (Carries(method))
+					return new Root(RootKind.Unknown);
 				var callee = RootOf(method);
 				return callee.Kind switch
 				{
@@ -757,6 +938,12 @@ internal sealed partial class Lowerer
 			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
 				when _model.GetTypeInfo(syntax).ConvertedType is { } type && IsSourceStruct(type):
 				return ZeroOrRefuse(type, syntax);
+			case DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }
+				when _model.GetTypeInfo(syntax).ConvertedType is INamedTypeSymbol { IsTupleType: true } tuple && Lowers(tuple):
+				if (TupleZero(tuple, syntax) is { } zero)
+					return zero;
+				Report(syntax, "tuple", "default of a tuple with an element of a reference that is not null has no lowering, because Dart's tuple type does not let the element hold null.");
+				return Zero;
 			case RefExpressionSyntax { Parent: ReturnStatementSyntax or ArrowExpressionClauseSyntax, Expression: var referenced } when IsRefIndexerGetter(syntax):
 				return LowerValue(referenced);
 			case ThisExpressionSyntax:
@@ -898,6 +1085,8 @@ internal sealed partial class Lowerer
 					creation, "call",
 					"A dictionary is made with new(), [], new(capacity) or new(dictionary), and a set with new(), [a, b], new(capacity) or new(collection), each with or without StringComparer.Ordinal of string keys or ReferenceEqualityComparer.Instance of keys of a class compared by reference. Another constructor has no lowering.");
 				return Zero;
+			case BaseObjectCreationExpressionSyntax creation when BoundExceptionOf(creation) is { } exception:
+				return exception;
 			case BaseObjectCreationExpressionSyntax creation when RefuseTypeOf(creation, creation):
 				return Zero;
 		}
@@ -1133,12 +1322,18 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { IsStatic: true } method when bindings.Of(method) is { } bound
 				&& DelegateOf(syntax, method, arguments => LowerBound(syntax, method, null, arguments, bound, Map(method.ReturnType, syntax))) is { } made:
 				return made;
-			case IMethodSymbol { IsStatic: false } method when bindings.Of(method) is { } bound && syntax is MemberAccessExpressionSyntax && IsDelegable(syntax, method):
+			case IMethodSymbol { IsStatic: false } method when bindings.Of(method) is { } bound && IsSearchDelegate(syntax, method)
+				&& DelegateOf(syntax, method, arguments => LowerBound(syntax, method, Receiver(syntax), arguments, bound, Map(method.ReturnType, syntax))) is { } search:
+				return search;
+			case IMethodSymbol { IsStatic: false } method when bindings.Of(method) is { } bound && syntax is MemberAccessExpressionSyntax && IsDelegable(syntax, method)
+				&& !ComparesElements(method):
 				return DelegateTarget(syntax, everyObject: true) is { } target
 					? DelegateOf(syntax, method, arguments => LowerBound(syntax, method, target, arguments, bound, Map(method.ReturnType, syntax)))!
 					: Zero;
 			case IMethodSymbol method when bindings.Of(method) is not null:
-				Report(syntax, "binding", $"{method.Name} has a binding, so it is called, or made a delegate of a method of no generic parameter and no ref, out, span or tuple value. Write a lambda.");
+				Report(
+					syntax, "binding",
+					$"{method.Name} has a binding, so it is called, or made a delegate of a method of no generic parameter and no ref, out, span or tuple value. Contains, IndexOf, LastIndexOf and Remove of a list or a set are made delegates only of ints, chars, strings, bools, longs, enums or objects compared by reference, of a local or a parameter that does not change or of this. Write a lambda.");
 				return Zero;
 			case ILocalSymbol local when _aliases.TryGetValue(local, out var alias):
 				return alias;
@@ -1148,6 +1343,8 @@ internal sealed partial class Lowerer
 				return TupleOf(read);
 			case IParameterSymbol { Type: var type } when IsPrimaryParameter(symbol) && !InInitializer(syntax):
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
+			case ILocalSymbol local when _refLocals.TryGetValue(local, out var element):
+				return element;
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol { DeclaringSyntaxReferences: [var caught] } local when caught.GetSyntax() is CatchDeclarationSyntax && IsSystemException(local.Type):
@@ -1213,6 +1410,28 @@ internal sealed partial class Lowerer
 		return held;
 	}
 
+	/// <summary>
+	/// Whether a method group is <c>Contains</c> of a list or a set whose elements every target compares as .NET does, of
+	/// a local or a parameter that does not change or of this, which the lambda of its delegate reads at each call.
+	/// </summary>
+	private bool IsSearchDelegate(ExpressionSyntax syntax, IMethodSymbol method)
+	{
+		if (method is not { Name: "Contains", Parameters.Length: 1 } || !(IsListClass(method.ContainingType) || IsSet(method.ContainingType))
+			|| syntax is not MemberAccessExpressionSyntax { Expression: var receiver } || !(IsSteady(receiver) || Unwrap(receiver) is ThisExpressionSyntax))
+			return false;
+		var element = method.ContainingType.TypeArguments[0];
+		return element.SpecialType is SpecialType.System_Int32 or SpecialType.System_Char or SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Int64
+			|| element.TypeKind == TypeKind.Enum
+			|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named && IsSource(named) && !OverridesEquals(named));
+	}
+
+	/// <summary>
+	/// Whether a member with a binding compares the elements of a list or a set, which the lambda of a delegate of it would
+	/// compare as the binding does, so <see cref="IsSearchDelegate"/> alone makes it a delegate.
+	/// </summary>
+	private bool ComparesElements(IMethodSymbol method) =>
+		method.Name is "Contains" or "IndexOf" or "LastIndexOf" or "Remove" && (IsListClass(method.ContainingType) || IsSet(method.ContainingType));
+
 	/// <summary>The value an out or ref parameter or a local passed as one holds, the one element of its array.</summary>
 	private static Element Unboxed(Name box) => new(box, Zero, box.Type.ElementType());
 
@@ -1223,17 +1442,19 @@ internal sealed partial class Lowerer
 		{
 			if (indexer.SetMethod is null && (indexer.ReturnsByRef || indexer.ReturnsByRefReadonly) && IsWrittenThrough(element))
 			{
-				Report(element, "expression", $"The indexer of {indexer.ContainingType.Name} gives a ref, which the output reads as the element's value. An element of it is not written, stepped or passed by ref.");
+				Report(element, "expression", $"The indexer of {indexer.ContainingType.Name} gives a ref, which the output reads as the element's value. An element of it is not passed by ref or out, and a ref local of it holds a struct that is not readonly.");
 				return Zero;
 			}
 
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
-			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
+			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, IndexerArguments(element, indexer, indexed), false, Map(indexer.Type, element), Signature(get));
 		}
 		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: var partIndex }] && SplitRange(partIndex) is { } part)
 			return new Intrinsic(IntrinsicKind.Substring, [LowerValue(element.Expression), part.Start, Subtract(part.End, part.Start)], IrType.String);
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
+		if (InlineArrayElement(receiver) is { } inline && element.ArgumentList.Arguments is [{ Expression: var slot }] && !IsFromEnd(slot) && slot is not RangeExpressionSyntax)
+			return new Element(LowerValue(element.Expression), LowerValue(slot), Map(inline.Element, element));
 		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: not RangeExpressionSyntax and var ranged }]
 			&& IsSystemRange(_model.GetTypeInfo(ranged).Type))
 			return RangeOfString(element.Expression, ranged, "SliceOf", element);
@@ -1249,7 +1470,7 @@ internal sealed partial class Lowerer
 		if (index is RangeExpressionSyntax)
 		{
 			if (IsSpan(receiver))
-				Report(element, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
+				Report(element, "span", "A span is a local, a parameter, a field of a ref struct or a return value. Hold it in a span local, or copy it with ToArray where an object holds it.");
 			else if (!RefuseTypeOf(element.Expression, element))
 				Report(element, "expression", $"A range of {receiver?.ToDisplayString() ?? "?"} has no lowering.");
 			return Zero;
@@ -1301,6 +1522,26 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// A new bound exception of .NET made as a value by a constructor without a binding, as
+	/// <c>new ArgumentException(message, paramName)</c>: the bound constructor of a message, with the text of its type and
+	/// its constant message, as a throw of it gives. Its values are not evaluated, as in that throw, and its Message is not
+	/// read. Null for another creation.
+	/// </summary>
+	private Expr? BoundExceptionOf(BaseObjectCreationExpressionSyntax creation)
+	{
+		if (_model.GetTypeInfo(creation).Type is not INamedTypeSymbol type || IsSource(type) || !IsException(type) || bindings.TypeOf(type) is null
+			|| _model.GetSymbolInfo(creation).Symbol is not IMethodSymbol constructor || bindings.Of(constructor) is not null || creation.Initializer is not null)
+			return null;
+		if (type.InstanceConstructors.FirstOrDefault(other => other.Parameters is [{ Type.SpecialType: SpecialType.System_String }]) is not { } ofMessage
+			|| bindings.Of(ofMessage) is not { } bound)
+			return null;
+		var message = type.Name;
+		if (creation.ArgumentList is { Arguments: [{ Expression: { } first }, ..] } && _model.GetConstantValue(first) is { HasValue: true, Value: string text })
+			message += ": " + text;
+		return LowerBound(creation, ofMessage, null, [new Literal(message, IrType.String)], bound, Map(type, creation) with { Nullable = false });
+	}
+
+	/// <summary>
 	/// Whether an expression is in the getter of an indexer that gives a ref, which returns <c>ref</c> of an element that the
 	/// output's getter returns the value of.
 	/// </summary>
@@ -1309,8 +1550,9 @@ internal sealed partial class Lowerer
 		&& (indexer.ReturnsByRef || indexer.ReturnsByRefReadonly) && IsLoweredIndexer(indexer);
 
 	/// <summary>Whether an element is taken by ref, as <c>ref s[i]</c> or an argument passed by ref, out or in.</summary>
-	private static bool IsWrittenThrough(ElementAccessExpressionSyntax element) =>
-		element.Parent is RefExpressionSyntax or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword or (int)SyntaxKind.InKeyword };
+	private bool IsWrittenThrough(ElementAccessExpressionSyntax element) =>
+		element.Parent is RefExpressionSyntax { Parent: not EqualsValueClauseSyntax } or ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword or (int)SyntaxKind.InKeyword }
+		|| (element.Parent is RefExpressionSyntax && !IsCopiedStruct(_model.GetTypeInfo(element).Type));
 
 	/// <summary>
 	/// The indexer of the sources that an element access reads or writes, or the one of a feature's class that replaces an
@@ -1318,9 +1560,33 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
 		(FeatureSymbol(_model.GetSymbolInfo(element).Symbol) ?? MatrixIndexer(element)) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
-		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
+		&& (element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
+			|| (element.ArgumentList.Arguments is [{ Expression: PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } }] && CountOf(indexer) is not null))
 			? indexer
 			: null;
+
+	/// <summary>
+	/// The property <c>Count</c> or <c>Length</c> of an int of the sources of the type of an indexer of one int, which C#
+	/// reads for an index from the end, as <c>items[^1]</c> is <c>items[items.Count - 1]</c>, or null.
+	/// </summary>
+	private static IPropertySymbol? CountOf(IPropertySymbol indexer) =>
+		indexer.Parameters is [{ Type.SpecialType: SpecialType.System_Int32 }]
+			? indexer.ContainingType.GetMembers("Count").Concat(indexer.ContainingType.GetMembers("Length")).OfType<IPropertySymbol>()
+				.FirstOrDefault(count => count is { IsStatic: false, IsIndexer: false, Type.SpecialType: SpecialType.System_Int32, GetMethod: not null } && IsSource(count))
+			: null;
+
+	/// <summary>
+	/// The indexes of an element of an indexer of the sources. An index from the end, <c>^n</c>, is the property Count or
+	/// Length of <paramref name="receiver"/> less n, which writes the object twice, so it has no side effect.
+	/// </summary>
+	private List<Expr> IndexerArguments(ElementAccessExpressionSyntax element, IPropertySymbol indexer, Expr receiver)
+	{
+		if (element.ArgumentList.Arguments is not [{ Expression: PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd }] || CountOf(indexer) is not { } count)
+			return Arguments(element.ArgumentList, indexer.GetMethod!, element);
+		if (!IsPure(element.Expression))
+			Report(element.Expression, "expression", "The collection of an index from the end is written twice in the output, so it has no side effect.");
+		return [Subtract(Member(receiver, count, element), LowerValue(fromEnd.Operand))];
+	}
 
 	/// <summary>
 	/// An assignment, a compound assignment, <c>++</c> or <c>--</c> of an element of an indexer of the sources: a call of
@@ -1330,21 +1596,23 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerIndexerWrite(ExpressionSyntax syntax, ElementAccessExpressionSyntax element, IPropertySymbol indexer, BinaryOp? op, ExpressionSyntax? right, Expr? made)
 	{
-		if (!IsEffect(syntax))
+		if (indexer is not { GetMethod: { } get } || (indexer.SetMethod is null && !indexer.ReturnsByRef))
 		{
-			Report(syntax, "expression", "An assignment to an indexer is a statement of its own, because the method of its setter gives no value.");
+			Report(syntax, "expression", "An indexer that is assigned has a getter, and a setter or a ref that is not readonly.");
 			return Zero;
 		}
 
-		if (indexer is not { GetMethod: { } get, SetMethod: { } set })
+		if (!IsEffect(syntax))
 		{
-			Report(syntax, "expression", "An indexer that is assigned has a getter and a setter.");
+			if (op is null && made is null && right is not null && _before is not null && Hoists(syntax))
+				return LowerIndexerAssignmentValue(element, indexer, right);
+			Report(syntax, "expression", "An assignment to an indexer whose value is read is an assignment of a value, which the output makes before its statement, as here it cannot, because the method of its setter gives no value.");
 			return Zero;
 		}
 
 		var receiver = LowerValue(element.Expression);
 		var owner = Owner(indexer.ContainingType, element);
-		var indexes = Arguments(element.ArgumentList, get, element);
+		var indexes = IndexerArguments(element, indexer, receiver);
 		var type = Map(indexer.Type, element);
 		Expr value;
 		if (op is not { } compound)
@@ -1369,7 +1637,30 @@ internal sealed partial class Lowerer
 				value = new Convert(narrowing, value, IrType.Int);
 		}
 
-		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, Signature(set));
+		return new Call(receiver, owner, SetItem, [.. indexes, value], false, IrType.Void, SetterSignature(indexer));
+	}
+
+	/// <summary>
+	/// <c>a[i] = v</c> of an indexer of the sources whose value is read, as <c>x = a[i] = v</c>: the object, the indexes and
+	/// the value are read into locals before the statement in C#'s order, the setter is called there, and the expression is
+	/// the local of the value.
+	/// </summary>
+	private Expr LowerIndexerAssignmentValue(ElementAccessExpressionSyntax element, IPropertySymbol indexer, ExpressionSyntax right)
+	{
+		var receiver = Fixed(LowerValue(element.Expression));
+		var indexes = IndexerArguments(element, indexer, receiver).Select(Fixed).ToList();
+		var value = Fixed(LowerCopy(right));
+		_before!.Add(new Evaluate(new Call(receiver, Owner(indexer.ContainingType, element), SetItem, [.. indexes, value], false, IrType.Void, SetterSignature(indexer))));
+		return IsCopiedStruct(indexer.Type) ? StructCopy(indexer.Type, value, element) : value;
+
+		Expr Fixed(Expr read)
+		{
+			if (read is Literal or NullLiteral or ThisRef)
+				return read;
+			var held = new Name(Fresh("v"), read.Type);
+			_before!.Add(new Declare(held.Identifier, held.Type, read));
+			return held;
+		}
 	}
 
 	/// <summary>
@@ -1632,6 +1923,7 @@ internal sealed partial class Lowerer
 		var given = new ArgumentSyntax?[method.Parameters.Length];
 		var spread = new List<ExpressionSyntax>();
 		var last = -1;
+		var outOfOrder = false;
 		foreach (var (argument, index) in (list?.Arguments ?? []).Select((argument, index) => (argument, index)))
 		{
 			var ordinal = argument.NameColon is { } named ? method.Parameters.FirstOrDefault(parameter => parameter.Name == named.Name.Identifier.Text)?.Ordinal ?? -1 : index;
@@ -1647,14 +1939,39 @@ internal sealed partial class Lowerer
 				return arguments;
 			}
 
-			if (ordinal <= last)
+			if (ordinal <= last && given[ordinal] is not null)
 			{
-				Report(argument, "call", "Named arguments are written in the order of the parameters, so the output evaluates them in C#'s order.");
+				Report(argument, "call", "A call gives no more than one argument of a parameter.");
 				return arguments;
 			}
 
+			outOfOrder |= ordinal <= last;
 			given[ordinal] = argument;
-			last = ordinal;
+			last = Math.Max(last, ordinal);
+		}
+
+		// The output writes the arguments in the order of the parameters, so when names put them in another order, each
+		// argument that is not a constant is read into a local before the statement, in C#'s order.
+		var held = new Dictionary<ArgumentSyntax, Expr>();
+		if (outOfOrder)
+		{
+			var read = list!.Arguments.Where(argument => !_model.GetConstantValue(argument.Expression).HasValue).ToList();
+			var holds = read.Count == 0 || (_before is not null && Hoists(read[0].Expression));
+			foreach (var argument in read)
+			{
+				var parameter = method.Parameters[Array.IndexOf(given, argument)];
+				if (!holds || parameter.RefKind != RefKind.None || parameter.IsParams || IsSpan(parameter.Type)
+					|| FixedOf(parameter) != Fixed.None || IsBoxedParameter(parameter))
+				{
+					Report(argument, "call", "Named arguments out of the order of the parameters are read into locals before the statement, in C#'s order, each a value passed by value, which here would change what runs first.");
+					return arguments;
+				}
+
+				var value = LowerCopy(argument.Expression);
+				var local = new Name(Fresh("arg"), value.Type);
+				_before!.Add(new Declare(local.Identifier, local.Type, value));
+				held[argument] = local;
+			}
 		}
 
 		for (var i = 0; i < method.Parameters.Length; i++)
@@ -1672,9 +1989,23 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
+			if (given[i] is null && IsSpan(parameter.Type) && parameter.HasExplicitDefaultValue)
+			{
+				// The one default a span parameter takes is default, the empty span.
+				var empty = Empty(SpanArray(parameter.Type, list ?? at));
+				arguments.AddRange([empty.Array, empty.Offset, empty.Count]);
+				continue;
+			}
+
 			if (given[i] is not { } argument)
 			{
 				arguments.Add(DefaultOf(parameter, list ?? at));
+				continue;
+			}
+
+			if (held.TryGetValue(argument, out var heldValue))
+			{
+				arguments.Add(heldValue);
 				continue;
 			}
 
@@ -1706,11 +2037,46 @@ internal sealed partial class Lowerer
 			if (parameter.OriginalDefinition.Type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol erased } && IsSource(erased)
 				&& _model.GetTypeInfo(value).Type is IArrayTypeSymbol { ElementType: var element } && Primitive(element) is not (Kind.Object or Kind.String))
 				Report(value, "type", $"An array of {Display(element)} is passed as an array of the type parameter {erased.Name}, which Java holds as an array of boxes. Pass an array of a class or a list.");
-			arguments.Add(parameter.RefKind == RefKind.None ? LowerCopy(value) : LowerValue(value));
+			var lowered = parameter.RefKind == RefKind.None ? LowerCopy(value) : LowerValue(value);
+			if (parameter.RefKind == RefKind.None && list is not null && HoldsBeforeLater(list, argument))
+			{
+				lowered = Held(lowered);
+				_heldArguments.Add(value);
+			}
+
+			arguments.Add(lowered);
 		}
 
 		return arguments;
 	}
+
+	/// <summary>
+	/// Whether an argument with a side effect is read into a local before the statement, because a later argument reads a
+	/// call that returns a span, or an array or a string that becomes a span, into locals there, and reading it before this
+	/// argument would change what runs first.
+	/// </summary>
+	private bool HoldsBeforeLater(BaseArgumentListSyntax list, ArgumentSyntax argument)
+	{
+		if (_before is null || IsQuiet(argument.Expression) || !Hoists(argument.Expression))
+			return false;
+		return list.Arguments.SkipWhile(other => other != argument).Skip(1)
+			.Any(later => later.Expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>().Any(ReadsSpanCall) || IsHeldAsSpan(later.Expression));
+	}
+
+	/// <summary>Whether an array or a string that is not a name becomes a span, which is read into a local before its statement.</summary>
+	private bool IsHeldAsSpan(ExpressionSyntax syntax) =>
+		!IsPure(syntax) && _model.GetTypeInfo(syntax) is { Type: IArrayTypeSymbol or { SpecialType: SpecialType.System_String }, ConvertedType: var converted } && IsSpan(converted);
+
+	/// <summary>Whether an expression is a call that returns a span, which is read into locals before its statement.</summary>
+	private bool ReadsSpanCall(ExpressionSyntax syntax) =>
+		syntax is InvocationExpressionSyntax or MemberAccessExpressionSyntax or IdentifierNameSyntax or ElementAccessExpressionSyntax
+		&& FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol) switch
+		{
+			IMethodSymbol { Name: "Trim" or "TrimStart" or "TrimEnd" } trim when IsSystemType(trim.ContainingType, "MemoryExtensions") => true,
+			IMethodSymbol method => IsSource(method) && IsSpan(method.ReturnType),
+			IPropertySymbol property => IsSource(property) && IsSpan(property.Type) && !IsAuto(property) && StaticData(property) is null,
+			_ => false,
+		};
 
 	/// <summary>
 	/// The elements of a call of a params parameter in its expanded form, which passes the elements one by one or none, or
@@ -2183,7 +2549,7 @@ internal sealed partial class Lowerer
 			SyntaxKind.DivideExpression => BinaryOp.Divide,
 			SyntaxKind.ModuloExpression => BinaryOp.Remainder,
 			SyntaxKind.LeftShiftExpression => BinaryOp.ShiftLeft,
-			SyntaxKind.RightShiftExpression => BinaryOp.ShiftRight,
+			SyntaxKind.RightShiftExpression or SyntaxKind.UnsignedRightShiftExpression => BinaryOp.ShiftRight,
 			SyntaxKind.BitwiseAndExpression => BinaryOp.BitAnd,
 			SyntaxKind.BitwiseOrExpression => BinaryOp.BitOr,
 			SyntaxKind.ExclusiveOrExpression => BinaryOp.BitXor,
@@ -2207,6 +2573,8 @@ internal sealed partial class Lowerer
 
 		if (IsLiftable(op) && (IsLifted(binary.Left) || IsLifted(binary.Right)))
 			return LowerLifted(binary, op);
+		if (op == BinaryOp.ShiftRight && binary.IsKind(SyntaxKind.UnsignedRightShiftExpression))
+			return LowerUnsignedShift(binary);
 		RefuseTypeParameterEquality(binary);
 		if (StructOperator(binary) is { } structOperator && (op is not (BinaryOp.Equal or BinaryOp.NotEqual)
 			|| (structOperator.MethodKind == MethodKind.BuiltinOperator && !IsNullConstant(binary.Left) && !IsNullConstant(binary.Right))))
@@ -2257,6 +2625,28 @@ internal sealed partial class Lowerer
 		_ => value,
 	};
 
+	/// <summary>
+	/// <c>a &gt;&gt;&gt; n</c>: of a uint, <c>a &gt;&gt; n</c>, and of an int, the int of the uint of <c>a</c> shifted right,
+	/// which fills the left with zeros as C# does. A long and a ulong are refused.
+	/// </summary>
+	private Expr LowerUnsignedShift(BinaryExpressionSyntax binary)
+	{
+		var type = TypeOf(binary);
+		var left = LowerValue(binary.Left);
+		var count = LowerValue(binary.Right);
+		switch (type.Kind)
+		{
+			case Kind.UInt:
+				return new Binary(BinaryOp.ShiftRight, left, count, false, type);
+			case Kind.Int:
+				var shifted = new Binary(BinaryOp.ShiftRight, new Convert(Conversion.IntToUInt, left, IrType.UInt), count, false, IrType.UInt);
+				return new Convert(Conversion.UIntToInt, shifted, IrType.Int);
+			default:
+				Report(binary, "expression", ">>> shifts an int or a uint.");
+				return Zero;
+		}
+	}
+
 	private bool Wraps(BinaryOp op, IrType type) =>
 		(type.Kind is Kind.Long or Kind.UInt or Kind.ULong && op == BinaryOp.ShiftLeft)
 		|| (_unchecked > 0 && type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.ULong && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft);
@@ -2301,6 +2691,8 @@ internal sealed partial class Lowerer
 					return Zero;
 				}
 
+				if (IsBuilderLength(operand))
+					return LowerBuilderLengthWrite(unary, operand, increment ? BinaryOp.Add : BinaryOp.Subtract, () => new Literal(1, IrType.Int), !isPrefix);
 				var stepped = LowerTarget(operand);
 				if (stepped is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
 					return LowerEntryStep(unary, operand, entry, increment);
@@ -2357,6 +2749,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (IsBuilderLength(assignment.Left) && (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || CompoundOperator(assignment.Kind()) is not null))
+			return LowerBuilderLengthWrite(assignment, assignment.Left, CompoundOperator(assignment.Kind()), () => made ?? LowerValue(assignment.Right), givesOld: false);
 		var target = LowerTarget(assignment.Left);
 		if (target is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
 			return LowerEntryAssignment(assignment, entry, made);

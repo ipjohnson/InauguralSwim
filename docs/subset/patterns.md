@@ -22,12 +22,13 @@ the restrictions in [Spans](spans.md).
 | `plot.X is { } x`, of a `double?` | `(t1_p = plot.x) !== null`, and `x` is `t1_p!` | the same, with `!=` | `(t1_p = plot.x) != null`, and `x` is `t1_p.doubleValue()` |
 | `Next() is var n && n > 0` | `((t1_p = next()) === t1_p \|\| true) && t1_p > 0` | `(identical(t1_p = next(), t1_p) \|\| true) && t1_p > 0` | the same as TypeScript, with `==` |
 | `plot.Width switch { > 10 and var w => w * 2, _ => 0 }` | `(t1_s = plot.width) > 10 ? t1_s * 2 : 0` | the same | the same |
+| `Cell(i) is var (column, row)`, of a `(double, double)?` | `(t1_p = cell(i)) !== null`, and `column` is `t1_p![0]` | `(t1_p = cell(i)) != null`, and `column` is `t1_p!.$1` | `(t1_p = cell(i)) != null`, and `column` is `t1_p.item1` |
 | `w is double.NaN or 0` | `Number.isNaN(w) \|\| w === 0.0` | `w.isNaN \|\| w == 0.0` | `Double.isNaN(w) \|\| w == 0.0` |
 | `stage is Stage.Last`, a constant C# parses as a type | `stage === 2` | the same, with `==` | the same, with `==` |
 | `case Circle c when c.Radius > 1:` | the pattern's test `&&` the condition | the same | the same |
 
 - **A pattern is** a constant, a relational pattern of a constant, `and`, `or`, `not`, a type with or without a local,
-  `var`, `_`, and a property pattern of one level, with or without a type and a local. A member of a property pattern
+  `var`, `var` of the parts of a tuple, `_`, and a property pattern of one level, with or without a type and a local. A member of a property pattern
   is a field or a property of the sources, a property with a binding, as the `Count` of a list, the `Count` of a
   dictionary or a set, or the `Length` of a string or an array, and its pattern has no members of its own. A positional pattern, a list pattern and a property pattern of more than one level are refused with the
   rule `expression`.
@@ -37,6 +38,11 @@ the restrictions in [Spans](spans.md).
   `var m` or `int m` of an int, is the value the pattern tests, which the output reads in its place: the value itself
   when it is a local or a parameter that does not change, and otherwise the local that holds it. So the pattern's local
   does not change. `var` of an object is refused: name its type.
+- **`var (a, b)` of a tuple matches every tuple, and of a nullable tuple one that is not null**, as C# deconstructs a
+  tuple there. Each local of a part is the element of the value, which the output reads in its place, as a local of a
+  value is the value: an element of the local that holds the value, or the local of the element of a tuple local. So
+  each part's local does not change. A part that has parts of its own, and `var` of the parts of what is not a tuple, as
+  a `KeyValuePair` or a record, are refused with the rule `expression`.
 - **The local that holds a value is declared before the statement.** Where the test is on the right of `&&` or `||`
   and the statement reads that operand into locals before it, the operand's if statement assigns the local, which
   starts as its type's default. A lambda that captures a pattern's local of a value captures the local that holds it,
@@ -67,4 +73,5 @@ that changes after the test, a lambda that captures a pattern's local, switch ex
 and in a lambda, patterns of NaN, `is` of an enum's member, a type test of the object of `Equals` and a type pattern in
 a lambda's expression. Its probes `PatternValues.ProbePropertyValues`, `PatternValues.ProbeCountedCalls`,
 `PatternValues.ProbeChangingLocal`, `PatternValues.ProbeSwitchValues`, `PatternValues.ProbeNaNAndConstants`,
-`PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target.
+`PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target. `Samples/LayoutCalls.cs` tests `var (a, b)` of a call that gives a nullable tuple on the left of `&&`, in a switch
+expression's arm and of a tuple local, and its probe `LayoutCalls.Probe` gives .NET's result in every target.

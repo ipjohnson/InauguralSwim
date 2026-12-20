@@ -195,6 +195,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.TryWrite(CultureInfo.InvariantCulture, $"L_{x}", out var w)`, `s.TryWrite($"L_{x}", out var w)` | `CharSpan.tryWrite(a, o, n, `` `L_${x}` ``, w)` | `CharSpan.tryWrite(a, o, n, "L_${x}", w)` | `CharSpan.tryWrite(a, o, n, "L_" + x, w)` |
 | `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
+| `foreach (var r in s.Split(','))`, `s.SplitAny(' ', '\t')`, `s.SplitAny(" ;")` | `let t1_s = 0; let t2_e = CharSpan.splitEnd(a, o, n, t1_s, 44); for (; t1_s <= n; t1_s = t2_e + 1, t2_e = CharSpan.splitEnd(...))`, `CharSpan.splitAnyEnd(a, o, n, t1_s, b, p, m)` | the same | the same |
+| `s[r]`, `text.AsSpan(r)`, `text[r]` of a string, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, the substring of `text` from `t1_s` of length `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
   `SequenceEqual`. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
@@ -221,6 +223,17 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   start of the first, as .NET does. A string as a span is a copy that the output makes where the span is, which
   overlaps no other span, so a span that is a string, `AsSpan` of one or a slice of one is refused with the rule `span`.
   Two span locals made from one string are two copies in the output, which do not overlap where .NET's do.
+- **`foreach` over `Split` of a span of chars by a char, or `SplitAny` by chars or a span of chars, is a `for` over the
+  parts.** The span and the separators are read into locals before the loop, as C# reads them once. `SplitEnd` or
+  `SplitAnyEnd` of `char_span` gives the end of the part that starts at an index, the next separator or the span's
+  length, and the next part starts after it. So an empty span gives one empty part, and a separator at the end gives
+  an empty part after it, as in .NET. `SplitAny` of no separators splits at white space, as in .NET. The loop's
+  `Range` is the start and the end of its part, two ints, so it is read only as the index of a span or of a string,
+  whose substring it gives, as the argument of `AsSpan` of a string, or by `GetOffset` or `Value` of its `Start` or `End`, which are the start and the end
+  counted from the span's start. Another use of it is refused with the rule `expression`, as is a `GetOffset` whose
+  length has a side effect, because the output does not read the length. `Split` by a span of chars and `SplitAny` by
+  a `SearchValues<char>` are refused with the rule `statement`. **The cost** is a call of the feature for each part,
+  and no allocation, where .NET's enumerator is a struct too.
 - **`AsMemory` of an array is refused with the rule `type`.** It makes a `Memory<T>`, which a field or a collection
   holds past its statement, and the output's span is the array, offset and length of a local, a parameter or a field of
   a ref struct. The sources hold the array with the offset and the length. `AsMemory` of a string is
@@ -228,8 +241,10 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 
 `Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
 to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexOfAny`, `IsWhiteSpace`, `Reverse`,
-`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `CSharpFeatureTests`
-holds `char_span` to `MemoryExtensions` on .NET.
+`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `Samples/Enumerables.cs`
+loops over `Split` and `SplitAny` with empty parts, a `continue` and each use of the part's `Range`, and its probe
+`Enumerables.ProbeEnumerables` holds every target to .NET's result. `CSharpFeatureTests` holds `char_span` to
+`MemoryExtensions` on .NET, `SplitEnd` and `SplitAnyEnd` to `Split` and `SplitAny`.
 
 ## SearchValues of chars
 
@@ -319,7 +334,11 @@ every target.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int, long or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
+| `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
+| `Array.Sort(names, StringComparer.Ordinal)`, `names.AsSpan().Sort(StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
+| `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
@@ -332,8 +351,19 @@ every target.
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's
-  own sort gives. It sorts ints and doubles by their order. A comparer, a `Comparison`, a second array of items and an
-  array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+  own sort gives. It sorts ints, longs and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
+  ints, strings, or classes, records and readonly structs of the sources, as .NET's `ArraySortHelper<T>` sorts by one,
+  so elements that the comparison finds equal end in .NET's order. `StringComparer.Ordinal` is the comparison of
+  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. Double keys and spans of long keys sort
+  with int items, which move with their keys, as .NET's `Array.Sort(keys, items)` and `MemoryExtensions.Sort(keys,
+  items)` sort them. Items shorter than the keys throw `ArgumentException` as .NET's `Array.Sort` does, and a span of
+  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as an `IComparer<T>` of the
+  sources, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
+  moves too, an array of another type, and a struct that is not readonly by a comparison,
+  which the generic sort moves without a copy, are refused with the rule `call` or `struct-copy`. **The cost** is a
+  call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+  `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and
+  keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,

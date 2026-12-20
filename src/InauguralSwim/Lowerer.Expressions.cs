@@ -73,6 +73,11 @@ internal sealed partial class Lowerer
 		if (syntax is StackAllocArrayCreationExpressionSyntax stack)
 			return StackArray(stack, arrayType);
 		var hoisted = _before?.Count;
+		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var partIndex }] } partAccess && SplitRange(partIndex) is { } part)
+			return SplitPart(SpanOf(partAccess.Expression), part);
+		if (syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" } partOf, ArgumentList.Arguments: [{ Expression: var partRange }] }
+			&& SplitRange(partRange) is { } asSpanPart)
+			return SplitPart(SpanOf(partOf.Expression), asSpanPart);
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
@@ -131,6 +136,10 @@ internal sealed partial class Lowerer
 		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
 		return Empty(arrayType);
 	}
+
+	/// <summary>The part of a span from the start to the end of a part of a loop over Split.</summary>
+	private static Triple SplitPart(Triple whole, (Name Start, Name End) part) =>
+		new(whole.Array, Add(whole.Offset, part.Start), Subtract(part.End, part.Start));
 
 	/// <summary>
 	/// A span of a conditional, as <c>end &lt; 0 ? rest : rest[..end]</c>. When no branch reads values into locals, each of
@@ -683,6 +692,11 @@ internal sealed partial class Lowerer
 		{
 			case ParenthesizedExpressionSyntax inner:
 				return LowerValue(inner.Expression);
+			case InvocationExpressionSyntax or MemberAccessExpressionSyntax when SplitRangePart(syntax) is { } part:
+				return part;
+			case IdentifierNameSyntax when SplitRange(syntax) is not null:
+				Report(syntax, "expression", "The Range of a loop over Split of a span is the index of a span or a string, the argument of AsSpan, or the GetOffset or Value of its Start or End.");
+				return Zero;
 			case TupleExpressionSyntax or IdentifierNameSyntax or InvocationExpressionSyntax or MemberAccessExpressionSyntax
 				when syntax != _convertingTuple && NullableTupleOf(syntax) is { } converted:
 				return converted;
@@ -1031,6 +1045,9 @@ internal sealed partial class Lowerer
 			return Zero;
 		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Length" } && (_conditionalType is IArrayTypeSymbol || _conditionalType?.SpecialType == SpecialType.System_String))
 			return new Length(_conditional!);
+		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Key" or "Value" } binding && NullablePair(_conditionalType) is not null
+			&& _conditional is { Type: { Kind: Kind.Tuple, Elements: [var pairKey, var pairValue] } })
+			return binding.Name.Identifier.Text == "Key" ? new TupleItem(_conditional, 0, pairKey) : new TupleItem(_conditional, 1, pairValue);
 
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		if (DotNetOnly(symbol) is not null)
@@ -1117,6 +1134,8 @@ internal sealed partial class Lowerer
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
 			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
 		}
+		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: var partIndex }] && SplitRange(partIndex) is { } part)
+			return new Intrinsic(IntrinsicKind.Substring, [LowerValue(element.Expression), part.Start, Subtract(part.End, part.Start)], IrType.String);
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
@@ -1385,6 +1404,8 @@ internal sealed partial class Lowerer
 			return LowerListToArray(invocation, method);
 		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
+		if (LowerListValueSearch(invocation, method) is { } search)
+			return search;
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
 		if (LowerAlternateLookup(invocation, method) is { } alternate)
@@ -1915,7 +1936,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerArrayData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements)
 	{
-		var target = syntax is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax ? _model.GetTypeInfo(syntax).Type : _model.GetTypeInfo(syntax).ConvertedType;
+		var target = MadeType(syntax);
 		if (IsList(target) && syntax is CollectionExpressionSyntax)
 			return LowerListData(syntax, elements, target!);
 		if ((IsDictionary(target) || IsSet(target)) && syntax is CollectionExpressionSyntax)
@@ -1936,6 +1957,25 @@ internal sealed partial class Lowerer
 		}
 
 		return new ArrayLiteral([.. elements.Select(LowerCopy)], type);
+	}
+
+	/// <summary>
+	/// The type an array or a collection expression makes: an array creation's own type, a collection expression's type
+	/// that C# converts it to, or the array type of the cast around a collection expression, which has no type of its own.
+	/// </summary>
+	private ITypeSymbol? MadeType(ExpressionSyntax syntax)
+	{
+		var info = _model.GetTypeInfo(syntax);
+		if (syntax is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax)
+			return info.Type;
+		if (info.ConvertedType is not (null or { SpecialType: SpecialType.System_Collections_IEnumerable }))
+			return info.ConvertedType;
+		if (info.Type is IArrayTypeSymbol own)
+			return own;
+		var outer = syntax.Parent;
+		while (outer is ParenthesizedExpressionSyntax)
+			outer = outer.Parent;
+		return outer is CastExpressionSyntax cast && _model.GetTypeInfo(cast).Type is IArrayTypeSymbol castType ? castType : info.ConvertedType;
 	}
 
 	/// <summary>

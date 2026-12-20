@@ -5,7 +5,8 @@
 #
 #   layout   src/SplashTheMusical.Layout   tests/stm/layout.swim.json
 #   app      src/SplashTheMusical          tests/stm/app.swim.json, which uses layout
-#   cli      src/SplashTheMusical.Cli      tests/stm/cli.swim.json, which uses app and layout
+#
+# STM's cli, Raster and IconPacks need not transpile, so nothing measures them.
 #
 # It runs swim check on each project's config and counts by rule the problems of the project's own files. A problem of
 # a unit it uses is that unit's to count. The last line of tests/stm/<project>-refusals.txt, its total, is a ceiling: the
@@ -14,12 +15,10 @@
 # problems of another rule while the total falls. --write writes every count into those files instead.
 #
 # A config leaves out what the transpiler cannot compile, because a unit that does not compile is not lowered. app
-# leaves out Services.cs, which registers STM with Microsoft.Extensions.DependencyInjection. cli leaves out Program.cs,
-# whose top-level statements a unit, which compiles as a library, cannot hold, and Probe, which its build leaves out.
-# cli takes StmVersion, which its build generates, from a file this script writes.
+# leaves out Services.cs, which registers STM with Microsoft.Extensions.DependencyInjection.
 #
 #   tests/stm/run.sh                         every project, with STM at the commit of tests/stm/commit.txt
-#   tests/stm/run.sh --app --cli             the projects named, one flag each of --layout, --app and --cli
+#   tests/stm/run.sh --app                   the projects named, one flag each of --layout and --app
 #   tests/stm/run.sh <ref>                   STM at <ref>, a commit or a branch
 #   tests/stm/run.sh --write                 writes the refusals files from a run at the commit of the pin
 #   STM_ROOT=<folder> tests/stm/run.sh       the checkout of STM in that folder, as it is
@@ -30,15 +29,14 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 here="$repo/tests/stm"
-usage="usage: tests/stm/run.sh [--write] [--layout] [--app] [--cli] [commit or branch]"
-all_projects="layout app cli"
+usage="usage: tests/stm/run.sh [--write] [--layout] [--app] [commit or branch]"
+all_projects="layout app"
 
 # The folder of STM that a project's unit reads.
 folder_of() {
 	case "$1" in
 		layout) echo src/SplashTheMusical.Layout ;;
 		app) echo src/SplashTheMusical ;;
-		cli) echo src/SplashTheMusical.Cli ;;
 	esac
 }
 
@@ -47,7 +45,6 @@ uses_of() {
 	case "$1" in
 		layout) echo "" ;;
 		app) echo layout ;;
-		cli) echo "layout app" ;;
 	esac
 }
 
@@ -58,7 +55,7 @@ projects=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--write) write=true ;;
-		--layout | --app | --cli)
+		--layout | --app)
 			if [[ " $projects " != *" ${1#--} "* ]]; then
 				projects="$projects ${1#--}"
 			fi
@@ -221,12 +218,6 @@ for project in $selected; do
 	: > "$run/problems.txt"
 	config_file="$here/$project.swim.json"
 
-	if [[ "$project" == cli ]]; then
-		# The file that SplashTheMusical.Cli.csproj generates before it compiles. Its value changes no count.
-		mkdir -p "$run/generated"
-		printf 'namespace SplashTheMusical.Cli;\n\ninternal static class StmVersion\n{\n\tpublic const string Value = "0.0.0";\n}\n' > "$run/generated/StmVersion.g.cs"
-	fi
-
 	if [[ -n "${STM_ROOT:-}" ]]; then
 		# The config's paths are relative to its folder, so the copy that reads STM_ROOT gives absolute ones.
 		config="$run/$(basename "$config_file")"
@@ -270,9 +261,6 @@ measure() {
 	else
 		# The folders of the project's own files, and of the units it uses, each as a prefix of a problem's path.
 		local mine="$root/$folder/"
-		if [[ "$project" == cli ]]; then
-			mine="$mine:$run/generated/"
-		fi
 		local theirs="" used=""
 		for needed in $(uses_of "$project"); do
 			theirs="$theirs:$root/$(folder_of "$needed")/"

@@ -27,7 +27,8 @@ class's `Write`.
 - **What stays refused.** With the rule `type`: `ArrayBufferWriter<T>` of another element, because the subset has no span
   of a type parameter; `IBufferWriter<byte>` as a type, a base or an interface, because a span that a call through an
   interface returns has no array a caller can read, as a span returned by a class's own field has; `Memory<T>`, so
-  `GetMemory` and `WrittenMemory` too; and `ArrayPool<T>`.
+  `GetMemory` and `WrittenMemory` too. `ArrayPool<T>.Shared` and a `Utf8JsonWriter` that writes into an
+  `ArrayBufferWriter<byte>` are in [Writers, streams and pools](writers-and-streams.md).
 
 `tests/InauguralSwim.Tests/Samples/ByteBuffers.cs` writes bytes through `Write` and through `GetSpan` and `Advance`, from
 empty and from a capacity, reads the written span, its counts and `ToArray`, clears and resets a writer, and throws from

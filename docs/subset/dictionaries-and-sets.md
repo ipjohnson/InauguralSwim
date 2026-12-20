@@ -3,7 +3,8 @@
 `Dictionary<TKey, TValue>`, `IReadOnlyDictionary<TKey, TValue>` and `OrderedDictionary<TKey, TValue>` are each target's
 own map, and `HashSet<T>` is its own set: a `Map` and a `Set` in TypeScript and Dart, and a `java.util.LinkedHashMap`
 and a `java.util.LinkedHashSet` in Java. `FrozenDictionary<TKey, TValue>` and `FrozenSet<T>` are the same map and set,
-made once and never written. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
+made once and never written. `IReadOnlySet<T>` is the same set too, because the subset converts only a `HashSet<T>` or a
+`FrozenSet<T>` to it. Each of them enumerates in the order of insertion. The members are bindings of the built-in binding file,
 `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the indexer, `Count`,
 `TryGetValue`, `foreach` and a collection expression, which no template can say.
 
@@ -37,6 +38,8 @@ made once and never written. Each of them enumerates in the order of insertion. 
 | `d.Clear()`, `s.Clear()` | `d.clear()` | `d.clear()` | `d.clear()` |
 | `s.Add(x)` | `hashSetAdd(s, x)` of the feature `hash_set_add` | `s.add(x)` | `s.add(x)` |
 | `s.Remove(x)`, `s.Contains(x)` | `s.delete(x)`, `s.has(x)` | `s.remove(x)`, `s.contains(x)` | `s.remove(x)`, `s.contains(x)` |
+| `s.UnionWith(list)` | `list.forEach(s.add, s)` | `s.addAll(list)` | `s.addAll(list)` |
+| `IReadOnlySet<string> r = s;`, `r.Count`, `r.Contains(x)` | `r = s`, `r.size`, `r.has(x)` | `r = s`, `r.length`, `r.contains(x)` | `r = s`, `r.size()`, `r.contains(x)` |
 | `foreach (var k in d.Keys)`, `d.Values` | `for (const k of d.keys())`, `d.values()` | `for (final String k in d.keys)`, `d.values` | `for (String k : d.keySet())`, `d.values()` |
 | `foreach (var (k, v) in d)`, and `foreach (var p in d)` that reads `p.Key` and `p.Value` | `for (const [k, v] of d)` | `for (final MapEntry(key: k, value: v) in d.entries)` | `for (java.util.Map.Entry<String, Integer> e : d.entrySet())`, then `String k = e.getKey();` and `int v = e.getValue();` |
 | `foreach (var x in s)` | `for (const x of s)` | `for (final int x in s)` | `for (int x : s)` |
@@ -70,16 +73,17 @@ made once and never written. Each of them enumerates in the order of insertion. 
   and a readonly struct are compared by their fields, a class that overrides both `Equals(object)` and `GetHashCode` by
   those, and a tuple by its elements. The owner decided on 2026-12-14 that these keys are compared by value in every
   target, with a hash of the transpiler's own. An element of a set takes the same types.
-- **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or an
-  object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is a tuple of its
-  unit, as [Tuples](tuples.md) gives, so a call of another unit's method that returns a tuple is read into a local first,
-  with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's `Keys` of tuples or over its pairs gives each
-  tuple as a local of its own elements, as a tuple local is, or deconstructs it, as `foreach (var (a, b) in s)` and
-  `foreach (var ((name, side), count) in d)`. `pair.Key.Item1` reads an element of a pair's key.
+- **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or
+  an object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is an object of its
+  shape's class, as [Tuples](tuples.md) gives, so where no unit shares the shape a call of another unit's method that
+  returns a tuple is read into a local first, with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's
+  `Keys` of tuples or over its pairs gives each tuple as a local of its own elements, as a tuple local is, or
+  deconstructs it, as `foreach (var (a, b) in s)` and `foreach (var ((name, side), count) in d)`. `pair.Key.Item1` reads
+  an element of a pair's key.
 - **Each target compares these keys by value its own way.** Dart's `Map` and `Set` call `==` and `hashCode`, which a
   Dart record has, which the output gives a record and a readonly struct, and which call a class's overrides of `Equals`
   and `GetHashCode`. Java's `LinkedHashMap` and `LinkedHashSet` call `equals` and `hashCode`, which `TuplesAsClasses`
-  gives each class of a tuple too, so a tuple key is a new object of its unit's class. TypeScript's `Map` and `Set`
+  gives each class of a tuple too, so a tuple key is a new object of its shape's class. TypeScript's `Map` and `Set`
   compare an object by its reference, so `ValueKeysAsFeature` makes a map or a set of such keys a `ValueMap` or a
   `ValueSet` of the feature `value_keys`, which extend `Map` and `Set`. They find a key by its hash among the keys they
   hold, and hold the key they found, so they enumerate in the order of insertion and every helper of a dictionary takes
@@ -149,7 +153,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
   as .NET does. The output reads the dictionary and the key twice, so they have no side effect, or the rule `expression`
   refuses it.
 - **A `KeyValuePair<TKey, TValue>` is a tuple of the key and the value**, as [Tuples](tuples.md) gives one held outside a
-  local: an array in TypeScript, a record in Dart and an object of the unit's class of the tuple in Java, whose first
+  local: an array in TypeScript, a record in Dart and an object of the class of the tuple's shape in Java, whose first
   element is `Key` and second `Value`. `KeyValuePair.Create(key, value)`, `new KeyValuePair<TKey, TValue>(key, value)` and
   `new(key, value)` make a new one. It is a local, a parameter, a field, a property, an element of a list or what a
   method returns, it is read with `Key` and `Value`, and `var (key, value) = pair` and `foreach (var (key, value) in
@@ -160,7 +164,7 @@ made once and never written. Each of them enumerates in the order of insertion. 
 - **A spread of a dictionary adds its pairs, its `Keys` or its `Values` in its order**, to a list, a set or an array of
   the KeyValuePair, the key or the value type, as `[.. d]`, `[.. d.Keys]` and `[.. d.Values]`. Each is a copy in .NET
   too. TypeScript spreads its map's entries, which are its tuples, Dart writes the feature `dictionary_pairs`, a record
-  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the unit's class of the tuple of each
+  of each entry, and Java the feature `dictionary_pairs`, which makes an object of the class of the tuple's shape of each
   entry with its constructor.
 - **A dictionary read as an `IReadOnlyDictionary` is copied by the constructor of a dictionary**, as `new
   OrderedDictionary<string, V>(value.Entries, StringComparer.Ordinal)`, where C# converts it to an
@@ -252,12 +256,14 @@ made once and never written. Each of them enumerates in the order of insertion. 
 - **A dictionary and a set are compared by their reference** in every target, with `==` and as a field of a record.
   Java's maps and sets compare their entries in `equals`, so a record's equality compares such a field with `==` and
   hashes it with `System.identityHashCode` there.
-- **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, `IReadOnlySet<T>`,
-  and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
+- **`UnionWith` adds each element of a list in its order** with the set's own `add`, so a set of value keys adds as its
+  class of the feature `value_keys` does. Its argument is a list, as every `IEnumerable<T>` of the subset is.
+- **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, a value other than a
+  `HashSet<T>` or a `FrozenSet<T>` converted to `IReadOnlySet<T>`, as a `SortedSet<T>`, and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
   [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), `Keys` and `Values` outside a `foreach` and a
   spread, and a dictionary or a set where C# converts it to `IEnumerable<T>` other than the copy of a dictionary's
   constructor, because every target writes that as its list. With the rule `call`: a member without a binding, such as
-  `UnionWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
+  `IntersectWith`, `ExceptWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
   but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
@@ -266,7 +272,9 @@ made once and never written. Each of them enumerates in the order of insertion. 
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
-`tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
+`tests/InauguralSwim.Tests/Samples/CollectionViews.cs` reads a `HashSet<string>` as an `IReadOnlySet<string>` that may
+be null and adds lists to it and to a `HashSet<(int, int)>` with `UnionWith`, and the probe `CollectionViews.Probe`
+gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/DictionaryWork.cs` fills, reads, writes and enumerates dictionaries of strings, chars,
 an enum and a class of the sources and sets of ints, strings and a class of the sources, reads a missing key and catches
 the `KeyNotFoundException`, adds a key twice and catches the `ArgumentException`, and the probe `TranspileProbe.ProbeDictionaries` gives .NET's
 results in every target. `tests/InauguralSwim.Tests/Samples/ValueKeys.cs` fills a `HashSet<(int, int)>`, dictionaries

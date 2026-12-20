@@ -366,17 +366,20 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		});
 	}
 
-	private static string FieldEquals(FieldDecl field)
+	private static string FieldEquals(FieldDecl field) => ValueEquals("this." + field.Identifier, "other." + field.Identifier, field.Type);
+
+	/// <summary>
+	/// Whether two values of a type are equal as C# compares a record's fields: a tuple, which is a record, by its elements,
+	/// because a record's <c>==</c> finds NaN unequal to itself.
+	/// </summary>
+	private static string ValueEquals(string mine, string other, IrType type) => type switch
 	{
-		var mine = "this." + field.Identifier;
-		var other = "other." + field.Identifier;
-		return field.Type switch
-		{
-			{ Kind: Kind.Double, Nullable: false } => $"({mine} == {other} || ({mine}.isNaN && {other}.isNaN))",
-			{ Kind: Kind.Double } => $"({mine} == {other} || (({mine}?.isNaN ?? false) && ({other}?.isNaN ?? false)))",
-			_ => $"{mine} == {other}",
-		};
-	}
+		{ Kind: Kind.Double, Nullable: false } => $"({mine} == {other} || ({mine}.isNaN && {other}.isNaN))",
+		{ Kind: Kind.Double } => $"({mine} == {other} || (({mine}?.isNaN ?? false) && ({other}?.isNaN ?? false)))",
+		{ Kind: Kind.Tuple, Nullable: false } => $"({string.Join(" && ", type.Elements!.Select((element, i) => ValueEquals($"{mine}.${i + 1}", $"{other}.${i + 1}", element)))})",
+		{ Kind: Kind.Tuple } => $"({mine} == null ? {other} == null : {other} != null && {ValueEquals($"{mine}!", $"{other}!", type with { Nullable = false })})",
+		_ => $"{mine} == {other}",
+	};
 
 	private string Parameters(IReadOnlyList<Parameter> parameters) =>
 		ParameterList(parameters, parameter => $"{TypeName(parameter.Type)} {parameter.Identifier}");

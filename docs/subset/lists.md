@@ -1,9 +1,9 @@
 # Lists
 
 `List<T>` is each target's own list: an array in TypeScript, a `List` in Dart and a `java.util.List` in Java, which
-`new` makes as a `java.util.ArrayList`. `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` are the same type in the
-output, because a value of them is a list in the subset: C# converts a list or an array to them, and the transpiler
-takes nothing else. An array converted to one is the array, or a view of it, as the table gives. `ImmutableArray<T>`
+`new` makes as a `java.util.ArrayList`. `IList<T>`, `IReadOnlyList<T>`, `ICollection<T>`, `IReadOnlyCollection<T>` and
+`IEnumerable<T>` are the same type in the output, because a value of them is a list in the subset: C# converts a list or
+an array to them, and the transpiler takes nothing else. An array converted to one is the array, or a view of it, as the table gives. `ImmutableArray<T>`
 is the same type too: a list that no member of the subset changes. So is `ReadOnlyCollection<T>`, which is the list
 it wraps. The members are bindings of the built-in
 binding file, `src/InauguralSwim/bindings.json`, and the table below is its templates, except the creation, the
@@ -11,7 +11,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `List<int>`, `IList<Racer>`, `IReadOnlyList<string>`, `IEnumerable<int>` | `number[]`, `Racer[]`, `string[]`, `number[]` | `List<int>`, `List<Racer>`, `List<String>`, `List<int>` | `java.util.List<Integer>`, `java.util.List<Racer>` and so on |
+| `List<int>`, `IList<Racer>`, `IReadOnlyList<string>`, `IEnumerable<int>`, `ICollection<int>`, `IReadOnlyCollection<int>` | `number[]`, `Racer[]`, `string[]`, `number[]` | `List<int>`, `List<Racer>`, `List<String>`, `List<int>` | `java.util.List<Integer>`, `java.util.List<Racer>` and so on |
 | `List<Racer?>` | `(Racer \| null)[]` | `List<Racer?>` | `java.util.List<Racer>` |
 | `IReadOnlyList<int> l = ints;` of an `int[]`, as of a `double[]`, a `long[]` or a `char[]` | `ints as unknown as number[]` | `ints` | `ListViews.of(ints)` of the feature `list_views` |
 | `IReadOnlyList<bool> l = flags;`, `IList<Spot> l = spots;` of an array of structs | `flags`, `spots` | `flags`, `spots` | `ListViews.of(flags)`, `ListViews.<Spot>of(spots)` |
@@ -33,6 +33,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
 | `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |
+| `l.AddRange(s)` of a span, a statement | `let t1_a = s_a; ...; for (let t4_i = 0; t4_i < t3_n; t4_i++) { l.push(t1_a[t2_o + t4_i]); }` | the same, with `add` | the same, with `add` |
+| `c.Add(v)`, `c.Count`, `c.Contains(v)`, `c.Clear()` of an `ICollection<Racer>` | `c.push(v)`, `c.length`, `c.includes(v)`, `c.length = 0` | `c.add(v)`, `c.length`, `c.contains(v)`, `c.clear()` | `c.add(v)`, `c.size()`, `c.contains(v)`, `c.clear()` |
+| `items is ICollection<string> c` of an `IReadOnlyCollection<string>` | `(c = items) !== null` | the same, with `!=` | the same, with `!=` |
+| `Array.AsReadOnly(ints)` | `ints as unknown as number[]` | `ints` | `ListViews.of(ints)` |
 | `l.Insert(i, v)`, `l.RemoveAt(i)`, `l.Clear()` | `l.splice(i, 0, v)`, `l.splice(i, 1)`, `l.length = 0` | `l.insert(i, v)`, `l.removeAt(i)`, `l.clear()` | `l.add(i, v)`, `l.remove(i)`, `l.clear()` |
 | `l.Contains(v)`, `l.IndexOf(v)` | `l.includes(v)`, `l.indexOf(v)` | `l.contains(v)`, `l.indexOf(v)` | `l.contains(v)`, `l.indexOf(v)` |
 | `l.Reverse()` | `l.reverse()` | `listReverse(l)` of the feature `list_reverse` | `java.util.Collections.reverse(l)` |
@@ -107,6 +111,12 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
   argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's
   `addAll` copies its argument first. Dart writes the feature `list_reverse`, because Dart's `reversed` is a view that a copy would allocate.
+- **`AddRange` of a span adds each of its elements with the list's `Add`**, in a loop over the span's array from its
+  offset, as `CollectionExtensions.AddRange` does. The list, the span's array, its offset and its length are read into
+  locals once, before the first `Add`, so the call is a statement of its own. After `?.`, as
+  `period?.Events.AddRange(span);`, the loop is in an `if` of the object not being null, which is read twice, so it has
+  no side effect. One of a struct that is not readonly is refused with the rule `struct-copy`, because C# copies the
+  structs into the list.
 - **A collection initializer is a collection expression**: `new List<int> { a, b }` adds its values in order, as
   `[a, b]` does, so it is written as `[a, b]` is. An element that is itself an initializer, as `{ { a } }`, is refused
   with the rule `initializer`.
@@ -169,17 +179,22 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   collection is the list itself, so `object.ReferenceEquals` or `==` of the two through `IReadOnlyList<T>` is true where
   .NET's is false. The output does not check it. A class that derives from `ReadOnlyCollection<T>` is refused, as a
   class that derives from another class of .NET is.
-- **`Array.AsReadOnly` is refused by design** with the rule `call`. .NET's collection is a view of the array, so it sees
-  what the array is written after, and Java's array is not its list, so the output could only copy it. Code that reads
-  an array as a list makes a list of it, as `List<T> items = [.. array];`, and reads that.
+- **`Array.AsReadOnly` is the array as a list**, as C# converts an array to `IReadOnlyList<T>`: the array itself in
+  TypeScript and Dart and a view of it in Java. So it sees what the array is written after, as .NET's collection does.
+  A static field may hold one, as it may hold an `ImmutableArray<T>`, because no member of the subset changes it.
+- **A type pattern of a list interface on a list is a test of null**, as `items is ICollection<string> c` of an
+  `IReadOnlyCollection<string>`, when the two have one element type. A value of a list type in the subset is a
+  `List<T>`, an array, an `ImmutableArray<T>` or a `ReadOnlyCollection<T>`, and each implements every list interface of
+  its element type.
 - **A list is compared by its reference** in every target, with `==` and as a field of a record. C# compares two
   ImmutableArrays by their arrays' references, so a record that holds one compares it as it compares a list. Java's `ArrayList` compares
   its elements in `equals`, so a record's equality compares a list field with `==` and hashes it with
   `System.identityHashCode` there.
 - **What stays refused.** With the rule `type`: a string where C# converts it to a list type, because the
   output's value would not be a list; an array of arrays or a list of arrays converted to a list of lists, as `int[][]`
-  to `IEnumerable<IEnumerable<int>>`, because each target's inner array is not its list; and `ICollection<T>`,
-  `IReadOnlyCollection<T>` and the other collections of .NET. With the rule `call`: a member without a binding, by its name, such as
+  to `IEnumerable<IEnumerable<int>>`, because each target's inner array is not its list; a set or a dictionary
+  converted to `ICollection<T>` or `IReadOnlyCollection<T>`, which the output writes as its list; and the other
+  collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
   `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type, which is global mutable
@@ -197,6 +212,9 @@ enumerators of the sources, strings and the deconstructed records of a list and 
 bools, lists and arrays as `IReadOnlyList<T>`, `IList<T>` and `IEnumerable<T>`, writes each array after and reads the
 list, writes through an `IList<T>` and reads the array, copies such a list, converts lists and arrays of a derived class
 to lists of its base and of an interface, and converts a list of tuples to lists of tuples named otherwise, and the probe `ArraysAsLists.Probe` gives .NET's results in every target.
+`Samples/CollectionViews.cs` passes lists as `ICollection<T>` and `IReadOnlyCollection<T>`, tests one as the other,
+reads arrays through `Array.AsReadOnly` in a local and a static field, and adds spans of strings, ints and records to
+lists with `AddRange`, and the probe `CollectionViews.Probe` gives .NET's results in every target.
 `Samples/StackWork.cs` reads a static ImmutableArray, ones
 of a switch expression and records that hold one, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target. `tests/InauguralSwim.Tests/Samples/Gathered.cs` makes
 lists, sets and arrays with spreads of lists, sets and arrays, with collection initializers of lists, sets and

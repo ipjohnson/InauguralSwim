@@ -241,10 +241,11 @@
   inline array and arrays of two dimensions, logging the order of an assignment's parts. Its probes
   `RefElements.ProbeAssigned`, `ProbeStructElements`, `ProbeRefLocals`, `ProbeInlineArray` and `ProbeTwoDimensions` give
   .NET's results in every target. `tests/InauguralSwim.Tests/Samples/ExpressionForms.cs` reads `default` of tuples,
-  `>>>`, `field`, locals and parameters named by keywords of C#, a static `ToString`, a void `?.` member, StringBuilder and ArgumentException made with a value, and logs the order of the
-  objects of `?.` and `as`, an indexer's assignment whose value is read and named arguments out of order. Its probes
-  `ExpressionForms.ProbeDefaults`, `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeKeywordNames`,
-  `ProbeStaticObjectNames`, `ProbeVoidConditional`, `ProbeMade`, `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target.
+  `>>>`, `field`, locals and parameters named by keywords of C#, a static `ToString`, a void `?.` member, StringBuilder
+  and ArgumentException made with a value, and logs the order of the objects of `?.` and `as`, an indexer's assignment
+  whose value is read and named arguments out of order. Its probes `ExpressionForms.ProbeDefaults`,
+  `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeKeywordNames`, `ProbeStaticObjectNames`, `ProbeVoidConditional`,
+  `ProbeMade`, `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an

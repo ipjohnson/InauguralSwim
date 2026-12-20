@@ -529,7 +529,6 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.codeUnitAt({Expression(at.Index)})";
 
-	/// <summary>A value of a type parameter is cast, because <c>!</c> throws for null, which a type argument that holds null lets it be.</summary>
 	/// <summary>A static member's name, with a <c>_</c> after the name of a member of Object.</summary>
 	private static string Static(string name) => ObjectMembers.Contains(name) ? name + "_" : name;
 
@@ -538,6 +537,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string MethodReferenceText(MethodReference reference) =>
 		base.MethodReferenceText(reference.Target is null ? reference with { Method = Static(reference.Method) } : reference);
 
+	/// <summary>A value of a type parameter is cast, because <c>!</c> throws for null, which a type argument that holds null lets it be.</summary>
 	protected override string NonNullText(NonNull nonNull) => nonNull.Type.Kind == Kind.Parameter ? $"({Operand(nonNull.Operand)} as {TypeName(nonNull.Type)})" : base.NonNullText(nonNull);
 
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch

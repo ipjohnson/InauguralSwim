@@ -25,7 +25,7 @@ internal sealed partial class Lowerer
 	private readonly HashSet<LocalFunctionStatementSyntax> _written = [];
 	private readonly Dictionary<IMethodSymbol, string> _localFunctionNames = new(SymbolEqualityComparer.Default);
 
-	private readonly Dictionary<ILocalSymbol, bool> _heldLocals = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<ISymbol, bool> _heldLocals = new(SymbolEqualityComparer.Default);
 
 	// Exceptions
 
@@ -45,6 +45,9 @@ internal sealed partial class Lowerer
 			at = at.BaseType;
 		return IsSystemException(at);
 	}
+
+	/// <summary>Whether a type is an exception of .NET that the class of a feature replaces, as <c>OperationCanceledException</c>.</summary>
+	private static bool IsReplacedException(ITypeSymbol? type) => IsReplaced(type) && IsException(type);
 
 	/// <summary>Whether a type is <c>Exception</c> or derives from it.</summary>
 	private static bool IsException(ITypeSymbol? type)
@@ -85,16 +88,35 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>: base(message)</c> of a constructor of a class whose base is <c>Exception</c>, or <c>: Exception(message)</c> of
-	/// its primary constructor, which gives the exception its message.
-	/// <c>base()</c>, which .NET's text of the exception's type gives the message, and an inner exception are refused.
+	/// its primary constructor, which gives the exception its message. <c>base(message, inner)</c> gives it the message,
+	/// because the subset reads no inner exception. <c>base()</c>, and a constructor that calls no other, give it the text
+	/// .NET writes from the exception's type.
 	/// </summary>
-	private ExceptionCall? ExceptionCallOf(IMethodSymbol? called, BaseArgumentListSyntax? arguments, SyntaxNode? initializer, SyntaxNode at)
+	private ExceptionCall? ExceptionCallOf(INamedTypeSymbol exception, IMethodSymbol? called, BaseArgumentListSyntax? arguments, SyntaxNode? initializer, SyntaxNode at)
 	{
-		if (initializer is not null && called is { Parameters: [{ Type.SpecialType: SpecialType.System_String }] } && IsSystemException(called.ContainingType))
-			return new ExceptionCall(Arguments(arguments, called, initializer)[0]);
-		Report(initializer ?? at, "exception", "A constructor of an exception of the sources calls base(message). .NET writes the message of base() from the exception's type, and an inner exception has no lowering.");
+		switch (called)
+		{
+			case null when initializer is null:
+			case { Parameters: [] } when IsSystemException(called.ContainingType):
+				return DefaultExceptionCall(exception);
+			case { Parameters: [{ Type.SpecialType: SpecialType.System_String }, ..] } when initializer is not null && IsSystemException(called.ContainingType)
+				&& called.Parameters.Skip(1).All(parameter => IsSystemException(parameter.Type)):
+				return new ExceptionCall(Arguments(arguments, called, initializer)[0]);
+		}
+
+		Report(initializer ?? at, "exception", "A constructor of an exception of the sources calls base(), base(message) or base(message, inner).");
 		return null;
 	}
+
+	/// <summary>The call of the base that gives an exception .NET's message of <c>base()</c>, which names its type.</summary>
+	private static ExceptionCall DefaultExceptionCall(INamedTypeSymbol exception) =>
+		new(new Literal($"Exception of type '{DotNetName(exception)}' was thrown.", IrType.String));
+
+	/// <summary>A type's full name as .NET's reflection gives it, with a nested type after a <c>+</c>.</summary>
+	private static string DotNetName(INamedTypeSymbol type) =>
+		type.ContainingType is { } outer ? DotNetName(outer) + "+" + type.MetadataName
+		: type.ContainingNamespace is { IsGlobalNamespace: false } space ? space.ToDisplayString() + "." + type.MetadataName
+		: type.MetadataName;
 
 	/// <summary><c>Message</c> of an exception of the sources. .NET writes its own text for its exceptions, so it is not read of one.</summary>
 	private Expr LowerMessage(ExpressionSyntax syntax)
@@ -128,7 +150,7 @@ internal sealed partial class Lowerer
 		}
 
 		var type = _model.GetTypeInfo(value).Type;
-		if (Unwrap(value) is BaseObjectCreationExpressionSyntax creation && type is not null && !IsSource(type)
+		if (Unwrap(value) is BaseObjectCreationExpressionSyntax creation && type is not null && !IsSource(type) && !IsReplaced(type)
 			&& !(_model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is not null))
 		{
 			var message = type.Name;
@@ -138,7 +160,7 @@ internal sealed partial class Lowerer
 			return;
 		}
 
-		if (!IsSourceException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
+		if (!IsSourceException(type) && !IsReplacedException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
 		{
 			Report(value, "exception", $"A throw throws an exception of a class of the sources, a new exception of .NET or one a catch clause caught. {type?.ToDisplayString() ?? "This"} has no lowering.");
 			return;
@@ -189,7 +211,7 @@ internal sealed partial class Lowerer
 			var identifier = caught;
 			if (type is not null && !IsSystemException(type))
 			{
-				if (!IsSourceException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
+				if (!IsSourceException(type) && !IsReplacedException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
 				{
 					Report(clause.Declaration!.Type, "exception", $"A catch clause catches an exception of a class of the sources, a bound exception of .NET or every exception. {type.ToDisplayString()} has no lowering.");
 					continue;
@@ -263,14 +285,14 @@ internal sealed partial class Lowerer
 	private Stmt? Dispose(ITypeSymbol? type, Name resource, SyntaxNode at)
 	{
 		var owner = type is INamedTypeSymbol replaced && IsReplaced(replaced) ? FeatureClass(replaced) : type;
-		var dispose = owner is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
+		var dispose = owner is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } named && IsSource(named)
 			? Compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers("Dispose").FirstOrDefault() is { } member
 				? named.FindImplementationForInterfaceMember(member) as IMethodSymbol
 				: null
 			: null;
 		if (dispose is null || !IsSource(dispose) || dispose.MethodKind != MethodKind.Ordinary)
 		{
-			Report(at, "statement", "using disposes of an object of a class of the sources, or of a class of .NET that a feature replaces, that implements IDisposable with a public Dispose.");
+			Report(at, "statement", "using disposes of an object of a class or a struct of the sources, or of a class of .NET that a feature replaces, that implements IDisposable with a public Dispose.");
 			return null;
 		}
 
@@ -431,7 +453,7 @@ internal sealed partial class Lowerer
 				ILocalSymbol local when IsBoxed(local) => new Capture(Rename(local.Name), LocalBox(local, function), false),
 				ILocalSymbol local => new Capture(LocalName(local), LocalType(local, function), IsHeld(local)),
 				IParameterSymbol { RefKind: RefKind.Out } parameter => new Capture(Rename(parameter.Name), BoxOf(parameter.Type, function), false),
-				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), false),
+				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), IsHeld((IParameterSymbol)captured)),
 			})
 			.ToList();
 		var (returnsSpan, tupleReturn, before, outer, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _outer, _unchecked);
@@ -515,10 +537,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The locals and parameters a lambda or a local function captures, after refusing those no target holds alike: a
-	/// parameter that it or its member writes, which Java does not hold, a span, a tuple local, a local of a for statement
-	/// that a lambda captures, whose closure TypeScript and Dart make anew each time round the loop, and a catch clause's
-	/// exception that changes.
+	/// The locals and parameters a lambda or a local function captures, after refusing those no target holds alike: a span,
+	/// a tuple local, a local that a for statement declares and a lambda captures, whose closure TypeScript and Dart make
+	/// anew each time round the loop, and a catch clause's exception that changes.
 	/// </summary>
 	private List<ISymbol> CheckCaptures(SyntaxNode function, string rule)
 	{
@@ -534,9 +555,8 @@ internal sealed partial class Lowerer
 			};
 			if (IsSpan(type) || (symbol is ILocalSymbol tupleLocal && IsTuple(type) && !IsBoxed(tupleLocal)))
 				Report(function, rule, $"{name} is a {(IsSpan(type) ? "span" : "tuple")}, which a lambda or a local function does not capture.");
-			else if (symbol is IParameterSymbol { RefKind: not RefKind.Out } parameter && Changes(parameter))
-				Report(function, rule, $"{name} is a parameter that changes, which Java's lambdas do not capture. Copy it to a local.");
-			else if (symbol is ILocalSymbol local && local.DeclaringSyntaxReferences[0].GetSyntax().Parent?.Parent is ForStatementSyntax && function is AnonymousFunctionExpressionSyntax)
+			else if (symbol is ILocalSymbol local && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Parent.Parent: ForStatementSyntax }
+				&& function is AnonymousFunctionExpressionSyntax)
 				Report(function, rule, $"{name} is a local of a for statement, which C# shares between the loop's rounds, and TypeScript and Dart make anew for each.");
 			else if (symbol is ILocalSymbol caught && caught.DeclaringSyntaxReferences[0].GetSyntax() is CatchDeclarationSyntax && Changes(caught))
 				Report(function, rule, $"{name} is a catch clause's exception that changes, which Java's lambdas do not capture.");
@@ -554,13 +574,34 @@ internal sealed partial class Lowerer
 		if (_heldLocals.TryGetValue(local, out var held))
 			return held;
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
-		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
-		var model = Model(declaration.SyntaxTree);
-		var isCaptured = member.DescendantNodes().Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax && !node.Span.Contains(declaration.Span))
-			.Any(function => function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, local)));
-		held = isCaptured && !IsBoxed(local) && (declaration is SingleVariableDesignationSyntax { Parent: not DeclarationExpressionSyntax } || Changes(local));
+		held = IsCaptured(local, declaration) && !IsBoxed(local) && (declaration is SingleVariableDesignationSyntax { Parent: not DeclarationExpressionSyntax } || Changes(local));
 		_heldLocals[local] = held;
 		return held;
+	}
+
+	/// <summary>
+	/// Whether a parameter of a method, a constructor, a lambda or a local function is held: a lambda or a local function
+	/// inside it captures it, and it changes. A ref, out and in parameter is not captured, and a primary constructor's
+	/// parameter is a field.
+	/// </summary>
+	private bool IsHeld(IParameterSymbol parameter)
+	{
+		if (parameter.RefKind != RefKind.None || IsPrimaryParameter(parameter) || parameter.DeclaringSyntaxReferences is not [var reference, ..])
+			return false;
+		if (_heldLocals.TryGetValue(parameter, out var held))
+			return held;
+		held = IsCaptured(parameter, reference.GetSyntax()) && Changes(parameter);
+		_heldLocals[parameter] = held;
+		return held;
+	}
+
+	/// <summary>Whether a lambda or a local function that does not declare a local or a parameter names it.</summary>
+	private bool IsCaptured(ISymbol variable, SyntaxNode declaration)
+	{
+		var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? declaration;
+		var model = Model(declaration.SyntaxTree);
+		return member.DescendantNodes().Where(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax && !node.Span.Contains(declaration.Span))
+			.Any(function => function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, variable)));
 	}
 
 	/// <summary>Whether a local or a parameter is written after it is declared: assigned, stepped, passed as ref or out, or declared without a value.</summary>

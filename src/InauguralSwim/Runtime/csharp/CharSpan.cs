@@ -266,6 +266,36 @@ internal static class CharSpan
 	public static bool ContainsAnyExceptInRange(ReadOnlySpan<char> span, char lowInclusive, char highInclusive) =>
 		IndexOfAnyExceptInRange(span, lowInclusive, highInclusive) >= 0;
 
+	/// <summary>
+	/// The end of the part of <c>Split</c> of a span by a char that starts at <paramref name="start"/>: the index of the next
+	/// separator at or after it, or the span's length. A start past the span's end gives its length.
+	/// </summary>
+	public static int SplitEnd(ReadOnlySpan<char> span, int start, char separator)
+	{
+		for (var i = start; i < span.Length; i++)
+		{
+			if (span[i] == separator)
+				return i;
+		}
+
+		return span.Length;
+	}
+
+	/// <summary>
+	/// The end of the part of <c>SplitAny</c> of a span by any of its separators that starts at <paramref name="start"/>, as
+	/// <see cref="SplitEnd"/> gives it. No separators split at white space, as in .NET.
+	/// </summary>
+	public static int SplitAnyEnd(ReadOnlySpan<char> span, int start, ReadOnlySpan<char> separators)
+	{
+		for (var i = start; i < span.Length; i++)
+		{
+			if (separators.Length == 0 ? char.IsWhiteSpace(span[i]) : Contains(separators, span[i]))
+				return i;
+		}
+
+		return span.Length;
+	}
+
 	/// <summary>Whether every char is white space, as <c>char.IsWhiteSpace</c> gives. An empty span is.</summary>
 	public static bool IsWhiteSpace(ReadOnlySpan<char> span)
 	{

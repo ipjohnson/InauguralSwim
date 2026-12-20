@@ -664,18 +664,30 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>a == b</c>, <c>a != b</c> or <c>a.Equals(b)</c> of a record or a readonly struct, which compares their fields. A
-	/// record compared with null is compared as a reference is.
+	/// <c>a == b</c>, <c>a != b</c> or <c>a.Equals(b)</c> of a record or a readonly struct, which compares their fields, and
+	/// <c>object.Equals(a, b)</c> of such values or of objects of a class that overrides Equals. A record compared with
+	/// the null literal is compared as a reference is. When either may be null, the output tests it for null before it calls
+	/// equals, as C# does: two nulls are equal, and a null is not equal to an object.
 	/// </summary>
 	private Expr ValueEquality(ExpressionSyntax left, ExpressionSyntax right, bool equal, SyntaxNode at)
 	{
 		var lowered = LowerValue(left);
 		var other = LowerValue(right);
-		if (lowered.Type.Nullable || other.Type.Nullable)
-			Report(at, "record", "A record compared by its fields is not null here, because the output calls equals on it.");
-		Expr test = new ValueEquals(lowered, other);
+		if ((lowered.Type.Nullable && !IsPure(left)) || (other.Type.Nullable && !IsPure(right)))
+			Report(at, "record", "A value that may be null is tested for null and compared, so it is written twice in the output and has no side effect.");
+		Expr test = new ValueEquals(NonNullOf(lowered), NonNullOf(other));
+		if (other.Type.Nullable)
+			test = new Binary(BinaryOp.And, new Binary(BinaryOp.NotEqual, other, new NullLiteral(other.Type), false, IrType.Bool), test, false, IrType.Bool);
+		if (lowered.Type.Nullable)
+		{
+			Expr bothNull = other.Type.Nullable ? new Binary(BinaryOp.Equal, other, new NullLiteral(other.Type), false, IrType.Bool) : new Literal(false, IrType.Bool);
+			test = new Conditional(new Binary(BinaryOp.Equal, lowered, new NullLiteral(lowered.Type), false, IrType.Bool), bothNull, test, IrType.Bool);
+		}
+
 		return equal ? test : new Unary(UnaryOp.Not, test, false, IrType.Bool);
 	}
+
+	private static Expr NonNullOf(Expr value) => value.Type.Nullable ? new NonNull(value, value.Type with { Nullable = false }) : value;
 
 	private bool IsNullConstant(ExpressionSyntax syntax) => _model.GetConstantValue(syntax) is { HasValue: true, Value: null };
 
@@ -1024,6 +1036,8 @@ internal sealed partial class Lowerer
 	{
 		if (LowerClone(cast) is { } clone)
 			return clone;
+		if (Unwrap(cast.Expression) is CollectionExpressionSyntax && _model.GetTypeInfo(cast).Type is IArrayTypeSymbol)
+			return LowerValue(cast.Expression);
 		var operand = LowerValue(cast.Expression);
 		if (LowerObjectCast(cast, operand) is { } converted)
 			return converted;

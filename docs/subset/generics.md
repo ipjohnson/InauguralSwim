@@ -21,6 +21,7 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `struct Tally`, a type argument of such a `T` | `export class Tally implements StructValue` with `get [StructValue.mark](): true` | `final class Tally implements StructValue` | `public final class Tally implements StructValue, Cloneable` |
 | `Func<R>`, `Func<A, R>`, `Func<A, B, R>` | `() => R`, `(arg0: A) => R`, `(arg0: A, arg1: B) => R` | `R Function()`, `R Function(A)`, `R Function(A, B)` | `java.util.function.Supplier<R>`, `Function<A, R>`, `BiFunction<A, B, R>` |
 | `Action`, `Action<A>`, `Action<A, B>` | `() => void` and so on | `void Function()` and so on | `Runnable`, `java.util.function.Consumer<A>`, `BiConsumer<A, B>` |
+| `Func<A, B, C, R>`, `Action<A, B, C>` and wider, `f(a, b, c)` | `(arg0: A, arg1: B, arg2: C) => R`, `f(a, b, c)` | `R Function(A, B, C)`, `f(a, b, c)` | `Functions.Func3<A, B, C, R>`, `Functions.Action3<A, B, C>` of the feature `functions`, `f.invoke(a, b, c)` |
 | `Predicate<T>`, `Comparison<T>` | `(arg0: T) => boolean`, `(arg0: T, arg1: T) => number` | `bool Function(T)`, `int Function(T, T)` | `java.util.function.Predicate<T>`, `java.util.Comparator<T>` |
 | `f(x)` of a delegate of .NET | `f(x)` | `f(x)` | `f.get()`, `f.apply(x)`, `f.run()`, `f.accept(x)`, `f.test(x)` or `f.compare(a, b)` |
 | a lambda of a generic delegate, `(a, b) => a - b` | `(a: number, b: number): number => a - b` | `(int a, int b) => a - b` | `(a, b) -> ((int) a) - ((int) b)` |
@@ -81,8 +82,11 @@ type parameter is a type parameter in each, and the output writes each type argu
 - **A generic type has no static member** but a constant, because C# has one for each type argument and the targets
   have one. The rule `member` refuses it. A type nested in a generic type is refused with the rule `type`, because the
   output writes it as a type of its own, outside the type parameters it reads.
-- **`Func` and `Action` take at most two parameters**, as the interfaces of `java.util.function` do. A delegate of the
-  sources takes more. A delegate of .NET other than the four is refused with the rule `type`.
+- **`Func` and `Action` of more than two parameters are interfaces of the feature `functions` in Java**, whose
+  `java.util.function` takes two at most. The feature declares `Func3` to `Func16` and `Action3` to `Action16`, each
+  with the method `invoke`, as a delegate of the sources has, and a Java file that writes one imports `Functions`.
+  TypeScript and Dart write their own function type of any number of parameters. It costs nothing. A delegate of .NET
+  other than `Func`, `Action`, `Predicate`, `Comparison` and `Converter` is refused with the rule `type`.
 - **Java erases type arguments**, so when `java` is a target two overloads whose parameters differ only by their type
   arguments, as `(Box<int>)` and `(Box<string>)`, or by a type parameter and its constraint, are refused with the rule
   `overload`.
@@ -97,6 +101,10 @@ type parameter is a type parameter in each, and the output writes each type argu
   of its type argument or constrained to an interface, as [Types, members and statements](types-members-and-statements.md) gives; and a generic record or
   ref struct. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
+
+`Samples/Callbacks.cs` calls a `Func` of three and of four parameters and an `Action` of three, passes one to a method,
+and folds an array with a delegate nested in a class. Its probes `Callbacks.ProbeWideFunctions` and
+`Callbacks.ProbeNestedDelegate` give .NET's results in every target.
 
 `Samples/StructArguments.cs` holds a struct that is not readonly in a pooled list of a type parameter, which adds it,
 adds a span of it, grows, gives a ref to an element, gives an element's value and makes a list of it, and its probe

@@ -85,7 +85,7 @@ internal struct NumberPair
 	public int Length { get; set; }
 }
 
-internal sealed record Swatch(string Background, string Foreground)
+internal sealed record Duotone(string Background, string Foreground)
 {
 	public string? Accent { get; init; }
 }
@@ -96,7 +96,7 @@ internal sealed record Glaze
 
 	public double? Radius { get; init; }
 
-	public Swatch? Swatch { get; init; }
+	public Duotone? Duotone { get; init; }
 
 	public bool Flat { get; init; }
 }
@@ -148,7 +148,7 @@ internal static class StructArguments
 		+ Bit(RuntimeHelpers.IsReferenceOrContainsReferences<string>(), 2)
 		+ Bit(RuntimeHelpers.IsReferenceOrContainsReferences<NumberPair>(), 4)
 		+ Bit(RuntimeHelpers.IsReferenceOrContainsReferences<Tallied>(), 8)
-		+ Bit(RuntimeHelpers.IsReferenceOrContainsReferences<Swatch>(), 16);
+		+ Bit(RuntimeHelpers.IsReferenceOrContainsReferences<Duotone>(), 16);
 
 	private static int Bit(bool set, int bit) => set ? bit : 0;
 
@@ -170,7 +170,7 @@ internal static class StructArguments
 		return sum;
 	}
 
-	private static int Hash(Swatch colors, Glaze shade) => HashCode.Combine(colors, shade);
+	private static int Hash(Duotone colors, Glaze shade) => HashCode.Combine(colors, shade);
 
 	/// <summary>
 	/// HashCode.Combine of two records gives one hash of records that are equal and another of records that differ, as
@@ -178,14 +178,14 @@ internal static class StructArguments
 	/// </summary>
 	public static int Hashes()
 	{
-		var night = new Swatch("#000", "#fff");
-		var shade = new Glaze { Radius = 2, Swatch = night };
-		var equal = new Glaze { Radius = 2, Swatch = new Swatch("#000", "#fff") };
-		var same = Hash(new Swatch("#000", "#fff"), equal);
+		var night = new Duotone("#000", "#fff");
+		var shade = new Glaze { Radius = 2, Duotone = night };
+		var equal = new Glaze { Radius = 2, Duotone = new Duotone("#000", "#fff") };
+		var same = Hash(new Duotone("#000", "#fff"), equal);
 		var accented = Hash(night with { Accent = "#f00" }, shade);
 		var flat = Hash(night, shade with { Flat = true });
 		var unrounded = Hash(night, shade with { Radius = null });
-		var bare = Hash(night, shade with { Swatch = null });
+		var bare = Hash(night, shade with { Duotone = null });
 		var first = Hash(night, shade);
 		var unpainted = new Glaze { Radius = 2 };
 		return (first == same ? 1 : 0) + (first != accented ? 2 : 0) + (first != flat ? 4 : 0) + (first != unrounded ? 8 : 0) + (first != bare ? 16 : 0)

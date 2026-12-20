@@ -73,6 +73,11 @@ internal sealed partial class Lowerer
 		if (syntax is StackAllocArrayCreationExpressionSyntax stack)
 			return StackArray(stack, arrayType);
 		var hoisted = _before?.Count;
+		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var partIndex }] } partAccess && SplitRange(partIndex) is { } part)
+			return SplitPart(SpanOf(partAccess.Expression), part);
+		if (syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" } partOf, ArgumentList.Arguments: [{ Expression: var partRange }] }
+			&& SplitRange(partRange) is { } asSpanPart)
+			return SplitPart(SpanOf(partOf.Expression), asSpanPart);
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
@@ -131,6 +136,10 @@ internal sealed partial class Lowerer
 		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
 		return Empty(arrayType);
 	}
+
+	/// <summary>The part of a span from the start to the end of a part of a loop over Split.</summary>
+	private static Triple SplitPart(Triple whole, (Name Start, Name End) part) =>
+		new(whole.Array, Add(whole.Offset, part.Start), Subtract(part.End, part.Start));
 
 	/// <summary>
 	/// A span of a conditional, as <c>end &lt; 0 ? rest : rest[..end]</c>. When no branch reads values into locals, each of
@@ -374,7 +383,7 @@ internal sealed partial class Lowerer
 
 	private static bool IsPure(ExpressionSyntax syntax) => syntax switch
 	{
-		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax => true,
+		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax or FieldExpressionSyntax => true,
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
 		MemberBindingExpressionSyntax => true,
@@ -651,7 +660,7 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
-		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
 			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))))
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
@@ -669,6 +678,8 @@ internal sealed partial class Lowerer
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
 		RefuseErasedArray(info, syntax);
+		RefuseBoxing(info, syntax);
+		result = ConvertToIndex(result, info, syntax);
 		result = ConvertToList(result, info, syntax);
 		RefuseSetConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
@@ -683,6 +694,11 @@ internal sealed partial class Lowerer
 		{
 			case ParenthesizedExpressionSyntax inner:
 				return LowerValue(inner.Expression);
+			case InvocationExpressionSyntax or MemberAccessExpressionSyntax when SplitRangePart(syntax) is { } part:
+				return part;
+			case IdentifierNameSyntax when SplitRange(syntax) is not null:
+				Report(syntax, "expression", "The Range of a loop over Split of a span is the index of a span or a string, the argument of AsSpan, or the GetOffset or Value of its Start or End.");
+				return Zero;
 			case TupleExpressionSyntax or IdentifierNameSyntax or InvocationExpressionSyntax or MemberAccessExpressionSyntax
 				when syntax != _convertingTuple && NullableTupleOf(syntax) is { } converted:
 				return converted;
@@ -706,7 +722,7 @@ internal sealed partial class Lowerer
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
 				return new BaseRef(TypeOf(syntax));
-			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax:
+			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or FieldExpressionSyntax:
 				return LowerName(syntax);
 			case ConditionalAccessExpressionSyntax access:
 				return LowerConditionalAccess(access, null);
@@ -740,6 +756,8 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
 				return LowerNew(creation, constructor);
+			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var rows, var columns] }] } creation:
+				return LowerNewMatrix(creation, rows, columns);
 			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var count] }] } creation when NewReplacedStructs(creation) is { } element:
 				return LowerNewReplacedStructs(creation, element, count);
 			// An array of arrays gives its own length, and its elements are null until they are written.
@@ -783,6 +801,8 @@ internal sealed partial class Lowerer
 				return LowerTypeAs(test.Left, type, test);
 			case BinaryExpressionSyntax binary:
 				return LowerBinary(binary);
+			case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd:
+				return LowerFromEnd(fromEnd);
 			case PrefixUnaryExpressionSyntax unary:
 				return LowerUnary(unary, unary.Operand, isPrefix: true);
 			case PostfixUnaryExpressionSyntax unary:
@@ -804,6 +824,8 @@ internal sealed partial class Lowerer
 			case StackAllocArrayCreationExpressionSyntax:
 				Report(syntax, "span", "stackalloc is the initializer of a span local.");
 				return Zero;
+			case RangeExpressionSyntax range:
+				return LowerRangeValue(range);
 			case QueryExpressionSyntax:
 				Report(syntax, "linq", "A query expression is LINQ, which is not in the subset. Write a loop.");
 				return Zero;
@@ -1004,6 +1026,8 @@ internal sealed partial class Lowerer
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{
+		if (syntax is FieldExpressionSyntax && _model.GetSymbolInfo(syntax).Symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol backed })
+			return new FieldRef(backed.IsStatic ? null : This(), Owner(backed.ContainingType, syntax), BackingName(backed), Map(BackingType(backed), syntax));
 		if (syntax is MemberAccessExpressionSyntax { Name.Identifier.Text: var member } access)
 		{
 			var receiver = _model.GetTypeInfo(access.Expression).Type;
@@ -1011,6 +1035,12 @@ internal sealed partial class Lowerer
 				return SpanOf(access.Expression).Count;
 			if (IsSpan(receiver) && member == "IsEmpty")
 				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
+			if (receiver is IArrayTypeSymbol { Rank: > 1 } && member is "Length" or "Rank")
+				return LowerMatrixProperty(access, member);
+
+			// The size of a pointer of the 64-bit hosts that .NET and the targets run on.
+			if (member == "Size" && receiver?.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr)
+				return new Literal(8, IrType.Int);
 			if ((receiver is IArrayTypeSymbol || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
 				return new Length(LowerValue(access.Expression));
 			if (IsNullable(receiver) && member is "HasValue" or "Value")
@@ -1029,6 +1059,9 @@ internal sealed partial class Lowerer
 			return Zero;
 		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Length" } && (_conditionalType is IArrayTypeSymbol || _conditionalType?.SpecialType == SpecialType.System_String))
 			return new Length(_conditional!);
+		if (syntax is MemberBindingExpressionSyntax { Name.Identifier.Text: "Key" or "Value" } binding && NullablePair(_conditionalType) is not null
+			&& _conditional is { Type: { Kind: Kind.Tuple, Elements: [var pairKey, var pairValue] } })
+			return binding.Name.Identifier.Text == "Key" ? new TupleItem(_conditional, 0, pairKey) : new TupleItem(_conditional, 1, pairValue);
 
 		var symbol = _model.GetSymbolInfo(syntax).Symbol;
 		if (DotNetOnly(symbol) is not null)
@@ -1069,12 +1102,15 @@ internal sealed partial class Lowerer
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
+			case ILocalSymbol { DeclaringSyntaxReferences: [var caught] } local when caught.GetSyntax() is CatchDeclarationSyntax && IsSystemException(local.Type):
+				Report(syntax, "exception", $"{local.Name} is the exception a catch clause of Exception catches, which is read only to throw it again, because each target catches an exception of its own there.");
+				return Zero;
 			case ILocalSymbol local:
 				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
 			case IParameterSymbol { Type: var type } parameter when IsBoxedParameter(parameter):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
-			case IParameterSymbol { Type: var type }:
-				return new Name(Rename(symbol.Name), Map(type, syntax));
+			case IParameterSymbol { Type: var type } parameter:
+				return new Name(Rename(symbol.Name), Map(type, syntax)) { Held = IsHeld(parameter) };
 			case IFieldSymbol field when IsSource(field):
 				return new FieldRef(field.IsStatic ? null : FieldTarget(Receiver(syntax)), Owner(field.ContainingType, syntax), field.Name, Map(field.Type, syntax));
 			case IPropertySymbol property when IsSource(property):
@@ -1117,11 +1153,17 @@ internal sealed partial class Lowerer
 			var indexed = Receiving(element, LowerValue(element.Expression), indexer);
 			return new Call(indexed, Owner(indexer.ContainingType, element), GetItem, Arguments(element.ArgumentList, get, element), false, Map(indexer.Type, element), Signature(get));
 		}
+		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: var partIndex }] && SplitRange(partIndex) is { } part)
+			return new Intrinsic(IntrinsicKind.Substring, [LowerValue(element.Expression), part.Start, Subtract(part.End, part.Start)], IrType.String);
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
+		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: not RangeExpressionSyntax and var ranged }]
+			&& IsSystemRange(_model.GetTypeInfo(ranged).Type))
+			return RangeOfString(element.Expression, ranged, "SliceOf", element);
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
 		{
-			Report(element, "expression", "An element access of more than one index has no lowering.");
+			if (!RefuseTypeOf(element.Expression, element))
+				Report(element, "expression", "An element access of more than one index has no lowering.");
 			return Zero;
 		}
 
@@ -1196,7 +1238,7 @@ internal sealed partial class Lowerer
 	/// indexer of .NET, when it is written as methods and the access gives no index from the end and no range, or null.
 	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
-		FeatureSymbol(_model.GetSymbolInfo(element).Symbol) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+		(FeatureSymbol(_model.GetSymbolInfo(element).Symbol) ?? MatrixIndexer(element)) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
 		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
 			? indexer
 			: null;
@@ -1329,7 +1371,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The position from the start of a <c>System.Index</c> of a collection of <paramref name="length"/>: the length less
-	/// n of <c>^n</c>, an int as it is, and a conditional of the positions of its branches.
+	/// n of <c>^n</c>, an int as it is, a conditional of the positions of its branches, and the <c>GetOffset</c> of an Index
+	/// that is a value.
 	/// </summary>
 	private Expr FromStart(ExpressionSyntax index, Expr length)
 	{
@@ -1338,6 +1381,8 @@ internal sealed partial class Lowerer
 			return Subtract(length, LowerValue(fromEnd.Operand));
 		if (index is ConditionalExpressionSyntax conditional && IsFromEnd(conditional))
 			return new Conditional(LowerValue(conditional.Condition), FromStart(conditional.WhenTrue, length), FromStart(conditional.WhenFalse, length), IrType.Int);
+		if (IsSystemType(_model.GetTypeInfo(index).Type as INamedTypeSymbol, "Index"))
+			return OffsetOfIndex(index, length);
 		return LowerValue(index);
 	}
 
@@ -1354,6 +1399,10 @@ internal sealed partial class Lowerer
 		if (method.Name == "Equals" && invocation is { Expression: MemberAccessExpressionSyntax { Expression: var compared }, ArgumentList.Arguments: [{ Expression: var other }] }
 			&& _model.GetTypeInfo(compared).Type is { } owner && IsValueType(owner) && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(other).Type, owner))
 			return ValueEquality(compared, other, equal: true, invocation);
+		if (method is { Name: "Equals", IsStatic: true, ContainingType.SpecialType: SpecialType.System_Object } && invocation.ArgumentList.Arguments is [{ Expression: var first }, { Expression: var second }]
+			&& _model.GetTypeInfo(first).Type is { } equated && (IsValueType(equated) || OverridesEquals(equated))
+			&& SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(second).Type?.WithNullableAnnotation(NullableAnnotation.NotAnnotated), equated.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
+			return ValueEquality(first, second, equal: true, invocation);
 		if (method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true })
 		{
 			Report(invocation, "record", $"{method.Name} of a record is written by C#, and has no lowering. A record is compared with ==, != and Equals.");
@@ -1381,6 +1430,8 @@ internal sealed partial class Lowerer
 			return LowerListToArray(invocation, method);
 		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
+		if (LowerListValueSearch(invocation, method) is { } search)
+			return search;
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
 		if (LowerAlternateLookup(invocation, method) is { } alternate)
@@ -1399,6 +1450,8 @@ internal sealed partial class Lowerer
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)
 			return frozen;
+		if (LowerAtomic(invocation, method) is { } atomic)
+			return atomic;
 		if (IsArrayPool(method.ContainingType))
 			return LowerArrayPoolCall(invocation, method);
 		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
@@ -1924,7 +1977,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerArrayData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements)
 	{
-		var target = syntax is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax ? _model.GetTypeInfo(syntax).Type : _model.GetTypeInfo(syntax).ConvertedType;
+		var target = MadeType(syntax);
 		if (IsList(target) && syntax is CollectionExpressionSyntax)
 			return LowerListData(syntax, elements, target!);
 		if ((IsDictionary(target) || IsSet(target)) && syntax is CollectionExpressionSyntax)
@@ -1945,6 +1998,25 @@ internal sealed partial class Lowerer
 		}
 
 		return new ArrayLiteral([.. elements.Select(LowerCopy)], type);
+	}
+
+	/// <summary>
+	/// The type an array or a collection expression makes: an array creation's own type, a collection expression's type
+	/// that C# converts it to, or the array type of the cast around a collection expression, which has no type of its own.
+	/// </summary>
+	private ITypeSymbol? MadeType(ExpressionSyntax syntax)
+	{
+		var info = _model.GetTypeInfo(syntax);
+		if (syntax is ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax)
+			return info.Type;
+		if (info.ConvertedType is not (null or { SpecialType: SpecialType.System_Collections_IEnumerable }))
+			return info.ConvertedType;
+		if (info.Type is IArrayTypeSymbol own)
+			return own;
+		var outer = syntax.Parent;
+		while (outer is ParenthesizedExpressionSyntax)
+			outer = outer.Parent;
+		return outer is CastExpressionSyntax cast && _model.GetTypeInfo(cast).Type is IArrayTypeSymbol castType ? castType : info.ConvertedType;
 	}
 
 	/// <summary>
@@ -1993,6 +2065,8 @@ internal sealed partial class Lowerer
 	{
 		if (binary.IsKind(SyntaxKind.CoalesceExpression))
 			return LowerCoalesce(binary);
+		if (binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression)
+			RefuseObjectEquality(binary);
 		BinaryOp? found = binary.Kind() switch
 		{
 			SyntaxKind.AddExpression => BinaryOp.Add,
@@ -2100,6 +2174,10 @@ internal sealed partial class Lowerer
 	{
 		syntax = Unwrap(syntax);
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
+
+		// A property without a setter is written only where C# writes its field, in its type's constructors.
+		if (target is Call { IsGetter: true } getter && _model.GetSymbolInfo(syntax).Symbol is IPropertySymbol { SetMethod: null } property && IsSource(property) && IsBacked(property))
+			target = new FieldRef(FieldTarget(getter.Target), getter.Owner, BackingName(property), getter.Type);
 		if (target is BoundCall)
 			Report(syntax, "binding", "A property with a binding is read, and an assignment to it has no lowering.");
 		else if (target is TupleItem)

@@ -33,11 +33,12 @@ the restrictions in [Spans](spans.md).
 | `Word() is var text`, `case var written:` of a string | `((t1_p = word()) === t1_p \|\| true)`, and `text` is `t1_p` | `identical(t1_p = word(), t1_p) \|\| true` | the same as TypeScript, with `==` |
 
 - **A pattern is** a constant, a relational pattern of a constant, `and`, `or`, `not`, a type with or without a local,
-  `var` with one local or a tuple of locals, `_`, a property pattern of one level, with or without a type and a local,
+  `var` with one local or a tuple of locals, `_`, a property pattern, with or without a type and a local,
   and a list pattern. A member of a property pattern is a field or a property of the sources, a property with a
   binding, as the `Count` of a list, the `Count` of a dictionary or a set, or the `Length` of a string or an array. Its
-  pattern is not a property pattern, and may be a list pattern whose elements are property patterns. A positional
-  pattern and a property pattern of more than one level are refused with the rule `expression`.
+  pattern may be a property pattern, as `node.Parent is { Element: { } owner } parent`, which reads the member into a
+  temporary once and tests that, and a list pattern whose elements are property patterns. A positional pattern, and a
+  member of a member named with a dot, as `{ A.B: 1 }`, are refused with the rule `expression`.
 - **A list pattern tests an array, a list, a string or a span**: a `List<T>`, an `IList<T>`, an `IReadOnlyList<T>`,
   an `ImmutableArray<T>` or a `ReadOnlyCollection<T>`. The value is not null, its length is the number of its patterns,
   or at least that with `..`, and each element's pattern tests the element at its index from the start before the `..`
@@ -87,6 +88,10 @@ the restrictions in [Spans](spans.md).
 - **A switch tests its cases in C#'s order**, with `default` last, so `when` runs only when its case's pattern matches.
 - **A span of chars is tested by constant strings and list patterns of chars**, by `is`, by a switch statement and by a
   switch expression, as [Spans](spans.md#a-span-of-chars-in-a-pattern) gives.
+
+`PatternValues.cs` holds property patterns inside property patterns, three levels down, with locals of a member and
+of the member's member, over a getter that counts its reads, and its probe `PatternValues.ProbeNestedProperties` gives
+.NET's result in every target.
 
 `Flow.cs` holds relational and logical patterns, property patterns of a string, of a nullable value and of classes,
 type patterns with and without locals, and `when` in switch statements and switch expressions.

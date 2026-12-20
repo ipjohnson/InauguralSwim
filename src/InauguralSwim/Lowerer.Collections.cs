@@ -147,8 +147,6 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (_arrayData)
-			Report(collection, "expression", "A static readonly field's array with elements holds constants, and a spread is not one.");
 		if (IsCopiedElement(element))
 		{
 			Report(collection, "struct-copy", $"A spread of {Display(element)} shares its structs with the collection it reads in the output, where C# copies them. Add the copies in a loop.");

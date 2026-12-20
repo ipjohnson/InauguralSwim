@@ -93,5 +93,5 @@ public sealed partial class TranspileTests
 	}
 
 	private const string RefusedTarget =
-		"TypeScript writes a compound assignment of a bool in full, so its target is read twice. The target is a local, a parameter, or a field, a property or an element whose object and index are locals, parameters, fields or constants.";
+		"TypeScript writes a compound assignment of a bool in full, so its target is read twice. The target is a local, a parameter, or a field, a property or an element whose object and index are locals, parameters, fields, constants or elements of arrays at those.";
 }

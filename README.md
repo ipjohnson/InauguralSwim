@@ -17,7 +17,8 @@ It is not a general port of C#. It accepts a documented subset and refuses every
 line and a rule, and then writes nothing. It does not carry the .NET base class library over.
 
 It refuses reflection, `dynamic`, regex, async code, LINQ, pointers, `Unsafe`, `MemoryMarshal`, a static field that
-changes, and a `Math` function whose result IEEE 754 does not fix. `ulong`, string formatting, and the collections of
+changes, and a `Math` function whose result IEEE 754 does not fix, whose port `JsMath` the package InauguralSwim.Portable
+ships. `ulong`, string formatting, and the collections of
 .NET other than `List<T>`, `Dictionary<TKey, TValue>` and `HashSet<T>` are refused until the subset gives them a lowering.
 [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset, and the
 documents it lists give the lowering of each construct to every target.
@@ -42,11 +43,12 @@ escape hatches:
 |---|---|
 | `InauguralSwim.Build` | MSBuild targets and the transpiler under `tools/swim`. `dotnet build` runs `swim check` after compile when the project's folder holds `swim.json`, so a construct outside the subset fails the build with an error at its file and line. `dotnet build -t:SwimBuild` writes the packages. It needs no tool installed. |
 | `InauguralSwim.Annotations` | The attributes of the escape hatches, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]` in the namespace `InauguralSwim`, as one source file of internal classes. |
+| `InauguralSwim.Portable` | `JsMath`, the `Math` functions of V8 such as `Sin`, `Atan2`, `Log10` and `Pow`, in the namespace `InauguralSwim`, as source files of an internal class. Each call gives the same double in .NET and in every target. |
 | `InauguralSwim.Tool` | The command `swim`, a .NET tool: `dotnet tool install --global InauguralSwim.Tool --prerelease`. |
 | `InauguralSwim` | The library the command runs, for a program that transpiles without the command. |
 
-Nothing of InauguralSwim.Build or InauguralSwim.Annotations ships with the library. Both are development dependencies,
-and `PrivateAssets="all"` keeps them out of its package, which `dotnet add package` writes too. A pack without it fails.
+Nothing of InauguralSwim.Build, InauguralSwim.Annotations or InauguralSwim.Portable ships with the library. They are
+development dependencies, and `PrivateAssets="all"` keeps them out of its package, which `dotnet add package` writes too. A pack without it fails.
 The attributes are marked `[Conditional]`, so the compiler writes no use of them into the library's assembly.
 [docs/escape-hatches.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/escape-hatches.md) gives the
 details.

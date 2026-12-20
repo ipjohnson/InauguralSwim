@@ -29,6 +29,15 @@ internal sealed partial class Lowerer
 		"Exp", "Log", "Log2", "Log10", "Pow", "Cbrt",
 	];
 
+	// The functions of EngineMath that JsMath of InauguralSwim.Portable declares, which give V8's results in every target.
+	internal static readonly HashSet<string> PortableMath = ["Sin", "Cos", "Tan", "Asin", "Acos", "Atan", "Atan2", "Log", "Log2", "Log10", "Pow"];
+
+	/// <summary>The refusal of a function of <see cref="EngineMath"/>, which names the function of JsMath that replaces it.</summary>
+	internal static string EngineMathText(string name) =>
+		$"Math.{name} gives results that differ between the engines of the targets, so it has no lowering. " + (PortableMath.Contains(name)
+			? $"Call JsMath.{name} of the package InauguralSwim.Portable, which gives V8's result in every target."
+			: $"The package InauguralSwim.Portable has no JsMath.{name}, so call a port of it written in the subset.");
+
 	private static bool IsSystemType(INamedTypeSymbol? type, string name) =>
 		type is { ContainingType: null } && type.Name == name && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true };
 
@@ -190,9 +199,7 @@ internal sealed partial class Lowerer
 				Report(invocation, "call", "Array.Clone gives an object, so it is the operand of a cast to the array's type, as (int[])values.Clone().");
 				return Zero;
 			case var name when IsSystemType(owner, "Math") && EngineMath.Contains(name):
-				Report(
-					invocation, "call",
-					$"Math.{name} gives results that differ between the engines of the targets, so it has no lowering. Call a port of it written in the subset, as SplashTheMusical's JsMath is.");
+				Report(invocation, "call", EngineMathText(name));
 				return Zero;
 		}
 

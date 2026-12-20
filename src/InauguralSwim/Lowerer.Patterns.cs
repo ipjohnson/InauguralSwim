@@ -7,8 +7,9 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for patterns, of <c>is</c>, of a switch statement's case and of a switch expression's arm: a
-/// constant, a relational pattern, <c>and</c>, <c>or</c> and <c>not</c>, a type with or without a local, <c>var</c>, and
-/// a property pattern of one level. Each is a test of the value, which the test may write more than once.
+/// constant, a relational pattern, <c>and</c>, <c>or</c> and <c>not</c>, a type with or without a local, <c>var</c> of a
+/// local or of a tuple, a property pattern of one level, and a list pattern. Each is a test of the value, which the test
+/// may write more than once.
 /// docs/subset/patterns.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer

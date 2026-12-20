@@ -107,7 +107,9 @@
   the cast of the object, so the object is a local or a parameter that does not change, as for any pattern's local of
   a value. A test of a generic type, as `o is List<object>`, of a type parameter, of a struct and of another number is
   refused with the rule `expression`, because Java and TypeScript erase a type argument and an object holds no other
-  value. A cast is checked in Dart and Java and not in TypeScript, as of a class.
+  value. The refusal says what to write instead: a class of the sources that holds the generic value, a class of the
+  sources or a delegate in place of the type parameter, and a double in place of another number. A cast is checked in
+  Dart and Java and not in TypeScript, as of a class.
 - **`==` and `!=` of an object compare it with null.** Another comparison is refused with the rule `expression`,
   because C# compares the references where Dart's `==` calls an override of `Equals` and TypeScript's `===` compares
   numbers and strings by value. `object.Equals(a, b)` of two objects of one class of the sources that overrides

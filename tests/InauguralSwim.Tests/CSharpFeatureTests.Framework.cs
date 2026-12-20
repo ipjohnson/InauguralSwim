@@ -203,7 +203,7 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature span_index_of gives MemoryExtensions.IndexOf of an int, a double, a char and a string in each run of an
-	/// array, NaN, the zeros and the empty string included.
+	/// array, NaN, the zeros and the empty string included, and IndexOfAny of two and three ints.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSpanIndexOfGivesTheIndexOfMemoryExtensions()
@@ -221,6 +221,13 @@ public sealed partial class CSharpFeatureTests
 				{
 					if (SpanIndexOf.IndexOf(ints.AsSpan(start, count), value) != ints.AsSpan(start, count).IndexOf(value))
 						differ.Add($"int {value} in {start}, {count}");
+					foreach (var second in ints.Append(42))
+					{
+						if (SpanIndexOf.IndexOfAny(ints.AsSpan(start, count), value, second) != ints.AsSpan(start, count).IndexOfAny(value, second))
+							differ.Add($"any of {value}, {second} in {start}, {count}");
+						if (SpanIndexOf.IndexOfAny(ints.AsSpan(start, count), value, second, 0) != ints.AsSpan(start, count).IndexOfAny(value, second, 0))
+							differ.Add($"any of {value}, {second}, 0 in {start}, {count}");
+					}
 				}
 
 				foreach (var value in doubles.Append(2.0))
@@ -249,13 +256,14 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
-	/// The feature span_sequence gives MemoryExtensions.StartsWith, EndsWith and SequenceEqual of each pair of runs of an
-	/// array of ints.
+	/// The feature span_sequence gives MemoryExtensions.StartsWith, EndsWith, SequenceEqual and IndexOf of each pair of
+	/// runs of an array of ints, and StartsWith, EndsWith and SequenceEqual of an array of doubles with NaN and both zeros.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSpanSequenceComparesAsMemoryExtensions()
 	{
 		int[] ints = [3, -1, 3, -1, 0, int.MinValue];
+		double[] doubles = [double.NaN, -0.0, 0.0, double.NaN, 1.5, -0.0];
 		var differ = new List<string>();
 		for (var start = 0; start <= ints.Length; start++)
 		{
@@ -269,8 +277,15 @@ public sealed partial class CSharpFeatureTests
 						var other = ints.AsSpan(otherStart, otherCount);
 						if (SpanSequence.StartsWith(span, other) != span.StartsWith(other)
 							|| SpanSequence.EndsWith(span, other) != span.EndsWith(other)
-							|| SpanSequence.SequenceEqual(span, other) != span.SequenceEqual(other))
+							|| SpanSequence.SequenceEqual(span, other) != span.SequenceEqual(other)
+							|| SpanSequence.IndexOf(span, other) != span.IndexOf(other))
 							differ.Add($"{start}, {count} and {otherStart}, {otherCount}");
+						var reals = doubles.AsSpan(start, count);
+						var others = doubles.AsSpan(otherStart, otherCount);
+						if (SpanSequence.StartsWith(reals, others) != reals.StartsWith(others)
+							|| SpanSequence.EndsWith(reals, others) != reals.EndsWith(others)
+							|| SpanSequence.SequenceEqual(reals, others) != reals.SequenceEqual(others))
+							differ.Add($"doubles {start}, {count} and {otherStart}, {otherCount}");
 					}
 				}
 			}
@@ -410,6 +425,67 @@ public sealed partial class CSharpFeatureTests
 
 		Check("doubles", double.NaN, () => ArrayIndexOf.IndexOf(doubles, double.NaN), () => Array.IndexOf(doubles, double.NaN));
 		Check("chars", 'b', () => ArrayIndexOf.IndexOf(chars, 'b'), () => Array.IndexOf(chars, 'b'));
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature array_index_of gives Array.LastIndexOf's index of an int, a double, a char, a string and a bool, and
+	/// Array.IndexOf's of a bool, with the exception of a start or a count outside the array, of an empty array too.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureArrayIndexOfGivesTheIndexOfArrayLastIndexOf()
+	{
+		int[][] intArrays = [[3, 1, 3, 7], []];
+		double[] doubles = [1.0, double.NaN, -0.0, 0.0, double.NaN];
+		char[] chars = ['a', 'b', 'a'];
+		string?[] texts = ["x", null, "y", "x"];
+		bool[] flags = [true, false, true];
+		var differ = new List<string>();
+
+		void Check(string name, object? value, Func<int> feature, Func<int> net)
+		{
+			var actual = Outcome(feature);
+			var expected = Outcome(net);
+			if (actual != expected)
+				differ.Add($"{name} {value} is {actual}, and Array gives {expected}.");
+		}
+
+		for (var start = -2; start <= 6; start++)
+		{
+			for (var count = -1; count <= 6; count++)
+			{
+				foreach (var ints in intArrays)
+				{
+					foreach (var value in new[] { 3, 7, 9 })
+						Check($"LastIndexOf of {ints.Length} ints from {start} for {count}", value, () => ArrayIndexOf.LastIndexOf(ints, value, start, count), () => Array.LastIndexOf(ints, value, start, count));
+				}
+
+				foreach (var value in new[] { double.NaN, 0.0, -0.0, 1.0 })
+					Check($"LastIndexOf of doubles from {start} for {count}", value, () => ArrayIndexOf.LastIndexOf(doubles, value, start, count), () => Array.LastIndexOf(doubles, value, start, count));
+				Check($"LastIndexOf of chars from {start} for {count}", 'a', () => ArrayIndexOf.LastIndexOf(chars, 'a', start, count), () => Array.LastIndexOf(chars, 'a', start, count));
+				foreach (var value in new[] { "x", null, "z" })
+					Check($"LastIndexOf of texts from {start} for {count}", value, () => ArrayIndexOf.LastIndexOf(texts, value, start, count), () => Array.LastIndexOf(texts, value, start, count));
+				foreach (var value in new[] { true, false })
+				{
+					Check($"LastIndexOf of flags from {start} for {count}", value, () => ArrayIndexOf.LastIndexOf(flags, value, start, count), () => Array.LastIndexOf(flags, value, start, count));
+					Check($"IndexOf of flags from {start} for {count}", value, () => ArrayIndexOf.IndexOf(flags, value, start, count), () => Array.IndexOf(flags, value, start, count));
+				}
+			}
+
+			foreach (var ints in intArrays)
+				Check($"LastIndexOf of {ints.Length} ints from {start}", 3, () => ArrayIndexOf.LastIndexOf(ints, 3, start), () => Array.LastIndexOf(ints, 3, start));
+			Check($"LastIndexOf of texts from {start}", null, () => ArrayIndexOf.LastIndexOf(texts, null, start), () => Array.LastIndexOf(texts, null, start));
+			Check($"LastIndexOf of flags from {start}", false, () => ArrayIndexOf.LastIndexOf(flags, false, start), () => Array.LastIndexOf(flags, false, start));
+			Check($"IndexOf of flags from {start}", true, () => ArrayIndexOf.IndexOf(flags, true, start), () => Array.IndexOf(flags, true, start));
+		}
+
+		foreach (var ints in intArrays)
+			Check($"LastIndexOf of {ints.Length} ints", 3, () => ArrayIndexOf.LastIndexOf(ints, 3), () => Array.LastIndexOf(ints, 3));
+		Check("LastIndexOf of doubles", double.NaN, () => ArrayIndexOf.LastIndexOf(doubles, double.NaN), () => Array.LastIndexOf(doubles, double.NaN));
+		Check("LastIndexOf of chars", 'b', () => ArrayIndexOf.LastIndexOf(chars, 'b'), () => Array.LastIndexOf(chars, 'b'));
+		Check("LastIndexOf of texts", "x", () => ArrayIndexOf.LastIndexOf(texts, "x"), () => Array.LastIndexOf(texts, "x"));
+		Check("LastIndexOf of flags", true, () => ArrayIndexOf.LastIndexOf(flags, true), () => Array.LastIndexOf(flags, true));
+		Check("IndexOf of flags", false, () => ArrayIndexOf.IndexOf(flags, false), () => Array.IndexOf(flags, false));
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 

@@ -303,13 +303,7 @@ internal sealed partial class Lowerer
 		var operand = _model.GetTypeInfo(value).Type;
 		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		if (tested is ITypeParameterSymbol parameter)
-		{
-			Report(at, "expression", $"A type test, as and a cast to the type parameter {parameter.Name} have no lowering, because Java and TypeScript erase a type argument. Test for a class or an interface of the sources, or pass what the test chooses.");
-			return null;
-		}
-
-		Report(at, "expression", IsObject(operand) ? ObjectTestRule : "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from an object.");
+		Report(at, "expression", TypeTestRefusal(operand, tested));
 		return null;
 	}
 

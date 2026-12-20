@@ -80,12 +80,28 @@ internal sealed partial class Lowerer
 			return new Intrinsic(kind, [value], IrType.Bool);
 		if (IsHierarchyType(tested))
 			return new TypeTest(value, Owner((INamedTypeSymbol)tested!, at), PlaceOf(at));
-		Report(at, "expression", ObjectTestRule);
+		Report(at, "expression", TypeTestRefusal(Compilation.GetSpecialType(SpecialType.System_Object), tested));
 		return null;
 	}
 
-	private const string ObjectTestRule =
-		"A type test, as and a cast of an object are of a string, a bool, a double, or a class or an interface of the sources that is not generic. Java and TypeScript erase a type argument, and an object holds no other value.";
+	/// <summary>
+	/// The refusal of a type test, a type pattern, <c>as</c> or a cast from <paramref name="input"/> to
+	/// <paramref name="tested"/>, which says what to write instead.
+	/// </summary>
+	private string TypeTestRefusal(ITypeSymbol? input, ITypeSymbol? tested) => (input, tested) switch
+	{
+		(_, ITypeParameterSymbol parameter) =>
+			$"A type test, as and a cast to the type parameter {parameter.Name} have no lowering, because Java and TypeScript erase its type argument. Test a class of the sources, or pass the test in as a delegate.",
+		_ when IsObject(input) && tested is INamedTypeSymbol { IsGenericType: true } generic =>
+			$"A type test, as and a cast of an object to {generic.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)} have no lowering, because Java and TypeScript erase its type arguments. Hold the value in a class of the sources that is not generic, and test that class.",
+		_ when IsObject(input) && tested is { IsValueType: true } && ObjectTestOf(tested) is null =>
+			$"An object holds a reference, a string, a double or a bool, and not a {Display(tested)}. TypeScript holds every number as one, so an object's test tells only a double from the rest. Hold the number as a double.",
+		_ when IsObject(input) =>
+			"A type test, as and a cast of an object are of a string, a bool, a double, or a class or an interface of the sources that is not generic.",
+		_ when IsList(input) =>
+			$"A {Display(input!)} is the target's own list in the output, which no type test tells apart from another list. Hold the value as a class of the sources that does not extend a collection of .NET.",
+		_ => "A type test, as and a cast are from a class or an interface of the sources to another, or from an object.",
+	};
 
 	/// <summary>The cast of an object to a string, a bool or a double, which C# unboxes, or null for another type.</summary>
 	private Expr? ObjectCast(Expr value, ITypeSymbol? target, SyntaxNode at) =>

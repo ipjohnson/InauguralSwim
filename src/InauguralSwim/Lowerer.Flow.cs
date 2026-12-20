@@ -457,8 +457,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A local function. It declares no generic parameter and is not async. It captures what a lambda may, and returns a
-	/// tuple as a method does. One that returns a span returns a slice of one of its span parameters, as a method does, because the
-	/// caller takes the array from the argument.
+	/// tuple as a method does. One that returns a slice of one of its span parameters returns the packed number, as a method does,
+	/// and the caller takes the array from the argument. One that returns another span returns its array with it.
 	/// </summary>
 	private LocalFunction LowerLocalFunction(LocalFunctionStatementSyntax function)
 	{
@@ -467,8 +467,6 @@ internal sealed partial class Lowerer
 			Report(function.TypeParameterList, "local-function", "A generic local function has no lowering.");
 		if (symbol.IsAsync || function.Modifiers.Any(SyntaxKind.ExternKeyword) || function.Modifiers.Any(SyntaxKind.UnsafeKeyword))
 			Report(function, "local-function", "An async, extern or unsafe local function has no lowering.");
-		if (IsSpan(symbol.ReturnType) && RootOf(symbol).Kind is RootKind.Field or RootKind.ArrayField)
-			Report(function.ReturnType, "span-return", $"The local function {symbol.Name} returns a slice of a field. A local function returns a slice of one of its span parameters.");
 		var name = LocalFunctionName(symbol);
 		if (VariableNames(symbol).Contains(name))
 			Report(function, "local-function", $"The local function {symbol.Name} is {name} in the output, which is the name of a local or a parameter of its member.");
@@ -481,12 +479,12 @@ internal sealed partial class Lowerer
 				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), IsHeld((IParameterSymbol)captured)),
 			})
 			.ToList();
-		var (returnsSpan, tupleReturn, before, outer, isUnchecked) = (_returnsSpan, _tupleReturn, _before, _outer, _unchecked);
+		var (returnsSpan, carried, tupleReturn, before, outer, isUnchecked) = (_returnsSpan, _carried, _tupleReturn, _before, _outer, _unchecked);
 		(_returnsSpan, _tupleReturn, _outer, _unchecked) = (IsSpan(symbol.ReturnType), null, null, 0);
 		if (symbol.ReturnType is INamedTypeSymbol { IsTupleType: true } tuple)
 			_tupleReturn = (tuple, TupleType(tuple, _unit.Name, function.ReturnType));
 		var parameters = Parameters(symbol, function);
-		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(symbol.ReturnType, function.ReturnType);
+		var returnType = _returnsSpan ? SpanReturnType(symbol.ReturnType, symbol, function.ReturnType) : _tupleReturn?.Type ?? Map(symbol.ReturnType, function.ReturnType);
 		var body = new List<Stmt>();
 		if (function.Body is { } block)
 		{
@@ -506,7 +504,7 @@ internal sealed partial class Lowerer
 				LowerReturn(arrow.Expression, body);
 		}
 
-		(_returnsSpan, _tupleReturn, _before, _outer, _unchecked) = (returnsSpan, tupleReturn, before, outer, isUnchecked);
+		(_returnsSpan, _carried, _tupleReturn, _before, _outer, _unchecked) = (returnsSpan, carried, tupleReturn, before, outer, isUnchecked);
 		var isStatic = symbol.IsStatic || _model.GetEnclosingSymbol(function.SpanStart) is { } enclosing && EnclosingMember(enclosing).IsStatic;
 		return new LocalFunction(LocalFunctionName(symbol), parameters, returnType, body, captures, isStatic, PlaceOf(function));
 	}

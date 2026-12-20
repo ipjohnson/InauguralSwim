@@ -161,7 +161,7 @@ internal sealed partial class Lowerer
 				return null;
 		}
 
-		var mayBeNull = !type!.IsValueType && _model.GetTypeInfo(value).Nullability.FlowState == NullableFlowState.MaybeNull;
+		var mayBeNull = !type!.IsValueType && FlowState(value) == NullableFlowState.MaybeNull;
 		if (mayBeNull && !IsPure(value))
 		{
 			Report(value, "expression", $"A part of a string that may be null is written twice in the output, as value == null ? \"\" : value.ToString(), so it has no side effect. Read {type.Name} into a local first.");
@@ -418,8 +418,8 @@ internal sealed partial class Lowerer
 	private Expr LowerCoalesce(BinaryExpressionSyntax binary)
 	{
 		if (Unwrap(binary.Left) is ConditionalAccessExpressionSyntax access
-			&& _model.GetTypeInfo(LastOfChain(access)) is var last
-			&& ((last.Type is { IsValueType: true } && !IsNullable(last.Type)) || (last.Type is { IsValueType: false } && last.Nullability.FlowState == NullableFlowState.NotNull)))
+			&& _model.GetTypeInfo(LastOfChain(access)).Type is var last
+			&& ((last is { IsValueType: true } && !IsNullable(last)) || (last is { IsValueType: false } && FlowState(LastOfChain(access)) == NullableFlowState.NotNull)))
 			return LowerConditionalAccess(access, binary.Right);
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);

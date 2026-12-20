@@ -24,6 +24,15 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private HashSet<string> _named = [];
 
+	/// <summary>
+	/// The declarations of the statements being written whose local the statements after it never read, though the member
+	/// may name a local of the same name in another block.
+	/// </summary>
+	private HashSet<Declare> _unreadDeclarations = new(ReferenceEqualityComparer.Instance);
+
+	/// <summary>The locals of the statements being written and the blocks around them that are not declared.</summary>
+	private HashSet<string> _undeclared = [];
+
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
 	/// <summary>
@@ -443,27 +452,54 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string EmptyReturn => _emptyReturn;
 
-	/// <summary>A local the member never names is not declared, and a value that may do something is still evaluated.</summary>
+	/// <summary>A local is visible only to the statements after it in its list, so a block's locals are read or not by its own statements.</summary>
+	protected override void Statements(IReadOnlyList<Stmt> statements)
+	{
+		var (unread, undeclared) = (_unreadDeclarations, _undeclared);
+		(_unreadDeclarations, _undeclared) = (Names.Unread(statements, _named), [.. undeclared]);
+		base.Statements(statements);
+		(_unreadDeclarations, _undeclared) = (unread, undeclared);
+	}
+
+	/// <summary>
+	/// A local the member never reads, or that the statements after it never read, is not declared, and a value that may do
+	/// something is still evaluated.
+	/// </summary>
 	protected override void DeclareStatement(Declare declaration)
 	{
-		if (_named.Contains(declaration.Identifier))
+		if (_named.Contains(declaration.Identifier) && !_unreadDeclarations.Contains(declaration))
+		{
+			_undeclared.Remove(declaration.Identifier);
 			base.DeclareStatement(declaration);
-		else if (declaration.Value is { } value && !Names.IsPure(value))
+			return;
+		}
+
+		_undeclared.Add(declaration.Identifier);
+		if (declaration.Value is { } value && !Names.IsPure(value))
 			Line(Expression(value) + ";");
 	}
 
 	/// <summary>
-	/// An assignment statement of a local the member never reads is not written, because the local is not declared, as a
-	/// part of a span that an if assigns before its statement and the statement does not read. A value that may do
-	/// something is still evaluated.
+	/// An assignment statement of a local that is never read is not written, because the local is not declared, as a part
+	/// of a span that an if assigns before its statement and the statement does not read. A value that may do something is
+	/// still evaluated.
 	/// </summary>
 	protected override void EvaluateStatement(Evaluate evaluate)
 	{
-		if (evaluate.Expression is not Assign { Target: Name target, Value: var value } || _named.Contains(target.Identifier))
+		if (evaluate.Expression is not Assign { Target: Name target, Value: var value } || !IsUnread(target))
 			base.EvaluateStatement(evaluate);
 		else if (!Names.IsPure(value))
 			Line(Expression(value) + ";");
 	}
+
+	/// <summary>
+	/// An assignment of a local that is never read is its value, because the local is not declared, as the value a switch
+	/// expression holds when only its first arm reads it.
+	/// </summary>
+	protected override string AssignText(Assign assign) =>
+		assign.Target is Name target && IsUnread(target) ? Expression(assign.Value) : base.AssignText(assign);
+
+	private bool IsUnread(Name local) => !_named.Contains(local.Identifier) || _undeclared.Contains(local.Identifier);
 
 	protected override string Declaration(Declare declaration) => declaration.Value is null
 		? $"let {declaration.Identifier}: {TypeName(declaration.Type)}"
@@ -780,7 +816,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	protected override bool ListViewIsTerm(Intrinsic view) =>
 		view.Function == IntrinsicKind.ListAsBaseList || TypeName(view.Arguments[0].Type with { Nullable = false }) == TypeName(view.Type with { Nullable = false });
 
-	/// <summary>The identifiers a body names, read or written, with those of its lambdas.</summary>
+	/// <summary>The identifiers a body reads, with those of its lambdas.</summary>
 	private static class Names
 	{
 		/// <summary>
@@ -794,16 +830,48 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			foreach (var statement in body)
 				Add(statement, names);
 			Add(expression, names);
+			Resolve(names, local => outer?.Contains(local) == true);
+			return [.. names];
+		}
+
+		/// <summary>
+		/// The declarations of a list of statements whose local the statements after it never read, because no other statement
+		/// can read it. A local of another list that <paramref name="outer"/> holds, which the member reads, reads the value of
+		/// each assignment statement of it.
+		/// </summary>
+		public static HashSet<Declare> Unread(IReadOnlyList<Stmt> statements, IReadOnlySet<string> outer)
+		{
+			var unread = new HashSet<Declare>(ReferenceEqualityComparer.Instance);
+			if (!statements.Any(statement => statement is Declare))
+				return unread;
+			var declared = statements.OfType<Declare>().Select(declaration => declaration.Identifier).ToHashSet(StringComparer.Ordinal);
+			var names = new Found();
+			for (var i = statements.Count - 1; i >= 0; i--)
+			{
+				if (statements[i] is Declare declaration)
+				{
+					Resolve(names, local => !declared.Contains(local) && outer.Contains(local));
+					if (!names.Contains(declaration.Identifier))
+						unread.Add(declaration);
+				}
+
+				Add(statements[i], names);
+			}
+
+			return unread;
+		}
+
+		/// <summary>Reads the pending values whose local is read, or is read outside the body, until no more are.</summary>
+		private static void Resolve(Found names, Func<string, bool> readOutside)
+		{
 			for (var added = true; added;)
 			{
-				var read = names.Pending.Where(pending => names.Contains(pending.Local) || outer?.Contains(pending.Local) == true).ToList();
+				var read = names.Pending.Where(pending => names.Contains(pending.Local) || readOutside(pending.Local)).ToList();
 				names.Pending.RemoveAll(read.Contains);
 				added = read.Count > 0;
 				foreach (var (_, value) in read)
 					Add(value, names);
 			}
-
-			return [.. names];
 		}
 
 		/// <summary>The identifiers read so far, and the values of locals that are read only if their local is.</summary>
@@ -942,6 +1010,10 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case Step step:
 					Add(step.Target, names);
+					break;
+				// TypeScript reads no local that is only assigned, and an assignment of a local that is never read is its value.
+				case Assign { Target: Name } assign:
+					Add(assign.Value, names);
 					break;
 				case Assign assign:
 					Add(assign.Target, names);

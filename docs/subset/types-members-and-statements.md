@@ -15,6 +15,7 @@
 | `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };`, `Use(new Foo { X = 2 })` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;`, `let t1_new = new Foo(); t1_new.x = 2; use(t1_new);` | the same | the same |
 | `int X { get; set; }`, `{ get; init; }`, `{ get; private set; }` | a field `x: number` | a field `int x` | a field `public int x` |
 | `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
+| `Graph G { get; private set; } = null!;`, `private Foo _f = null!;` | `g!: Graph`, `private _f!: Foo` | `late Graph g`, `late Foo _f` | `public Graph g`, `private Foo _f` |
 | a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
 | `f.X = 2` of such a property | `f.x = 2` | `f.x = 2` | `f.setX(2)` |
 | `int this[string k] { get => ...; set => ...; }` | `getItem(k: string): number`, `setItem(k: string, value: number): void` | `int getItem(String k)`, `void setItem(String k, int value)` | `int getItem(String k)`, `void setItem(String k, int value)` |
@@ -176,6 +177,12 @@
   may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
   refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
   beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
+- **An instance field or property initialized with `null!` has no initializer**, because C# holds that it is set
+  before it is read. TypeScript writes a definite assignment, `g!: Graph`, Dart writes `late Graph g`, and Java a field
+  without a value. A read before the field is set gives `undefined` in TypeScript and throws `LateInitializationError`
+  in Dart where .NET gives null. A property whose getter tests `field` with `??` or `??=` holds null until it is set,
+  as one without an initializer does. A static field keeps its initializer. `ForgivenNulls.Probe` gives .NET's result
+  in every target.
 - **A property is a private field with a getter and a setter over it** when a call through its base or its interface
   reaches it, or when it is not an auto-property and one of its accessors reads `field` or has no body. So a virtual or
   overriding auto-property, one that implements an interface's property, `{ get => field ??= Make(); private set; }`
@@ -447,6 +454,7 @@
 | `new int[n][]` | `new Array<Int32Array \| null>(n).fill(null)` | `List<Int32List?>.filled(n, null)` | `new int[n][]` |
 | `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
 | `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
+| `var (min, max) = Extremes(xss[a]);` of a `double[][] xss` | `let t1_t: [number, number] = extremes(xss[a]!);` | `(double, double) t1_t = extremes(xss[a]!);` | `SamplesTupleDoubleDouble t1_t = extremes(xss[a]);` |
 | `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.List<Integer>[]`, `T[]` |
 | `new List<int>[n]`, `new T[n]` of a `T : class` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
 | `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {...})` |
@@ -454,6 +462,12 @@
 | `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
 | `a[i..j]`, `a[i..]`, `a[1..^1]` | `a.slice(i, j)`, `a.slice(i, a.length)`, `a.slice(1, a.length - 1)` | `a.sublist(i, j)` and so on | `java.util.Arrays.copyOfRange(a, i, j)` and so on |
 | `Make()[1..]`, `a[Next()..]` | `let t1_r = make();` before the statement, then `t1_r.slice(1, t1_r.length)`, and `let t2_s = next();`, then `a.slice(t2_s, a.length)` | the same | the same |
+
+An element of an array of arrays is read with `!` in TypeScript and Dart where C# knows it is not null. Roslyn gives no
+flow state to a value in the right side of a deconstruction, so there an element is read with `!` when C# does not
+annotate the array's element type nullable, as `double[]` of a `double[][]`. `tests/InauguralSwim.Tests/Samples/JaggedElements.cs`
+passes elements of a `double[][]` where a `double[]` is expected in deconstructions, and the probe `JaggedElements.Probe`
+gives .NET's results in every target.
 
 - **A range of an array is a new array of the run, and a range of a string a new string**, as in .NET, so a later
   write to the array is not seen through it. A range of a span is a slice of the span, which [Spans](spans.md) gives, and

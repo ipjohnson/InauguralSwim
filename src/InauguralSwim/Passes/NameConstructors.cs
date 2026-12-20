@@ -7,7 +7,8 @@ namespace InauguralSwim;
 /// signature, such as <c>ofCircleInt</c>, where a class it extends has a constructor of the first name. A class that such
 /// a type extends, and whose constructor takes a parameter, has its one constructor named too, because the type's
 /// object is made before its named constructor runs, with no argument for its base. A class without a constructor that
-/// extends a class with named ones gets a constructor that calls the base's without parameters. A constructor whose
+/// extends a class with named ones, and whose base's constructor takes no parameter, gets the constructor C# gives it,
+/// which calls the base's. A constructor whose
 /// name is a method's, as <c>ofInt</c> is <c>OfInt</c>'s, or a field's, an auto-property's included, of the type or of
 /// a class it extends, is refused. The zero of a struct, <see cref="ConstructorDecl.IsZero"/>, keeps no name, so
 /// <c>new S()</c> makes it.
@@ -38,12 +39,6 @@ internal sealed class NameConstructors : Pass
 		var names = new Dictionary<(string Unit, string Name), Dictionary<string, string>>();
 		foreach (var key in named)
 			NamesOf(key, classes, named, names, problems);
-		foreach (var (key, declaration) in classes.Where(pair => pair.Value.Constructors.Count == 0 && pair.Value.Kind != ClassKind.Interface && pair.Value.Place is not null))
-		{
-			if (BaseOf(classes, declaration) is { } extended && names.TryGetValue(extended.Key, out var given) && !given.ContainsKey(""))
-				problems.Add(Refuse(declaration.Place!, "overload", $"{key.Identifier} declares no constructor and extends {extended.Key.Name}, whose constructors TypeScript and Dart name and which has none without parameters. Declare a constructor that calls one of them."));
-		}
-
 		var namer = new Namer(names, zeroed, classes);
 		return [.. units.Select(namer.Rewrite)];
 	}
@@ -81,10 +76,10 @@ internal sealed class NameConstructors : Pass
 			given[Key(constructor.Signature)] = name;
 			if (taken.Contains(name))
 				problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} of {declaration.Identifier} has the name of a constructor of a class it extends."));
-			else if (above.Prepend(declaration).Any(type => type.Methods.Any(method => method.Identifier.Length > 0 && char.ToLowerInvariant(method.Identifier[0]) + method.Identifier[1..] == name)))
-				problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} has the name of a method of {declaration.Identifier}."));
-			else if (above.Prepend(declaration).Any(type => type.Fields.Any(field => field.Identifier == name)))
-				problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} has the name of a field of {declaration.Identifier}."));
+			else if (above.Prepend(declaration).FirstOrDefault(type => type.Methods.Any(method => method.Identifier.Length > 0 && char.ToLowerInvariant(method.Identifier[0]) + method.Identifier[1..] == name)) is { } withMethod)
+				problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} has the name of a method of {withMethod.Identifier}."));
+			else if (above.Prepend(declaration).FirstOrDefault(type => type.Fields.Any(field => field.Identifier == name)) is { } withField)
+				problems.Add(Refuse(constructor.Place, "overload", $"The constructor {name} has the name of a field of {withField.Identifier}."));
 		}
 
 		return given;

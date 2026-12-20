@@ -34,6 +34,7 @@
 | `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
+| `if (!d.TryGetValue(k, out var f)) return; var (w, h) = Size(f);` | `size(f[0]!)` | the same | `size(f[0])` |
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
 | `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
 | a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
@@ -325,7 +326,10 @@
   parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a `number[]`, a
   `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no array of a generic type, so it makes
   such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is inside the runtime. A
-  struct that is not readonly is out only when it has a zero, as an array of it does.
+  struct that is not readonly is out only when it has a zero, as an array of it does. The array of a reference holds
+  null until it is written, so a read of the local is `v[0]!` in TypeScript and Dart where C#'s flow state gives the
+  local not null, as after a `TryGetValue` that found the key. In the right side of a deconstruction, as
+  `var (w, h) = Size(v)`, the flow state is read as [Tuples](tuples.md) gives.
 - **An out nullable value, nullable struct and nullable tuple are in an array of their type**, as a type parameter's
   value is. A nullable value, a nullable enum, a nullable struct and a nullable tuple hold null until they are written:
   `(number | null)[]`, `List<int?>`, and `Integer[]`, `Boolean[]` or `Double[]` in Java, which reads the box as a
@@ -540,6 +544,11 @@ of nullable lists, of dictionaries, of a type parameter, of a generic class and 
 `tests/InauguralSwim.Tests/Samples/Discards.cs` discards calls, getters with effects, fields, auto-properties, an
 element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
 `Discards.Probe` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/DeconstructedOuts.cs` passes the out locals of `TryGetValue` that found the key to
+parameters that are not null in the right side of a deconstruction, after a `return`, after a `continue` in a loop and
+in the statement of an `if`, and joins an out local that may be null to a string there. The probe
+`DeconstructedOuts.Probe` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings, lists and spans, from the start, to the
 end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the

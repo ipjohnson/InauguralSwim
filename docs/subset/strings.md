@@ -78,6 +78,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `switch (s)`, `s switch { "a" => ... }` | an `if` chain of `===` | an `if` chain of `==` | an `if` chain of `java.util.Objects.equals` |
 | `a?.b` | `a === null ? null : a!.b` | `a == null ? null : a!.b` | `(a == null) ? null : a.b` |
 | `a?[i]` of an array, a list, a string or an indexer of the sources, `d?[k]` of a dictionary | `a === null ? null : a![i]`, `a![a!.length - 1]` of `a?[^1]`, `a!.charCodeAt(i)`, `a!.getItem(i)`, `dictionaryGet(d!, k)` | `a == null ? null : a![i]`, the same | `(a == null) ? null : a[i]`, `a.get(i)` of a list, `a.charAt(i)`, `a.getItem(i)`, `DictionaryGet.get(d, k)` |
+| `a?.b ?? c` of a `b` that may be null, as a `double?` | `((a === null) ? null : a!.b) ?? c` | the same, with `==` | `(((a == null) ? null : a.b) != null) ? ((a == null) ? null : a.b).doubleValue() : c` |
 | `a?[i]?.b ?? c`, `a?.b?.c ?? d` | `a === null ? c : a![i] === null ? c : a![i]!.b` | the same, with `==` | the same, with `==` |
 | `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](nullable-values.md) gives it |
 
@@ -370,7 +371,9 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   refused with the rule `expression` elsewhere. `?.` reads a field, a property, a method's value or the
   `Length` of a string or an array. A `?.` that gives a struct, as `text?.Length`, is the left of `??`, and then the two
   are one conditional, `text == null ? 0 : text.length`. So is a `?.` whose member C# knows is not null, as
-  `text?.Trim() ?? ""`. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
+  `text?.Trim() ?? ""`. A `?.` whose member may be null, as `parent?.PaddingLeft` of a `double?`, may stand alone, and
+  on the left of `??` it is the left of the `??`, `(parent == null ? null : parent.PaddingLeft) ?? 15`, so the right is
+  taken when `parent` is null and when `PaddingLeft` is null, as in C#. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
   a.M();`, or the body of a member that returns nothing, as `void Add(string s) => _lines?.Add(s);`.
 - **`a?[i]` is `a == null ? null : a[i]`**, with the element access that `a[i]` has: an element of an array or a list,
   a char of a string, the value of a dictionary's key, which throws for a missing key as `d[k]` does, and a call of the
@@ -379,7 +382,8 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   the left of `??`. A range in `?[]` of an array or a string is a new array or string, as `a[i..j]` is, and of a list
   or another collection is refused with the rule `expression`.
 - **A chain of `?.` and `?[]` on the left of `??` is one conditional for each link**, as `a?[i]?.b ?? c` is `a == null ?
-  c : a[i] == null ? c : a[i].b`, when the last member gives a struct or C# knows it is not null. The output writes `c`
+  c : a[i] == null ? c : a[i].b`, when the last member gives a struct that is not nullable or C# knows it is not null.
+  A chain whose last member may be null is the left of the `??`, as the item above gives. The output writes `c`
   once for each link, so it has no side effect, and one that may is refused with the rule `expression`. The links
   before the last are written again in each test, so their indexes have no side effect either.
 - **`a ?? b` and `a ??= b` of a string or an object are written as [Nullable values](nullable-values.md) gives them.**
@@ -425,6 +429,9 @@ a `ToString()` of its own or of its base, a record struct with one and null as p
 `Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
 and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
 `?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.
+`Samples/ConditionalCoalescing.cs` reads `a?.B ?? c` of a `double?` property and an `int?` field, alone and in a chain
+of `?.`, where `a` is null, `B` is null and `B` has a value, with an `a` and a `c` that count their calls, and the probe
+`ConditionalCoalescing.Probe` gives .NET's results in every target.
 `Samples/TokenKinds.cs` writes the kind of a token in an error message, as SplashTheMusical's parsers do, through a
 property that counts its reads, and writes values of an enum that are names, that are not, and that are negative, in
 holes and with `ToString`. It writes each combination of the flags of an enum with `[Flags]`, with names of several

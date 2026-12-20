@@ -129,4 +129,6 @@ properties in the expression bodies of void methods, and its probe `ListPatterns
 .NET's result in every target. `Samples/DeconstructedLambdas.cs` reads elements of a `string[]`, a local of an indexer of the sources and
 strings that a test makes not null or that are null in the right sides of deconstructions, in lambdas there and in the
 expression body of a void method, and its probe `DeconstructedLambdas.ProbeDeconstructedLambdas` gives .NET's result
-in every target.
+in every target. `Samples/ElementWrites.cs` copies tuples of a list and a tuple local with a with
+expression whose values are not in the tuple's order, and its probe `ElementWrites.ProbeWith` gives .NET's result in
+every target.

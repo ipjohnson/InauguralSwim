@@ -59,6 +59,28 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// An element of an array of arrays in the right side of a deconstruction, where Roslyn gives no flow state, is read as
+	/// not null in TypeScript and Dart, as the annotation of the array's element type gives it.
+	/// </summary>
+	[VerifyTest]
+	public void AnElementOfAnArrayOfArraysInADeconstructionIsReadAsNotNull()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/JaggedElements.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/jagged_elements.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/JaggedElements.java"];
+
+		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = \(alignTo >= 0\) \? JaggedElements\.extremes\(xss\[alignTo\]!\) : \[NaN, NaN\];").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = JaggedElements\.extremes\(xss\[a\]!\);").Should().BeTrue(ts);
+		ts.Should().Contain("let first: Float64Array | null = xss[0]!;");
+		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = \(alignTo >= 0\) \? JaggedElements\.extremes\(xss\[alignTo\]!\) : \(double\.nan, double\.nan\);").Should().BeTrue(dart);
+		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = JaggedElements\.extremes\(xss\[a\]!\);").Should().BeTrue(dart);
+		java.Should().Contain("JaggedElements.extremes(xss[a]);");
+	}
+
+	/// <summary>
 	/// A capacity with a side effect, the setter of Capacity, spreads of a span and of a sorted set, and Sort by the default
 	/// comparer, as docs/subset/lists.md gives their lowering to each target.
 	/// </summary>

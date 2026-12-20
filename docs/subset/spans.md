@@ -39,10 +39,14 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
+| `var s = CollectionsMarshal.AsSpan(list);`, `s[i]`, `s[i] = v` | `let s_a: number[] = list; let s_n = s_a.length;`, `s_a[i]`, `s_a[i] = v` | `List<int> s_a = list;`, the same | `java.util.List<Integer> s_a = list;`, `s_a.get(i)`, `s_a.set(i, v)` |
 | `Write("<a"u8)` | `new Int32Array([60, 97])`, `0`, `2` | `Int32List.fromList([60, 97])`, `0`, `2` | `new int[] {60, 97}`, `0`, `2` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` | `css_a: (Uint16Array \| null)[]`, `css_o: Int32Array`, `css_n: Int32Array` | `List<Uint16List?> css_a`, `Int32List css_o`, `Int32List css_n` | `char[][] css_a`, `int[] css_o`, `int[] css_n` |
 | `Block(ref css)` of a span local | `block(css_a, css_o, css_n)`, whose local is the three arrays for its whole life | the same | the same |
+| `Pair(a, b)` of `Pair(..., ReadOnlySpan<int> join = default)` | `pair(a, b, emptyI32, 0, 0)` | the same | `pair(a, b, ArrayEmpty.EMPTY_I32, 0, 0)` |
+| `Sum(CollectionsMarshal.AsSpan(points))` to a `ReadOnlySpan<T>` | `sum(points.slice(), 0, points.length)`, or `Int32Array.from(points)` of ints, as `points.ToArray()` | `List<Point?>.of(points, growable: false)`, `points.length` | `points.toArray(new Point[0])`, `points.size()` |
+| `foreach (var line in MermaidText.SplitBreaks(text))` of an enumerator whose `Current` is a span | `let t1_e = ...; while (t1_e.moveNext()) { let line_a = t1_e.current_a; let line_o = t1_e.current_o; ... }` | the same | the same |
 
 - **A collection expression of a span is a new array of its elements**, as C# makes a new run of them. Its length is
   the number of elements, so the output writes the array once. One with a spread is the array that a collection
@@ -60,6 +64,20 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   `Block(ref ReadOnlySpan<char> css)` moves the caller's span. A span parameter passed by value that its method passes
   on by ref is copied into three arrays at the start of the method. **The cost** is the three arrays of each such local
   and parameter.
+- **A span parameter's default is `default`, the empty span**, which a call that leaves it out passes as the empty
+  array, 0 and 0, as `default` of the span is written above.
+- **`CollectionsMarshal.AsSpan(list)` outside a span local's initializer, where C# converts it to a `ReadOnlySpan`, is
+  a copy of the list's elements**, as `ToArray` of the list makes it, of the list's length. It holds the list's objects,
+  as .NET's span views them. A list that is not a name is read into a local before the statement, as an array that is
+  not a name. A `Span` of it, which writes the list, and a list of numbers other than ints and doubles, of chars or of
+  bools, which Java holds boxed, are refused with the rule `span`. **The cost** is the copy, where .NET views the list's
+  own array. A write to the list while the span is read is not seen through the copy, where .NET's span sees one that
+  does not grow the list.
+- **A span auto-property of a ref struct is a span field of its name**, as `Current { get; private set; }`, which an
+  assignment writes as a span field. `foreach` over an enumerator whose `Current` is a span declares the loop's span
+  local from it, as `foreach` over a value whose `GetEnumerator` is a method of the sources does in
+  [Types, members and statements](types-members-and-statements.md). A `Current` with a getter is a call that returns a
+  span, read as below.
 - **A span is assigned in a statement of its own, or as the body of a member that returns nothing**, as
   `private Lexer(ReadOnlySpan<char> source) => _source = source;`. The new offset and length are read into locals
   before the three parts are written, because the value may be a slice of the target. An assignment inside another
@@ -106,26 +124,48 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   not readonly is copied where C# copies it, as [Records and structs](records-and-structs.md) gives.
 - **The output does not check an index against the span's length.** An index past the span's end and inside its array
   reads the neighbour, where .NET throws. .NET's tests hold the bounds.
+- **A span local of `CollectionsMarshal.AsSpan(list)` holds the list itself as its array**, from 0, and its count as
+  its length, because no target's list has an array of its own that a span can hold. So it is read and written by
+  index, its `Length` is read, and a `foreach` reads it, and each write is a write of the list, as .NET's span writes
+  the list's array. Any other use of the local, as an argument, an assignment, a slice or `ref` of an element, is
+  refused with the rule `span`. `AsSpan` of a list elsewhere is a copy where C# converts it to a `ReadOnlySpan`, as
+  above, and is refused with the rule `span` otherwise. .NET's span keeps the
+  array the list had when it was made, so a list that grows, shrinks or moves its elements while the span is read
+  differs: the output reads the list as it is. **The cost** is none in TypeScript and Dart, and in Java a call of `get`
+  or `set` for each element, as for any element of a list. `Samples/LayoutCalls.cs` reads and writes spans of lists of
+  ints and of objects, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 
 ## A span that a method returns
 
-A method, a local function, a getter or an indexer that returns a span returns one number: the offset times 2^26, plus
-the length. It is a `number` in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller
-takes the array from what it passed.
+A method, a local function, a getter or an indexer that returns a slice of one span parameter, of one span field of
+`this` or of one array field of `this` returns one number: the offset times 2^26, plus the length. It is a `number` in
+TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from what it
+passed. One that returns another span returns a tuple of its array, its offset and its length.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Rest(text)` of `Rest(ReadOnlySpan<char> t) => t[1..]` | `let t1_p = rest(text_a, text_o, text_n);`, then `text_a`, `t1_o`, `t1_n` | the same | `long t1_p = ...`, then the same |
+| `Value(name, value)` of a member that returns `value` or a scratch buffer | `let t1_r = value(name, value_a, value_o, value_n);`, then `t1_r[0]`, `t1_r[1]`, `t1_r[2]` | `t1_r.$1`, `t1_r.$2`, `t1_r.$3` of a record `(Uint16List, int, int)` | `t1_r.item1`, `item2`, `item3` of the class `AppTupleCharArrayIntInt` |
+| `return chars[..at];` in such a member | `return [chars_a, chars_o, at];` | `return (chars_a, chars_o, at);` | `return new AppTupleCharArrayIntInt(chars_a, chars_o, at);` |
 
 - **The returned span is a slice of one span parameter, of one span field of `this`, or of one array field of `this`**,
-  as `public Span<int> Low => _values.AsSpan(_size, _size);`. The transpiler finds which by following each `return`,
-  through conditionals, the arms of a switch expression, slices and `Trim`, `TrimStart` and `TrimEnd`, as
-  `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`, and refuses a method that returns one of two, as one
-  that returns its parameter or a scratch buffer. The caller reads the array field after the call, so a method that
-  assigns the field a new array first, as one that grows it, returns a slice of the new one. A slice of what a member of
-  `this` returns, as `this[i][1..]`, is a slice of that member's span. A field of another object, as
-  `_list.AsSpan()` of a field `_list`, is refused with the rule `span-return`.
-- **A local function returns a slice of one of its span parameters**, as
+  as `public Span<int> Low => _values.AsSpan(_size, _size);`, for the packed number. The transpiler finds which by
+  following each `return`, through conditionals, the arms of a switch expression, slices and `Trim`, `TrimStart` and
+  `TrimEnd`, as `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`. The caller reads the array field after
+  the call, so a method that assigns the field a new array first, as one that grows it, returns a slice of the new one. A
+  slice of what a member of `this` returns, as `this[i][1..]`, is a slice of that member's span. A span auto-property of
+  a ref struct is its span field.
+- **Another member returns its array with the span, in a tuple**, as tuples are written in
+  [Values](values.md): one that returns one of two, as its parameter or a scratch buffer, a slice of what another object
+  returns, as `_document.Span(start, length)` or `root.Id` of a local, a static array, an out or ref span, or a span that
+  a call of such a member gives. The caller reads the tuple into a local and its three elements into the span's locals.
+  **The cost** is the tuple, which TypeScript and Java allocate at each call, where .NET returns the span in registers.
+  That was not measured.
+- **A local function returns a slice of one of its span parameters as the packed number**, as
   `static ReadOnlySpan<char> Number(ReadOnlySpan<char> s, int at) => s[at..End(s, at)];`. The caller takes the array
-  from its argument. One that returns a slice of a field is refused with the rule `span-return`, because Java writes the
-  local function as a method of the class, and a static one reads no field of `this`.
-- **An indexer that returns a span is a getter of its indexes**, `getItem(i)`, which returns the number, as
+  from its argument. One that returns a slice of a field returns the tuple, because Java writes the local function as a
+  method of the class, and a static one reads no field of `this`.
+- **An indexer that returns a span is a getter of its indexes**, `getItem(i)`, which returns the number or the tuple, as
   `public ReadOnlySpan<char> this[int i] => _chars.AsSpan(_starts[i], _lengths[i]);`. It has no setter, or it is refused
   with the rule `member`.
 - **A call that returns a span is the whole right side of a declaration, an assignment or a return, or a statement.**
@@ -135,12 +175,26 @@ takes the array from what it passed.
   right of a `??=` statement, in an arm of a switch expression, in a hole of an interpolated string after holes without a
   side effect, and after an argument or an object that is `AsSpan` or `Trim` of a name or a call that returns a span, as
   `new Parser(text.AsSpan(), tokens.AsSpan())` and `text.TrimStart().StartsWith(Header(), ...)`.
-- **An element of a span that a call returns, where no local can be read before the statement**, as in a loop's condition
-  or step, `t.Lim[i]`, is the field's array at the call's offset plus the index: `t._values[Math.floor(t.lim / 2^26) + i]`.
-  The output reads the field before the call, so the call returns a slice of a field of `this`, it is a getter or a
-  method that assigns nothing and calls nothing but `AsSpan` and `Slice`, and its object has no side effect. Elsewhere,
-  and for `^n`, the call is refused with the rule `span-return`.
+- **An argument with a side effect before an argument that reads a call that returns a span, or an array or a string
+  that becomes a span, into locals is read into a local before the statement first**, as `let t1_b = note("first");` for `Pair(Note("first"), Cut(text))`, so C#'s
+  order holds. `Math.Min` and `Math.Max` of values without a side effect never throw, so a call after them is read into
+  locals without them.
+- **A call that returns a span, where no local can be read before the statement**, as in a loop's condition or step or a
+  `when` of a switch statement's case, is written in place for each part of the span: `t.Lim[i]` is the field's array
+  at the call's offset plus the index, `t._values[Math.floor(t.lim / 2^26) + i]`, and `Starts(_cursor.Remaining)` passes
+  the field's array, the call's offset and the call's length. A call that returns the tuple is written for each element
+  that is read, as `db.commits[2]` for `db.Commits.Length`. The output reads the field before the call and may call it
+  more than once, so the call is a getter or a method that assigns nothing and calls nothing but `AsSpan` and `Slice`,
+  and its object and arguments have no side effect. Elsewhere the call is refused with the rule `span-return`, and the
+  message asks for a local before the statement.
 - **A length stays under 2^26 units and an offset under 2^27**, so the number stays under 2^53, which a double holds.
+
+`Samples/SpanCarried.cs` returns spans with their arrays from a method that returns its parameter or a scratch buffer,
+from getters and an indexer of another object's slices, from a getter that walks parents, from a static array and from a
+local function's slice of a field, reads them in a loop's condition and a `when`, loops over an enumerator whose
+`Current` is a span auto-property, leaves a span parameter to its default, passes lists as read-only spans, and reads an
+argument with a side effect before a call that returns a span. Its probe `SpanCarried.Probe` holds every target to
+.NET's result.
 
 ## Static data as a span
 
@@ -411,13 +465,18 @@ every target.
 | `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
 | `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
 | `Array.Sort(names, StringComparer.Ordinal)`, `names.AsSpan().Sort(StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
+| `Array.Sort(slots, 0, n, SlotOrder.Instance)` of an `IComparer<Slot>` of the sources | `ArraySort.sortTSpanComparison<Slot>(slots, 0, n, (a: Slot, b: Slot): number => SlotOrder.Instance.compare(a, b))` | the same, with `(Slot a, Slot b) => ...` | `ArraySort.<Slot>sort(slots, 0, n, (a, b) -> SlotOrder.Instance.compare(a, b))` |
 | `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.IndexOf(nodes, null)`, `Array.IndexOf(nodes, v, i)` of objects | `ArrayIndexOf.findIndexTArrayPredicate<Node>(nodes, (e: Node \| null): boolean => e === null)` | `ArrayIndexOf.findIndexTArrayPredicate<Node>(nodes, (Node? e) => identical(e, null))` | `ArrayIndexOf.<Node>findIndex(nodes, (e) -> e == null)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.BinarySearch(v)` of a span of int, byte, sbyte, short, ushort or char | `ArrayBinarySearch.searchSpanIntSpanInt(a, o, n, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.searchSpan(a, o, n, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
 | `s.Contains(v)` of a span of the same elements except char | `SpanIndexOf.indexOfStringSpanString(a, o, n, v) >= 0` | the same | `SpanIndexOf.indexOf(a, o, n, v) >= 0` |
-| `s.StartsWith(t)`, `s.EndsWith(t)`, `s.SequenceEqual(t)` of spans of int, byte, sbyte, short or ushort | `SpanSequence.startsWith(a, o, n, b, p, m)` of the feature `span_sequence`, C# | the same | the same |
+| `s.StartsWith(t)`, `s.EndsWith(t)`, `s.SequenceEqual(t)` of spans of int, byte, sbyte, short, ushort or double | `SpanSequence.startsWith(a, o, n, b, p, m)` of the feature `span_sequence`, C# | the same | the same |
+| `s.IndexOf(t)` of spans of int, byte, sbyte, short or ushort | `SpanSequence.indexOf(a, o, n, b, p, m)` | the same | the same |
+| `s.IndexOfAny(x, y)`, `s.IndexOfAny(x, y, z)` of a span of int, byte, sbyte, short or ushort | `SpanIndexOf.indexOfAnyIntSpanIntInt(a, o, n, x, y)` of the feature `span_index_of` | the same | `SpanIndexOf.indexOfAny(a, o, n, x, y)` |
+| `text.Split(' ').Contains("a")`, `IndexOf` or `Contains` of an array that is not a name as a span | `ArrayIndexOf.indexOfStringArrayString(text.split(...), "a") >= 0` of the feature `array_index_of` | the same | `ArrayIndexOf.indexOf(...) >= 0` |
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
 | `s.ToArray()` of a span | `a.slice(o, o + n)` | `a.sublist(o, o + n)` | `java.util.Arrays.copyOfRange(a, o, o + n)` |
@@ -428,28 +487,47 @@ every target.
   own sort gives. It sorts ints, longs and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
   ints, strings, or classes, records and readonly structs of the sources, as .NET's `ArraySortHelper<T>` sorts by one,
   so elements that the comparison finds equal end in .NET's order. `StringComparer.Ordinal` is the comparison of
-  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. Double keys and spans of long keys sort
+  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. A comparer of a class or a struct of
+  the sources that implements `IComparer<T>` with a public `Compare` is the comparison of its `Compare`, as .NET's
+  `ArraySortHelper<T>` sorts by `comparer.Compare`. The comparer is read once, as in .NET, into a local before the
+  statement unless it is a name, and then the arguments before it have no side effect. Double keys and spans of long keys sort
   with int items, which move with their keys, as .NET's `Array.Sort(keys, items)` and `MemoryExtensions.Sort(keys,
   items)` sort them. Items shorter than the keys throw `ArgumentException` as .NET's `Array.Sort` does, and a span of
-  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as an `IComparer<T>` of the
-  sources, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
+  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as one of .NET, a value of the
+  type `IComparer<T>` or one whose `Compare` is an explicit implementation, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
   moves too, an array of another type, and a struct that is not readonly by a comparison,
   which the generic sort moves without a copy, are refused with the rule `call` or `struct-copy`. **The cost** is a
   call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
   `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and
   keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
+  `Samples/LayoutCalls.cs` sorts a run and a whole array of record structs by an `IComparer<T>` of the sources, with
+  ties, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+  `Array.IndexOf` of an array of a class of the sources that is not a record and does not override `Equals` finds the
+  same object, or null, as .NET's `Equals` of object does: `FindIndex` of the feature with a lambda of whether each
+  element is the value. The value is read once, into a local before the statement unless it is a constant, a local or
+  a parameter that does not change, or `this`, and then the array too when it has a side effect, so the output reads
+  them in C#'s order. A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An
+  array of another type, as of records, of a class that overrides `Equals` or of `object`, is refused with the rule
+  `call`, because .NET calls the element's `Equals`. `Samples/LayoutCalls.cs` finds objects and null, from a start and
+  for a count, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,
   sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. A span of chars to find in
   a span of chars, and `Contains` of a char, call `char_span`, as
   [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, and of another element they have
   no lowering and are refused with the rule `call`.
-- **`StartsWith`, `EndsWith` and `SequenceEqual` of spans of int, byte, sbyte, short or ushort** call the feature
-  `span_sequence`, which compares each element by its value, as .NET does. Of chars they call `char_span`. A span of
-  another element and a comparer are refused with the rule `call`.
-  A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
-  refused with the rule `call`, because .NET calls an object's `Equals`.
+- **`StartsWith`, `EndsWith` and `SequenceEqual` of spans of int, byte, sbyte, short, ushort or double** call the
+  feature `span_sequence`, which compares each element as its `Equals` does, as .NET does, so NaN equals NaN and -0.0
+  equals 0.0. `IndexOf` of a span of ints in another gives the start of the first run equal to it, and 0 for an empty
+  one, as .NET does. Of chars they call `char_span`. A span of another element, as a span of records whose `Equals`
+  .NET calls, and a comparer are refused with the rule `call`, whose message asks for a loop that compares each element.
+- **`IndexOfAny` of a span of int, byte, sbyte, short or ushort and two or three values** calls the feature
+  `span_index_of`, which gives the index of the first element equal to one of them. Of chars it calls `char_span`. A span
+  of values, and a span of another element, are refused with the rule `call`.
+- **`IndexOf` and `Contains` of an array that is not a name as a span**, as `text.Split(' ').Contains("a")`, pass the
+  array whole to `array_index_of`, which compares as `span_index_of` does and evaluates the array once wherever the call
+  is.
 - **`BinarySearch` gives .NET's index**, because the feature `array_binary_search` halves the range in .NET's steps:
   the index of an element equal to the value, which of a run of equal elements is the one .NET finds, or the bitwise
   complement of the index of the first element greater than it. It searches an array of `int`, `short`, `ushort`
@@ -465,7 +543,10 @@ every target.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
   parameter**, which the output reads more than once. It throws `ArgumentOutOfRangeException` for a negative size, makes a new array of null when C#'s
   flow says the array may be null, and makes a new array and copies the first elements only when the length differs, so
-  an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first.
+  an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first. A
+  local passed as out or ref, as the out local of `TryGetValue`, is the one element of its array, which the output reads
+  and writes as it reads the local. `Samples/LayoutCalls.cs` resizes the out local of `TryGetValue`, and its probe
+  `LayoutCalls.Probe` gives .NET's result in every target.
 - **`Clone` of an array is the operand of a cast to the array's own type**, as `(int[])a.Clone()`, and copies the
   elements once. Another use is refused with the rule `call`.
 - **`ToArray` of a span is a new array of its run**, of the array the target writes for its element, as .NET's is.

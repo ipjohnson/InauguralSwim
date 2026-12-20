@@ -20,6 +20,7 @@
 | `(double X, long Y) w = pair;` of `(int, int)` | `let w_1: number = pair_1; let w_2: bigint = BigInt(pair_2);` | `double w_1 = pair_1.toDouble(); int w_2 = pair_2;` | `double w_1 = (double) pair_1; long w_2 = (long) pair_2;` |
 | `var (s, e) = new Stretch(3, 7);` of a positional record | `let t1_r = new Stretch(3, 7); let s = t1_r.start; let e = t1_r.end;` | the same | the same |
 | `(Memo(k).Count, Memo(k).Unit) = (4, "ms");` | `let t1_p = memo(k); let t2_p = memo(k); t1_p.count = 4; t2_p.unit = "ms";` | the same | the same |
+| `default` of `(int, double)`, `c ? Margin : default`, `t != default` | `[0, 0.0]`, `c ? margin : [0, 0.0]`, each element against the zero's, `!(t[0] === [0, 0.0][0] && t[1] === [0, 0.0][1])` | `(0, 0.0)` and so on | `new SamplesTupleIntDouble(0, 0.0)` and so on |
 
 - **A tuple local is a local for each element**, `t_1`, `t_2` and on, so it allocates nothing in any target, and a copy
   of it copies its elements, as C#'s does. A whole tuple local is assigned, deconstructed, returned or read as one value,
@@ -38,7 +39,8 @@
   is one allocation for each tuple made, where .NET holds the tuple in place. A JIT may remove the allocation of a tuple
   that does not leave its method. That was not measured. Dart's VM may hold a record without allocating, and that was
   not measured either.
-- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It
+- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It is a
+  statement, or the body of a member that returns nothing, as `void Move(Point p) => (X, Y) = (p.X, p.Y);`. It
   declares locals, or writes a local, a parameter, a field, a property, an element of a tuple local, or an element of an
   array or a list. C# finds each place before it reads the values, so the object of a member and the array and the
   index of an element are read into locals, `t1_p`, in order before the values, unless they are constants, or names
@@ -106,4 +108,6 @@ readonly struct with tuple fields that hold NaN, converts tuples element by elem
 of a call's object and an element at a call's index, and with values that change an index, and calls local functions
 that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutParts`, `ProbeOutElements`,
 `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
-`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target.
+`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/ListPatterns.cs` moves and swaps two
+properties in the expression bodies of void methods, and its probe `ListPatterns.ProbeDeconstructionBodies` gives
+.NET's result in every target.

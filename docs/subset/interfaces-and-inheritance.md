@@ -53,8 +53,9 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **A type with several constructors neither extends a class of the sources nor is extended by one** when `ts` or
   `dart` is a target. They make such an object by one constructor and call another by name, which a base's or a derived
   type's constructor does not call, and the rule `overload` refuses it.
-- **`as` writes its operand twice**, so it has no side effect, and a pattern holds a value with a side effect in a
-  local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or
+- **`as` writes its operand twice**, so it has no side effect, or it is read into a local before the statement when it
+  has one, as a call, where what the statement evaluates before it has no side effect. A pattern holds a value with a
+  side effect in a local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or
   at the start of the body of a lambda whose expression holds it, as a local of `out var` is, so a pattern with a local
   is not in a field's initializer. A local the member never reads is not declared, and the test is `is`.
 - **A cast is checked in Dart and Java and not in TypeScript.** `(Circle)x` of an object that is not a `Circle` throws in
@@ -62,13 +63,17 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   gives null in every target, because the output casts to a type that may be null where the operand may be.
 - **TypeScript erases an interface**, so when `ts` is a target `x is I`, `x as I` and a pattern of an interface are
   refused with the rule `expression`. A cast to an interface writes nothing there.
+- **Java and TypeScript erase a type argument**, so `x is T`, `x as T` and a cast of a class or an interface of the
+  sources to a type parameter `T` are refused with the rule `expression`, as SplashTheMusical's
+  `(_engine ??= create()) as T` is.
 - **A base class does not name a class that extends it** when `ts` is a target, directly or through the types it names,
   because TypeScript runs a module's imports before the module: the derived class's module would run while its base is
   not defined. The rule `load` refuses it. A type named in an interface or a delegate only is imported as a type and
   counts for nothing.
 - **`IComparer<T>`, `IComparable<T>` and `IDisposable` of a class or a struct are not written**, when it implements
   their one method with a public method of its own, `Compare`, `CompareTo` or `Dispose`, which a call reaches as a
-  method of the type. A value of the interface's type has no lowering.
+  method of the type. A value of the interface's type has no lowering. An object of such a class or struct is the
+  comparer of `Array.Sort`, as [Spans](spans.md#sort-indexof-resize-clone-and-empty) gives.
 - **`IEqualityComparer<T>` is the interface of the feature `key_comparer`**, which a class of the sources
   implements with its `Equals(T, T)` and `GetHashCode(T)`, and which a value may be, as
   [Dictionaries and sets](dictionaries-and-sets.md) gives.

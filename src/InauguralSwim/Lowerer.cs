@@ -47,6 +47,10 @@ internal sealed partial class Lowerer(
 	// The names of the locals that the output names apart from another local of their name.
 	private readonly Dictionary<ILocalSymbol, string> _localNames = new(SymbolEqualityComparer.Default);
 
+	// The element that each ref local of an element of an array or a list names, at the locals that hold the collection and
+	// the index.
+	private readonly Dictionary<ILocalSymbol, Expr> _refLocals = new(SymbolEqualityComparer.Default);
+
 	// The locals that out var declares in the member being lowered, which a statement declares before it runs.
 	private readonly HashSet<ILocalSymbol> _hoisted = new(SymbolEqualityComparer.Default);
 	private readonly Dictionary<string, Unit> _featureUnits = features.Values.Where(feature => feature.IsCSharp)
@@ -69,6 +73,13 @@ internal sealed partial class Lowerer(
 	private SemanticModel _model = null!;
 	private INamedTypeSymbol _type = null!;
 	private bool _returnsSpan;
+
+	/// <summary>The tuple that the member being lowered returns its span as, when it carries its array, as <see cref="Carries"/> gives.</summary>
+	private IrType? _carried;
+
+	// The value of the method SetItem of an indexer that gives a ref, which each return ref of its getter's body assigns,
+	// or null outside it.
+	private Name? _refSetter;
 
 	// The tuple the method being lowered returns, in C# and in the output, or null when it returns no tuple.
 	private (INamedTypeSymbol Symbol, IrType Type)? _tupleReturn;
@@ -103,6 +114,9 @@ internal sealed partial class Lowerer(
 	// The span of an array or of a call that a statement reads into locals, by its expression, with the statements they are
 	// declared in, so a span that is lowered twice is read once.
 	private readonly Dictionary<ExpressionSyntax, (List<Stmt> Before, Triple Span)> _heldSpans = [];
+
+	/// <summary>The arguments that <see cref="CallArguments"/> read into locals before their statement, so a later argument may read its own there.</summary>
+	private readonly HashSet<ExpressionSyntax> _heldArguments = [];
 
 	private enum RootKind
 	{
@@ -169,6 +183,8 @@ internal sealed partial class Lowerer(
 							NamesOf(native);
 						}
 
+						break;
+					case TypeDeclarationSyntax type when InlineArrayElement(_model.GetDeclaredSymbol(type)) is not null:
 						break;
 					case TypeDeclarationSyntax type:
 						// A partial type is lowered once, from all its parts, where its first part is.
@@ -431,6 +447,8 @@ internal sealed partial class Lowerer(
 			return MapMatrix(matrix, nullable, at);
 		if (type is IArrayTypeSymbol { Rank: 1 } array && HasArray(array.ElementType))
 			return ArrayType(array.ElementType, at) with { Nullable = nullable };
+		if (InlineArrayElement(type) is { } inline)
+			return ArrayType(inline.Element, at);
 		if (type is IArrayTypeSymbol { Rank: 1 } held && (held.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(held.ElementType)))
 		{
 			if (held.ElementType is ITypeParameterSymbol { ConstraintTypes.Length: > 0 } constrained)
@@ -462,7 +480,7 @@ internal sealed partial class Lowerer(
 		if (bindings.TypeOf(type) is { } bound)
 			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
 		if (IsSpan(type))
-			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
+			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value. Hold it in a span local, or copy it with ToArray where an object holds it.");
 		else
 			Report(at, "type", $"The type {type?.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString() ?? "?"} has no lowering.");
 		return IrType.Int;
@@ -482,6 +500,7 @@ internal sealed partial class Lowerer(
 		|| (NullablePair(type) is { } nullablePair && Lowers(PairTuple(nullablePair)))
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
+		|| InlineArrayElement(type) is not null
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| (IsImmutableBuilder(type) && Lowers(type!.ContainingType!.TypeArguments[0]))
 		|| (IsAlternateLookup(type) && IsTextLookup((INamedTypeSymbol)type!) && Lowers(type!.ContainingType))
@@ -508,6 +527,27 @@ internal sealed partial class Lowerer(
 		Map(type, at);
 		return true;
 	}
+
+	/// <summary>
+	/// The element and the length of a struct of the sources with <c>[InlineArray(n)]</c> of one field of a number, a bool
+	/// or a char, which the output writes as an array of that length, or null.
+	/// </summary>
+	private static (ITypeSymbol Element, int Length)? InlineArrayElement(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { TypeKind: TypeKind.Struct } named && IsSource(named)
+		&& named.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass is { Name: "InlineArrayAttribute", ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace.Name: "System" } } })
+			is { ConstructorArguments: [{ Value: int length }] }
+		&& named.GetMembers().OfType<IFieldSymbol>().Where(field => !field.IsStatic).ToList() is [{ Type: var element }]
+		&& Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool
+			? (element, length)
+			: null;
+
+	/// <summary>
+	/// Whether a struct of the sources holds an inline array, in a field of its own or of a struct it holds. The output
+	/// holds the inline array as an array, which a copy of the struct would share, where C# copies its elements.
+	/// </summary>
+	private static bool HoldsInlineArray(ITypeSymbol? type, int depth = 0) =>
+		depth < 8 && type is INamedTypeSymbol named && IsSourceStruct(named) && InlineArrayElement(named) is null
+		&& named.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && (InlineArrayElement(field.Type) is not null || HoldsInlineArray(field.Type, depth + 1)));
 
 	/// <summary>
 	/// Whether an array or a span of the element has a lowering: an element of a number, a char, a bool or a string, or
@@ -1066,6 +1106,8 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (!isStatic && (InlineArrayElement(fieldType) is not null || HoldsInlineArray(fieldType)) && IsValueType(_type))
+			Report(at, "struct-copy", $"{_type.Name} is compared and copied by its fields, and a field of an inline array has no lowering there, because the output would share the array where C# copies its elements.");
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
 		if (isStatic && ReplacingFeature(fieldType) == "utf8_encoding")
@@ -1160,10 +1202,8 @@ internal sealed partial class Lowerer(
 		if (method.IsAbstract && method.IsOverride)
 			Report(declaration, "member", "An abstract override has no lowering. Leave the member to the base, or override it with a body.");
 		_returnsSpan = IsSpan(method.ReturnType);
-		if (_returnsSpan)
-			RootOf(method);
 		_tupleReturn = IsTuple(method.ReturnType) ? ((INamedTypeSymbol)method.ReturnType, TupleType((INamedTypeSymbol)method.ReturnType, _unit.Name, declaration.ReturnType)) : null;
-		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
+		var returnType = _returnsSpan ? SpanReturnType(method.ReturnType, method, declaration.ReturnType) : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
 		var overrides = ObjectOverride(method, declaration);
 		var parameters = Parameters(method, declaration);
 		var body = isAbstract ? [] : Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
@@ -1236,11 +1276,9 @@ internal sealed partial class Lowerer(
 
 		_returnsSpan = IsSpan(property.Type);
 		_tupleReturn = null;
-		if (_returnsSpan)
-			RootOf(property);
 		if (_returnsSpan && setter is not null)
 			Report(setter, "span", "A property of a span has no setter.");
-		var type = _returnsSpan ? IrType.Packed : Map(property.Type, declaration.Type);
+		var type = _returnsSpan ? SpanReturnType(property.Type, property, declaration.Type) : Map(property.Type, declaration.Type);
 		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false), Place: PlaceOf(declaration))
 		{
 			IsOverride = OverridesSource(property),
@@ -1352,22 +1390,42 @@ internal sealed partial class Lowerer(
 			Report(declaration, "member", $"The indexer of {indexer.ContainingType.Name} is the methods getItem and setItem in the output, which another member of it names.");
 		_returnsSpan = IsSpan(indexer.Type);
 		_tupleReturn = null;
-		if (_returnsSpan)
-			RootOf(indexer);
-		var type = _returnsSpan ? IrType.Packed : Map(indexer.Type, declaration.Type);
+		var type = _returnsSpan ? SpanReturnType(indexer.Type, indexer, declaration.Type) : Map(indexer.Type, declaration.Type);
 		var get = indexer.GetMethod!;
 		methods.Add(new MethodDecl(GetItem, Parameters(get, declaration), type, false, IsPrivate(indexer), false, Body(getter?.Body, arrow, isVoid: false), Signature: Signature(get), Place: PlaceOf(declaration)));
+		if (setter is null && indexer.ReturnsByRef)
+		{
+			var parameters = Parameters(get, declaration);
+			if (parameters.Any(parameter => parameter.Identifier == "value"))
+				Report(declaration, "member", $"The indexer of {indexer.ContainingType.Name} gives a ref, so its method setItem takes the value assigned as value, which is the name of one of its parameters.");
+			_refSetter = new Name("value", type);
+			var body = Body(getter?.Body, arrow, isVoid: false);
+			_refSetter = null;
+			methods.Add(new MethodDecl(SetItem, [.. parameters, new Parameter("value", type)], IrType.Void, false, IsPrivate(indexer), false, body, Signature: SetterSignature(indexer), Place: PlaceOf(declaration)));
+		}
+
 		if (setter is null)
 			return;
 		var set = indexer.SetMethod!;
 		methods.Add(new MethodDecl(SetItem, Parameters(set, declaration), IrType.Void, false, IsPrivate(indexer), false, Body(setter.Body, setter.ExpressionBody, isVoid: true), Signature: Signature(set), Place: PlaceOf(setter)));
 	}
 
+	/// <summary>The signature of an indexer's method SetItem: its setter's, or for one that gives a ref, its getter's and the element's type.</summary>
+	private List<string> SetterSignature(IPropertySymbol indexer)
+	{
+		if (indexer.SetMethod is { } set)
+			return Signature(set);
+		var get = Declared(indexer.GetMethod!);
+		return [.. Signature(get), TypeWord(get.ReturnType, IsSource(get.ContainingType) ? UnitOf(get.ContainingType) : _unit?.Name ?? "")];
+	}
+
 	/// <summary>
 	/// Whether an indexer of the sources is one that <see cref="LowerIndexer"/> writes as methods. One that returns a ref
-	/// is read only, as the value of its element. Of a struct that is not readonly the value is the element's object, which
-	/// C# changes in place through the ref, and which a copy of the value copies, so it does not return a ref readonly,
-	/// whose struct C# copies before it calls a member. One that returns a span is read only, and returns it as a method does.
+	/// has no setter. Its getter returns the element as it is, which is the object itself of a struct that is not
+	/// readonly, so a change of a member through it changes the element, as C#'s ref does, and a copy of the value copies
+	/// it. Such a struct is not returned as a ref readonly, whose struct C# copies before it calls a member. One that
+	/// returns a ref that is not readonly has the method SetItem too, which assigns the element. One that returns a span
+	/// is read only, and returns it as a method does.
 	/// </summary>
 	private static bool IsLoweredIndexer(IPropertySymbol indexer) =>
 		indexer is { IsAbstract: false, IsVirtual: false, IsOverride: false, GetMethod: not null }
@@ -1500,8 +1558,6 @@ internal sealed partial class Lowerer(
 
 			if (IsSpan(parameter.Type))
 			{
-				if (parameter.HasExplicitDefaultValue)
-					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
 				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
@@ -1717,6 +1773,11 @@ internal sealed partial class Lowerer(
 			LowerThrow(thrown.Expression, thrown, statements);
 		else if (_returnsSpan)
 			statements.Add(SpanReturn(arrow.Expression));
+		else if (isVoid && arrow.Expression is ConditionalAccessExpressionSyntax access)
+			statements.Add(LowerConditionalEffect(access));
+		else if (isVoid && arrow.Expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment
+			&& !IsDiscard(assignment.Left) && (assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left)))
+			Deconstruct(assignment, statements);
 		else if (isVoid)
 			LowerEffect(arrow.Expression, statements);
 		else
@@ -1885,6 +1946,11 @@ internal sealed partial class Lowerer(
 		var local = (ILocalSymbol)_model.GetDeclaredSymbol(variable)!;
 		var name = Rename(local.Name);
 		var value = variable.Initializer?.Value;
+		if (local.IsRef)
+		{
+			LowerRefLocal(local, name, variable, into);
+			return;
+		}
 		if (IsBoxed(local) && IsSpan(local.Type))
 		{
 			DeclareSpanBoxes(name, local.Type, variable, into);
@@ -1942,11 +2008,7 @@ internal sealed partial class Lowerer(
 
 		if (SpanCall(value) is { } call)
 		{
-			var packed = new Name(name + "_p", IrType.Packed);
-			into.Add(new Declare(packed.Identifier, IrType.Packed, call.Packed));
-			into.Add(new Declare(name + "_a", arrayType, call.Array));
-			into.Add(new Declare(name + "_o", IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
-			into.Add(new Declare(name + "_n", IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
+			HoldSpanCall(call, arrayType, into, name);
 			return;
 		}
 
@@ -1958,10 +2020,123 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (ListOfSpan(value) is { } list)
+		{
+			DeclareListSpan(local, variable, name, list, into);
+			return;
+		}
+
 		var span = SpanOf(value);
 		into.Add(new Declare(name + "_a", arrayType, span.Array));
 		into.Add(new Declare(name + "_o", IrType.Int, span.Offset));
 		into.Add(new Declare(name + "_n", IrType.Int, span.Count));
+	}
+
+	/// <summary>
+	/// <c>ref var x = ref e;</c>. A local of a struct that is not readonly holds the object of <c>e</c> itself, which the
+	/// output does not copy, so a change of a member of it changes <c>e</c>, as through C#'s ref. A local of another type
+	/// that is an element of an array or a list is that element: the collection and the index are read into locals where C#
+	/// takes the ref, and each read or assignment of the local reads or writes the element at them. Any other ref local is
+	/// refused with the rule <c>expression</c>.
+	/// </summary>
+	private void LowerRefLocal(ILocalSymbol local, string name, VariableDeclaratorSyntax variable, List<Stmt> into)
+	{
+		if (variable.Initializer?.Value is not RefExpressionSyntax { Expression: var referenced })
+		{
+			Report(variable, "expression", "A ref local is initialized with ref of an element or a variable.");
+			return;
+		}
+
+		if (IsCopiedStruct(local.Type))
+		{
+			RefuseReplacedReferent(local, variable, referenced);
+			into.Add(new Declare(name, LocalType(local, variable), LowerValue(referenced)));
+			return;
+		}
+
+		if (Unwrap(referenced) is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var index }] } element
+			&& !IsFromEnd(index) && index is not RangeExpressionSyntax && _model.GetTypeInfo(element.Expression).Type is var collection
+			&& (collection is IArrayTypeSymbol { Rank: 1 } || IsListClass(collection))
+			&& LowerTarget(element) is Element { Array: var array, Index: var at } target)
+		{
+			var held = new Name(name + "_a", array.Type with { Nullable = false });
+			var position = new Name(name + "_i", IrType.Int);
+			into.Add(new Declare(held.Identifier, held.Type, array));
+			into.Add(new Declare(position.Identifier, IrType.Int, at));
+			_refLocals[local] = target with { Array = held, Index = position };
+			return;
+		}
+
+		Report(variable, "expression", "A ref local is of a struct that is not readonly, or of an element of an array or a list by an index from the start.");
+	}
+
+	/// <summary>
+	/// Refuses a whole assignment, in the scope of a ref local of a struct, of what the local refers to: of an element of
+	/// the same collection, or of the same variable. The local holds the object, so it would keep the old one, where C#'s
+	/// ref sees the new value. An element of the collection at another index is refused too, because the output cannot
+	/// tell the indexes apart.
+	/// </summary>
+	private void RefuseReplacedReferent(ILocalSymbol local, VariableDeclaratorSyntax variable, ExpressionSyntax referenced)
+	{
+		var target = Unwrap(referenced);
+		var collection = target is ElementAccessExpressionSyntax element ? _model.GetSymbolInfo(element.Expression).Symbol : null;
+		var held = collection is null ? _model.GetSymbolInfo(target).Symbol : null;
+		if ((collection ?? held) is not { } root || variable.Ancestors().OfType<BlockSyntax>().FirstOrDefault() is not { } scope)
+			return;
+		foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(assignment => assignment.SpanStart > variable.Span.End))
+		{
+			var left = Unwrap(assignment.Left);
+			var replaced = collection is not null
+				? left is ElementAccessExpressionSyntax written && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(written.Expression).Symbol, root)
+				: SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(left).Symbol, root);
+			if (replaced)
+				Report(assignment, "struct-copy", $"This assigns what the ref local {local.Name} refers to, whole. The local holds the struct's object in the output, which would keep the old one, where C#'s ref sees the new value. Assign the fields through {local.Name}.");
+		}
+	}
+
+	/// <summary>The list of <c>CollectionsMarshal.AsSpan(list)</c>, or null for another expression.</summary>
+	private ExpressionSyntax? ListOfSpan(ExpressionSyntax value) =>
+		Unwrap(value) is InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: var list }] } invocation
+		&& _model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "AsSpan", ContainingType: { Name: "CollectionsMarshal", ContainingNamespace: { Name: "InteropServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace.Name: "System" } } } }
+		&& IsListClass(_model.GetTypeInfo(list).Type)
+			? list
+			: null;
+
+	/// <summary>
+	/// A span local of <c>CollectionsMarshal.AsSpan(list)</c>, whose array is the list itself: <c>name_a</c> holds the list,
+	/// so the span reads and writes its elements from 0, and <c>name_n</c> its count. Every target's list has no array of its own
+	/// that a span can hold, so the local is read and written by index, its Length is read, and a foreach reads it, and it
+	/// is not assigned, passed or sliced, which <see cref="RefuseListSpanUses"/> checks.
+	/// </summary>
+	private void DeclareListSpan(ILocalSymbol local, VariableDeclaratorSyntax variable, string name, ExpressionSyntax list, List<Stmt> into)
+	{
+		RefuseListSpanUses(local, variable);
+		var lowered = LowerValue(list);
+		var type = lowered.Type with { Nullable = false };
+		var held = new Name(name + "_a", type);
+		into.Add(new Declare(held.Identifier, type, lowered.Type.Nullable ? new NonNull(lowered, type) : lowered));
+		into.Add(new Declare(name + "_n", IrType.Int, new Length(held)));
+		_listSpans[local] = type;
+	}
+
+	/// <summary>Refuses each use of a span local of a list other than an element, its Length and the collection of a foreach.</summary>
+	private void RefuseListSpanUses(ILocalSymbol local, VariableDeclaratorSyntax variable)
+	{
+		var member = variable.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? variable;
+		foreach (var use in member.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, local)))
+		{
+			var allowed = use.Parent switch
+			{
+				ElementAccessExpressionSyntax element when element.Expression == use =>
+					element.ArgumentList.Arguments is [{ Expression: not RangeExpressionSyntax }]
+					&& element.Parent is not RefExpressionSyntax && element.Parent is not ArgumentSyntax { RefKindKeyword.RawKind: not (int)SyntaxKind.None },
+				MemberAccessExpressionSyntax { Name.Identifier.Text: "Length" } access => access.Expression == use,
+				ForEachStatementSyntax loop => loop.Expression == use,
+				_ => false,
+			};
+			if (!allowed)
+				Report(use, "span", $"{local.Name} is a span of a list, whose array in the output is the list, so it is read and written by index, its Length is read, and a foreach reads it.");
+		}
 	}
 
 	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>
@@ -2103,6 +2278,21 @@ internal sealed partial class Lowerer(
 
 	private void LowerReturn(ExpressionSyntax value, List<Stmt> into)
 	{
+		// return ref e gives e itself, which SetItem of an indexer that gives a ref assigns.
+		if (value is RefExpressionSyntax { Expression: var referenced })
+		{
+			if (_refSetter is not { } assigned)
+			{
+				into.Add(new ReturnValue(LowerValue(value)));
+				return;
+			}
+
+			var target = LowerTarget(referenced);
+			into.Add(new Evaluate(new Assign(target, assigned, target.Type, HasPlace(target) ? PlaceOf(value) : null)));
+			into.Add(new ReturnValue(null));
+			return;
+		}
+
 		if (_tupleReturn is { } tuple)
 		{
 			into.Add(new ReturnValue(TupleReturn(value, tuple.Symbol, tuple.Type, into)));
@@ -2233,7 +2423,7 @@ internal sealed partial class Lowerer(
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
-			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax);
+			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax or ListPatternSyntax);
 		// Two arms or sections may each declare a local of one name, which the output declares before the statement once each.
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var single in designations)
@@ -2269,11 +2459,10 @@ internal sealed partial class Lowerer(
 			target = target with { Array = box };
 		if (SpanCall(value) is { } call)
 		{
-			var packed = new Name(Fresh("p"), IrType.Packed);
-			into.Add(new Declare(packed.Identifier, IrType.Packed, call.Packed));
-			into.Add(new Evaluate(new Assign(target.Array, call.Array, target.Array.Type)));
-			into.Add(new Evaluate(new Assign(target.Offset, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int), IrType.Int)));
-			into.Add(new Evaluate(new Assign(target.Count, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int), IrType.Int)));
+			var held = HoldSpanCall(call, target.Array.Type, into);
+			into.Add(new Evaluate(new Assign(target.Array, held.Array, target.Array.Type)));
+			into.Add(new Evaluate(new Assign(target.Offset, held.Offset, IrType.Int)));
+			into.Add(new Evaluate(new Assign(target.Count, held.Count, IrType.Int)));
 			return;
 		}
 
@@ -2290,8 +2479,14 @@ internal sealed partial class Lowerer(
 
 	private Stmt SpanReturn(ExpressionSyntax value)
 	{
-		if (SpanCall(value) is { } call)
-			return new ReturnValue(call.Packed);
+		if (_carried is { } carried)
+		{
+			var whole = SpanOf(value);
+			return new ReturnValue(new TupleNew([whole.Array, whole.Offset, whole.Count], carried));
+		}
+
+		if (SpanCall(value) is { Array: not null } call)
+			return new ReturnValue(call.Value);
 		var span = SpanOf(value);
 		if (span is { Offset: Literal { Value: 0 }, Count: Literal { Value: 0 } })
 			return new ReturnValue(new Literal(0, IrType.Packed));
@@ -2352,6 +2547,12 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (type is IArrayTypeSymbol { Rank: > 1 })
+		{
+			Report(loop, "statement", "foreach over an array of two dimensions has no lowering. Write a loop of each index.");
+			return;
+		}
+
 		if (LowerSplitForEach(loop, item, into) || LowerRuneForEach(loop, item, into))
 			return;
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
@@ -2409,7 +2610,7 @@ internal sealed partial class Lowerer(
 		if (elementType.Nullable && !itemType.Nullable)
 			element = new NonNull(element, itemType);
 		if (IsCopiedStruct(item.Type))
-			element = CopyCall(element);
+			element = StructCopy(item.Type, element, loop);
 		var body = new List<Stmt> { new Declare(Rename(item.Name), itemType, element) };
 		LowerStatement(loop.Statement, body);
 		into.Add(new ForLoop(
@@ -2445,10 +2646,39 @@ internal sealed partial class Lowerer(
 		var enumerator = new Name(Fresh("e"), enumeratorType);
 		var made = new Call(LowerValue(loop.Expression), Owner(getEnumerator.ContainingType, loop), getEnumerator.Name, [], false, enumeratorType, Signature(getEnumerator));
 		into.Add(new Declare(enumerator.Identifier, enumeratorType, made));
-		var body = new List<Stmt> { new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)) };
+		var body = new List<Stmt>();
+		if (IsSpan(current.Type))
+			EnumeratorSpan(enumerator, current, loop, Rename(item.Name), body);
+		else
+			body.Add(new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)));
 		LowerStatement(loop.Statement, body);
 		var next = new Call(enumerator, Owner(moveNext.ContainingType, loop), moveNext.Name, [], false, IrType.Bool, Signature(moveNext));
 		into.Add(new WhileLoop(next, new Block(body)));
+	}
+
+	/// <summary>
+	/// The span local of a <c>foreach</c> over an enumerator whose <c>Current</c> is a span: its three locals, of the
+	/// fields of an auto-property, or of what the getter returns.
+	/// </summary>
+	private void EnumeratorSpan(Name enumerator, IPropertySymbol current, SyntaxNode at, string name, List<Stmt> into)
+	{
+		var arrayType = SpanArray(current.Type, at);
+		if (IsAuto(current))
+		{
+			var fields = AutoSpan(FieldTarget(enumerator), current, at);
+			into.Add(new Declare(name + "_a", arrayType, fields.Array));
+			into.Add(new Declare(name + "_o", IrType.Int, fields.Offset));
+			into.Add(new Declare(name + "_n", IrType.Int, fields.Count));
+			return;
+		}
+
+		var owner = Owner(current.ContainingType, at);
+		var root = RootOf(current);
+		(Expr, Expr?) call = Carries(current)
+			? (new Call(enumerator, owner, current.Name, [], true, CarriedType(current.Type, current, at)), null)
+			: (new Call(enumerator, owner, current.Name, [], true, IrType.Packed),
+				root.Kind is RootKind.Field or RootKind.ArrayField ? RootArray(enumerator, owner, root, arrayType) : Empty(arrayType).Array);
+		HoldSpanCall(call, arrayType, into, name);
 	}
 
 	/// <summary>

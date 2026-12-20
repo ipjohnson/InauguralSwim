@@ -534,6 +534,11 @@
     "dart": { "feature": "int_parse" },
     "java": { "feature": "int_parse" }
   },
+  "M:System.Int64.CompareTo(System.Int64)": {
+    "ts": { "feature": "number_compare" },
+    "dart": { "template": "{this}.compareTo({0})" },
+    "java": { "template": "Long.compare({this}, {0})" }
+  },
   "M:System.Int64.ToString": {
     "ts": { "template": "String({this})" },
     "dart": { "template": "{this}.toString()" },
@@ -960,6 +965,11 @@
     "java": { "template": "new StringBuilder()" }
   },
   "M:System.Text.StringBuilder.#ctor(System.String)": {
+    "ts": { "template": "new StringBuilder().append({0})", "feature": "string_builder" },
+    "dart": { "template": "StringBuffer({0} ?? \"\")" },
+    "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }
+  },
+  "M:System.Text.StringBuilder.#ctor(System.String,System.Int32)": {
     "ts": { "template": "new StringBuilder().append({0})", "feature": "string_builder" },
     "dart": { "template": "StringBuffer({0} ?? \"\")" },
     "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }

@@ -51,14 +51,23 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `names.Sort(StringComparer.Ordinal)` | `names.sort((a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` of the feature `string_compare_ordinal` | the same | the same |
 | `l.Exists(p)`, `l.TrueForAll(p)` | `l.some(p)`, `l.every(p)` | `l.any(p)`, `l.every(p)` | `l.stream().anyMatch(p)`, `l.stream().allMatch(p)` |
 | `l.FindIndex(p)` | `l.findIndex(p)` | `l.indexWhere(p)` | `ListMembers.<Integer>findIndex(l, p)` of the feature `list_members` |
+| `l.FindLastIndex(p)`, `l.ForEach(a)` | `ListMembers.findLastIndex<number>(l, p)`, `ListMembers.forEach<Racer>(l, a)` | the same | `ListMembers.<Integer>findLastIndex(l, p)`, `ListMembers.<Racer>forEach(l, a)` |
 | `l.FindAll(p)` | `l.filter(p)` | `l.where(p).toList()` | `l.stream().filter(p).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))` |
 | `l.ConvertAll(c)` | `l.map(c)` | `l.map(c).toList()` | `l.stream().map(c).collect(...)`, as `FindAll` |
 | `l.Remove(v)` | `ListMembers.remove<number>(l, v)` | `l.remove(v)` | `ListMembers.<Integer>remove(l, v)` |
 | `l.FindLast(p)` | `ListMembers.findLast<Racer>(l, p)` | the same | `ListMembers.<Racer>findLast(l, p)` |
+| `ints.Find(p)`, `spots.FindLast(p)` of a `List<int>` and of readonly structs | `ListMembers.findOr<number>(ints, p, 0)`, `ListMembers.findLastOr<Spot>(spots, p, new Spot())` | the same | `ListMembers.<Integer>findOr(ints, p, 0)` and so on |
+| `ranked.Find(p)` of a `List<(int, string?)>`, `pairs.Find(p)` of a `List<KeyValuePair<int, string?>>` | `ListMembers.findOr<[number, string \| null]>(ranked, p, [0, null])` | the same, with `(0, null)` | the same, with the tuple's class |
+| `d.Contains(v)`, `d.IndexOf(v)`, `d.Remove(v)` of a `List<double>` | `ListMembers.indexOfDouble(d, v) >= 0`, `ListMembers.indexOfDouble(d, v)`, `ListMembers.removeDouble(d, v)` | the same | the same |
+| `l.CopyTo(s)` of a span, a statement | `let t1_c = l.length; if (t1_c > s_n) throw ...; for (let t2_i = 0; t2_i < t1_c; t2_i++) { s_a[s_o + t2_i] = l[t2_i]; }` | the same | the same, with `get` |
+| `(List<string>)members` of an `IReadOnlyList<string>` | `members` | `members` | `members` |
+| `new List<string>(map.Keys)`, `new HashSet<string>(map.Values, StringComparer.Ordinal)`, `new List<int>(set)`, `l.AddRange(set)` | `Array.from([...map.keys()])` and so on, the copy of a spread | the same, with `List.of` | `new java.util.ArrayList<>(new ListSpread<String>().addAll(...).toList())` and so on |
+| `Array.Exists(a, p)`, `Array.TrueForAll(a, p)`, `Array.Reverse(a)`, `Array.Reverse(a, i, n)` | `(a as unknown as number[]).some(p)` and so on, of the array as a list | `a.any(p)` and so on | `ListViews.of(a).stream().anyMatch(p)`, `java.util.Collections.reverse(ListViews.of(a))` and so on |
 | `l.AsReadOnly()`, `new ReadOnlyCollection<Racer>(l)`, `r.Count`, `r.Contains(x)`, `r.IndexOf(x)` of a `ReadOnlyCollection<Racer>` | `l`, `r.length`, `r.includes(x)`, `r.indexOf(x)` | `l`, `r.length`, `r.contains(x)`, `r.indexOf(x)` | `l`, `r.size()`, `r.contains(x)`, `r.indexOf(x)` |
 | `l.Find(p)`, `l.RemoveAll(p)`, `l.GetRange(i, n)`, `l.RemoveRange(i, n)`, `l.InsertRange(i, m)`, `l.Reverse(i, n)` | `ListMembers.find<Racer>(l, p)` and so on | the same | `ListMembers.<Racer>find(l, p)` and so on |
 | `l.ToArray()` of ints, doubles | `Int32Array.from(l)`, `Float64Array.from(l)` | `Int32List.fromList(l)`, `Float64List.fromList(l)` | `l.stream().mapToInt(Integer::intValue).toArray()`, `mapToDouble` |
 | `l.ToArray()` of strings, objects | `l.slice()` | `List<Racer?>.of(l, growable: false)` | `l.toArray(new Racer[0])` |
+| `l.ToArray()` of chars, bools, longs, `char[] c = [.. l, 'z'];` | `ListMembers.toCharArray(l)`, `toBoolArray`, `toLongArray` of the feature `list_members`, which copy in a loop | the same | the same |
 | `foreach (var x in l)` | a `for` over an index | the same | the same, with `get` |
 | `foreach (var (name, length) in legs)` of positional records | a `for` over an index, then `let name: string = t4_e.name;` | the same | the same, with `get` |
 | `l is { Count: > 2 }` | `l !== null && l!.length > 2` | the same, with `!=` | `l != null && l.size() > 2` |
@@ -111,14 +120,18 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   written in the subset, as `tests/InauguralSwim.Tests/Helpers/StableSort.cs` is. Java's sort may throw for a comparison
   that is not consistent, where .NET does not.
 - **`Contains`, `IndexOf` and `Remove` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their
-  characters, and objects of classes by their references. `Contains` and `IndexOf` of a list of records, readonly
+  characters, and objects of classes by their references. Of a list of doubles they are `IndexOfDouble` and
+  `RemoveDouble` of the feature `list_members`, which find NaN where NaN is and 0.0 where -0.0 is, as `double.Equals`
+  does: TypeScript's `includes` would agree, but Dart's `contains` does not find NaN, and Java's does not find 0.0 at
+  -0.0. The list may be the object of `?.`, as `d?.Contains(v)`, and the value may be named. Another form of the three
+  of a list of doubles, as `Remove` of an `ImmutableArray<double>`, is refused with the rule `call`. `Contains` and
+  `IndexOf` of a list of records, readonly
   structs or classes that override `Equals` compare each element with the record's `equals`, as
   `ListMembers.findIndex<Weighed>(list, (e: Weighed): boolean => e.equals(v)) >= 0` of the feature `list_members`, where
   `v` is a local before the statement when the value has a side effect, and an element that is null is skipped. The
   value is not null, because the output calls `equals` on the element with it, and a value that may be null is refused
-  with the rule `call`. `Remove` of such a list and the three of a list of doubles are refused with the rule `call`:
-  the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object by its reference.
-  Search those with `==` in a loop. `Samples/Enumerables.cs` finds records in a list and an `IList<T>` with `Contains` and
+  with the rule `call`. `Remove` of such a list, and the three of a list of tuples or of other value types, are refused with the rule
+  `call`, because TypeScript compares an object by its reference. Search those with `==` in a loop. `Samples/Enumerables.cs` finds records in a list and an `IList<T>` with `Contains` and
   `IndexOf`, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`AddRange` takes a list**, as every `IEnumerable<T>` of the subset is, the list itself included. TypeScript and Dart
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
@@ -150,7 +163,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   them, as `...(words as unknown as string[])`, `...words.cast<String>()` and `.addAll(ListViews.<String>of(words))`,
   which holds a null the array holds as C# does. A
   struct that is not readonly is copied in C#, so a spread of one is refused with the rule `struct-copy`. An array of
-  longs, chars or bools made with a spread is refused with the rule `expression`, because Java has no stream of them.
+  longs, chars or bools made with a spread is made as a list, then copied by `ToCharArray`, `ToBoolArray` or `ToLongArray` of the feature `list_members`,
+  because Java has no stream of chars or bools.
   **The cost**: Java's `ListSpread` holds a list that a set or an array then copies, and an array is made as a list in
   every target, then copied, which was not measured.
 - **A predicate is called as .NET calls it**: `Exists`, `TrueForAll`, `Find` and `FindIndex` call it on each element
@@ -173,12 +187,41 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   strings that may be null and another comparer are refused with the rule `call`, an `IComparer<T>` of the sources too,
   because it may find two elements equal that the target's own sort orders otherwise than .NET's. `Array.Sort` takes
   one, as [Spans](spans.md#sort-indexof-resize-clone-and-empty) gives.
-- **`Find` and `FindLast` take a list of objects**, whose default where nothing matches is null. Of a list of values they
-  are refused with the rule `call`. `Find`, `FindLast`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
-  readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
+- **`Find` and `FindLast` of a list of values give .NET's default where nothing matches**, as `FindOr` and
+  `FindLastOr` of the feature `list_members`, which take the default: 0, false, `'\0'`, the zero of a struct, or a tuple
+  or a KeyValuePair of each element's default. Of a list of objects the default is null, as `Find` gives it. A tuple or a
+  KeyValuePair with an element of a reference that is not null, as `(IReadOnlyList<string> Sets, List<Lane> Lanes)` or
+  `KeyValuePair<string, object?>`, holds null there in .NET's default, which Dart's tuple type does not hold, so it is
+  refused with the rule `call`: search with `FindIndex` or `FindLastIndex`, and read the element where the index is
+  not -1. `FindLastIndex` calls its predicate on each element from the last until one matches. `Find`, `FindLast`,
+  `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
   would share them.
 - **`Count` is read in a property pattern**, as `points is not { Count: >= 2 } pts`, by its binding. A property pattern
   reads any property with a binding so, and the `Count` of a dictionary or a set as its size.
+- **`ForEach` calls its action on each element in order**, as `ForEach` of the feature `list_members`. An action that
+  adds or removes an element throws `InvalidOperationException` after its call, as .NET's does. An action that replaces
+  an element, which .NET also throws for, does not throw in the output, because a target's list keeps no version.
+- **`CopyTo` of a span copies the list into it**, as `CollectionExtensions.CopyTo` does. The list, the span's array,
+  its offset and its length are read into locals once, and so is the list's count. A span shorter than the list throws
+  `ArgumentException` before anything is copied, as in .NET. Then a loop writes each element to the span's array from its
+  offset, so the call is a statement of its own. After `?.`, as `join?.Points.CopyTo(old)`, the loop is in an `if` of
+  the object not being null, as `AddRange` of a span is. One of a struct that is not readonly is refused with the rule
+  `struct-copy`, because C# copies the structs into the span.
+- **A cast of a list interface to `List<T>` is the value itself**, as `((List<string>)members).Add(id)` of an
+  `IReadOnlyList<string>` that holds a `List<string>`, because every target writes `List<T>` and its interfaces as one
+  type. **The difference**: where the value is an array, an `ImmutableArray<T>` or a `ReadOnlyCollection<T>`, .NET
+  throws `InvalidCastException`, and the output does not check it.
+- **A set, or the keys, the values or the pairs of a dictionary, is copied into a list where a constructor copies it**:
+  the first argument of `new List<T>(collection)`, of a `HashSet<T>` constructor and of `AddRange` of a list is a new
+  list of a spread of it, in the collection's order, which the call copies. .NET copies it there too, so the copy is not
+  seen. Anywhere else such a collection that becomes a list type, as `IEnumerable<string> Names => map.Keys`, is a view
+  in .NET that sees the collection's later changes, and is refused with the rule `type`: make a `List<T>` of it where
+  it is read. **The cost** is the list of the spread, which the call copies again, which was not measured.
+- **`Array.Exists`, `Array.TrueForAll` and `Array.Reverse` are the list's members on the array's view as a list**, which
+  `Array.AsReadOnly` gives, so `Reverse` reverses the array, `Reverse(a, i, n)` throws as `List<T>.Reverse(i, n)` and
+  .NET's `Array.Reverse` do, and each predicate is called as the list's is. A named argument is refused with the rule `call`.
+  `Array.IndexOf` and `Array.LastIndexOf` are features of C#, as [Spans](spans.md#sort-indexof-resize-clone-and-empty)
+  gives. **The cost** in Java is the view, and a box of each element of a primitive type that is read.
 - **`foreach` deconstructs the elements of a list or an array** of positional records, each local read from the
   property of its parameter, as `foreach (var (name, length) in legs)`, and of tuples, as a set's are. A deconstruction is not nested, and
   a record's own `Deconstruct` that C# did not write is refused with the rule `statement`.
@@ -254,8 +297,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   converted to `ICollection<T>` or `IReadOnlyCollection<T>`, which the output writes as its list; and the other
   collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch`, `Sort(IComparer<T>)` of a comparer other than `StringComparer.Ordinal`, `Sort()` of doubles, strings and
-  other elements that `Sort()` does not take, `Find` of values, and `ToArray` of a list of chars or bools,
-  because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
+  other elements that `Sort()` does not take, `Find` of a tuple or a pair of a reference that is not null, and `ToArray`
+  of a list of another type than char, bool and long whose Java stream has no array, as an enum of long. With the rule `initializer`: a list's initializer of an indexer, as
   `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type other than
   `ImmutableArray<T>` and `ReadOnlyCollection<T>`, which is global mutable state. With the rule `expression`: a spread of
   another type, as of a dictionary's pairs into a list of tuples or of a list of ints into a list of longs, a collection
@@ -280,6 +323,12 @@ gains an element, and holds a class that extends `ReadOnlyDictionary<TKey, TValu
 STM's `ElkOptions` does, in static fields too, and the probe `ReadOnlyViews.Probe` gives .NET's results in every target.
 `Samples/Caches.cs` builds ImmutableArrays with `ImmutableArray.CreateBuilder`, `Add` and `ToImmutable`, and its probe
 `Caches.Probe` gives .NET's results in every target.
+`Samples/ListLookups.cs` calls `FindLastIndex`, `ForEach` and its throw, `Find` and `FindLast` of ints, doubles,
+readonly structs, tuples and pairs, `Contains`, `IndexOf` and `Remove` of doubles with NaN and -0.0, `CopyTo` of spans
+with `?.` and its throw, a cast of `IReadOnlyList<string>` to `List<string>`, `Array.Reverse`, `Exists`, `TrueForAll`,
+`IndexOf` of bools and objects and `LastIndexOf`, arrays of chars, bools and longs made with spreads and `ToArray`, and
+lists and sets made of a dictionary's keys and values and of a set, and its probe `ListLookups.Probe` gives .NET's
+results in every target.
 `Samples/CollectionViews.cs` passes lists as `ICollection<T>` and `IReadOnlyCollection<T>`, tests one as the other,
 reads arrays through `Array.AsReadOnly` in a local and a static field, and adds spans of strings, ints and records to
 lists with `AddRange`, and the probe `CollectionViews.Probe` gives .NET's results in every target.

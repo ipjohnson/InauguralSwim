@@ -156,9 +156,10 @@ internal sealed partial class Lowerer
 		}
 
 		var type = Map(target, collection) with { Nullable = false };
-		if (type.Kind == Kind.Array && type.Element is Kind.Long or Kind.Char or Kind.Bool)
+		var copied = type.Kind == Kind.Array && type.Element is Kind.Long or Kind.Char or Kind.Bool;
+		if (copied && !IsCopiedByFeature(element))
 		{
-			Report(collection, "expression", $"An array of {Display(element)} made with a spread has no lowering, because Java has no stream of longs, chars or bools. Make a list, or fill the array in a loop.");
+			Report(collection, "expression", $"An array of {Display(element)} made with a spread has no lowering, because Java has no stream of them. Make a list, or fill the array in a loop.");
 			return Zero;
 		}
 
@@ -212,6 +213,8 @@ internal sealed partial class Lowerer
 			elements.Add(new Intrinsic(IntrinsicKind.Spread, [items], items.Type));
 		}
 
+		if (copied)
+			return PrimitiveListToArray(new ArrayLiteral(elements, IrType.ListOf(type.ElementType())), element, collection);
 		return type.Kind == Kind.Array
 			? new Intrinsic(IntrinsicKind.ListToArray, [new ArrayLiteral(elements, IrType.ListOf(type.ElementType()))], type)
 			: new ArrayLiteral(elements, type);
@@ -247,14 +250,17 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>list.ToArray()</c>, a new array of the list's elements. Java's lists hold boxes, and Java has no stream of chars or
-	/// bools to unbox them into an array, so a list of chars or of bools is refused.
+	/// bools to unbox them into an array, so a list of chars, bools or longs is copied by the feature list_members. Another
+	/// element of those kinds, as an enum of long, is refused.
 	/// </summary>
 	private Expr LowerListToArray(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		var element = method.ContainingType.TypeArguments[0];
-		if (Primitive(element) is Kind.Char or Kind.Bool)
+		if (Primitive(element) is Kind.Char or Kind.Bool or Kind.Long)
 		{
-			Report(invocation, "call", $"ToArray of a List<{Display(element)}> has no lowering, because Java has no stream of chars or bools. Copy the list into an array in a loop.");
+			if (IsCopiedByFeature(element))
+				return PrimitiveListToArray(Present(Receiver(invocation.Expression)), element, invocation);
+			Report(invocation, "call", $"ToArray of a List<{Display(element)}> has no lowering, because Java has no stream of them. Copy the list into an array in a loop.");
 			return Zero;
 		}
 
@@ -267,6 +273,25 @@ internal sealed partial class Lowerer
 		return new Intrinsic(IntrinsicKind.ListToArray, [Receiver(invocation.Expression)], Map(method.ReturnType, invocation));
 	}
 
+	/// <summary>Whether the feature list_members copies a list of a type into an array: a char, a bool or a long.</summary>
+	private static bool IsCopiedByFeature(ITypeSymbol element) => element.SpecialType is SpecialType.System_Char or SpecialType.System_Boolean or SpecialType.System_Int64;
+
+	/// <summary>
+	/// A new array of the elements of a list of chars, bools or longs, by <c>ToCharArray</c>, <c>ToBoolArray</c> or
+	/// <c>ToLongArray</c> of the feature list_members, which copies each element in a loop.
+	/// </summary>
+	private Expr PrimitiveListToArray(Expr list, ITypeSymbol element, SyntaxNode at)
+	{
+		var listType = Compilation.GetTypeByMetadataName("System.Collections.Generic.List`1")!.Construct(element);
+		var name = element.SpecialType switch
+		{
+			SpecialType.System_Char => "ToCharArray",
+			SpecialType.System_Boolean => "ToBoolArray",
+			_ => "ToLongArray",
+		};
+		return FeatureMethod("list_members", "List.ToArray", name, Compilation.CreateArrayTypeSymbol(element), [listType], [list], at);
+	}
+
 	/// <summary>
 	/// <c>Array.AsReadOnly(array)</c>, the array as a list, as C# converts an array to <c>IReadOnlyList&lt;T&gt;</c>: the
 	/// array itself in TypeScript and Dart, and a view of it in Java. So it sees the array's later writes, as .NET's
@@ -275,18 +300,23 @@ internal sealed partial class Lowerer
 	private Expr ArrayAsReadOnly(ExpressionSyntax array, IMethodSymbol method, InvocationExpressionSyntax invocation) =>
 		new Intrinsic(IntrinsicKind.ArrayAsList, [LowerValue(array)], Map(method.ReturnType, invocation) with { Nullable = false });
 
-	/// <summary>Whether a method is <c>CollectionExtensions.AddRange</c>, which adds the elements of a span to a list.</summary>
-	private static bool IsSpanAddRange(IMethodSymbol method) =>
-		method is { Name: "AddRange", ContainingType.Name: "CollectionExtensions" } && IsCollectionsGeneric(method.ContainingType)
+	/// <summary>
+	/// Whether a method is <c>CollectionExtensions.AddRange</c>, which adds the elements of a span to a list, or
+	/// <c>CollectionExtensions.CopyTo</c>, which copies the elements of a list into a span.
+	/// </summary>
+	private static bool IsSpanListCall(IMethodSymbol method) =>
+		method is { Name: "AddRange" or "CopyTo", ContainingType.Name: "CollectionExtensions" } && IsCollectionsGeneric(method.ContainingType)
 		&& (method.ReducedFrom ?? method).Parameters is [{ Type: var list }, { Type: var span }] && IsListClass(list) && IsSpan(span);
 
 	/// <summary>
-	/// <c>list.AddRange(span)</c> of <c>CollectionExtensions</c>, a statement of its own, as a loop that adds each element
-	/// of the span in its order with the list's Add. The list, the span's array, its offset and its length are read into
-	/// locals once, as C# reads them, before the first Add. <paramref name="read"/> is the list of <c>list?.AddRange(span)</c>,
-	/// which the <c>?.</c> has read.
+	/// <c>list.AddRange(span)</c> or <c>list.CopyTo(span)</c> of <c>CollectionExtensions</c>, a statement of its own. AddRange
+	/// is a loop that adds each element of the span in its order with the list's Add. CopyTo throws
+	/// <c>ArgumentException</c> where the span is shorter than the list, as .NET does before it copies anything, and is
+	/// then a loop that writes each element of the list to the span's array from its offset. The list, the span's array, its
+	/// offset and its length are read into locals once, as C# reads them, before the loop. <paramref name="read"/> is the
+	/// list of <c>list?.AddRange(span)</c>, which the <c>?.</c> has read.
 	/// </summary>
-	private void LowerSpanAddRange(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into, Expr? read = null)
+	private void LowerSpanListCall(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into, Expr? read = null)
 	{
 		var plain = method.ReducedFrom?.Construct([.. method.TypeArguments]) ?? method;
 		var arguments = invocation.ArgumentList.Arguments;
@@ -295,20 +325,23 @@ internal sealed partial class Lowerer
 			given.Insert(0, access.Expression);
 		if (given.Count != (read is null ? 2 : 1) || arguments.Any(argument => argument.NameColon is not null))
 		{
-			Report(invocation, "call", "AddRange of a span takes the list and the span in order, without names.");
+			Report(invocation, "call", $"{method.Name} of a span takes the list and the span in order, without names.");
 			return;
 		}
 
 		var element = plain.TypeArguments[0];
+		var copies = method.Name == "CopyTo";
 		if (IsCopiedStruct(element))
 		{
-			Report(invocation, "struct-copy", $"AddRange of a span of {Display(element)} shares its structs with the span in the output, where C# copies them. Add the copies in a loop.");
+			Report(
+				invocation, "struct-copy",
+				$"{method.Name} of a span of {Display(element)} shares its structs with the {(copies ? "list" : "span")} in the output, where C# copies them. {(copies ? "Write" : "Add")} the copies in a loop.");
 			return;
 		}
 
 		var listType = (INamedTypeSymbol)plain.Parameters[0].Type;
 		var add = listType.GetMembers("Add").OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == 1);
-		if (bindings.Of(add) is not { } bound)
+		if (!copies && bindings.Of(add) is null)
 		{
 			Report(invocation, "call", "AddRange of a span calls the list's Add, which has no binding.");
 			return;
@@ -331,26 +364,47 @@ internal sealed partial class Lowerer
 		var count = Local(span.Count, "n");
 		var index = new Name(Fresh("i"), IrType.Int);
 		var elementType = list.Type.ElementType();
-		Expr value = new Element(array, Add(offset, index), array.Type.ElementType());
-		if (value.Type.Nullable && !elementType.Nullable)
-			value = new NonNull(value, elementType);
-		if (MayHoldStruct(element))
-			value = new Intrinsic(IntrinsicKind.CopyValue, [value], value.Type);
-		var body = new Evaluate(LowerBound(invocation, add, list, [value], bound, IrType.Void));
+		Stmt body;
+		Expr end;
+		if (copies)
+		{
+			var length = new Name(Fresh("c"), IrType.Int);
+			into.Add(new Declare(length.Identifier, IrType.Int, new Length(list)));
+			var tooShort = Compilation.GetTypeByMetadataName("System.ArgumentException")!;
+			into.Add(new IfElse(new Binary(BinaryOp.Greater, length, count, false, IrType.Bool), new Throw("ArgumentException: Destination is too short.", BoundError(tooShort)), null));
+			var slotType = array.Type.ElementType();
+			Expr item = new Element(list, index, elementType);
+			if (MayHoldStruct(element))
+				item = new Intrinsic(IntrinsicKind.CopyValue, [item], item.Type);
+			body = new Evaluate(new Assign(new Element(array, Add(offset, index), slotType), item, slotType));
+			end = length;
+		}
+		else
+		{
+			Expr value = new Element(array, Add(offset, index), array.Type.ElementType());
+			if (value.Type.Nullable && !elementType.Nullable)
+				value = new NonNull(value, elementType);
+			if (MayHoldStruct(element))
+				value = new Intrinsic(IntrinsicKind.CopyValue, [value], value.Type);
+			body = new Evaluate(LowerBound(invocation, add, list, [value], bindings.Of(add)!, IrType.Void));
+			end = count;
+		}
+
 		into.Add(new ForLoop(
-			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
+			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, end, false, IrType.Bool),
 			[new Step(index, true, false, IrType.Int)], new Block([body])));
 	}
 
 	/// <summary>
-	/// <c>a?.AddRange(span);</c> and <c>a?.List.AddRange(span);</c>, a statement whose object may be null, as the loop of
-	/// <see cref="LowerSpanAddRange"/> in an <c>if</c> of the object not being null, which also holds the locals that a call
-	/// of the span reads. The object is read twice, so it has no side effect. False for another statement.
+	/// <c>a?.AddRange(span);</c>, <c>a?.List.AddRange(span);</c> and <c>a?.CopyTo(span);</c>, a statement whose object may
+	/// be null, as the loop of <see cref="LowerSpanListCall"/> in an <c>if</c> of the object not being null, which also holds
+	/// the locals that a call of the span reads. The object is read twice, so it has no side effect. False for another
+	/// statement.
 	/// </summary>
-	private bool LowerConditionalSpanAddRange(ConditionalAccessExpressionSyntax access, List<Stmt> into)
+	private bool LowerConditionalSpanListCall(ConditionalAccessExpressionSyntax access, List<Stmt> into)
 	{
 		if (access.WhenNotNull is not InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax or MemberAccessExpressionSyntax } invocation
-			|| _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method || !IsSpanAddRange(method))
+			|| _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method || !IsSpanListCall(method))
 			return false;
 		if (!IsPure(access.Expression))
 			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
@@ -362,7 +416,7 @@ internal sealed partial class Lowerer
 		(_conditional, _conditionalType) = (present, _model.GetTypeInfo(access.Expression).Type);
 		Branch(invocation, body, _ =>
 		{
-			LowerSpanAddRange(invocation, method, body, invocation.Expression is MemberBindingExpressionSyntax ? present : null);
+			LowerSpanListCall(invocation, method, body, invocation.Expression is MemberBindingExpressionSyntax ? present : null);
 			return true;
 		});
 		(_conditional, _conditionalType) = (outer, outerType);
@@ -423,12 +477,15 @@ internal sealed partial class Lowerer
 		return method.Name == "IndexOf" ? found : new Binary(BinaryOp.GreaterOrEqual, found, Zero, false, IrType.Bool);
 	}
 
-	/// <summary>A call of the generic method of the feature list_members of a name, of the list's element type, which gives an int.</summary>
-	private Call ListMembersCall(string name, List<Expr> arguments, IrType element)
+	/// <summary>
+	/// A call of the generic method of the feature list_members of a name, of the list's element type, which gives an int,
+	/// or <paramref name="returns"/>.
+	/// </summary>
+	private Call ListMembersCall(string name, List<Expr> arguments, IrType element, IrType? returns = null)
 	{
 		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName("list_members"), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
 		var method = feature.GetMembers(name).OfType<IMethodSymbol>().First();
-		return new Call(null, new TypeReference(Joined(feature), "list_members", false, Feature: "list_members"), method.Name, arguments, false, IrType.Int, Signature(method))
+		return new Call(null, new TypeReference(Joined(feature), "list_members", false, Feature: "list_members"), method.Name, arguments, false, returns ?? IrType.Int, Signature(method))
 		{
 			TypeArguments = [element],
 		};
@@ -468,9 +525,33 @@ internal sealed partial class Lowerer
 			+ "Count what it holds instead, as Count or Length, or leave the code that reads it out of the targets with [DotNetOnly].");
 
 	/// <summary>
-	/// Refuses Contains, IndexOf and Remove of a list of doubles, of tuples, of a value type of the sources or of a class
-	/// that overrides Equals, which .NET compares with Equals. The targets compare a double's NaN and -0.0 otherwise, and
-	/// TypeScript compares a tuple, a record and such an object by its reference.
+	/// <c>Contains</c>, <c>IndexOf</c> and <c>Remove</c> of a list of doubles, which .NET compares with <c>double.Equals</c>:
+	/// <c>IndexOfDouble</c> and <c>RemoveDouble</c> of the feature list_members, which find NaN where NaN is and -0.0 where
+	/// 0.0 is. TypeScript's <c>includes</c>, Dart's <c>contains</c> and Java's <c>contains</c> each differ from .NET on one
+	/// of those. The list is the object of <c>d.Contains(v)</c> or of <c>d?.Contains(v)</c>, and the value may be named.
+	/// Null for another call, which <see cref="RefuseListSearch"/> refuses.
+	/// </summary>
+	private Expr? LowerDoubleListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "Contains" or "IndexOf" or "Remove", Parameters.Length: 1 } || !IsListMember(method)
+			|| method.ContainingType.TypeArguments[0].SpecialType != SpecialType.System_Double || (method.Name == "Remove" && method.ReturnType.SpecialType != SpecialType.System_Boolean)
+			|| invocation.Expression is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax) || invocation.ArgumentList.Arguments is not [{ Expression: var value }])
+			return null;
+		var number = Compilation.GetSpecialType(SpecialType.System_Double);
+		var listType = Compilation.GetTypeByMetadataName("System.Collections.Generic.List`1")!.Construct(number);
+		List<Expr> arguments = [Present(Receiver(invocation.Expression)), LowerValue(value)];
+		if (method.Name == "Remove")
+			return FeatureMethod("list_members", "List.Remove", "RemoveDouble", Compilation.GetSpecialType(SpecialType.System_Boolean), [listType, number], arguments, invocation);
+		var found = FeatureMethod("list_members", $"List.{method.Name}", "IndexOfDouble", Compilation.GetSpecialType(SpecialType.System_Int32), [listType, number], arguments, invocation);
+		return method.Name == "IndexOf" ? found : new Binary(BinaryOp.GreaterOrEqual, found, Zero, false, IrType.Bool);
+	}
+
+	/// <summary>
+	/// Refuses Contains, IndexOf and Remove of a list of tuples, of a value type of the sources or of a class that overrides
+	/// Equals, which .NET compares with Equals, and TypeScript compares by its reference, and Remove of a list of records,
+	/// readonly structs and such classes, whose Contains and IndexOf <see cref="LowerListValueSearch"/> lowers. Of a list of
+	/// doubles, a form that <see cref="LowerDoubleListSearch"/> does not take is refused, because the targets' own search
+	/// does not find NaN or -0.0 as .NET does.
 	/// </summary>
 	private bool RefuseListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -541,8 +622,7 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Refuses the members of a list whose binding the element type does not suit: <c>Sort()</c> of elements other than
 	/// ints that <see cref="LowerListSort"/> does not take, which .NET orders by its default comparer and no target's own sort
-	/// orders a double's NaN and -0.0, a string or a record as it does; <c>Find</c> and <c>FindLast</c> of elements that are not objects, whose default .NET gives where nothing matches; and
-	/// <c>Find</c>, <c>FindLast</c>, <c>FindAll</c>, <c>GetRange</c>, <c>InsertRange</c> and <c>ConvertAll</c> of structs that are not
+	/// orders a double's NaN and -0.0, a string or a record as it does; and <c>Find</c>, <c>FindLast</c>, <c>FindAll</c>, <c>GetRange</c>, <c>InsertRange</c> and <c>ConvertAll</c> of structs that are not
 	/// readonly, which C# copies into what they give and the output shares.
 	/// </summary>
 	private bool RefuseListCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
@@ -560,12 +640,6 @@ internal sealed partial class Lowerer
 			return true;
 		}
 
-		if (method.Name is "Find" or "FindLast" && !element.IsReferenceType)
-		{
-			Report(invocation, "call", $"{method.Name} of a List<{Display(element)}> gives its default where nothing matches, which only a list of objects gives in the output, as null. Search with FindIndex.");
-			return true;
-		}
-
 		if (method.Name is "Find" or "FindLast" or "FindAll" or "GetRange" or "InsertRange" or "ConvertAll" && IsCopiedElement(element))
 		{
 			Report(invocation, "struct-copy", $"{method.Name} of a List<{Display(element)}> shares its structs with the list in the output, where C# copies them. Copy the elements in a loop.");
@@ -573,6 +647,126 @@ internal sealed partial class Lowerer
 		}
 
 		return false;
+	}
+
+	/// <summary>
+	/// <c>Find</c> and <c>FindLast</c> of a list of values, which give .NET's default of the element type where nothing
+	/// matches: <c>FindOr</c> and <c>FindLastOr</c> of the feature list_members, which give that default, as 0, false, the
+	/// zero of a struct or a tuple of each element's default. A tuple or a KeyValuePair of a reference that is not null has no
+	/// default in Dart, whose tuple type holds no null there, so it is refused. A struct that is not readonly is left to
+	/// <see cref="RefuseListCall"/>. Null for another call.
+	/// </summary>
+	private Expr? LowerListFindValue(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "Find" or "FindLast", Parameters.Length: 1 } || !IsListClass(method.ContainingType)
+			|| invocation.Expression is not MemberAccessExpressionSyntax || invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var match }])
+			return null;
+		var element = method.ContainingType.TypeArguments[0];
+		if (element.IsReferenceType || IsCopiedElement(element))
+			return null;
+		if (FoundDefault(element, invocation) is not { } none)
+		{
+			Report(
+				invocation, "call",
+				$"{method.Name} of a List<{Display(element)}> gives .NET's default where nothing matches, which holds null in an element that is not null, and Dart's tuple holds no null there. "
+				+ $"Search with {method.Name}Index, and read the element where the index is not -1.");
+			return Zero;
+		}
+
+		var type = Map(element, invocation);
+		return ListMembersCall(method.Name + "Or", [Present(Receiver(invocation.Expression)), LowerValue(match), none], type, type);
+	}
+
+	/// <summary>
+	/// .NET's default of a value that <c>Find</c> gives where nothing matches: 0, false, <c>'\0'</c>, the zero of a struct,
+	/// or a tuple or a KeyValuePair of each element's default. Null where the output has no form of it: a tuple or a pair
+	/// of a reference that is not null, or a struct without a zero.
+	/// </summary>
+	private Expr? FoundDefault(ITypeSymbol type, SyntaxNode at) => type switch
+	{
+		INamedTypeSymbol { IsTupleType: true } tuple => TupleZero(tuple, at),
+		INamedTypeSymbol pair when IsKeyValuePair(pair) => pair.TypeArguments.All(HoldsZero)
+			? new TupleNew([.. pair.TypeArguments.Select(part => AbsentOf(part, at))], Map(pair, at) with { Nullable = false })
+			: null,
+		_ when type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Double or SpecialType.System_Char or SpecialType.System_Boolean
+			|| type.TypeKind == TypeKind.Enum => AbsentOf(type, at),
+		_ => ZeroOf(type, at),
+	};
+
+	/// <summary>
+	/// <c>(List&lt;T&gt;)items</c> of a list interface of the same element type, as <c>IReadOnlyList&lt;T&gt;</c>: the value
+	/// itself, because every target writes <c>List&lt;T&gt;</c> and its interfaces as one type. .NET throws
+	/// <c>InvalidCastException</c> where the value is an array, an <c>ImmutableArray&lt;T&gt;</c> or a
+	/// <c>ReadOnlyCollection&lt;T&gt;</c>, and the output does not check it. Null for another cast.
+	/// </summary>
+	private Expr? LowerListCast(CastExpressionSyntax cast, Expr operand) =>
+		_model.GetTypeInfo(cast).Type is INamedTypeSymbol to && IsListClass(to) && _model.GetTypeInfo(cast.Expression).Type is INamedTypeSymbol from
+		&& IsListInterface(from) && IsOneType(from.TypeArguments[0], to.TypeArguments[0])
+			? operand
+			: null;
+
+	/// <summary>
+	/// A set, or the keys, the values or the pairs of a dictionary, that C# converts to a list type where a constructor of a
+	/// list or a set, or <c>AddRange</c> of a list, copies it at once, as <c>new List&lt;string&gt;(map.Keys)</c>: a new list
+	/// of a spread of it, which the call copies, in the collection's order. Null for another value.
+	/// </summary>
+	private Expr? CopiedCollection(ExpressionSyntax syntax, TypeInfo info)
+	{
+		if (!IsList(info.ConvertedType) || info.Type is null or IErrorTypeSymbol or IArrayTypeSymbol || IsList(info.Type) || !IsCopiedAtOnce(syntax))
+			return null;
+		var to = (INamedTypeSymbol)info.ConvertedType!;
+		var element = to.TypeArguments[0];
+		Expr? items = DictionarySpread(syntax, element);
+		if (items is null && IsSet(info.Type) && ElementOf(info.Type) is { } held && KeepsElements(held, element))
+			items = Present(LowerCore(syntax));
+		return items is null ? null : new ArrayLiteral([new Intrinsic(IntrinsicKind.Spread, [items], items.Type)], Map(to, syntax) with { Nullable = false });
+	}
+
+	/// <summary>
+	/// Whether an expression is the first argument of a constructor of a list or a set, or of <c>AddRange</c> of a list, of
+	/// a collection that the call copies when it runs.
+	/// </summary>
+	private bool IsCopiedAtOnce(ExpressionSyntax syntax) =>
+		syntax.Parent is ArgumentSyntax { NameColon: null, Parent: ArgumentListSyntax list } argument && list.Arguments[0] == argument
+		&& list.Parent switch
+		{
+			BaseObjectCreationExpressionSyntax creation => _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [{ Type: var first }, ..] } constructor
+				&& (IsListClass(constructor.ContainingType) || IsSet(constructor.ContainingType)) && IsList(first),
+			InvocationExpressionSyntax invocation => _model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "AddRange", Parameters: [{ Type: var first }] } method
+				&& IsListClass(method.ContainingType) && IsList(first),
+			_ => false,
+		};
+
+	/// <summary>
+	/// <c>Array.Exists</c>, <c>Array.TrueForAll</c> and <c>Array.Reverse</c> of a whole array or of a run of it: the binding
+	/// of the list's member of that name on the array's view as a list, which <see cref="ArrayAsReadOnly"/> gives. The view reads and writes the
+	/// array, so Reverse reverses the array, and each member calls its predicate as the list's does.
+	/// </summary>
+	private Expr ArrayAsListCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var arguments = invocation.ArgumentList.Arguments;
+		int[] counts = method.Name == "Reverse" ? [1, 3] : [2];
+		if (method is not { IsGenericMethod: true, TypeArguments: [var element] } || !counts.Contains(arguments.Count) || arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(
+				invocation, "call",
+				method.Name == "Reverse"
+					? "Array.Reverse reverses an array of one dimension, whole or a run of it, of its array, index and length in order, without names."
+					: $"Array.{method.Name} takes the array and the predicate in order, without names.");
+			return Zero;
+		}
+
+		var list = Compilation.GetTypeByMetadataName("System.Collections.Generic.List`1")!.Construct(element);
+		var member = list.GetMembers(method.Name).OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == arguments.Count - 1);
+		if (bindings.Of(member) is not { } bound)
+		{
+			Report(invocation, "call", $"Array.{method.Name} calls the list's {method.Name}, which has no binding.");
+			return Zero;
+		}
+
+		var lowered = Arguments(invocation.ArgumentList, method, invocation);
+		var view = new Intrinsic(IntrinsicKind.ArrayAsList, [Present(lowered[0])], IrType.ListOf(Map(element, invocation)));
+		return LowerBound(invocation, member, view, [.. lowered.Skip(1)], bound, Map(method.ReturnType, invocation));
 	}
 
 	/// <summary>
@@ -605,7 +799,12 @@ internal sealed partial class Lowerer
 
 		if (!IsList(info.Type))
 		{
-			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, which every target writes as its list, and the value is not a list. Make a List<T> of it.");
+			Report(
+				syntax, "type",
+				IsSet(info.Type) || IsDictionary(info.Type) || info.Type is INamedTypeSymbol { Name: "KeyCollection" or "ValueCollection" }
+					? $"{Display(info.Type)} becomes {Display(to)}, a view in .NET that sees the collection's later changes, and every target writes {Display(to)} as its list, which would be a copy. "
+						+ "Make a List<T> of it where it is read, as new List<T>(collection), which the output copies as .NET does."
+					: $"{Display(info.Type)} becomes {Display(to)}, which every target writes as its list, and the value is not a list. Make a List<T> of it.");
 			return value;
 		}
 

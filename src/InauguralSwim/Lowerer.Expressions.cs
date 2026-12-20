@@ -862,6 +862,8 @@ internal sealed partial class Lowerer
 	private Expr LowerValue(ExpressionSyntax syntax)
 	{
 		var info = _model.GetTypeInfo(syntax);
+		if (CopiedCollection(syntax, info) is { } copied)
+			return copied;
 		Expr result = _model.GetConstantValue(syntax) switch
 		{
 			{ HasValue: true, Value: int value } => new Literal(value, IrType.Int),
@@ -1786,6 +1788,10 @@ internal sealed partial class Lowerer
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
 		if (LowerListValueSearch(invocation, method) is { } search)
 			return search;
+		if (LowerDoubleListSearch(invocation, method) is { } doubles)
+			return doubles;
+		if (LowerListFindValue(invocation, method) is { } found)
+			return found;
 		if (LowerListSort(invocation, method) is { } sorted)
 			return sorted;
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))

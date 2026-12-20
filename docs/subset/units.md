@@ -21,7 +21,8 @@ over the ones it uses, as .NET projects do.
   writes its full name, `swim.layout.PathData`, and does not import it. No name of C# holds `$`, so no local hides the
   alias or the prefix. A type of a name that the unit sees once is written by its name. Where a method's overloads or
   a tuple's class are named by their types, as [Types, members and statements](types-members-and-statements.md) and
-  [Tuples](tuples.md) give, such a type's word is its unit's name and its own, as `LayoutPathData`.
+  [Tuples](tuples.md) give, such a type's word is its unit's name and its own, as `LayoutPathData`. A tuple's class is
+  named in the unit that holds it.
 - **A unit is `<unit>.ts`, `<unit>.dart` and the Java package `<package>.<unit>`**, each under its target's out
   folder, or under `src`, `lib` and `src/main/java` of the package that swim.json names.
   `<package>` is the root package of swim.json, `swim` by default. What C# leaves `internal` is `public` in

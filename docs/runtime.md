@@ -46,6 +46,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
 | `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
+| `array_pool`, C# | the length of the array of `ArrayPool<T>.Shared.Rent`, which the transpiler makes a new array of | `array_pool.ts`: `ArrayPool` | `array_pool.dart`: `ArrayPool` | `ArrayPool.java` |
 | `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
 | `base64`, C# | `Convert.FromBase64String` | `base64.ts`: `Base64` | `base64.dart`: `Base64` | `Base64.java` |
@@ -67,7 +68,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `double_parse` | `double.Parse`, `double.TryParse` with `NumberStyles.Float` and the invariant culture, of a string or a span of chars | `double_parse.ts`: `doubleParse`, `doubleParseSpan`, `doubleTryParse` and `doubleTryParseSpan`, which read .NET's grammar and call `Number` | `double_parse.dart`: the same names, which call `double.parse` | `DoubleParse.java`: `parse` and `tryParse`, which call `Double.parseDouble` |
 | `double_tests`, C# | `double.IsInteger` and `Equals` of two doubles | `double_tests.ts`: `DoubleTests` | `double_tests.dart`: `DoubleTests` | `DoubleTests.java` |
 | `double_to_string`, C# | `double.ToString()`, `"R"` and `"G"` of the invariant culture, a double in a string, and `double.TryFormat` into a span of chars | `double_to_string.ts`: `DoubleToString`, which reads `String` | `double_to_string.dart`: `DoubleToString`, which reads `toString` | `DoubleToString.java`, which reads `Double.toString` |
-| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException`, `DecoderFallbackException`, `EncoderFallbackException`, `FormatException`, `InvalidDataException` | `exceptions.ts`: a class of each that extends `Error`, and of `DecoderFallbackException` and `EncoderFallbackException` that extends `ArgumentException` | `exceptions.dart`: `KeyNotFoundException` and `InvalidDataException`, `DecoderFallbackException` and `EncoderFallbackException`, which extend `ArgumentError`, and `ArgumentError`, `StateError`, `RangeError`, `FormatException` for the others | `Exceptions.java`: `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException`, which extend `IllegalArgumentException`, `Exceptions.FormatException` and `Exceptions.InvalidDataException`, which extend `RuntimeException`, and `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` for the others |
+| `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException`, `DecoderFallbackException`, `EncoderFallbackException`, `FormatException`, `InvalidDataException`, `JsonException` | `exceptions.ts`: a class of each that extends `Error`, and of `DecoderFallbackException` and `EncoderFallbackException` that extends `ArgumentException` | `exceptions.dart`: `KeyNotFoundException`, `InvalidDataException` and `JsonException`, `DecoderFallbackException` and `EncoderFallbackException`, which extend `ArgumentError`, and `ArgumentError`, `StateError`, `RangeError`, `FormatException` for the others | `Exceptions.java`: `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException`, which extend `IllegalArgumentException`, `Exceptions.FormatException`, `Exceptions.InvalidDataException` and `Exceptions.JsonException`, which extend `RuntimeException`, and `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` for the others |
 | `functions` | `Func` and `Action` of more than two parameters | none, a function type | none, a function type | `Functions.java`: `Functions.Func3` to `Func16` and `Functions.Action3` to `Action16`, whose method is `invoke`, because `java.util.function` takes two parameters at most |
 | `generic_array` | an array of a type parameter or of a generic type, as of lists, and the array of one element of an out value of one | none, `new Array` | none, `List.filled` | `GenericArray.java`: `GenericArray.of`, whose unchecked cast Java's `new` cannot make |
 | `hash_code`, C# | `System.HashCode` as a value, a struct that is not readonly whose `ToHashCode` gives what `HashCode.Combine` gives of the same values | `hash_code.ts`: `HashCode` | `hash_code.dart`: `HashCode` | `HashCode.java` |
@@ -76,6 +77,17 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `identity_hash` | `RuntimeHelpers.GetHashCode` of an object | `identity_hash.ts`: `identityHash`, which numbers each object in a `WeakMap` on its first call | none, `identityHashCode` | none, `System.identityHashCode` |
 | `int_parse`, C# | `int.Parse`, `int.TryParse`, `uint.Parse` and `uint.TryParse`, of a string or a span of chars, with a style of the white space, the sign or the hexadecimal digits | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
+| `java_script_encoder`, C# | `JavaScriptEncoder.Default` and `UnsafeRelaxedJsonEscaping`: which chars the JSON writer escapes | `java_script_encoder.ts`: `JavaScriptEncoder` | `java_script_encoder.dart`: `JavaScriptEncoder` | `JavaScriptEncoder.java` |
+| `json_array_enumerator`, C# | `JsonElement.ArrayEnumerator`, a struct over a document and the row of the current element | `json_array_enumerator.ts`: `JsonArrayEnumerator` | `json_array_enumerator.dart`: `JsonArrayEnumerator` | `JsonArrayEnumerator.java` |
+| `json_document`, C# | `JsonDocument`: `Parse`, `RootElement` and `Dispose`, a class of the rows of a value's tokens | `json_document.ts`: `JsonDocument` | `json_document.dart`: `JsonDocument` | `JsonDocument.java` |
+| `json_document_options`, C# | `JsonDocumentOptions` | `json_document_options.ts`: `JsonDocumentOptions` | `json_document_options.dart`: `JsonDocumentOptions` | `JsonDocumentOptions.java` |
+| `json_element`, C# | `JsonElement`: `ValueKind`, `GetString`, `GetDouble`, `EnumerateObject` and `EnumerateArray`, a readonly struct over a document and a row | `json_element.ts`: `JsonElement` | `json_element.dart`: `JsonElement` | `JsonElement.java` |
+| `json_object_enumerator`, C# | `JsonElement.ObjectEnumerator`, a struct over a document and the row of the current property | `json_object_enumerator.ts`: `JsonObjectEnumerator` | `json_object_enumerator.dart`: `JsonObjectEnumerator` | `JsonObjectEnumerator.java` |
+| `json_property`, C# | `JsonProperty`: `Name` and `Value` | `json_property.ts`: `JsonProperty` | `json_property.dart`: `JsonProperty` | `JsonProperty.java` |
+| `json_reader_options`, C# | `JsonReaderOptions` | `json_reader_options.ts`: `JsonReaderOptions` | `json_reader_options.dart`: `JsonReaderOptions` | `JsonReaderOptions.java` |
+| `json_writer_options`, C# | `JsonWriterOptions`, a readonly struct whose object initializer is a chain of its `With` methods | `json_writer_options.ts`: `JsonWriterOptions` | `json_writer_options.dart`: `JsonWriterOptions` | `JsonWriterOptions.java` |
+| `linked_list`, C# | `LinkedList<T>`, nodes linked both ways | `linked_list.ts`: `LinkedList` | `linked_list.dart`: `LinkedList` | `LinkedList.java` |
+| `linked_list_node`, C# | `LinkedListNode<T>`, a node of a `LinkedList<T>` | `linked_list_node.ts`: `LinkedListNode` | `linked_list_node.dart`: `LinkedListNode` | `LinkedListNode.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
 | `list_members`, C# | `List<T>.Find`, `FindLast`, `FindIndex`, `Remove`, `RemoveAll`, `GetRange`, `RemoveRange`, `InsertRange` and `Reverse(int, int)` | `list_members.ts`: `ListMembers`, but `findIndex` | `list_members.dart`: `ListMembers`, but `indexWhere` and `remove` | `ListMembers.java` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
@@ -87,6 +99,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `math_round`, C# | `Math.Round` of `double`, with or without a count of digits and a `MidpointRounding` | `math_round.ts`: `MathRound` | `math_round.dart`: `MathRound` | `MathRound.java`, with digits or a mode, and none, `Math.rint`, without |
 | `math_scale_b`, C# | `Math.ScaleB` | `math_scale_b.ts`: `MathScaleB` | `math_scale_b.dart`: `MathScaleB` | none, `Math.scalb` |
 | `math_truncate`, C# | `Math.Truncate` of `double` | none, `Math.trunc` | none, `truncateToDouble` | `MathTruncate.java` |
+| `memory_stream`, C# | `MemoryStream` and `Stream`, an array that grows as .NET's does | `memory_stream.ts`: `MemoryStream` | `memory_stream.dart`: `MemoryStream` | `MemoryStream.java` |
 | `number_compare`, C# | `CompareTo` of `int` and `double` | `number_compare.ts`: `NumberCompare` | `number_compare.dart`: `NumberCompare`, of `double` only | `NumberCompare.java`, of `double` only |
 | `number_format`, C# | `TryFormat` of an int, a uint and a long into a span of chars, `ToString` of an int with `D` or `X`, and the digits of an enum's value without a name | `number_format.ts`: `NumberFormat` | `number_format.dart`: `NumberFormat` | `NumberFormat.java` |
 | `ordered_dictionary` | `OrderedDictionary<TKey, TValue>.IndexOf` and `GetAt`, which walk the map from its first key | `ordered_dictionary.ts`: `orderedDictionaryIndexOf`, `orderedDictionaryGetAt` | `ordered_dictionary.dart`: `orderedDictionaryIndexOf`, `orderedDictionaryGetAt` | `OrderedDictionary.java`, whose `getAt` takes the constructor of the unit's class of the pair |
@@ -107,12 +120,16 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
 | `string_ignore_case`, C# | `Equals`, `StartsWith`, `EndsWith`, `IndexOf` and `Contains` of strings with `StringComparison.OrdinalIgnoreCase` | `string_ignore_case.ts`: `StringIgnoreCase` | `string_ignore_case.dart`: `StringIgnoreCase` | `StringIgnoreCase.java` |
 | `string_join`, C# | `string.Join` of an array or a list | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
+| `string_reader`, C# | `StringReader` and `TextReader` | `string_reader.ts`: `StringReader` | `string_reader.dart`: `StringReader` | `StringReader.java` |
 | `string_replace`, C# | `string.Replace` of strings and of chars | `string_replace.ts`: `StringReplace` | `string_replace.dart`: `StringReplace` | `StringReplace.java` |
 | `string_split`, C# | `string.Split` | `string_split.ts`: `StringSplit`, and `split` of one char without options | `string_split.dart`: `StringSplit`, and `split` of one char without options | `StringSplit.java` |
 | `string_trim`, C# | `string.Trim`, `TrimStart` and `TrimEnd` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
+| `string_writer`, C# | `StringWriter` and `TextWriter`, a StringBuilder | `string_writer.ts`: `StringWriter` | `string_writer.dart`: `StringWriter` | `StringWriter.java` |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |
 | `utf8_encoding`, C# | `Encoding.UTF8` and `UTF8Encoding`: UTF-8 with .NET's U+FFFD for a lone surrogate and for invalid bytes, or its exceptions | `utf8_encoding.ts`: `Utf8Encoding` | `utf8_encoding.dart`: `Utf8Encoding` | `Utf8Encoding.java` |
+| `utf8_json_reader`, C# | `Utf8JsonReader` over bytes or a span of bytes, a struct that is not readonly over a copy of them, with .NET's tokens and exceptions | `utf8_json_reader.ts`: `Utf8JsonReader` | `utf8_json_reader.dart`: `Utf8JsonReader` | `Utf8JsonReader.java` |
+| `utf8_json_writer`, C# | `Utf8JsonWriter` into an `ArrayBufferWriter<byte>` or a `MemoryStream`, with .NET's escapes, numbers, indents and checks | `utf8_json_writer.ts`: `Utf8JsonWriter` | `utf8_json_writer.dart`: `Utf8JsonWriter` | `Utf8JsonWriter.java` |
 | `value_keys` | `Dictionary<TKey, TValue>` and `HashSet<T>` of keys that C# compares by value: tuples, records, readonly structs and classes that override `Equals` and `GetHashCode` | `value_keys.ts`: `ValueMap` and `ValueSet`, which extend `Map` and `Set` | none, `Map` and `Set` | none, `LinkedHashMap` and `LinkedHashSet` |
 
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
@@ -170,12 +187,14 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 the results, and holds each to transpile on every target. `Samples/Framework.cs` calls `Math.Clamp`,
 `Samples/CsvText.cs` calls `Trim`, `Split`, `string.Join`, `int.Parse` and `int.TryParse`, and
 `Samples/FrameworkCalls.cs` calls the member each other feature of C# replaces, `Samples/QueueWork.cs` uses a
-`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/SortedWork.cs` a `SortedSet<T>` and a
+`Queue<T>`, `Samples/StackWork.cs` a `Stack<T>`, `Samples/CollectionViews.cs` a `LinkedList<T>`, `Samples/SortedWork.cs` a `SortedSet<T>` and a
 `SortedDictionary<TKey, TValue>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs` `Encoding.UTF8`, `Ascii`
 and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
 `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
 `char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/ByteBuffers.cs` an
-`ArrayBufferWriter<byte>`, and `Samples/Shorts.cs` the reads of `BinaryPrimitives`. Every target runs them and gives
+`ArrayBufferWriter<byte>`, `Samples/Shorts.cs` the reads of `BinaryPrimitives`, `Samples/JsonReading.cs` a
+`Utf8JsonReader` and a `JsonDocument`, and `Samples/JsonWriting.cs` a `Utf8JsonWriter`, a `TextWriter`, a
+`TextReader`, streams and `ArrayPool<T>`. Every target runs them and gives
 .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of

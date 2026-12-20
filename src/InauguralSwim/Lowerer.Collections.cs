@@ -14,12 +14,19 @@ internal sealed partial class Lowerer
 {
 	/// <summary>
 	/// Whether a type is <c>List&lt;T&gt;</c>, <c>IList&lt;T&gt;</c>, <c>IReadOnlyList&lt;T&gt;</c>,
-	/// <c>IEnumerable&lt;T&gt;</c>, <c>ImmutableArray&lt;T&gt;</c> or <c>ReadOnlyCollection&lt;T&gt;</c>, which the output
-	/// writes as the target's list.
+	/// <c>ICollection&lt;T&gt;</c>, <c>IReadOnlyCollection&lt;T&gt;</c>, <c>IEnumerable&lt;T&gt;</c>,
+	/// <c>ImmutableArray&lt;T&gt;</c> or <c>ReadOnlyCollection&lt;T&gt;</c>, which the output writes as the target's list.
 	/// </summary>
 	private static bool IsList(ITypeSymbol? type) =>
-		(type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "IEnumerable" } named && IsCollectionsGeneric(named)) || IsImmutableArray(type)
-		|| IsReadOnlyCollection(type);
+		(type is INamedTypeSymbol { Arity: 1, Name: "List" or "IList" or "IReadOnlyList" or "ICollection" or "IReadOnlyCollection" or "IEnumerable" } named && IsCollectionsGeneric(named))
+		|| IsImmutableArray(type) || IsReadOnlyCollection(type);
+
+	/// <summary>
+	/// Whether a type is an interface of .NET that the output writes as its list, as <c>ICollection&lt;T&gt;</c>. Each
+	/// value of a list type of the subset is a <c>List&lt;T&gt;</c>, an array, an <c>ImmutableArray&lt;T&gt;</c> or a
+	/// <c>ReadOnlyCollection&lt;T&gt;</c>, and each of those implements every such interface of its element type.
+	/// </summary>
+	private static bool IsListInterface(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Interface } && IsList(type);
 
 	/// <summary>
 	/// Whether a type is <c>ReadOnlyCollection&lt;T&gt;</c>, which wraps a list without a copy, so the output writes it as
@@ -186,6 +193,107 @@ internal sealed partial class Lowerer
 		}
 
 		return new Intrinsic(IntrinsicKind.ListToArray, [Receiver(invocation.Expression)], Map(method.ReturnType, invocation));
+	}
+
+	/// <summary>
+	/// <c>Array.AsReadOnly(array)</c>, the array as a list, as C# converts an array to <c>IReadOnlyList&lt;T&gt;</c>: the
+	/// array itself in TypeScript and Dart, and a view of it in Java. So it sees the array's later writes, as .NET's
+	/// collection does.
+	/// </summary>
+	private Expr ArrayAsReadOnly(ExpressionSyntax array, IMethodSymbol method, InvocationExpressionSyntax invocation) =>
+		new Intrinsic(IntrinsicKind.ArrayAsList, [LowerValue(array)], Map(method.ReturnType, invocation) with { Nullable = false });
+
+	/// <summary>Whether a method is <c>CollectionExtensions.AddRange</c>, which adds the elements of a span to a list.</summary>
+	private static bool IsSpanAddRange(IMethodSymbol method) =>
+		method is { Name: "AddRange", ContainingType.Name: "CollectionExtensions" } && IsCollectionsGeneric(method.ContainingType)
+		&& (method.ReducedFrom ?? method).Parameters is [{ Type: var list }, { Type: var span }] && IsListClass(list) && IsSpan(span);
+
+	/// <summary>
+	/// <c>list.AddRange(span)</c> of <c>CollectionExtensions</c>, a statement of its own, as a loop that adds each element
+	/// of the span in its order with the list's Add. The list, the span's array, its offset and its length are read into
+	/// locals once, as C# reads them, before the first Add. <paramref name="read"/> is the list of <c>list?.AddRange(span)</c>,
+	/// which the <c>?.</c> has read.
+	/// </summary>
+	private void LowerSpanAddRange(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into, Expr? read = null)
+	{
+		var plain = method.ReducedFrom?.Construct([.. method.TypeArguments]) ?? method;
+		var arguments = invocation.ArgumentList.Arguments;
+		List<ExpressionSyntax> given = [.. arguments.Select(argument => argument.Expression)];
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			given.Insert(0, access.Expression);
+		if (given.Count != (read is null ? 2 : 1) || arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", "AddRange of a span takes the list and the span in order, without names.");
+			return;
+		}
+
+		var element = plain.TypeArguments[0];
+		if (IsCopiedStruct(element))
+		{
+			Report(invocation, "struct-copy", $"AddRange of a span of {Display(element)} shares its structs with the span in the output, where C# copies them. Add the copies in a loop.");
+			return;
+		}
+
+		var listType = (INamedTypeSymbol)plain.Parameters[0].Type;
+		var add = listType.GetMembers("Add").OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == 1);
+		if (bindings.Of(add) is not { } bound)
+		{
+			Report(invocation, "call", "AddRange of a span calls the list's Add, which has no binding.");
+			return;
+		}
+
+		Expr Local(Expr value, string suffix)
+		{
+			if (IsName(value) || value is Literal)
+				return value;
+			var held = new Name(Fresh(suffix), value.Type with { Nullable = false });
+			into.Add(new Declare(held.Identifier, held.Type, value));
+			return held;
+		}
+
+		var lowered = read ?? LowerValue(given[0]);
+		var list = Local(lowered.Type.Nullable ? new NonNull(lowered, lowered.Type with { Nullable = false }) : lowered, "l");
+		var span = SpanOf(given[^1]);
+		var array = Local(span.Array, "a");
+		var offset = Local(span.Offset, "o");
+		var count = Local(span.Count, "n");
+		var index = new Name(Fresh("i"), IrType.Int);
+		var elementType = list.Type.ElementType();
+		Expr value = new Element(array, Add(offset, index), array.Type.ElementType());
+		if (value.Type.Nullable && !elementType.Nullable)
+			value = new NonNull(value, elementType);
+		var body = new Evaluate(LowerBound(invocation, add, list, [value], bound, IrType.Void));
+		into.Add(new ForLoop(
+			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
+			[new Step(index, true, false, IrType.Int)], new Block([body])));
+	}
+
+	/// <summary>
+	/// <c>a?.AddRange(span);</c> and <c>a?.List.AddRange(span);</c>, a statement whose object may be null, as the loop of
+	/// <see cref="LowerSpanAddRange"/> in an <c>if</c> of the object not being null, which also holds the locals that a call
+	/// of the span reads. The object is read twice, so it has no side effect. False for another statement.
+	/// </summary>
+	private bool LowerConditionalSpanAddRange(ConditionalAccessExpressionSyntax access, List<Stmt> into)
+	{
+		if (access.WhenNotNull is not InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax or MemberAccessExpressionSyntax } invocation
+			|| _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method || !IsSpanAddRange(method))
+			return false;
+		if (!IsPure(access.Expression))
+			Report(access.Expression, "expression", "The object of ?. is written twice in the output, so it has no side effect.");
+		var lowered = LowerValue(access.Expression);
+		var receiver = lowered is NonNull { Operand: var operand } ? operand : lowered;
+		var present = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
+		var body = new List<Stmt>();
+		var (outer, outerType) = (_conditional, _conditionalType);
+		(_conditional, _conditionalType) = (present, _model.GetTypeInfo(access.Expression).Type);
+		Branch(invocation, body, _ =>
+		{
+			LowerSpanAddRange(invocation, method, body, invocation.Expression is MemberBindingExpressionSyntax ? present : null);
+			return true;
+		});
+		(_conditional, _conditionalType) = (outer, outerType);
+		into.Add(new IfElse(new Binary(BinaryOp.NotEqual, receiver, new NullLiteral(receiver.Type with { Nullable = true }), false, IrType.Bool), new Block(body), null));
+		return true;
 	}
 
 	/// <summary>

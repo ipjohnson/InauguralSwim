@@ -36,12 +36,13 @@
   when `java` is a target.
 - **What is refused**, with the rule `lambda` or `local-function`: a capture of a span or a tuple local; a capture of
   a local that a `for` statement's header declares by a lambda, which C# shares between the loop's rounds and
-  TypeScript and Dart make anew for each, where a local of a `foreach` in the loop's body is the round's own; a capture of a catch
-  clause's exception that changes. With the rule `local-function`: a generic, async, extern or unsafe local function,
-  one that returns a tuple, a generic local function or one of a ref, out, span or tuple value as a delegate, and two
-  local functions of one name in a member. A local function that returns a span returns a slice of one of its span
-  parameters, as [A span that a method returns](spans.md#a-span-that-a-method-returns) gives. With the rule `binding`: an instance method with a binding as a
-  delegate.
+  TypeScript and Dart make anew for each, where a local of a `foreach` in the loop's body is the round's own; a capture
+  of a catch clause's exception that changes. A tuple local passed as out is its array, which a lambda captures. With
+  the rule `local-function`: a generic, async, extern or unsafe local function, a generic local function or one of a
+  ref, out, span or tuple value as a delegate, and two local functions of one name in a member. A local function that
+  returns a span returns a slice of one of its span parameters, as [A span that a method
+  returns](spans.md#a-span-that-a-method-returns) gives, and one that returns a tuple returns its object, as a method
+  does. With the rule `binding`: an instance method with a binding as a delegate.
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
 one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and

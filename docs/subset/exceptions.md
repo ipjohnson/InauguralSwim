@@ -14,6 +14,7 @@
 | `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | `FormatException`, `new FormatException(text)` | `FormatException` of the feature `exceptions`, `new FormatException(text)` | `FormatException`, Dart's own, `FormatException(text)` | `Exceptions.FormatException` of the feature `exceptions`, `new Exceptions.FormatException(text)` |
 | `InvalidDataException`, `new InvalidDataException(text)` | `InvalidDataException` of the feature `exceptions`, `new InvalidDataException(text)` | the same, without `new` | `Exceptions.InvalidDataException` of the feature `exceptions`, `new Exceptions.InvalidDataException(text)` |
+| `JsonException`, `new JsonException(text)` | `JsonException` of the feature `exceptions`, `new JsonException(text)` | the same, without `new` | `Exceptions.JsonException` of the feature `exceptions`, `new Exceptions.JsonException(text)` |
 | another exception of .NET, as `new TimeoutException("x")` | `throw new Error("TimeoutException: x")` | `throw Exception("TimeoutException: x")` | `throw new RuntimeException("TimeoutException: x")` |
 | `try { } catch (Failure f) { } catch (ArgumentException) { } catch { } finally { }` | `try { } catch (e) { if (e instanceof Failure) { } else if (e instanceof ArgumentException) { } else { } } finally { }` | the same, with `is` | a catch clause of each type, and of `RuntimeException` for every exception |
 | `throw;` | `throw e;` | `rethrow;` | `throw e;` |
@@ -41,11 +42,12 @@
   one of them, as `ArgumentNullException`, is thrown as that one, so a catch of it catches it as .NET's does.
   `DecoderFallbackException` and `EncoderFallbackException`, which the feature `utf8_encoding` throws, are bound too,
   to a class of each of the feature `exceptions` that extends the target's `ArgumentException`, as
-  [UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives. `FormatException` and `InvalidDataException` are bound with
-  their constructor of a message, so a catch of each catches them, and of nothing else, as in .NET: TypeScript's are
+  [UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives. `FormatException`, `InvalidDataException` and `JsonException` are
+  bound with their constructor of a message, so a catch of each catches them, and of nothing else, as in .NET: TypeScript's are
   classes of the feature `exceptions` that extend `Error`, Dart's `FormatException` is its own and its
-  `InvalidDataException` the feature's, and Java's are classes of `Exceptions` that extend `RuntimeException`. The
-  feature `double_parse` and `int.Parse` throw the bound `FormatException`, as .NET's do. Another new exception of .NET is the target's error of throw,
+  `InvalidDataException` and `JsonException` the feature's, and Java's are classes of `Exceptions` that extend `RuntimeException`. The
+  feature `double_parse` and `int.Parse` throw the bound `FormatException`, and the features of [JSON](json.md) throw the
+  bound `JsonException`, as .NET's do. Another new exception of .NET is the target's error of throw,
   with the text of its type and its constant message, which only a catch of every exception catches. A new bound
   exception made with another constructor, as `new InvalidDataException(text, inner)`, is thrown as one of its type with
   the text of its type and its constant message, because an inner exception is not read in the subset.

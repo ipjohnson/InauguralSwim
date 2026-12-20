@@ -44,12 +44,14 @@ internal static class AppText
 	{
 		var words = new StringBuilder("a b");
 		var tag = new AppTag("rect");
-		AppTag? none = null;
+		var none = Tag("");
 		var problem = new AppProblem(3, "late");
 		var square = new AppSquare(4);
 		var text = $"<{tag}> {words} \"{problem}\" [{none}] {square}" + words;
 		return MixText(text.Length, text);
 	}
+
+	private static AppTag? Tag(string text) => text.Length == 0 ? null : new AppTag(text);
 
 	public static int ProbeAsciiEncoding()
 	{

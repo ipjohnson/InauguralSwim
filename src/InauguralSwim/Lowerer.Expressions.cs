@@ -1351,6 +1351,10 @@ internal sealed partial class Lowerer
 		if (method.Name == "Equals" && invocation is { Expression: MemberAccessExpressionSyntax { Expression: var compared }, ArgumentList.Arguments: [{ Expression: var other }] }
 			&& _model.GetTypeInfo(compared).Type is { } owner && IsValueType(owner) && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(other).Type, owner))
 			return ValueEquality(compared, other, equal: true, invocation);
+		if (method is { Name: "Equals", IsStatic: true, ContainingType.SpecialType: SpecialType.System_Object } && invocation.ArgumentList.Arguments is [{ Expression: var first }, { Expression: var second }]
+			&& _model.GetTypeInfo(first).Type is { } equated && (IsValueType(equated) || OverridesEquals(equated))
+			&& SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(second).Type?.WithNullableAnnotation(NullableAnnotation.NotAnnotated), equated.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
+			return ValueEquality(first, second, equal: true, invocation);
 		if (method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true })
 		{
 			Report(invocation, "record", $"{method.Name} of a record is written by C#, and has no lowering. A record is compared with ==, != and Equals.");

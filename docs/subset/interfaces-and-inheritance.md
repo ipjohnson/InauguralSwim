@@ -83,6 +83,7 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 `tests/InauguralSwim.Tests/Samples/Members.cs` holds overrides of a virtual getter and of a virtual auto-property by
 auto-properties, an override of an override, an interface whose properties a class implements with auto-properties and
 whose members have default bodies, an explicit implementation that forwards to a virtual method, properties that read
-`field`, a record and a readonly struct with an `Equals`, a `GetHashCode` and a `ToString` of their own, a class and a
-struct that `using` disposes of, a comparer and a comparable of the sources, and a nested type whose joined name is
-another type's, and the probe `Members.ProbeMembers` gives .NET's results in every target.
+`field`, a record and a readonly struct with an `Equals`, a `GetHashCode` and a `ToString` of their own, compared where
+they may be null and by `object.Equals`, a class and a struct that `using` disposes of, a comparer and a comparable of
+the sources, and a nested type whose joined name is another type's, and the probe `Members.ProbeMembers` gives .NET's
+results in every target.

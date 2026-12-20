@@ -1234,7 +1234,7 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Fill(Point?[] points, int i) => points[i] = new Point(i++) { X = 1 };\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
 		("internal sealed class Point\n{\n\tpublic int X;\n\n\tpublic void Deconstruct(out int x, out int y)\n\t{\n\t\tx = X;\n\t\ty = X;\n\t}\n}\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 16),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point?[] a, int i, Point b) => a[i++] == b;\n}\n", "record", 5),
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
 		("internal static class Sample\n{\n\tpublic static int Count(IEnumerable<IReadOnlyList<int>> rows) => 0;\n\n\tpublic static int Rows(List<int[]> rows) => Count(rows);\n}\n", "type", 5),

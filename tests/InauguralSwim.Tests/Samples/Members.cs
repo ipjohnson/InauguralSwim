@@ -135,6 +135,21 @@ internal readonly struct Stamp : IEquatable<Stamp>
 	public override string ToString() => Text + ":" + Weight;
 }
 
+/// <summary>A class that overrides Equals and GetHashCode, which object.Equals calls.</summary>
+internal sealed class Coin
+{
+	public Coin(int value)
+	{
+		Value = value;
+	}
+
+	public int Value { get; }
+
+	public override bool Equals(object? obj) => obj is Coin other && other.Value == Value;
+
+	public override int GetHashCode() => Value;
+}
+
 /// <summary>A class that using disposes of.</summary>
 internal sealed class Lease : IDisposable
 {
@@ -261,7 +276,15 @@ internal static class Members
 		var tags = new Dictionary<Stamp, int>();
 		tags[light] = 1;
 		tags[heavy] = 5;
-		return Mix(sum, tags.Count * 10 + tags[light]);
+		sum = Mix(sum, tags.Count * 10 + tags[light]);
+		var missing = Maybe(false, north);
+		var found = Maybe(true, again);
+		var alsoMissing = Maybe(false, south);
+		sum = Mix(sum, (missing == found ? 1 : 0) + (found == north ? 2 : 0) + (missing != found ? 4 : 0) + (missing == alsoMissing ? 8 : 0));
+		sum = Mix(sum, (Equals(found, north) ? 1 : 0) + (Equals(missing, found) ? 2 : 0) + (Equals(missing, alsoMissing) ? 4 : 0));
+		var none = Maybe(false, new Coin(1));
+		var one = Maybe(true, new Coin(1));
+		return Mix(sum, (Equals(one, new Coin(1)) ? 1 : 0) + (Equals(none, one) ? 2 : 0) + (Equals(one, new Coin(2)) ? 4 : 0));
 	}
 
 	private static int Others()
@@ -285,6 +308,10 @@ internal static class Members
 		sum = Mix(sum, new Grade(5).CompareTo(new Grade(3)));
 		return Mix(sum, Crate.LidSize() * 10 + new CrateLid().Size);
 	}
+
+	private static Badge? Maybe(bool has, Badge badge) => has ? badge : null;
+
+	private static Coin? Maybe(bool has, Coin coin) => has ? coin : null;
 
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
 }

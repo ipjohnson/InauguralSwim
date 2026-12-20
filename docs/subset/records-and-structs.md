@@ -19,8 +19,11 @@
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
   compared by its characters, a field of a record or a readonly struct by its own fields, a field of a tuple or a
   KeyValuePair by its elements, as [Tuples](tuples.md) gives, and any other object by its reference. Dart and Java hash
-  the same fields, so the objects are keys of the targets' own maps. A record compared with `==` is not null, because
-  the output calls `equals` on it, and a record compared with null is compared as a reference. A record may implement
+  the same fields, so the objects are keys of the targets' own maps. A record compared with `==`, `!=` or `Equals` that
+  may be null is tested for null first, as C# does, so two nulls are equal and a null is not equal to a record. Such a
+  value is written twice in the output, so it has no side effect, and the rule `record` refuses one that has. A record
+  compared with the null literal is compared as a reference. `object.Equals(a, b)` of two records, two readonly structs
+  or two objects of a class that overrides `Equals` is the same comparison. A record may implement
   interfaces of the sources.
 - **A record's or a readonly struct's own `Equals(T)` and `GetHashCode()` are its equality**, declared together, in place
   of the comparison and the hash of its fields. TypeScript's `equals` and `hashCode` are the methods, which the feature

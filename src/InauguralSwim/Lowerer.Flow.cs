@@ -633,9 +633,23 @@ internal sealed partial class Lowerer
 		if (_heldLocals.TryGetValue(local, out var held))
 			return held;
 		var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
-		held = IsCaptured(local, declaration) && !IsBoxed(local) && (declaration is SingleVariableDesignationSyntax { Parent: not DeclarationExpressionSyntax } || Changes(local));
+		held = IsCaptured(local, declaration) && !IsBoxed(local) && (DeclaredByPattern(declaration) || Changes(local));
 		_heldLocals[local] = held;
 		return held;
+	}
+
+	/// <summary>
+	/// Whether a pattern declares a local, as <c>is Rect rect</c> and <c>is var (a, b)</c> do, and not an out argument or a
+	/// deconstruction, as <c>out var a</c>, <c>var (a, b) = pair</c> and <c>foreach (var (a, b) in pairs)</c> do.
+	/// </summary>
+	private static bool DeclaredByPattern(SyntaxNode declaration)
+	{
+		if (declaration is not SingleVariableDesignationSyntax)
+			return false;
+		var parent = declaration.Parent;
+		while (parent is ParenthesizedVariableDesignationSyntax)
+			parent = parent.Parent;
+		return parent is not DeclarationExpressionSyntax;
 	}
 
 	/// <summary>

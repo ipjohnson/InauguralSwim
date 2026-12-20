@@ -120,6 +120,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.DictionaryGetValueOrDefault => Feature.DictionaryGetValueOrDefault,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
+		IntrinsicKind.IdentityHash => Feature.IdentityHash,
 		_ => null,
 	};
 
@@ -133,6 +134,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.OrderedDictionaryIndexOf => "orderedDictionaryIndexOf",
 		IntrinsicKind.OrderedDictionaryGetAt => "orderedDictionaryGetAt",
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => DoubleParseFunction(intrinsic),
+		IntrinsicKind.IdentityHash => "identityHash",
 		IntrinsicKind.Copy => "arrayCopy",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
@@ -665,7 +667,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),
 			IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => throw new InvalidOperationException("TypeScript makes an array of a generic type with new."),
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
-			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault
+				or IntrinsicKind.IdentityHash => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.DictionaryCopy => $"new Map({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",

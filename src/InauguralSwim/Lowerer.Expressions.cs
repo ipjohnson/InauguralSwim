@@ -1080,12 +1080,15 @@ internal sealed partial class Lowerer
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
+			case ILocalSymbol { DeclaringSyntaxReferences: [var caught] } local when caught.GetSyntax() is CatchDeclarationSyntax && IsSystemException(local.Type):
+				Report(syntax, "exception", $"{local.Name} is the exception a catch clause of Exception catches, which is read only to throw it again, because each target catches an exception of its own there.");
+				return Zero;
 			case ILocalSymbol local:
 				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
 			case IParameterSymbol { Type: var type } parameter when IsBoxedParameter(parameter):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
-			case IParameterSymbol { Type: var type }:
-				return new Name(Rename(symbol.Name), Map(type, syntax));
+			case IParameterSymbol { Type: var type } parameter:
+				return new Name(Rename(symbol.Name), Map(type, syntax)) { Held = IsHeld(parameter) };
 			case IFieldSymbol field when IsSource(field):
 				return new FieldRef(field.IsStatic ? null : FieldTarget(Receiver(syntax)), Owner(field.ContainingType, syntax), field.Name, Map(field.Type, syntax));
 			case IPropertySymbol property when IsSource(property):

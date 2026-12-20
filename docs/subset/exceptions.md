@@ -3,6 +3,8 @@
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `class Failure : Exception`, `: base(message)` | `class Failure extends Error`, `super(message);` | `class Failure implements Exception` with `final String message;`, `: message = message` | `class Failure extends RuntimeException`, `super(message);` |
+| `: base()`, no `: base`, no constructor | `super("Exception of type 'Space.Failure' was thrown.");` | `: message = "Exception of type 'Space.Failure' was thrown."` | `super("Exception of type 'Space.Failure' was thrown.");` |
+| `: base(message, inner)`, a parameter `Exception inner` | `super(message);`, `inner: unknown` | `: message = message`, `Object inner` | `super(message);`, `RuntimeException inner` |
 | `failure.Message` | `failure.message` | `failure.message` | `failure.getMessage()` |
 | `throw new Failure("x")`, `throw failure;` | `throw new Failure("x");` | `throw Failure("x");` | `throw new Failure("x");` |
 | `ArgumentException` | `ArgumentException` of the feature `exceptions` | `ArgumentError` | `IllegalArgumentException` |
@@ -23,9 +25,13 @@
 | `using (var r = new R()) { }`, `using var r = new R();` | `let r: R = new R(); try { } finally { r.dispose(); }` | the same | the same |
 
 - **An exception of the sources is a class that derives from `Exception`**, directly or through another of the
-  sources, and each target writes it as an exception of its own. Its constructor calls `base(message)`, so the
-  message is the sources'. `base()`, whose message .NET writes from the type's name, an inner exception, and a class
-  that declares no constructor are refused with the rule `exception`. When `ts` or `dart` is a target, it has one
+  sources, and each target writes it as an exception of its own. A constructor that calls `base(message)` gives it
+  the sources' message. One that calls `base()` or no other constructor, and a class that declares no constructor,
+  give it .NET's message of its type, `Exception of type 'Space.Outer+Failure' was thrown.`, with the full name of the
+  type that reflection gives, which the output writes as a literal. `base(message, inner)` gives it the message, and
+  the inner exception is not kept, because the subset reads no inner exception. `Exception` as the type of a
+  parameter, a field or a local is the target's type of every exception it throws: `unknown`, which a catch clause
+  of TypeScript gives, `Object` in Dart and `RuntimeException` in Java. When `ts` or `dart` is a target, it has one
   constructor, which the rule `overload` holds, as for a class that extends another. A member whose name in the
   output is one of the target's exception, as `message`, `name`, `stack` or `getMessage`, is refused with the rule
   `exception`. Java writes `serialVersionUID`, because `Throwable` is serializable, and each instance field `transient`,
@@ -69,7 +75,7 @@
   `ArgumentException` tests `e is ArgumentError && e is! RangeError`. Java writes a clause for each, and catches every
   exception as `RuntimeException`, because every exception the output throws is unchecked. A filter, a clause of
   another exception of .NET, and the name of a clause of `Exception` that is read other than to throw it are refused
-  with the rule `exception` or `type`. **The cost** is a type test for each clause before the one that matches in
+  with the rule `exception`. **The cost** is a type test for each clause before the one that matches in
   TypeScript and Dart, which is what their engines do for a catch of a type.
 - **`throw;` and `throw e;` of the caught exception throw it again**, in Dart with `rethrow`. A member or a lambda whose
   body is `=> throw ...` throws as a statement does.
@@ -108,3 +114,7 @@ indexes of a readonly struct, and one whose switch arm throws, throw expressions
 without a side effect, in a conditional and in a switch arm, lifted arithmetic and orderings of `int?` and `double?`,
 sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invoke` of delegates. The probe
 `TranspileProbe.ProbeIndexersAndThrows` gives .NET's results in every target.
+
+`Callbacks.cs` throws and catches an exception that declares no constructor, one whose primary constructor calls
+`base()` and one that calls `base(message, inner)`, and reads the message of each. Its probe
+`Callbacks.ProbeBaseMessages` gives .NET's results in every target.

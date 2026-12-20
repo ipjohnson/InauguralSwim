@@ -32,6 +32,69 @@ internal sealed partial class Lowerer
 		type is { ContainingType: null } && type.Name == name && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true };
 
 	/// <summary>
+	/// <c>RuntimeHelpers.GetHashCode</c> of an object of a class, an interface, a delegate, an array or a list, whose
+	/// identity every target keeps. The hash is the target's, as .NET's differs from run to run. A string, a value and a
+	/// value type, whose boxes have no identity the targets keep, are refused with the rule <c>call</c>.
+	/// </summary>
+	private Expr IdentityHash(InvocationExpressionSyntax invocation)
+	{
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var argument }]
+			|| _model.GetTypeInfo(argument).Type is not { IsReferenceType: true, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) } type
+			|| type.TypeKind is TypeKind.TypeParameter)
+		{
+			Report(invocation, "call", "RuntimeHelpers.GetHashCode hashes an object of a class, an interface, a delegate, an array or a list, whose identity every target keeps.");
+			return Zero;
+		}
+
+		return new Intrinsic(IntrinsicKind.IdentityHash, [LowerValue(argument)], IrType.Int);
+	}
+
+	/// <summary>
+	/// <c>Enum.GetValues&lt;T&gt;()</c> of an enum of the sources: a new array of the value of each of its names, in the
+	/// order of the values as unsigned numbers, as .NET gives them.
+	/// </summary>
+	private Expr EnumValues(INamedTypeSymbol type, InvocationExpressionSyntax invocation)
+	{
+		var values = type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue)
+			.Select(field => System.Convert.ToInt64(field.ConstantValue, System.Globalization.CultureInfo.InvariantCulture))
+			.OrderBy(value => unchecked((ulong)value))
+			.Select(value => (Expr)new Literal(unchecked((int)value), IrType.Int));
+		return new ArrayLiteral([.. values], Map(_model.GetTypeInfo(invocation).Type, invocation));
+	}
+
+	/// <summary>
+	/// <c>LazyInitializer.EnsureInitialized(ref x, factory)</c>, which is <c>x ??= factory()</c> and gives <c>x</c>. A
+	/// lambda without parameters whose body is an expression is that expression, which runs only when <c>x</c> is null. The
+	/// subset has no threads, so the factory runs once, as .NET's does when one thread reads <c>x</c>.
+	/// </summary>
+	private Expr EnsureInitialized(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var target }, { NameColon: null, Expression: var factory }])
+		{
+			Report(invocation, "call", "LazyInitializer.EnsureInitialized takes its target and its factory in order, without names.");
+			return Zero;
+		}
+
+		if (!IsPure(target) || (_model.GetSymbolInfo(target).Symbol is IPropertySymbol { IsIndexer: false } property && IsSource(property) && !IsAuto(property)))
+			Report(target, "call", "The target of LazyInitializer.EnsureInitialized is read and written in the output, so it has no side effect and is a local, a parameter, a field, an auto-property or an element.");
+		var type = Map(method.ReturnType, invocation);
+		var place = LowerTarget(target);
+		var made = Unwrap(factory) switch
+		{
+			ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [], ExpressionBody: { } body } => LowerCopy(body),
+			LambdaExpressionSyntax => null,
+			var other => new Invoke(LowerValue(other), [], type),
+		};
+		if (made is null)
+		{
+			Report(factory, "call", "The factory of LazyInitializer.EnsureInitialized is a lambda without parameters whose body is an expression, or a delegate.");
+			return Zero;
+		}
+
+		return new Assign(place, new Coalesce(place, made, type, PlaceOf(invocation)), type, HasPlace(place) ? PlaceOf(invocation) : null);
+	}
+
+	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
 	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
@@ -64,6 +127,14 @@ internal sealed partial class Lowerer
 				return IndexOf(invocation, method);
 			case "BinarySearch" when isArray:
 				return BinarySearch(invocation, method);
+			case "GetHashCode" when owner is { Name: "RuntimeHelpers", ContainingNamespace.Name: "CompilerServices" } && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]:
+				return IdentityHash(invocation);
+			case "GetValues" when IsSystemType(owner, "Enum") && method is { IsGenericMethod: true, Parameters: [], TypeArguments: [INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType] }
+				&& IsSource(enumType):
+				return EnumValues(enumType, invocation);
+			case "EnsureInitialized" when owner is { Name: "LazyInitializer", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } }
+				&& method.Parameters is [{ RefKind: RefKind.Ref }, { Type: INamedTypeSymbol { Name: "Func" } }]:
+				return EnsureInitialized(invocation, method);
 			case "Concat" when owner.SpecialType == SpecialType.System_String:
 				return StringConcat(invocation, method);
 			case "Create" when owner is { Name: "SearchValues", Arity: 0, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }:

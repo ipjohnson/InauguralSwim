@@ -48,7 +48,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		references.Features(TargetKey, FeatureOf, null)
 			.Concat(references.ThrowsInExpressions ? [Feature.ThrowExpression] : [])
 			.Concat(references.WritesAtomics ? [Feature.Atomics] : [])
+			.Concat(references.Written.Any(WritesWideFunction) ? [Feature.Functions] : [])
 			.Distinct(StringComparer.Ordinal);
+
+	/// <summary>Whether a type is or holds a Func or an Action of more than two parameters, which the feature functions declares.</summary>
+	private static bool WritesWideFunction(IrType type) =>
+		(type.Kind == Kind.Function && type.Reference is { } function && function.Arguments.Count > (function.Name == "Func" ? 3 : function.Name == "Action" ? 2 : int.MaxValue))
+		|| (type.Elements ?? []).Any(WritesWideFunction)
+		|| (type.Reference?.Arguments ?? []).Any(WritesWideFunction);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
@@ -98,17 +105,19 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	};
 
 	/// <summary>
-	/// The interface of Java's own that a delegate of .NET is, and its method. Its type arguments are those of the
-	/// delegate, in their order.
+	/// The interface of Java's own that a delegate of .NET is, and its method, or one of the feature functions for a Func or
+	/// an Action of more than two parameters. Its type arguments are those of the delegate, in their order.
 	/// </summary>
 	private static (string Interface, string Method) Function(TypeReference function) => (function.Name, function.Arguments.Count) switch
 	{
 		("Func", 1) => ("java.util.function.Supplier", "get"),
 		("Func", 2) => ("java.util.function.Function", "apply"),
-		("Func", _) => ("java.util.function.BiFunction", "apply"),
+		("Func", 3) => ("java.util.function.BiFunction", "apply"),
+		("Func", var count) => ($"{JavaTarget.FeatureClass(Feature.Functions)}.Func{count - 1}", "invoke"),
 		("Action", 0) => ("Runnable", "run"),
 		("Action", 1) => ("java.util.function.Consumer", "accept"),
-		("Action", _) => ("java.util.function.BiConsumer", "accept"),
+		("Action", 2) => ("java.util.function.BiConsumer", "accept"),
+		("Action", var count) => ($"{JavaTarget.FeatureClass(Feature.Functions)}.Action{count}", "invoke"),
 		("Predicate", _) => ("java.util.function.Predicate", "test"),
 		_ => ("java.util.Comparator", "compare"),
 	};
@@ -705,6 +714,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.DictionaryGetValueOrDefault => $"{Operand(intrinsic.Arguments[0])}.getOrDefault({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryCopy => $"new {MapName(intrinsic.Type)}({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.IdentityHash => $"System.identityHashCode({arguments})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keySet()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",
 

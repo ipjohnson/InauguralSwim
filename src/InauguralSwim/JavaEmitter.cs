@@ -203,7 +203,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override void Class(ClassDecl declaration)
 	{
-		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText).Concat(declaration.IsValue || declaration.IsStruct ? ["Cloneable"] : []));
+		var implemented = string.Join(", ", declaration.Interfaces.Select(ReferenceText).Concat(declaration.IsValue || declaration.IsStruct || declaration.IsCloned ? ["Cloneable"] : []));
 		if (declaration.Kind == ClassKind.Interface)
 		{
 			Interface(declaration, implemented);
@@ -265,7 +265,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			Close();
 		}
 
-		if (declaration.IsValue || declaration.IsStruct)
+		if (declaration.IsValue || declaration.IsStruct || declaration.IsCloned)
 			ValueMembers(declaration);
 		Close();
 	}
@@ -732,6 +732,9 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionaryTryGetValue => $"{JavaTarget.FeatureClass(Feature.DictionaryTryGetValue)}.tryGetValue({List(intrinsic.Arguments.Take(intrinsic.Arguments[3] is New ? 4 : 3).ToList())})",
 			IntrinsicKind.DoubleParse => $"{JavaTarget.FeatureClass(Feature.DoubleParse)}.parse({arguments})",
 			IntrinsicKind.DoubleTryParse => $"{JavaTarget.FeatureClass(Feature.DoubleParse)}.tryParse({arguments})",
+			IntrinsicKind.IsString => $"{Operand(intrinsic.Arguments[0])} instanceof String",
+			IntrinsicKind.IsBool => $"{Operand(intrinsic.Arguments[0])} instanceof Boolean",
+			IntrinsicKind.IsDouble => $"{Operand(intrinsic.Arguments[0])} instanceof Double",
 			_ => $"(int) ({Operand(intrinsic.Arguments[0])} % {PackFactor}L)",
 		};
 	}

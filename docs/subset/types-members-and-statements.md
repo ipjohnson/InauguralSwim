@@ -63,6 +63,12 @@
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](exceptions.md) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
+| `object`, `object?`, `List<object>` | `unknown` | `Object`, `Object?`, `List<Object>` | `Object`, `java.util.ArrayList<Object>` |
+| `o is string`, `o is bool`, `o is double` | `typeof o === "string"`, `"boolean"`, `"number"` | `o is String`, `o is bool`, `o is double` | `o instanceof String`, `Boolean`, `Double` |
+| `o is Foo`, `o as Foo`, `(Foo)o`, `case Foo f:` | `o instanceof Foo`, `o instanceof Foo ? o : null`, `o as Foo`, as of a class | `o is Foo` and so on | `o instanceof Foo` and so on |
+| `(string)o`, `(double)o`, `o is double d`, `o as string` | `o as string`, `o as number`, `typeof o === "number"` with `d` read as `o as number`, `typeof o === "string" ? o as string \| null : null` | `o as String` and so on | `(String) o`, `(double) o` and so on |
+| `object.Equals(a, b)` of a class that overrides `Equals(object)` | `a === b \|\| a !== null && b !== null && a!.equals(b)` | `identical(a, b) \|\| ...` | `a == b \|\| ...` |
+| `(Node)MemberwiseClone()` in a sealed class | `this.copy()`, the member a struct has | the same | the same |
 | `RuntimeHelpers.GetHashCode(a)` | `identityHash(a)` of the feature `identity_hash` | `identityHashCode(a)` | `System.identityHashCode(a)` |
 | `LazyInitializer.EnsureInitialized(ref _x, () => Make())` | `(this._x = this._x ?? this.make())` | the same | `(this._x = (this._x != null) ? this._x : this.make())` |
 | `Enum.GetValues<Tone>()` of an enum of the sources | `new Int32Array([1, 5, 9])` | `Int32List.fromList([1, 5, 9])` | `new int[] {1, 5, 9}` |
@@ -80,6 +86,34 @@
 - **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
   `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
   the rule `call`, because no target keeps the identity of a string or a value as .NET does.
+- **An `object` holds a reference, a string, a double or a bool**, which TypeScript holds as `unknown` and Dart and
+  Java as `Object`, and it is a local, a parameter, a field, an out value, and an element of a list, a tuple and a
+  dictionary. A value of another type converted to `object`, as an int, a long, a char, an enum or a struct, is refused
+  with the rule `object`, because TypeScript holds every number as one, so the test `o is double` is `typeof o ===
+  "number"` only while an object holds no other number, and because a struct converts by a copy the output does not
+  make. A value of a type parameter is held when its constraints make it a reference type, as `where T : class` or a
+  class, and is refused with the rule `object` otherwise, because it may be an int. An int in an interpolated string, in a string's `+` or in `string.Concat` converts to `object` in C# and is not refused for it.
+- **An object is tested for a string, a bool, a double, or a class or an interface of the sources** by `is`, `as`, a
+  cast, a type pattern and a switch on it, and a declaration pattern's local of a string, a bool or a double is read as
+  the cast of the object, so the object is a local or a parameter that does not change, as for any pattern's local of
+  a value. A test of a generic type, as `o is List<object>`, of a type parameter, of a struct and of another number is
+  refused with the rule `expression`, because Java and TypeScript erase a type argument and an object holds no other
+  value. A cast is checked in Dart and Java and not in TypeScript, as of a class.
+- **`==` and `!=` of an object compare it with null.** Another comparison is refused with the rule `expression`,
+  because C# compares the references where Dart's `==` calls an override of `Equals` and TypeScript's `===` compares
+  numbers and strings by value. `object.Equals(a, b)` of two objects of one class of the sources that overrides
+  `Equals(object)` is .NET's: the same object, or neither null and equal by the override. Its arguments are written
+  twice, so they have no side effect, or the rule `expression` refuses it. `Equals`, `ToString`, `GetHashCode` and
+  `GetType` of an object are refused with the rule `call`. The sample `Objects.Probe` holds an object.
+- **`MemberwiseClone()` is the member `copy`** that the output gives a struct that is not readonly, as
+  [Records and structs](records-and-structs.md) gives it, in a sealed class of the sources that extends no class: each
+  field is copied, a field of such a struct by its own copy, and a field of a reference shares it, as .NET's shallow
+  copy does. TypeScript assigns the fields to a new object of the class's prototype, Java clones the object, which
+  implements `Cloneable`, and Dart's copy is a constructor that assigns them. Dart's runs no initializer, so a
+  readonly field or a property without a setter whose initializer is not a constant or a parameter of the primary
+  constructor is refused with the rule `member`, and so is a member named as `copy`. A class that another derives from
+  or that extends another is refused with the rule `call`. **The cost** is the copy, as .NET's. The sample
+  `Objects.Probe` clones one.
 - **`RuntimeHelpers.GetHashCode` hashes the identity of an object** of a class, an interface, a delegate, an array or a
   list, and is the same for each call on one object. The hash is the target's, as .NET's differs from run to run.
   TypeScript has none of its own, so the feature `identity_hash` gives each object the next number on its first call
@@ -320,10 +354,15 @@
   only reads, as of a field, an auto-property or an element, a local of its own, `t1_discard`. A value outside the
   subset is refused with its own rule. It costs nothing, and a local in Java.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
-  over a span, an array, a string, a [list](lists.md) or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  over a span, an array, a string, a [list](lists.md), `Split` and `SplitAny` of a span of chars, as
+  [MemoryExtensions of a span of chars](spans.md#memoryextensions-of-a-span-of-chars) gives, `EnumerateRunes` of a
+  string, as [UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives, or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
 - **`foreach` over a string is a `for` over its indexes**, of `charCodeAt`, `codeUnitAt` and `charAt`, which reads the
   string and its length once.
+- **`foreach` over an array made in its header is a loop over that array**, as `foreach (var x in new[] { a, b })` and
+  `foreach (var s in (string[])["a", "b"])`, where C# converts the array to the `IEnumerable` it runs over. A
+  collection expression cast to an array type is that array anywhere.
 - **`foreach` over a value whose `GetEnumerator` is a method of the sources is the loop C# compiles**: a local of what
   `GetEnumerator()` gives, and a `while` over its `MoveNext()` whose body starts with the local of its `Current`, as
   `let t1_e: Walker = g.walk().getEnumerator(); while (t1_e.moveNext()) { let x: number = t1_e.current; ... }`. A struct
@@ -386,7 +425,18 @@
   the interface.
 - **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
   readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
-  of the class of the tuple's shape, which is not generic, so it takes no feature.
+  of the class of the tuple's shape, which is not generic, so it takes no feature. An array of `KeyValuePair` is the
+  array of the tuple of its key and value, as `KeyValuePair<string, string>[]` is `([string, string] | null)[]`,
+  `List<(String, String)?>` and `SamplesTupleStringString[]`, and it holds null until it is written, where .NET holds
+  the pair of the key's and the value's zeros.
+- **An array of a nullable struct, a nullable tuple or a nullable `KeyValuePair` holds null until it is written**, as
+  .NET's does, as `TextMark?[]` is `(TextMark | null)[]`, `List<TextMark?>` and `TextMark[]`. A nullable
+  `KeyValuePair` is the tuple of its key and value or null, as a nullable tuple is, and `pair?.Key` and `pair?.Value`
+  read an element of it after the test, as `(pair === null) ? 0 : pair![1]`.
+
+`tests/InauguralSwim.Tests/Samples/Enumerables.cs` fills and reads arrays of `KeyValuePair`, of a nullable `KeyValuePair`
+and of a nullable struct, and loops over arrays made in a loop's header, and the probe `Enumerables.ProbeEnumerables`
+gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
 of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives

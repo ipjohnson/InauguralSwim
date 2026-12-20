@@ -248,12 +248,20 @@ internal sealed partial class Lowerer
 	/// <c>ToString()</c> and <c>GetHashCode()</c> of an enum of the sources whose values are ints, as an enum of int, byte or
 	/// ushort is. Its hash is its value, as .NET's is. Its text is the name of its value, as a conditional of each name,
 	/// and the digits of a value without one. An enum with <c>[Flags]</c>, whose text joins the names of its set flags,
-	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>.
+	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>. In
+	/// <c>e?.ToString()</c> of a nullable enum, the value is the one that <c>?.</c> read, which is read again for each name.
 	/// </summary>
 	private Expr EnumMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
-		if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var target } || method.Parameters.Length != 0
-			|| _model.GetTypeInfo(target).Type is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
+		var (target, enumType) = invocation.Expression switch
+		{
+			MemberAccessExpressionSyntax { Expression: var operand } => (operand, _model.GetTypeInfo(operand).Type),
+			MemberBindingExpressionSyntax when _conditional is not null =>
+				(null, _conditionalType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var inner] } ? inner : _conditionalType),
+			_ => (null, null),
+		};
+		if (enumType is null || method.Parameters.Length != 0
+			|| enumType is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
 		{
 			Report(invocation, "call", $"Enum.{method.Name} of these parameters has no lowering. ToString() and GetHashCode() of an enum of the sources are.");
 			return Zero;
@@ -265,7 +273,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var value = LowerValue(target);
+		var value = target is null ? _conditional! : LowerValue(target);
 		if (method.Name == "GetHashCode")
 			return value;
 		if (type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "FlagsAttribute" } flags && IsSystemType(flags, "FlagsAttribute")))
@@ -281,7 +289,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (!IsName(value))
+		// The object of ?. has no side effect, because the output writes it twice already.
+		if (target is not null && !IsName(value))
 		{
 			if (_before is null || !Hoists(invocation))
 			{

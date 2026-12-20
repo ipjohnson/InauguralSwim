@@ -424,8 +424,9 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A member of <c>string</c>, <c>StringBuilder</c> or <c>StringComparer</c> that a binding cannot write: a comparison
 	/// of <c>StringComparison.OrdinalIgnoreCase</c>, <c>string.Create</c>, <c>Split</c> with options, <c>Trim</c> of a
-	/// span of chars, which <c>text.Trim(' ', '\t')</c> calls, <c>string.Join</c> of a list, <c>Append</c> of a span and
-	/// <c>StringComparer.Ordinal.GetHashCode</c>. Null for another call, which a binding writes or the caller refuses.
+	/// span of chars, which <c>text.Trim(' ', '\t')</c> calls, <c>string.Join</c> of a list, <c>Append</c> of a span,
+	/// <c>StringComparer.Ordinal.GetHashCode</c> and <c>GetHashCode</c> of a string or of a span of chars, which are the
+	/// ordinal comparer's. Null for another call, which a binding writes or the caller refuses.
 	/// </summary>
 	private Expr? LowerStringMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -447,6 +448,8 @@ internal sealed partial class Lowerer
 
 		if (method.ContainingType.SpecialType != SpecialType.System_String)
 			return null;
+		if (method.Name == "GetHashCode")
+			return LowerStringHash(invocation, method);
 		if (method.Name == "Create" && method.IsStatic)
 			return LowerStringCreate(invocation, method);
 		if (method.Name == "Split")
@@ -712,5 +715,44 @@ internal sealed partial class Lowerer
 			&& other.Parameters.Zip(method.Parameters).All(pair => IsHandler(pair.Second.Type)
 				? pair.First.Type.SpecialType == SpecialType.System_String && pair.First.RefKind == RefKind.None
 				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type) && pair.First.RefKind == pair.Second.RefKind));
+	}
+
+	/// <summary>
+	/// <c>text.GetHashCode()</c>, <c>string.GetHashCode(text)</c> and <c>string.GetHashCode(span)</c>, the hash of the
+	/// UTF-16 units that <c>StringComparer.Ordinal.GetHashCode</c> is. .NET's hash differs from one process to the next, so
+	/// no result depends on its value, and each target's is the feature's. A span of chars is hashed as its string, and a
+	/// span of a whole string, as <c>string.GetHashCode(text)</c> binds to, as the string.
+	/// </summary>
+	private Expr LowerStringHash(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var stringType = Compilation.GetSpecialType(SpecialType.System_String);
+		Expr text;
+		if (method is { IsStatic: false, Parameters: [] })
+		{
+			text = Receiver(invocation.Expression);
+		}
+		else if (method is { IsStatic: true, Parameters: [{ Type: var hashed }] } && invocation.ArgumentList.Arguments is [{ NameColon: null, Expression: var argument }])
+		{
+			if (IsCharSpan(hashed) && StringOf(argument) is { } whole)
+			{
+				text = LowerValue(whole);
+			}
+			else if (IsCharSpan(hashed))
+			{
+				var span = SpanOf(argument);
+				text = new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
+			}
+			else
+			{
+				text = LowerValue(argument);
+			}
+		}
+		else
+		{
+			Report(invocation, "call", "string.GetHashCode takes no comparison. Its hash is the one of the string's UTF-16 units, as StringComparer.Ordinal gives it.");
+			return Zero;
+		}
+
+		return FeatureMethod(HashCodeCombineFeature, "string.GetHashCode", "Hash", method.ReturnType, [stringType], [text], invocation);
 	}
 }

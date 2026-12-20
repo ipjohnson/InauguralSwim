@@ -20,6 +20,14 @@
 | `int this[string k] { get => ...; set => ...; }` | `getItem(k: string): number`, `setItem(k: string, value: number): void` | `int getItem(String k)`, `void setItem(String k, int value)` | `int getItem(String k)`, `void setItem(String k, int value)` |
 | `c[k]`, `c[k] = v;`, `c[k] += v;`, `c[k]++;`, `c[i, j]` | `c.getItem(k)`, `c.setItem(k, v);`, `c.setItem(k, c.getItem(k) + v);`, the same with `1`, `c.getItem(i, j)` | the same | the same |
 | `void M(int a, int b = 3)`, `M(1)`, `M(a: 1, b: 2)` | `m(1, 3)`, `m(1, 2)` | the same | the same |
+| `ref int this[int i] { get { ...; return ref _items[i]; } }` | `getItem(i: number): number`, and `setItem(i: number, value: number): void`, the getter's body with `this._items[i] = value; return;` for each `return ref` | the same | the same |
+| `c[^1]` of a type with `Count` or `Length` | `c.getItem(c.count - 1)` | the same | the same |
+| `x = c[k] = v;` | `let t1_v = c; let t2_v = k; let t3_v = v; t1_v.setItem(t2_v, t3_v); x = t3_v;` | the same | the same |
+| `ref var t = ref c[i];` of a struct that is not readonly, `t.Hits++` | `let t: HitTally = c.getItem(i);`, `t.Hits++` | the same | the same |
+| `ref var n = ref a[i];` of an int, `n++` | `let n_a = a; let n_i = i;`, `n_a[n_i]++` | the same | the same |
+| `M(b: F(), a: G())` | `let t1_arg = f(); let t2_arg = g(); m(t2_arg, t1_arg);` | the same | the same |
+| `List<int> Sizes => field ??= Make();` | `private _sizes: number[] \| null = null;`, `get sizes() { return this._sizes = this._sizes ?? this.make(); }` | `List<int>? _sizes = null;`, the same | `private java.util.List<Integer> _sizes;`, `sizes() { return this._sizes = (this._sizes != null) ? this._sizes : this.make(); }` |
+| `[InlineArray(8)] struct Eight { int _e; }`, a field `Eight e;`, `e[i]` | `e: Int32Array = new Int32Array(8)`, `e[i]` | `Int32List e = Int32List(8)`, `e[i]` | `int[] e = new int[8]`, `e[i]` |
 | `int Sum(params int[] v)`, `Sum()`, `Sum(4)`, `Sum(1, 2)`, `Sum(given)` | `sum(new Int32Array([]))`, `sum(new Int32Array([4]))`, `sum(new Int32Array([1, 2]))`, `sum(given)` | `sum(Int32List.fromList([]))`, the same with `[4]` and `[1, 2]`, `sum(given)` | `sum(new int[] {})`, `sum(new int[] {4})`, `sum(new int[] {1, 2})`, `sum(given)` |
 | `Sizes(params ReadOnlySpan<Tag?> t)`, `Sizes(a, null)` | `sizes([a, null], 0, 2)` | `sizes(<Tag?>[a, null], 0, 2)` | `sizes(new Tag[] {a, null}, 0, 2)` |
 | `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
@@ -184,23 +192,52 @@
   are refused with the rule `property`. A getter and a setter are one call each, as in .NET.
 - **An indexer is two methods**, `getItem` of its indexes and, when it has a `set` accessor, `setItem` of its indexes
   and the value, in every target, since TypeScript and Java have no indexer of their own. An element of it is a call of
-  the one, and an assignment to it a call of the other, which gives no value, so the assignment is a statement of its
-  own. A compound assignment and a step call both, so the object and the indexes have no side effect. Each accessor has a
-  body. An indexer of a struct that is not readonly is called on a copy where C# copies the struct, as its other members
-  are, unless its getter is readonly. An indexer that gives a span has no setter, and returns the span as [a span that a
-  method returns](spans.md#a-span-that-a-method-returns) gives. An abstract, virtual or override indexer, one that takes a span
-  or a ref, and one that gives a span and has a setter are refused with the rule `member`, and an element of one with
-  `^n` or a range, as before.
-- **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
-  returns the element's value, which is what a read of the element gives in C#. Of a struct that is not readonly the
-  value is the element's object, so `s[i].Count++` changes the element as C# changes it through the ref, and a copy of
-  `s[i]`, as `var t = s[i];`, copies the struct, as it copies the value of any member that gives a ref. Such an indexer
-  that gives a `ref readonly`, whose struct C# copies before it calls a member, is refused with the rule `member`. An assignment, a
-  step or a compound assignment of its element is refused with the rule `expression`, as of an indexer without a
-  setter, and so are `ref s[i]` and an argument passed by `ref`, `out` or `in`. `??=` of an
-  element and an assignment whose value is read are refused with the rule `expression`, and a type with another member
-  named `getItem` or `setItem` in the output with the rule `member`. A native type's indexer is refused with the rule
-  `native`. It costs a call, as .NET's indexer is.
+  the one, and an assignment to it a call of the other. A compound assignment and a step call both, so the object and
+  the indexes have no side effect. Each accessor has a body. An indexer of a struct that is not readonly is called on a
+  copy where C# copies the struct, as its other members are, unless its getter is readonly. An indexer that gives a span
+  has no setter, and returns the span as [a span that a method returns](spans.md#a-span-that-a-method-returns) gives. An
+  abstract, virtual or override indexer, one that takes a span or a ref, and one that gives a span and has a setter are
+  refused with the rule `member`, and an element of one with a range, and `??=` of an element, with the rule
+  `expression`.
+- **`c[^n]` of an indexer of one int is `c[c.Count - n]`**, of the property `Count` or `Length` of an int of the
+  sources, as C# reads it. The object is written twice, so it has no side effect, or the rule `expression` refuses it.
+- **An assignment to an indexer whose value is read**, as `x = c[k] = v`, reads the object, each index and the value
+  into a local `t1_v` before its statement, in C#'s order, calls `setItem` there, and gives the local of the value, a
+  copy of it when it is a struct that is not readonly. What the statement evaluates before the assignment has no side
+  effect, or the rule `expression` refuses it, because the method of the setter gives no value.
+- **An indexer that gives a ref, as `ref T this[int i] => ref _items[i];`, has no setter.** Its `getItem` returns the
+  element itself, which is the element's object when it is a struct that is not readonly, so a change of a member of
+  it, `c[i].Hits++`, changes the element, as C#'s ref does. A read that C# copies, as `var t = c[i];`, copies it. One
+  that gives a `ref readonly` of such a struct, which C# copies before it calls a member, is refused with the rule
+  `member`. One that does not give a `ref readonly` has the method `setItem` too, whose body is the getter's in which
+  each `return ref e;` is `e = value; return;`, so an assignment, a step and a compound assignment of its element call `setItem` after the
+  getter's checks, as for an indexer with a setter. The value is evaluated before those checks run, where C# runs them
+  first, which only an index that throws can tell. An element passed by `ref`, `out` or `in` is refused with the rule
+  `expression`, and a type with another member named `getItem` or `setItem` in the output, or an indexer with a
+  parameter named `value`, with the rule `member`. A native type's indexer is refused with the rule `native`. It costs a
+  call, as .NET's indexer is.
+- **A ref local, `ref var x = ref e;`**, of a struct that is not readonly holds the object of `e` itself, so a change of
+  a member of `x` changes `e`. An assignment of `x` whole is refused with the rule `struct-copy`, and so is a whole
+  assignment, in the block of `x` after it, of what `x` refers to: of the same variable, or of an element of the same
+  collection at any index, because `x` would keep the old object, where C#'s ref sees the new value. A ref local of another
+  type is an element of an array or a list at an index from the start: the collection and the index are read into the
+  locals `x_a` and `x_i` where C# takes the ref, and each read and assignment of `x` is of the element `x_a[x_i]`. Any
+  other ref local is refused with the rule `expression`. It costs nothing.
+- **A struct of `[InlineArray(n)]` of one field of a number, a bool or a char is an array of `n` elements**, which a
+  field or a local of it holds from where it is made, as the struct's zero. `e[i]` is the element. A copy of it whole,
+  as `var copy = e;` or an argument, is refused with the rule `struct-copy`, because the output would share the array,
+  where C# copies its elements. So is a copy of a struct that holds one, in a field of its own or of a struct it holds,
+  and such a field of a record or a readonly struct, which is compared and copied by its fields.
+  It costs nothing.
+  `tests/InauguralSwim.Tests/Samples/RefElements.cs` assigns, steps and reads from the end the elements of indexers that
+  give a ref, of ints and of a struct, takes ref locals of them and of an array's element, and reads and writes an
+  inline array and arrays of two dimensions, logging the order of an assignment's parts. Its probes
+  `RefElements.ProbeAssigned`, `ProbeStructElements`, `ProbeRefLocals`, `ProbeInlineArray` and `ProbeTwoDimensions` give
+  .NET's results in every target. `tests/InauguralSwim.Tests/Samples/ExpressionForms.cs` reads `default` of tuples,
+  `>>>`, `field`, a void `?.` member, StringBuilder and ArgumentException made with a value, and logs the order of the
+  objects of `?.` and `as`, an indexer's assignment whose value is read and named arguments out of order. Its probes
+  `ExpressionForms.ProbeDefaults`, `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeVoidConditional`, `ProbeMade`,
+  `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an
@@ -222,10 +259,13 @@
   made in any expression, an argument, a member's target and an instance field's initializer included, and so is a
   static field's, which TypeScript makes on its first read when it names another type of its unit, as
   [Units](units.md) gives.
-- **A named argument is written in the order of the parameters**, so the output, which has no names, evaluates the
-  arguments in C#'s order. A named argument may skip an optional parameter. The value of each optional parameter that a
-  call leaves out is written as a literal, as C# compiles it. A default is a constant: a number, a char, a bool, a
-  string or null. Named arguments out of order are refused with the rule `call`. It costs nothing.
+- **A named argument is written in the order of the parameters**, because the output has no names. A named argument
+  may skip an optional parameter. The value of each optional parameter that a call leaves out is written as a literal,
+  as C# compiles it. A default is a constant: a number, a char, a bool, a string or null. When names put the arguments
+  out of the parameters' order, each argument that is not a constant is read into a local `t1_arg` before the
+  statement, in C#'s order, and the call passes the locals in the parameters' order. What the statement evaluates
+  before the call has no side effect, and each such argument is passed by value, not to a `params`, span, `ref`, `out`
+  or `in` parameter, or the rule `call` refuses it. It costs nothing, or a local of each argument out of order.
 - **A `params` parameter is the collection of its type**: an array, a span, or `List<T>`, `IList<T>`,
   `IReadOnlyList<T>`, `IEnumerable<T>` or `ImmutableArray<T>`, which is a list. A call that passes its elements, none,
   one or many, makes the collection at the call site with them, as the collection expression of them does, and
@@ -384,8 +424,8 @@
   elements, with `Array.Empty`, with `ToArray` of a list or by `Array.Resize`.
   An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
   does in [Records and structs](records-and-structs.md). An array of a struct that is not readonly holds a new zero struct
-  in each element, as that section gives. A multidimensional array, `int[,]`, is refused with the rule `type`. An array
-  of arrays is the target's own:
+  in each element, as that section gives. An array of two dimensions is the class of a feature, as [Lists](lists.md)
+  gives. An array of arrays is the target's own:
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|

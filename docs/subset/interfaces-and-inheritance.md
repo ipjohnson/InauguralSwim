@@ -53,8 +53,9 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **A type with several constructors neither extends a class of the sources nor is extended by one** when `ts` or
   `dart` is a target. They make such an object by one constructor and call another by name, which a base's or a derived
   type's constructor does not call, and the rule `overload` refuses it.
-- **`as` writes its operand twice**, so it has no side effect, and a pattern holds a value with a side effect in a
-  local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or
+- **`as` writes its operand twice**, so it has no side effect, or it is read into a local before the statement when it
+  has one, as a call, where what the statement evaluates before it has no side effect. A pattern holds a value with a
+  side effect in a local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or
   at the start of the body of a lambda whose expression holds it, as a local of `out var` is, so a pattern with a local
   is not in a field's initializer. A local the member never reads is not declared, and the test is `is`.
 - **A cast is checked in Dart and Java and not in TypeScript.** `(Circle)x` of an object that is not a `Circle` throws in

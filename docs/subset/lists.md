@@ -173,9 +173,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   methods of an indexer of the sources, so `+=`, `++` and the other writes of an element read it and write it, as of an
   indexer. Unlike a one-dimensional array's, its indexes are checked: one outside its dimension throws
   `IndexOutOfRangeException` in every target, as in .NET, and so does `GetLength` of a dimension other than 0 and 1.
-  An array of two dimensions of another element, one of more dimensions, one made with elements, and `foreach` over
-  one are refused, with the rule `type` or `expression`. **The cost** is a call for each element and a multiplication
-  of the row by the length of a row. The sample `Grids.Probe` holds it.
+  An array of two dimensions of another element, one of more dimensions and one made with elements are refused with
+  the rule `type` or `expression`, and `foreach` over one with the rule `statement`. **The cost** is a call for each
+  element and a multiplication of the row by the length of a row. The sample `Grids.Probe` holds it.
 - **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
   `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
 - **`ImmutableArray<T>` is made by a collection expression**, and read with `Length`, `IsEmpty`, the indexer, `Contains`,

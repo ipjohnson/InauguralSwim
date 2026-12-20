@@ -108,12 +108,12 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("static hash(shade: number): number {\n\t\treturn shade;");
 		ts.Should().Contain("return EnumText.flags(edge, new Int32Array([1, 2]), [\"Top\", \"Left\"]);");
 		ts.Should().Contain("return `a ${EnumText.name(holder.shade, new Int32Array([1, 2]), [\"Light\", \"Dark\"])} b`;");
-		ts.Should().Contain("return \"Dark\";");
+		ts.Should().Contain("return `Dark`;");
 		ts.Should().Contain("return DoubleTests.isNegative(value);");
-		ts.Should().Contain("return NumberCompare.compareToUIntUInt(a, b);");
+		ts.Should().Contain("return Math.sign(a - b);");
 		ts.Should().Contain("return Number(a) - Number(b);");
 		ts.Should().Contain("return IntParse.parseUShortCharSpanInt(chars(text), 1, text.length - 1, 512);");
-		ts.Should().Contain("return CheckedMath.add(a, CheckedMath.multiply(b, 2));");
+		ts.Should().Contain("return CheckedMath.addIntInt(a, CheckedMath.multiply(b, 2));");
 		ts.Should().Contain("return Math.fround(value);");
 		ts.Should().Contain("return (shade !== null) && (shade! === 2);");
 		ts.Should().Contain("return (a === null) ? (b !== null) : ((b === null) || (a! !== b!));");
@@ -170,8 +170,8 @@ public sealed partial class TranspileTests
 		("\tpublic static string Of(StringComparison comparison) => $\"{comparison}\";", "expression"),
 		("\tpublic static int Of(double value) => (int)(float)value;", "expression"),
 		("\tpublic static T Of<T>(object value) where T : class => (T)value;", "expression"),
-		("\tpublic static string Of(object value) => value.GetType().Name;", "call"),
-		("\tpublic static long Of(long a, long b) => checked(a + b);", "expression"),
+		("\tpublic static string Of(object value) => value.GetType().Name;", "type"),
+		("\tpublic static long Of(long a, long b) => checked(a * b);", "expression"),
 		("\tpublic static int Of(long a) => checked((int)a);", "expression"),
 		("\tpublic static int Of(int a) => checked(-a);", "expression"),
 		("\tpublic static int Of(int a) { checked { return a + 1; } }", "statement"),

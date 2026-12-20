@@ -293,7 +293,7 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// The text of a value of an enum of the sources whose values are ints, as <c>ToString()</c> writes it: the name of its
 	/// value, as a conditional of each name in the order the enum declares them, and the digits of a value without one. A
-	/// constant that is a name is that name.
+	/// constant is its name or its digits.
 	/// A value that is not a name or a constant, which the conditional would read again for each name, and a value of an
 	/// enum with <c>[Flags]</c>, whose text joins the names of its set flags, call the feature enum_text with the values and
 	/// the names of the enum. An enum of two names of one value, which .NET may give either of, is refused with
@@ -310,8 +310,8 @@ internal sealed partial class Lowerer
 		}
 
 		var flags = type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "FlagsAttribute" } flagsAttribute && IsSystemType(flagsAttribute, "FlagsAttribute"));
-		if (value is Literal { Value: int constant } && names.FindIndex(name => name.Value == constant) is var named and >= 0)
-			return new Literal(names[named].Name, IrType.String);
+		if (!flags && value is Literal { Value: int constant })
+			return new Literal(names.FindIndex(name => name.Value == constant) is var named and >= 0 ? names[named].Name : constant.ToString(CultureInfo.InvariantCulture), IrType.String);
 		var stringType = Compilation.GetSpecialType(SpecialType.System_String);
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
 		if (flags || !IsName(value))
@@ -332,9 +332,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>checked(e)</c>: <c>e</c>, whose <c>+</c>, <c>-</c> and <c>*</c> of ints call the feature checked_math, which
-	/// throws <c>OverflowException</c> where the result is past an int, as .NET does. Another operation that checked
-	/// makes throw, as arithmetic of another integer type, <c>-</c> of an int, <c>++</c>, <c>--</c>, a compound assignment
+	/// <c>checked(e)</c>: <c>e</c>, whose <c>+</c>, <c>-</c> and <c>*</c> of ints and <c>+</c> and <c>-</c> of longs call
+	/// the feature checked_math, which throws <c>OverflowException</c> where the result is past the type, as .NET does.
+	/// Another operation that checked makes throw, as <c>*</c> of longs, arithmetic of another integer type, <c>-</c> of an int, <c>++</c>, <c>--</c>, a compound assignment
 	/// and a cast to an integer type, is refused with the rule <c>expression</c>, and so is a lambda in it.
 	/// </summary>
 	private Expr LowerChecked(CheckedExpressionSyntax syntax)
@@ -366,31 +366,34 @@ internal sealed partial class Lowerer
 			case AnonymousFunctionExpressionSyntax:
 				return "A lambda in checked has no lowering.";
 			case BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.AddExpression or SyntaxKind.SubtractExpression or SyntaxKind.MultiplyExpression
-				&& _model.GetTypeInfo(binary).Type is var type && IsInteger(type) && type!.SpecialType != SpecialType.System_Int32:
-				return $"Checked arithmetic of a {Display(type)} has no lowering. checked takes +, - and * of ints.";
+				&& _model.GetTypeInfo(binary).Type is var type && IsInteger(type) && type!.SpecialType != SpecialType.System_Int32
+				&& !(type.SpecialType == SpecialType.System_Int64 && !binary.IsKind(SyntaxKind.MultiplyExpression)):
+				return $"Checked {binary.OperatorToken.Text} of a {Display(type)} has no lowering. checked takes +, - and * of ints, and + and - of longs.";
 			case PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax when node.Kind() is not (SyntaxKind.LogicalNotExpression or SyntaxKind.SuppressNullableWarningExpression or SyntaxKind.BitwiseNotExpression or SyntaxKind.UnaryPlusExpression)
 				&& IsInteger(_model.GetTypeInfo(node).Type):
-				return "-, ++ and -- in checked have no lowering. checked takes +, - and * of ints.";
+				return "-, ++ and -- in checked have no lowering. checked takes +, - and * of ints, and + and - of longs.";
 			case AssignmentExpressionSyntax assignment when !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && IsInteger(_model.GetTypeInfo(assignment).Type):
-				return "A compound assignment in checked has no lowering. checked takes +, - and * of ints.";
-			case CastExpressionSyntax cast when _model.GetConversion(cast) is { IsNumeric: true, IsExplicit: true } && IsInteger(_model.GetTypeInfo(cast).Type):
-				return "A cast to an integer type in checked has no lowering. checked takes +, - and * of ints.";
+				return "A compound assignment in checked has no lowering. checked takes +, - and * of ints, and + and - of longs.";
+			case CastExpressionSyntax cast when IsInteger(_model.GetTypeInfo(cast).Type) && _model.GetTypeInfo(cast.Expression).Type is { } from
+				&& (IsInteger(from) || from.SpecialType is SpecialType.System_Double or SpecialType.System_Single or SpecialType.System_Decimal)
+				&& !SymbolEqualityComparer.Default.Equals(Underlying(from), Underlying(_model.GetTypeInfo(cast).Type)):
+				return "A cast to an integer type in checked has no lowering. checked takes +, - and * of ints, and + and - of longs.";
 			default:
 				return null;
 		}
 	}
 
-	/// <summary><c>a + b</c>, <c>a - b</c> or <c>a * b</c> of ints in checked, a call of the feature checked_math.</summary>
+	/// <summary><c>a + b</c>, <c>a - b</c> or <c>a * b</c> of ints, or <c>a + b</c> or <c>a - b</c> of longs, in checked, a call of the feature checked_math.</summary>
 	private Expr CheckedArithmetic(BinaryOp op, Expr left, Expr right, SyntaxNode at)
 	{
-		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var numberType = Compilation.GetSpecialType(left.Type.Kind == Kind.Long ? SpecialType.System_Int64 : SpecialType.System_Int32);
 		var name = op switch
 		{
 			BinaryOp.Add => "Add",
 			BinaryOp.Subtract => "Subtract",
 			_ => "Multiply",
 		};
-		return FeatureMethod(CheckedMathFeature, "checked arithmetic", name, intType, [intType, intType], [left, right], at);
+		return FeatureMethod(CheckedMathFeature, "checked arithmetic", name, numberType, [numberType, numberType], [left, right], at);
 	}
 
 	/// <summary>

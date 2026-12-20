@@ -120,11 +120,6 @@ internal sealed partial class Lowerer
 				return LowerObjectEquals(invocation);
 			case "MemberwiseClone" when owner.SpecialType == SpecialType.System_Object:
 				return LowerMemberwiseClone(invocation);
-			case "GetType" when owner.SpecialType == SpecialType.System_Object:
-				Report(
-					invocation, "call",
-					"GetType() has no lowering, because the targets keep neither .NET's types nor their names: TypeScript and Java erase a type argument, and an output name may differ from the C# one. Test the type with a pattern, or write the name as a string or with nameof.");
-				return Zero;
 			case "GetLength" when isArray && LowerMatrixGetLength(invocation) is { } length:
 				return length;
 			case "Empty" when isArray && method.IsGenericMethod:

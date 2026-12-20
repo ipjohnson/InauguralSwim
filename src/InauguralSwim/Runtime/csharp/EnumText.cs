@@ -24,7 +24,7 @@ internal static class EnumText
 		if (value == 0)
 			return values.Length > 0 && values[0] == 0 ? names[0] : "0";
 		var index = values.Length - 1;
-		while (index >= 0 && (uint)values[index] > (uint)value)
+		while (index >= 0 && unchecked((uint)values[index]) > unchecked((uint)value))
 			index--;
 		if (index >= 0 && values[index] == value)
 			return names[index];

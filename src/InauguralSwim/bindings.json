@@ -1025,7 +1025,7 @@
     "java": { "template": "{this} - {0}" }
   },
   "M:System.UInt32.CompareTo(System.UInt32)": {
-    "ts": { "feature": "number_compare" },
+    "ts": { "template": "Math.sign({this} - {0})" },
     "dart": { "template": "{this}.compareTo({0})" },
     "java": { "template": "Integer.compareUnsigned({this}, {0})" }
   },

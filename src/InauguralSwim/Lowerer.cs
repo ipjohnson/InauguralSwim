@@ -476,6 +476,10 @@ internal sealed partial class Lowerer(
 			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
 		if (IsSpan(type))
 			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
+		else if (type is INamedTypeSymbol { Name: "Type", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+			Report(
+				at, "type",
+				"System.Type, as GetType() gives it, has no lowering, because the targets keep neither .NET's types nor their names: TypeScript and Java erase a type argument, and an output name may differ from the C# one. Test the type with a pattern, or write the name as a string or with nameof.");
 		else
 			Report(at, "type", $"The type {type?.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString() ?? "?"} has no lowering.");
 		return IrType.Int;

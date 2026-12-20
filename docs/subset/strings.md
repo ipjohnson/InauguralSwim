@@ -157,9 +157,9 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   writes the hexadecimal digits of the value's bits, so -1 is `ffffffff`. Another format, as `N0` or `F2`, and a format
   that is not a constant are refused with the rule `format`.
 - **`ToString()` and `GetHashCode()` of an enum of the sources are .NET's** for an enum of int, byte or ushort. Its hash
-  is its value. Its text is the name of its value, and the digits of a value without a name. Of a local, a parameter,
-  a field or a constant, it is a conditional of each name in the order the enum declares them, and a constant that is
-  a name is the name. Of another value, as a property or a call, it calls `EnumText.Name` of the feature `enum_text`
+  is its value. Its text is the name of its value, and the digits of a value without a name. Of a local, a parameter
+  or a field, it is a conditional of each name in the order the enum declares them, and a constant is its name or its
+  digits. Of another value, as a property or a call, it calls `EnumText.Name` of the feature `enum_text`
   with the value, which is read once, and an array of the enum's values and one of its names, which the output writes
   at the call. An enum with `[Flags]` calls `EnumText.Flags`, which gives the name of a value that has one, and
   otherwise joins with `", "` the names whose bits the value holds, taken from the largest value down where their bits

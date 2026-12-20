@@ -2359,7 +2359,7 @@ internal sealed partial class Lowerer
 		// A pattern that matches every value, as var, is true.
 		if (op == BinaryOp.And)
 			return And(left, right);
-		if (_checked && type.Kind == Kind.Int && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply)
+		if (_checked && ((type.Kind == Kind.Int && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply) || (type.Kind == Kind.Long && op is BinaryOp.Add or BinaryOp.Subtract)))
 			return CheckedArithmetic(op, left, right, binary);
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}

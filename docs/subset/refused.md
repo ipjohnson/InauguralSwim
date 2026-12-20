@@ -4,7 +4,7 @@
 - `MemoryMarshal`, `Unsafe`, pointers, and `ref` locals and returns.
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter of a type that is not an array, a span
   or a list, and a static constructor, with the rule `member`.
-- Reflection, `dynamic` and regex. `GetType()` is refused with the rule `call`, because the targets keep neither
+- Reflection, `dynamic` and regex. `System.Type`, as `GetType()` gives it, is refused with the rule `type`, because the targets keep neither
   .NET's types nor their names: TypeScript and Java erase a type argument, and an output name may differ from the C#
   one. Test the type with a pattern, or write the name as a string or with `nameof`.
 - A cast of an object to a type parameter, as `(T)value`, with the rule `expression`, because Java and TypeScript erase

@@ -8,7 +8,7 @@ namespace InauguralSwim.Tests;
 /// Holds the features of C# of numbers to the members of .NET they replace: int.Parse, int.TryParse, uint.Parse and
 /// uint.TryParse of a style, TryFormat and ToString of a format of an int, a uint and a long, Math.Round with digits and a
 /// MidpointRounding, Math.Min and Math.Max of longs and uints, BitOperations.PopCount, double.IsInteger, double.Equals,
-/// double.IsNegative, uint.CompareTo, checked arithmetic of ints, ushort.Parse, Enum.ToString and
+/// double.IsNegative, checked arithmetic of ints, ushort.Parse, Enum.ToString and
 /// Convert.FromBase64String.
 /// </summary>
 public sealed partial class CSharpFeatureTests
@@ -248,8 +248,8 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature double_tests gives double.IsNegative of each double that is not NaN, and of double.NaN, whose sign bit
-	/// .NET sets. The feature number_compare gives uint.CompareTo, and checked_math the result or the OverflowException
-	/// of checked +, - and * of ints.
+	/// .NET sets. The feature checked_math gives the result or the OverflowException of checked +, - and * of ints and of
+	/// checked + and - of longs.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeaturesOfSignsComparesAndCheckedArithmeticGiveTheResultsOfDotNet()
@@ -259,16 +259,6 @@ public sealed partial class CSharpFeatureTests
 		{
 			if (DoubleTests.IsNegative(value) != double.IsNegative(value))
 				differ.Add($"IsNegative({value:R}) is {DoubleTests.IsNegative(value)}, and double.IsNegative gives {double.IsNegative(value)}.");
-		}
-
-		uint[] uints = [0, 1, 7, 0x7FFFFFFF, 0x80000000, uint.MaxValue - 1, uint.MaxValue];
-		foreach (var a in uints)
-		{
-			foreach (var b in uints)
-			{
-				if (NumberCompare.CompareTo(a, b) != a.CompareTo(b))
-					differ.Add($"CompareTo({a}u, {b}u) is {NumberCompare.CompareTo(a, b)}, and uint.CompareTo gives {a.CompareTo(b)}.");
-			}
 		}
 
 		var random = new Random(9);
@@ -283,7 +273,29 @@ public sealed partial class CSharpFeatureTests
 			}
 		}
 
+		long[] longs = [long.MinValue, long.MinValue + 1, -1L << 62, -2, -1, 0, 1, 2, 1L << 62, long.MaxValue - 1, long.MaxValue];
+		foreach (var a in longs)
+		{
+			foreach (var b in longs)
+			{
+				Same($"CheckedMath.Add({a}L, {b}L)", Outcome(() => CheckedMath.Add(a, b)), Outcome(() => checked(a + b)));
+				Same($"CheckedMath.Subtract({a}L, {b}L)", Outcome(() => CheckedMath.Subtract(a, b)), Outcome(() => checked(a - b)));
+			}
+		}
+
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+
+		static string Outcome(Func<long> call)
+		{
+			try
+			{
+				return call().ToString(CultureInfo.InvariantCulture);
+			}
+			catch (OverflowException)
+			{
+				return "OverflowException";
+			}
+		}
 
 		void Same(string call, string actual, string expected)
 		{

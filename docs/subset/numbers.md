@@ -11,7 +11,7 @@
 | `(int)d` | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `(char)i` | `i & 0xFFFF` | `i & 0xFFFF` | `(char) i` |
 | `(char)l` of a long, `(char)u` of a uint | `Number(BigInt.asIntN(32, l)) & 0xFFFF`, `u & 0xFFFF` | `l.toSigned(32) & 0xFFFF`, `u & 0xFFFF` | `(char) (int) l`, `(char) u` |
-| `checked(a + b * c)` of ints | `CheckedMath.add(a, CheckedMath.multiply(b, c))` of the feature `checked_math`, C# | the same | the same |
+| `checked(a + b * c)` of ints, `checked(l + m)` of longs | `CheckedMath.addIntInt(a, CheckedMath.multiply(b, c))`, `CheckedMath.addLongLong(l, m)` of the feature `checked_math`, C# | the same | `CheckedMath.add(a, CheckedMath.multiply(b, c))`, `CheckedMath.add(l, m)` |
 | `(double)(float)d`, `(float)d` as a double | `Math.fround(d)` | `floatRound(d)` of the feature `float_round` | `(double) (float) d` |
 | `Math.Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` | `Math.floor`, `Math.ceil` and so on | `floorToDouble`, `ceilToDouble`, `math.sqrt` and so on | `Math.floor`, `Math.ceil` and so on |
 | `Math.Min(a, b)`, `Math.Max(a, b)` of a short, a ushort, a byte, an sbyte or a uint | `Math.min(a, b)`, `Math.max(a, b)` | `math.min(a, b)`, `math.max(a, b)` | `Math.min(a, b)` of a short to an sbyte, and `MathMinMax.min` of the feature `math_min_max`, C#, of a uint |
@@ -34,7 +34,7 @@
 | `l.CompareTo(m)` of longs | `NumberCompare.compareToLongLong` of the feature `number_compare`, C# | `l.compareTo(m)` | `Long.compare(l, m)` |
 | `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
 | `s.CompareTo(t)` of shorts or of ushorts | `s - t` | the same | the same |
-| `u.CompareTo(v)` of uints | `NumberCompare.compareToUIntUInt` of the feature `number_compare`, C# | `u.compareTo(v)` | `Integer.compareUnsigned(u, v)` |
+| `u.CompareTo(v)` of uints | `Math.sign(u - v)` | `u.compareTo(v)` | `Integer.compareUnsigned(u, v)` |
 | `a.CompareTo(b)` of bools | `Number(a) - Number(b)` | `(a ? 1 : 0) - (b ? 1 : 0)` | `Boolean.compare(a, b)` |
 | `ushort.Parse(s, style, CultureInfo.InvariantCulture)`, `ushort.TryParse` | `IntParse.parseUShort…` of the feature `int_parse`, C# | the same | `IntParse.parseUShort` |
 | `char.IsAscii(c)`, `IsAsciiDigit(c)`, `IsAsciiHexDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)`, `IsAsciiLetterUpper(c)`, `IsAsciiLetterOrDigit(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
@@ -122,10 +122,11 @@
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
 - **A cast of a long or a uint to `char` keeps its low 16 bits**, as C# does outside `checked`: the long is cut to an
   int first, and the uint is masked as an int is.
-- **`checked(...)` of `+`, `-` and `*` of ints throws `OverflowException`** where the result is past an int, as .NET
-  does, through the feature `checked_math`, which computes in doubles, where each sum, difference and product of two
-  ints that fits an int is exact. Nested arithmetic calls the feature at each step, and `unchecked(...)` inside
-  `checked(...)` wraps as it does outside. Arithmetic of another integer type, `-` of an int, `++`, `--`, a compound
+- **`checked(...)` of `+`, `-` and `*` of ints and of `+` and `-` of longs throws `OverflowException`** where the
+  result is past its type, as .NET does, through the feature `checked_math`. It computes ints in doubles, where each
+  sum, difference and product of two ints that fits an int is exact, and tests a long's sum and difference by the
+  signs of the operands and the result. Nested arithmetic calls the feature at each step, and `unchecked(...)` inside
+  `checked(...)` wraps as it does outside. `*` of longs, arithmetic of another integer type, `-` of an int, `++`, `--`, a compound
   assignment and a cast to an integer type inside `checked(...)`, which .NET also checks, and a lambda inside it are
   refused with the rule `expression`. A `checked` block is refused with the rule `statement`. **The cost** is a call
   and two compares for each operator.
@@ -299,7 +300,8 @@ probe `NumberMembers.Probe` gives .NET's results in every target.
 
 `Samples/TokenKinds.cs` tests doubles with `double.IsNegative`, NaN and -0.0 among them, rounds doubles and an int to
 floats in a cast back to a double, an argument and a tuple, as SplashTheMusical's layouts do, and writes the digits of
-a long through casts to char. It adds lengths in `checked`, catches the overflow of a sum and of a product, parses
+a long through casts to char. It adds lengths in `checked`, as ints and as longs, catches the overflow of a sum and of a product of ints and of a
+sum of longs, parses
 hexadecimal escapes and decimal text with `ushort.Parse`, catches its overflow, and compares uints past 2^31 and bools
 with `CompareTo`. The probes `TokenKinds.ProbeCasts` and `TokenKinds.ProbeNumberMembers` give .NET's results in every
 target.

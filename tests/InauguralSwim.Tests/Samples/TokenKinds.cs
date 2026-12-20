@@ -142,6 +142,21 @@ internal static class TokenKinds
 			sum = Mix(sum, 78);
 		}
 
+		var bytes = 0L;
+		foreach (var part in new[] { "ab", "cde" })
+			bytes = checked(bytes + part.Length + 128);
+		sum = Mix(sum, (int)bytes);
+		try
+		{
+			bytes = checked(long.MaxValue - 200 + bytes);
+			sum = Mix(sum, (int)(bytes % 1000));
+			bytes = checked(long.MinValue + 5 - bytes);
+		}
+		catch
+		{
+			sum = Mix(sum, 80);
+		}
+
 		return sum;
 	}
 
@@ -193,7 +208,12 @@ internal static class TokenKinds
 				sum = Mix(sum, a.CompareTo(b));
 		}
 
-		sum = Mix(sum, true.CompareTo(false) * 9 + false.CompareTo(true) * 3 + true.CompareTo(true));
+		bool[] truths = [false, true];
+		foreach (var a in truths)
+		{
+			foreach (var b in truths)
+				sum = Mix(sum, a.CompareTo(b));
+		}
 		return sum;
 	}
 }

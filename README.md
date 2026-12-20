@@ -34,8 +34,8 @@ escape hatches:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Build" Version="0.2.0-alpha" PrivateAssets="all" />
-  <PackageReference Include="InauguralSwim.Annotations" Version="0.2.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Build" Version="0.3.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Annotations" Version="0.3.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 

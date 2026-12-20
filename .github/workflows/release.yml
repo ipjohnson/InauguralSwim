@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a tag v<version> publishes the packages of that commit to nuget.org: InauguralSwim, InauguralSwim.Annotations,
 # InauguralSwim.Portable, InauguralSwim.Tool and InauguralSwim.Build. The tag must equal the Version of Directory.Build.props, such as
-# v0.2.0-alpha, and its commit must be on main. nuget.org refuses a version it already has, so each release takes a new version.
+# v0.3.0-alpha, and its commit must be on main. nuget.org refuses a version it already has, so each release takes a new version.
 on:
   push:
     tags:

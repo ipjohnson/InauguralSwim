@@ -116,7 +116,7 @@ public static class Transpiler
 	}
 
 	/// <summary>
-	/// The version of InauguralSwim, such as <c>0.2.0-alpha</c>, which is the version of the runtime package that
+	/// The version of InauguralSwim, such as <c>0.3.0-alpha</c>, which is the version of the runtime package that
 	/// <see cref="Runtime"/> writes when it is given none.
 	/// </summary>
 	public static string Version { get; } =

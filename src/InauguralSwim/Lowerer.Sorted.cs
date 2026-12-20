@@ -158,6 +158,59 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>foreach</c> over the <c>Keys</c> or the <c>Values</c> of a sorted dictionary, as the loop over its indexes that
+	/// <see cref="SortedPairLoop"/> writes, which reads the key or the value at each. Gives false for another loop.
+	/// </summary>
+	private bool LowerSortedPartForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into)
+	{
+		if (Unwrap(loop.Expression) is not MemberAccessExpressionSyntax { Name.Identifier.Text: "Keys" or "Values" } access
+			|| _model.GetTypeInfo(access.Expression).Type is not INamedTypeSymbol dictionary || !IsSortedDictionary(dictionary))
+			return false;
+		if (FeatureClass(dictionary) is not { } feature)
+		{
+			MapReplaced(dictionary, false, access.Expression);
+			return true;
+		}
+
+		var keys = access.Name.Identifier.Text == "Keys";
+		var element = dictionary.TypeArguments[keys ? 0 : 1];
+		if (!SymbolEqualityComparer.Default.Equals(item.Type, element))
+			Report(loop.Type, "statement", $"foreach over the {access.Name.Identifier.Text} of a sorted dictionary declares its local with var or as {Display(element)}.");
+		var type = keys ? MapKey(element, loop) : Map(element, loop);
+		var body = new List<Stmt>();
+		var part = new Parameter(Rename(item.Name), type);
+		if (type.Kind == Kind.Tuple)
+		{
+			var held = new Name(Fresh("e"), type);
+			part = new Parameter(held.Identifier, type);
+			TupleLocalOf(item, held, body);
+		}
+
+		LowerStatement(loop.Statement, body);
+		SortedPairLoop(access.Expression, feature, keys ? part : null, keys ? null : part, body, into);
+		return true;
+	}
+
+	/// <summary>
+	/// <c>dictionary.TryAdd(key, value)</c> of a sorted dictionary, the extension method of <c>CollectionExtensions</c>, as
+	/// the feature's <c>TryAdd</c>. Null for another call.
+	/// </summary>
+	private Expr? LowerSortedTryAdd(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "TryAdd", ReducedFrom: not null, ContainingType.Name: "CollectionExtensions" } || !IsCollectionsGeneric(method.ContainingType)
+			|| invocation.Expression is not MemberAccessExpressionSyntax { Expression: var owner } || _model.GetTypeInfo(owner).Type is not INamedTypeSymbol dictionary
+			|| !IsSortedDictionary(dictionary))
+			return null;
+		if (FeatureClass(dictionary)?.GetMembers("TryAdd").OfType<IMethodSymbol>().FirstOrDefault() is not { } added)
+		{
+			MapReplaced(dictionary, false, owner);
+			return Zero;
+		}
+
+		return CallOf(invocation, added, IrType.Bool);
+	}
+
+	/// <summary>
 	/// The <c>for</c> over the indexes of a sorted dictionary whose body starts with its key and its value, each when it is
 	/// not null.
 	/// </summary>

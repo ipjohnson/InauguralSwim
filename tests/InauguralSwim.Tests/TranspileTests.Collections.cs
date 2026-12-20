@@ -350,6 +350,35 @@ public sealed partial class TranspileTests
 		result.Files["dart"].Keys.Should().Contain(key => key.EndsWith("linked_list.dart", StringComparison.Ordinal));
 	}
 
+	/// <summary>
+	/// The Keys and the Values of a dictionary copied by the constructor of a list or a set are a spread of the target's own
+	/// view of them, and those of a frozen dictionary are copied as a list. CopyTo checks the array and then writes each key,
+	/// SetEquals makes a set of the other collection for the feature set_members, and ContainsValue is each target's own.
+	/// </summary>
+	[VerifyTest]
+	public void DictionaryViewsAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/DictionaryViews.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/dictionary_views.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/DictionaryViews.java"];
+		ts.Should().Contain("let names: string[] = Array.from([...(views._bySource.keys())]);");
+		ts.Should().Contain("let distinct: Set<string> = new Set([...(views._classes.values())]);");
+		ts.Should().Contain("return [...(DictionaryViews.Sizes.keys())];");
+		ts.Should().Contain("DictionaryCopyTo.check(rows.length, t");
+		ts.Should().Contain("SetMembers.setEquals<NamedTag>(tags, new ValueSet<NamedTag>(same))");
+		ts.Should().Contain("[...made.values()].includes(\"n#2\")");
+		dart.Should().Contain("List<String> names = List.of(<String>[...(views._bySource.keys)]);");
+		dart.Should().Contain("return <String>[...(DictionaryViews.Sizes.keys)];");
+		dart.Should().Contain("made.containsValue(\"n#2\")");
+		java.Should().Contain("java.util.List<String> names = new java.util.ArrayList<>(new ListSpread<String>().addAll(views._bySource.keySet()).toList());");
+		java.Should().Contain("return new ListSpread<String>().addAll(DictionaryViews.Sizes.keySet()).toList();");
+		java.Should().Contain("positions.containsKey((long) three)");
+		java.Should().Contain("for (long t");
+	}
+
 	[VerifyTest]
 	[RowSource(nameof(RefusedCollections))]
 	public void ADictionaryOrASetOutsideTheSubsetIsRefusedWithItsLineAndRule(string member, string rule, int line)
@@ -366,7 +395,6 @@ public sealed partial class TranspileTests
 		("public static int Count(Dictionary<Mutable, int> points) => points.Count;", "key", 1),
 		("public static bool Has(HashSet<Named> names, Named name) => names.Contains(name);", "key", 1),
 		("public static int Count(HashSet<string?> names) => names.Count;", "key", 1),
-		("public static int Count(Dictionary<(int[], int), int> cells) => cells.Count;", "key", 1),
 		("public static int Count(HashSet<(Mutable, int)> cells) => cells.Count;", "key", 1),
 		("public static int Hash(Mutable value) => HashCode.Combine(value, 1);", "hash", 1),
 		("public static int Hash(Point[] points, int i) => HashCode.Combine(points[i++]);", "hash", 1),
@@ -376,8 +404,17 @@ public sealed partial class TranspileTests
 		("public static int Hash(Mutable value)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.Add(value);\n\t\treturn hash.ToHashCode();\n\t}", "hash", 4),
 		("public static int Count(Dictionary<IShape, int> shapes) => shapes.Count;", "key", 1),
 		("public static int Count(Dictionary<double, int> values) => values.Count;", "key", 1),
-		("public static int Count(HashSet<long> values) => values.Count;", "key", 1),
-		("public static int Count<T>(HashSet<T> values) where T : notnull => values.Count;", "key", 1),
+		("public static HashSet<T> Make<T>() where T : notnull => new HashSet<T>();", "key", 1),
+		("public static Dictionary<T, int> Make<T>() where T : notnull => [];", "key", 1),
+		("public static HashSet<T> Make<T>(List<T> values) where T : notnull => new HashSet<T>(values);", "key", 1),
+		("public static bool Has(Dictionary<int, Point> points, Point point) => points.ContainsValue(point);", "call", 1),
+		("public static bool Has(OrderedDictionary<string, double> sizes) => sizes.ContainsValue(0.5);", "call", 1),
+		("public static bool Same(HashSet<int> values) => values.SetEquals(other: [1]);", "call", 1),
+		("public static ICollection<string> Names(Dictionary<string, int> counts) => counts.Keys;", "member", 1),
+		("public static IEnumerable<string> Names(Dictionary<string, int> counts) => counts.Keys;", "type", 1),
+		("public static int Total(HashSet<int>? values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int>? items) => 0;", "type", 1),
+		("public static void Copy(Dictionary<string, int> counts, string[] keys)\n\t{\n\t\tcounts.Keys.CopyTo(index: 0, array: keys);\n\t}", "call", 3),
+		("public static Dictionary<Point, int> Same() => new Dictionary<Point, int>(ReferenceEqualityComparer.Instance);", "call", 1),
 		("public static void Write(bool given, Dictionary<string, int> counts)\n\t{\n\t\twhile (given && (counts[\"a\"] = 1) > 0)\n\t\t\tgiven = false;\n\t}", "dictionary", 3),
 		("public static int Write(Dictionary<string, int> counts, string[] keys, int i) => counts[keys[i++]] = i * 2;", "dictionary", 1),
 		("public static int Step(Dictionary<string, int> counts) => counts[\"a\"]++;", "dictionary", 1),
@@ -410,7 +447,6 @@ public sealed partial class TranspileTests
 		("public static int Least(SortedSet<int> values) => values.Min;", "member", 1),
 		("public static int Count(SortedDictionary<int, int> counts) => counts.Keys.Count;", "type", 1),
 		("public static SortedSet<int> Part(SortedSet<int> values) => values.GetViewBetween(1, 5);", "call", 1),
-		("public static bool Put(SortedDictionary<int, int> counts) => counts.TryAdd(1, 2);", "call", 1),
 		("private static readonly SortedSet<int> Seen = new();", "static-state", 1),
 		("private static readonly SortedDictionary<int, int> Table = new();", "static-state", 1),
 		("public static bool Any(SortedSet<int> values) => values.Any();", "linq", 1),
@@ -420,8 +456,6 @@ public sealed partial class TranspileTests
 		("public static int Size(KeyValuePair<(int, int), int> pair) => pair.Value;", "tuple", 1),
 		("public static bool Has(List<KeyValuePair<string, int>> pairs) => pairs.Contains(new(\"a\", 1));", "call", 1),
 		("public static List<long> Keys(Dictionary<int, int> counts) => [.. counts.Keys];", "expression", 1),
-		("public static IEnumerable<string> Names(Dictionary<string, int> counts) => counts.Keys;", "type", 1),
-		("public static int Count(Dictionary<string, int> counts) => counts.Keys.Count;", "type", 1),
 		("public static Dictionary<string, int> Copy(Dictionary<string, int> other) => new Dictionary<string, int>(other, StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static HashSet<Point> Same() => new HashSet<Point>(ReferenceEqualityComparer.Instance);", "call", 1),
 		("public static FrozenSet<string> Make() => FrozenSet.Create(StringComparer.OrdinalIgnoreCase, \"a\");", "call", 1),
@@ -432,7 +466,6 @@ public sealed partial class TranspileTests
 		("public static FrozenDictionary<string, int> Copy(Dictionary<string, int> counts) => counts.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);", "call", 1),
 		("public static FrozenDictionary<string, string> Copy(List<string> names) => names.ToFrozenDictionary(name => name, StringComparer.Ordinal);", "call", 1),
 		("public static bool Find(FrozenSet<string> names) => names.TryGetValue(\"a\", out _);", "call", 1),
-		("public static int Count(FrozenDictionary<string, int> counts) => counts.Keys.Length;", "member", 1),
 		("public static bool Has(Dictionary<int, int> counts) => counts.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(\"1\");", "type", 1),
 		("public static bool Has(HashSet<string> names) => names.GetAlternateLookup<string>().Contains(\"a\");", "type", 1),
 		("public static bool Has(Dictionary<string, int> counts) => counts.TryGetAlternateLookup<ReadOnlySpan<char>>(out _);", "call", 1),
@@ -441,7 +474,6 @@ public sealed partial class TranspileTests
 		("public static void Find(Dictionary<string, int> counts)\n\t{\n\t\twhile (counts.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(\"a\", out var key, out _))\n\t\t\tcounts.Remove(key);\n\t}", "call", 3),
 		("public static int Sized(int n)\n\t{\n\t\tvar i = 0;\n\t\twhile (new Dictionary<string, int>(n++).Count > i)\n\t\t\ti++;\n\t\treturn i;\n\t}", "expression", 4),
 		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
-		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
 		("public static List<Mutable> Part(List<Mutable> values) => values.GetRange(0, 1);", "struct-copy", 1),
 		("public static List<Mutable> Big(List<Mutable> values) => values.FindAll(value => value.X > 1);", "struct-copy", 1),
 		("public static bool Drop(List<Point> values, Point point) => values.Remove(point);", "call", 1),

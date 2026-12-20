@@ -145,7 +145,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/rune.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/sorted_dictionary.dart';\nimport 'src/runtime/sorted_set.dart';\nimport 'src/runtime/span_index_of.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/rune.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/set_members.dart';\nimport 'src/runtime/sorted_dictionary.dart';\nimport 'src/runtime/sorted_set.dart';\nimport 'src/runtime/span_index_of.dart';\n");
 		Regex.IsMatch(result.Files["dart"]["lib/samples.dart"], @"\nimport 'src/runtime/string_trim\.dart';\n(import 'src/runtime/[a-z0-9_]+\.dart';\n)*import 'helpers\.dart';\n").Should().BeTrue();
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");

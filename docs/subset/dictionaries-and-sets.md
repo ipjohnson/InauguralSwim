@@ -46,6 +46,13 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 | `KeyValuePair<string, int>`, `KeyValuePair.Create(k, v)`, `new KeyValuePair<string, int>(k, v)`, `p.Key`, `p.Value` | `[string, number]`, `[k, v]`, `p[0]`, `p[1]` | `(String, int)`, `(k, v)`, `p.$1`, `p.$2` | `SamplesTupleStringInt`, `new SamplesTupleStringInt(k, v)`, `p.item1`, `p.item2` |
 | `List<KeyValuePair<string, int>> l = [.. d];` | `[...d]` | `<(String, int)>[...dictionaryPairs<String, int>(d)]` of the feature `dictionary_pairs` | `new ListSpread<SamplesTupleStringInt>().addAll(DictionaryPairs.pairs(d, SamplesTupleStringInt::new)).toList()` |
 | `List<string> l = [.. d.Keys];`, `[.. d.Values]` | `[...d.keys()]`, `[...d.values()]` | `<String>[...d.keys]`, `[...d.values]` | `new ListSpread<String>().addAll(d.keySet()).toList()`, `d.values()` |
+| `new List<string>(d.Keys)`, `new HashSet<string>(d.Values, StringComparer.Ordinal)`, as [Lists](lists.md) gives | `Array.from([...d.keys()])`, `new Set([...d.values()])` | `List.of(<String>[...d.keys])`, `Set.of(<String>[...d.values])` | `new java.util.ArrayList<>(new ListSpread<String>().addAll(d.keySet()).toList())`, and so on |
+| `IReadOnlyCollection<string> Sizes => frozen.Keys;`, `frozen.Values` | `[...frozen.keys()]`, `[...frozen.values()]` | `<String>[...frozen.keys]`, `[...frozen.values]` | `new ListSpread<String>().addAll(frozen.keySet()).toList()`, and so on |
+| `d.Keys.Count`, `d.Values.Count` | `d.size` | `d.length` | `d.size()` |
+| `d.Keys.CopyTo(a, i)`, `d.Values.CopyTo(a, i)` | `let t1_i = i; DictionaryCopyTo.check(a.length, t1_i, d.size); for (const t2_k of d.keys()) { a[t1_i] = t2_k; t1_i++; }` of the feature `dictionary_copy_to` | the same with `for (final String t2_k in d.keys)` | the same with `for (String t2_k : d.keySet())` |
+| `d.ContainsValue(v)` | `[...d.values()].includes(v)` | `d.containsValue(v)` | `d.containsValue(v)` |
+| `s.SetEquals(items)` of a `HashSet<string>` | `SetMembers.setEquals<string>(s, new Set(items))` of the feature `set_members` | `SetMembers.setEquals<String>(s, Set.of(items))` | `SetMembers.<String>setEquals(s, new java.util.LinkedHashSet<>(items))` |
+| `Dictionary<long, string>`, `Dictionary<uint, int>`, `HashSet<bool>` | `Map<bigint, string>`, `Map<number, number>`, `Set<boolean>` | `Map<int, String>`, `Map<int, int>`, `Set<bool>` | `java.util.LinkedHashMap<Long, String>`, `java.util.LinkedHashMap<Integer, Integer>`, `java.util.LinkedHashSet<Boolean>` |
 | `KeyNotFoundException` | `KeyNotFoundException` of the feature `exceptions` | `KeyNotFoundException` of the feature `exceptions` | `java.util.NoSuchElementException` |
 | `DecoderFallbackException`, `EncoderFallbackException` | the class of each of the feature `exceptions`, which extends `ArgumentException` | the same, which extends `ArgumentError` | `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException` of the feature `exceptions`, which extend `IllegalArgumentException` |
 | `HashSet<(int, int)>`, `Dictionary<Cell, int>` of a record | `Set<[number, number]>`, `Map<Cell, number>` | `Set<(int, int)>`, `Map<Cell, int>` | `java.util.LinkedHashSet<SamplesTupleIntInt>`, `java.util.LinkedHashMap<Cell, Integer>` |
@@ -67,15 +74,20 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 | `Add(ref h, v)`, `var c = h;` | `add(h, v)`, `let c: HashCode = h.copy();` | the same | the same |
 | `class Tile : IEquatable<Tile>` with `Equals(Tile? other)` and `override Equals(object? obj)` | `equalsTile(other)` and `equals(obj)` | the same, and `operator ==` | `equals(Tile other)` and `equals(Object obj)` |
 
-- **A key is a string, an int, a char, an enum, an object of a class of the sources, a record, a readonly struct or a
-  tuple.** Each target compares those as .NET's default comparer does. A string, an int and a char are compared by their
-  values and an enum as its int, in each target's own map and set. An object of a class that keeps object's `Equals` and
+- **A key is a string, an int, a long, a uint, a char, a bool, an enum, an object of a class of the sources, a record, a
+  readonly struct, a tuple or a type parameter.** Each target compares those as .NET's default comparer does. A string,
+  an int, a long, a uint, a char and a bool are compared by their values and an enum as its int, in each target's own
+  map and set. A long is a `bigint` in TypeScript, whose map compares it by its value, and a `Long` in Java, so an int
+  that C# converts to a long key is written as a long there, as `positions.containsKey((long) three)`. An object of a class that keeps object's `Equals` and
   `GetHashCode` is compared by its reference, which every target's own map and set do too. A record, a record struct
   and a readonly struct are compared by their fields, a class that overrides both `Equals(object)` and `GetHashCode` by
   those, and a tuple by its elements. The owner decided on 2026-12-14 that these keys are compared by value in every
   target, with a hash of the transpiler's own. An element of a set takes the same types.
-- **A tuple key has 2 to 7 elements**, each of them a key, a double, a long, a uint or a bool, or a string, a record or
-  an object of a class that may be null, or an int, a double or a bool that may be null. A tuple key is an object of its
+- **A tuple key has 2 to 7 elements**, each of them a key other than a type parameter, a double, or a string, a record
+  or an object of a class that may be null, or an int, a double or a bool that may be null, or an array. .NET compares an
+  array in a tuple by its reference, and so does every target: TypeScript's `ValueMap` compares an object without
+  `equals` by its reference, Dart's record compares a list with `==`, and Java's class of the tuple's shape compares the
+  element with `java.util.Objects.equals`. A tuple key is an object of its
   shape's class, as [Tuples](tuples.md) gives, so where no unit shares the shape a call of another unit's method that
   returns a tuple is read into a local first, with the rule `tuple`. `foreach` over a set of tuples, over a dictionary's
   `Keys` of tuples or over its pairs gives each tuple as a local of its own elements, as a tuple local is, or
@@ -140,10 +152,19 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   a `ref` parameter of it passes the object, as [Records and structs](records-and-structs.md) gives. `default` and
   `new HashCode()` make an empty one. **The cost** is an allocation for each HashCode made and each copy, where .NET
   allocates none.
-- **A struct that is not readonly, a double, a long, a bool, an interface, a type parameter and a key that may be null are
-  refused** with the rule `key`, once for each type. Java's `LinkedHashMap` takes a struct by its reference where C#
-  copies it, and the targets compare a double's NaN and -0.0 otherwise. A `long` and a `bool` are refused until a
-  change gives them a lowering.
+- **A struct that is not readonly, a double, an interface and a key that may be null are refused** with the rule `key`,
+  once for each type. Java's `LinkedHashMap` takes a struct by its reference where C# copies it. The targets compare a
+  double otherwise than .NET does: Dart's map finds no NaN, Java's `Double` tells -0.0 from 0.0, and TypeScript's map
+  holds 0 for a key of -0.0. So a double is a key as the field of a `readonly record struct`, which every target
+  compares as .NET does, as the message of the refusal says.
+- **A type parameter is a key where a dictionary or a set of it is passed in**, as `Bound<TKey, TValue>(Dictionary<TKey,
+  TValue> cache)`, because the dictionary compares its keys as the code that made it chose, in each target's map or
+  `ValueMap`. Making one, as `new HashSet<T>()`, `[]` or a copy, is refused with the rule `key` unless the type parameter
+  has a base class that is a key, because the type parameter may be a double or a type the targets compare otherwise,
+  and each target's map is chosen where it is made. The subset refuses a base class as a constraint today, with the
+  rule `type` of [Generics](generics.md), so a dictionary of a type parameter is made where its key type is known.
+  TypeScript makes a map or a set of a type parameter a `ValueMap` or a `ValueSet`, which compares every key as .NET
+  does. It costs nothing where the dictionary is passed in.
 - **`OrderedDictionary<TKey, TValue>` is the same map**, because each target's map keeps its keys in the order
   OrderedDictionary does: a new key goes last, a removal keeps the order of the others, and an assignment to a key it
   holds keeps the key's place. Its creation, indexer, `Count`, `ContainsKey`, `Add`, `Remove`, `Clear`, `TryGetValue`,
@@ -176,6 +197,30 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   too. TypeScript spreads its map's entries, which are its tuples, Dart writes the feature `dictionary_pairs`, a record
   of each entry, and Java the feature `dictionary_pairs`, which makes an object of the class of the tuple's shape of each
   entry with its constructor.
+- **`Keys` and `Values` of a frozen dictionary are read as a list**, as `IReadOnlyCollection<string> Names =>
+  _icons.Keys`: a copy of them in the dictionary's order, as `[.. d.Keys]` makes. They are `ImmutableArray<T>`s in .NET,
+  copies of a dictionary that never changes, so the copy is the same value. **The cost** is the copy for each read, where
+  .NET gives the array it made once. The `Keys` and the `Values` of another dictionary, a set, and a dictionary as its
+  pairs are copied where `new List<T>(collection)`, a `HashSet<T>` constructor or `AddRange` copies them at once, as
+  [Lists](lists.md) gives, and `SetEquals` takes them too. Elsewhere they are a view in .NET that sees the collection's
+  later changes, which a copy would not see, so they are refused with the rule `type` or `member`: make a `List<T>` of
+  them where they are read. `d.Keys.Count` and `d.Values.Count` are the dictionary's `Count`.
+- **`d.Keys.CopyTo(array, index)` and `d.Values.CopyTo(array, index)` write each key or value from the index on**, as a
+  statement or the body of a method that returns nothing. The dictionary, the array and the index are read in that
+  order into locals, and `Check` of the feature `dictionary_copy_to` throws `ArgumentOutOfRangeException` for an index
+  outside the array and `ArgumentException` for an array without room for every key, as .NET does, before any is
+  written. Then a loop over the keys or the values writes them.
+- **`ContainsValue` searches the values in their order** with each target's own equality: TypeScript's `includes`, and
+  Dart's and Java's `containsValue`. They compare a string, a number other than a double, a char, a bool and an enum by
+  value and an object by its reference, as .NET's default comparer does for those. A dictionary of values of a double, a
+  record, a struct, a tuple or a class that overrides `Equals` is refused with the rule `call`. **The cost** in
+  TypeScript is an array of the values for each search.
+- **`SetEquals` of a `HashSet` is `SetEquals` of the feature `set_members`**, C# of the subset in
+  `src/InauguralSwim/Runtime/csharp/SetMembers.cs`. The other collection is made a new set of the same type, as `new
+  HashSet<T>(items)` is, so a list's duplicates count once and its elements are compared as the set compares them, in a
+  `ValueSet` in TypeScript where the keys are compared by value. The feature compares the counts and finds each element
+  of the new set in the set. The other collection is a list, a set, or the `Keys` or the `Values` of a dictionary, which
+  the new set copies at once. **The cost** is the new set, where .NET walks the other collection.
 - **A dictionary read as an `IReadOnlyDictionary` is copied by the constructor of a dictionary**, as `new
   OrderedDictionary<string, V>(value.Entries, StringComparer.Ordinal)`, where C# converts it to an
   `IEnumerable<KeyValuePair<TKey, TValue>>`: the copy is the map's, as of any dictionary.
@@ -231,7 +276,10 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 - **A dictionary and a set are made with a capacity, a collection to copy, or neither**, and with or without a
   comparer that compares keys as the target's own map and set do: `StringComparer.Ordinal` of string keys, and
   `ReferenceEqualityComparer.Instance` of keys of a class of the sources that keeps object's `Equals` and `GetHashCode`.
-  The targets make it without its capacity. A capacity with a side effect, as `new Dictionary<string, Route>(Count(graph),
+  `ReferenceEqualityComparer.Instance` of keys that .NET's default comparer compares by value, as a record, is refused
+  with the rule `call`, because Java's `LinkedHashMap` and `LinkedHashSet` compare a key with its `equals` and Java has
+  no map in the order of insertion that compares by reference. Code that needs one keys by an object of a class that keeps
+  object's `Equals`, or by an index or an id the value holds. The targets make it without its capacity. A capacity with a side effect, as `new Dictionary<string, Route>(Count(graph),
   StringComparer.Ordinal)`, is read into a local before the statement, as a list's is in [Lists](lists.md), and the rule
   `expression` refuses one where that would change what runs first. A
   dictionary copies a dictionary, in its order, and a set copies a list, an array or a set. TypeScript copies a
@@ -272,15 +320,16 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   class of the feature `value_keys` does. Its argument is a list, as every `IEnumerable<T>` of the subset is.
 - **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, a value other than a
   `HashSet<T>` or a `FrozenSet<T>` converted to `IReadOnlySet<T>`, as a `SortedSet<T>`, and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
-  [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), `Keys` and `Values` outside a `foreach` and a
-  spread, and a dictionary or a set where C# converts it to `IEnumerable<T>` other than the copy of a dictionary's
-  constructor, because every target writes that as its list. With the rule `call`: a member without a binding, such as
+  [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), and a dictionary, a set or the `Keys` or the `Values` of a dictionary that is not frozen
+  where C# converts it to a list type outside a constructor that copies it, as [Lists](lists.md) gives. With the rule
+  `member`: the `Keys` and the `Values` of such a dictionary as a value outside such a constructor. With the rule `call`: a member without a binding, such as
   `IntersectWith`, `ExceptWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
-  other arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
+  other arguments, `ReferenceEqualityComparer.Instance` of keys compared by value, `ContainsValue` of values compared by
+  value or of doubles, `SetEquals` and `CopyTo` of a dictionary's `Keys` with named arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
   but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
   another key than a span of chars, `TryGetAlternateLookup` and `Remove(span, out actualKey, out value)` of one. With the
-  rule `member`: `Keys` and `Values` of a frozen dictionary outside a `foreach`, which are `ImmutableArray<T>`s in .NET. With the rule `initializer`: a dictionary's initializer of Add, as
+  rule `initializer`: a dictionary's initializer of Add, as
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
@@ -302,6 +351,16 @@ of ints, of lists, of strings that may be null and of tuple keys, adds with `Try
 capacity, a copy, the ordinal comparer and `ReferenceEqualityComparer.Instance`, writes `??=` of a local, a field and an
 element, reads `^n` of an array, a list, a string and a span and a span's range, and tests the values of calls with
 patterns. The probe `TranspileProbe.ProbeLayoutIdioms` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/DictionaryViews.cs` reads the `Keys` and the `Values` of dictionaries, ordered
+dictionaries and a frozen dictionary as STM's app does: copied by the constructor of a list or a set, the frozen one's
+returned as an `IReadOnlyCollection<T>`, counted, and copied with `CopyTo` of long keys and of double values, at an index
+and into an array without room. It copies a set and the pairs of a dictionary and of an ordered dictionary into lists,
+searches values with `ContainsValue`, compares sets of strings and of a class that overrides `Equals` with `SetEquals`
+of lists with duplicates, of a set and of a dictionary's values, adds to a sorted dictionary with
+`TryAdd` and walks its `Keys` and `Values`, keys dictionaries and sets by long, uint and bool, passes a set and a
+dictionary to methods of a type parameter, and finds a tuple key that holds an array by the same array and not by an
+equal one. The probe `DictionaryViews.ProbeDictionaryViews` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/AlternateLookups.cs` finds keys of a dictionary, a set, a frozen set and a frozen
 dictionary of strings by slices of strings and of a stackalloc span through their alternate lookups: in a field made

@@ -1854,7 +1854,7 @@ internal sealed partial class Lowerer(
 				LowerEffect(assignment, into);
 				break;
 			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
-				if (!LowerConditionalSpanAddRange(access, into))
+				if (!LowerConditionalSpanListCall(access, into))
 					into.Add(LowerConditionalEffect(access));
 				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }

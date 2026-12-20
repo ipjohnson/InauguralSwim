@@ -25,6 +25,9 @@ public sealed partial class CSharpFeatureTests
 			var cases = new (string Name, Func<List<int>, List<int>, string> Run)[]
 			{
 				("FindIndex", (list, asked) => list.FindIndex(v => Asked(asked, v) > bound).ToString(Invariant)),
+				("FindLastIndex", (list, asked) => list.FindLastIndex(v => Asked(asked, v) > bound).ToString(Invariant)),
+				("FindOr", (list, asked) => list.Find(v => Asked(asked, v) > bound).ToString(Invariant)),
+				("FindLastOr", (list, asked) => list.FindLast(v => Asked(asked, v) > bound).ToString(Invariant)),
 				("Remove", (list, _) => list.Remove(bound).ToString()),
 				("RemoveAll", (list, asked) => list.RemoveAll(v => Asked(asked, v) > bound).ToString(Invariant)),
 				("GetRange", (list, _) => string.Join(',', list.GetRange(index, count))),
@@ -37,6 +40,9 @@ public sealed partial class CSharpFeatureTests
 			var features = new Func<List<int>, List<int>, string>[]
 			{
 				(list, asked) => ListMembers.FindIndex(list, v => Asked(asked, v) > bound).ToString(Invariant),
+				(list, asked) => ListMembers.FindLastIndex(list, v => Asked(asked, v) > bound).ToString(Invariant),
+				(list, asked) => ListMembers.FindOr(list, v => Asked(asked, v) > bound, 0).ToString(Invariant),
+				(list, asked) => ListMembers.FindLastOr(list, v => Asked(asked, v) > bound, 0).ToString(Invariant),
 				(list, _) => ListMembers.Remove(list, bound).ToString(),
 				(list, asked) => ListMembers.RemoveAll(list, v => Asked(asked, v) > bound).ToString(Invariant),
 				(list, _) => string.Join(',', ListMembers.GetRange(list, index, count)),
@@ -68,6 +74,71 @@ public sealed partial class CSharpFeatureTests
 		string.Join(',', asked).Should().Be("ant,,bee");
 		ListMembers.Find(names, name => name is null).Should().BeNull();
 		ListMembers.Find(names, name => name == "cow").Should().BeNull();
+	}
+
+	/// <summary>
+	/// ForEach of the feature calls its action on each element in order and throws InvalidOperationException where the
+	/// action adds or removes an element, after the call that did, as List.ForEach does.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureListMembersCallsEachElementAsListForEachDoes()
+	{
+		string Run(Action<List<int>, Action<int>> forEach, Func<List<int>, int, bool> change)
+		{
+			List<int> list = [1, 2, 3];
+			var asked = new List<int>();
+			try
+			{
+				forEach(list, v =>
+				{
+					asked.Add(v);
+					if (change(list, v))
+						asked.Add(-v);
+				});
+			}
+			catch (InvalidOperationException exception)
+			{
+				asked.Add(exception.GetType().Name.Length);
+			}
+
+			return $"[{string.Join(',', list)}] asked [{string.Join(',', asked)}]";
+		}
+
+		var changes = new Func<List<int>, int, bool>[]
+		{
+			(_, _) => false,
+			(list, v) => { if (v == 2) list.Add(9); return v == 2; },
+			(list, v) => { if (v == 1) list.RemoveAt(2); return v == 1; },
+			(list, v) => { if (v == 3) list.Add(9); return v == 3; },
+		};
+		foreach (var change in changes)
+			Run(ListMembers.ForEach, change).Should().Be(Run((list, action) => list.ForEach(action), change));
+	}
+
+	/// <summary>
+	/// IndexOfDouble and RemoveDouble of the feature find a double as List&lt;double&gt;'s IndexOf, Contains and Remove do,
+	/// NaN finding NaN and 0.0 finding -0.0, and ToArray of chars, bools and longs copies as List.ToArray does.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureListMembersSearchesDoublesAndCopiesArraysAsListDoes()
+	{
+		double[] probes = [double.NaN, 0.0, -0.0, 1.5, 4, double.PositiveInfinity];
+		foreach (var probe in probes)
+		{
+			List<double> values = [1.5, double.NaN, -0.0, 4, -0.0];
+			List<double> copy = [.. values];
+			ListMembers.IndexOfDouble(values, probe).Should().Be(values.IndexOf(probe), $"IndexOf {probe}");
+			ListMembers.RemoveDouble(values, probe).Should().Be(copy.Remove(probe), $"Remove {probe}");
+			string.Join(',', values.Select(Bits)).Should().Be(string.Join(',', copy.Select(Bits)), $"after Remove {probe}");
+		}
+
+		List<char> chars = ['a', 'b'];
+		List<bool> flags = [true, false, true];
+		List<long> longs = [long.MaxValue, -1];
+		new string(ListMembers.ToCharArray(chars)).Should().Be(new string(chars.ToArray()));
+		string.Join(',', ListMembers.ToBoolArray(flags)).Should().Be(string.Join(',', flags.ToArray()));
+		string.Join(',', ListMembers.ToLongArray(longs)).Should().Be(string.Join(',', longs.ToArray()));
+		ListMembers.ToCharArray(new List<char>()).Should().BeEmpty();
 	}
 
 	private static readonly System.Globalization.CultureInfo Invariant = System.Globalization.CultureInfo.InvariantCulture;

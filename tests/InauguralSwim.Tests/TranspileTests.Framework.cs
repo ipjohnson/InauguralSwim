@@ -362,6 +362,8 @@ public sealed partial class TranspileTests
 		("\tprivate static Node Make() => new();\n\n\tpublic static int Find(Node[] nodes)\n\t{\n\t\tvar found = 0;\n\t\tfor (var i = 0; i < 1; found = Array.IndexOf(nodes, Make()))\n\t\t\ti++;\n\t\treturn found;\n\t}", 12),
 		("\tprivate sealed class ByLength : IComparer<string>\n\t{\n\t\tpublic int Compare(string? x, string? y) => (x?.Length ?? 0) - (y?.Length ?? 0);\n\t}\n\n\tprivate static string[] Make() => [];\n\n\tpublic static void Sort() => Array.Sort(Make(), new ByLength());", 14),
 		("\tprivate sealed class ByLength : IComparer<string>\n\t{\n\t\tint IComparer<string>.Compare(string? x, string? y) => 0;\n\t}\n\n\tpublic static void Sort(string[] values) => Array.Sort(values, new ByLength());", 12),
+		("\tpublic static int Find(long[] values) => Array.LastIndexOf(values, 2L);", 7),
+		("\tpublic static bool Any(int[] values) => Array.Exists(match: v => v > 0, array: values);", 7),
 		("\tpublic static bool Same(string a, string b) => ReferenceEquals(a, b);", 7),
 		("\tpublic static void Check(int value) => ArgumentNullException.ThrowIfNull(value);", 7),
 		("\tpublic static int[] Grow(int[][] all)\n\t{\n\t\tArray.Resize(ref all[0], 2);\n\t\treturn all[0];\n\t}", 9),

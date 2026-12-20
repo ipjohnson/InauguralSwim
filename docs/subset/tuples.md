@@ -7,7 +7,6 @@
 | `M().R` | `m()[1]` | `m().$2` | `m().item2` |
 | `var t = (1, x); t.Item1++;` | `let t_1 = 1; let t_2 = x; t_1++;` | the same | the same |
 | `(a, b) = (b, a);` | `let t1_d = b; let t2_d = a; a = t1_d; b = t2_d;` | the same | the same |
-| `void Move(Caption c, double x, double y) => (c.X, c.Y) = (x, y);` | the deconstruction as the method's statement | the same | the same |
 | `(double X, double Y) p`, a parameter | `p: [number, number]` | `(double, double) p` | `SamplesTupleDoubleDouble p` |
 | `(int Low, int High) _bounds;`, a field | `_bounds: [number, number] = [0, 0];` | `(int, int) _bounds = (0, 0);` | `SamplesTupleIntInt _bounds = new SamplesTupleIntInt(0, 0);` |
 | `List<(int From, int To)>`, `Func<int, (int, int)>` | `([number, number])[]`, `(arg0: number) => [number, number]` | `List<(int, int)>`, `(int, int) Function(int)` | `java.util.List<SamplesTupleIntInt>`, `java.util.function.Function<Integer, SamplesTupleIntInt>` |
@@ -21,6 +20,7 @@
 | `(double X, long Y) w = pair;` of `(int, int)` | `let w_1: number = pair_1; let w_2: bigint = BigInt(pair_2);` | `double w_1 = pair_1.toDouble(); int w_2 = pair_2;` | `double w_1 = (double) pair_1; long w_2 = (long) pair_2;` |
 | `var (s, e) = new Stretch(3, 7);` of a positional record | `let t1_r = new Stretch(3, 7); let s = t1_r.start; let e = t1_r.end;` | the same | the same |
 | `(Memo(k).Count, Memo(k).Unit) = (4, "ms");` | `let t1_p = memo(k); let t2_p = memo(k); t1_p.count = 4; t2_p.unit = "ms";` | the same | the same |
+| `default` of `(int, double)`, `c ? Margin : default`, `t != default` | `[0, 0.0]`, `c ? margin : [0, 0.0]`, each element against the zero's, `!(t[0] === [0, 0.0][0] && t[1] === [0, 0.0][1])` | `(0, 0.0)` and so on | `new SamplesTupleIntDouble(0, 0.0)` and so on |
 
 - **A tuple local is a local for each element**, `t_1`, `t_2` and on, so it allocates nothing in any target, and a copy
   of it copies its elements, as C#'s does. A whole tuple local is assigned, deconstructed, returned or read as one value,
@@ -39,7 +39,8 @@
   is one allocation for each tuple made, where .NET holds the tuple in place. A JIT may remove the allocation of a tuple
   that does not leave its method. That was not measured. Dart's VM may hold a record without allocating, and that was
   not measured either.
-- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It
+- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It is a
+  statement, or the body of a member that returns nothing, as `void Move(Point p) => (X, Y) = (p.X, p.Y);`. It
   declares locals, or writes a local, a parameter, a field, a property, an element of a tuple local, or an element of an
   array or a list. C# finds each place before it reads the values, so the object of a member and the array and the
   index of an element are read into locals, `t1_p`, in order before the values, unless they are constants, or names
@@ -49,8 +50,6 @@
   tuple object is held in a local, `t1_t`, and then each element is read from it. A local it declares of a tuple, as
   `p0` and `p1` of `var (p0, p1) = (points[i], points[i + 1]);`, is a local of each element of the tuple object, which
   is held in a local first, as a tuple local of a tuple object is.
-- **A void method's expression body that deconstructs is the deconstruction's statement**, as
-  `void Move(Caption c, double x, double y) => (c.X, c.Y) = (x, y);`.
 - **A deconstruction of a positional record of the sources reads its properties**, as `var (start, end) = stretch;`,
   which C#'s Deconstruct of a positional record writes. The record is held in a local, `t1_r`, and each value is the
   property of its parameter. The Deconstruct that a type declares is refused with the rule `tuple`.

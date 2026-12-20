@@ -217,7 +217,7 @@ internal abstract class Emitter
 		_ => "I32",
 	};
 
-	protected void Statements(IReadOnlyList<Stmt> statements)
+	protected virtual void Statements(IReadOnlyList<Stmt> statements)
 	{
 		foreach (var statement in statements)
 			Statement(statement);
@@ -334,6 +334,8 @@ internal abstract class Emitter
 
 	protected virtual void EvaluateStatement(Evaluate evaluate) => Line(Expression(evaluate.Expression) + ";");
 
+	protected virtual string AssignText(Assign assign) => $"{Expression(assign.Target)} = {Expression(assign.Value)}";
+
 	/// <summary>The header of a loop over a set or a dictionary, as <c>for (const k of m.keys())</c>.</summary>
 	protected abstract string ForEachHeader(ForEachLoop loop);
 
@@ -426,7 +428,7 @@ internal abstract class Emitter
 		Unary unary => UnaryText(unary),
 		Step { Prefix: true } step => (step.Increment ? "++" : "--") + Expression(step.Target),
 		Step step => Expression(step.Target) + (step.Increment ? "++" : "--"),
-		Assign assign => $"{Expression(assign.Target)} = {Expression(assign.Value)}",
+		Assign assign => AssignText(assign),
 		CompoundAssign assign => $"{Expression(assign.Target)} {Symbol(assign.Op)}= {Expression(assign.Value)}",
 		Conditional conditional => ConditionalText(conditional),
 		Concat concat => ConcatText(concat),

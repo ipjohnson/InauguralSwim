@@ -885,7 +885,8 @@ internal sealed partial class Lowerer
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
-			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))))
+			&& (FlowState(syntax) == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))
+				|| (result is Element && FlowState(syntax) == NullableFlowState.None && IsElementDeclaredNotNull(syntax))))
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
 			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))
@@ -894,7 +895,7 @@ internal sealed partial class Lowerer
 		// The array of a value of a type parameter holds null until it is written, and the value is of the type parameter, which
 		// may be a type that holds null. A T? of a T : class may be null in C# too.
 		if (result is Element { Array.Type: { Kind: Kind.Array, Element: Kind.Array, Elements: [{ Kind: Kind.Parameter }] } } && result.Type.Nullable
-			&& !(info.Type is ITypeParameterSymbol { HasReferenceTypeConstraint: true } && info.Nullability.FlowState != NullableFlowState.NotNull))
+			&& !(info.Type is ITypeParameterSymbol { HasReferenceTypeConstraint: true } && FlowState(syntax) != NullableFlowState.NotNull))
 			result = new NonNull(result, result.Type with { Nullable = false });
 
 		// A local passed to an out parameter of a type parameter holds an int, a long, a double, a char or a bool boxed in Java.
@@ -908,6 +909,15 @@ internal sealed partial class Lowerer
 		RefuseSetConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
 	}
+
+	/// <summary>
+	/// Whether the element an array access reads is of a reference type that C# annotates not null, as <c>xss[a]</c> of a
+	/// <c>double[][]</c>. Roslyn gives no flow state to a value in the right side of a deconstruction, so the annotation of
+	/// the array's element type stands for it there.
+	/// </summary>
+	private bool IsElementDeclaredNotNull(ExpressionSyntax syntax) =>
+		syntax is ElementAccessExpressionSyntax access
+		&& _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol { ElementType: { IsReferenceType: true } and not ITypeParameterSymbol, ElementNullableAnnotation: NullableAnnotation.NotAnnotated };
 
 	/// <summary>The type of an expression, or the type C# gives one without a type of its own, as <c>b ? null : 1.5</c>.</summary>
 	private IrType TypeOf(ExpressionSyntax syntax) => Map(_model.GetTypeInfo(syntax) is var info && info.Type is null or IErrorTypeSymbol ? info.ConvertedType : info.Type, syntax);

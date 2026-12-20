@@ -450,6 +450,7 @@
 | `new int[n][]` | `new Array<Int32Array \| null>(n).fill(null)` | `List<Int32List?>.filled(n, null)` | `new int[n][]` |
 | `int[][] g = [[1, 2], [3]];` | `[new Int32Array([1, 2]), new Int32Array([3])]` | `<Int32List?>[...]` | `new int[][] {new int[] {1, 2}, new int[] {3}}` |
 | `g[i][j]` | `g[i]![j]` | `g[i]![j]` | `g[i][j]` |
+| `var (min, max) = Extremes(xss[a]);` of a `double[][] xss` | `let t1_t: [number, number] = extremes(xss[a]!);` | `(double, double) t1_t = extremes(xss[a]!);` | `SamplesTupleDoubleDouble t1_t = extremes(xss[a]);` |
 | `List<int>[]`, `List<int>?[]`, `T?[]` | `(number[] \| null)[]`, `(T \| null)[]` | `List<List<int>?>`, `List<T?>` | `java.util.List<Integer>[]`, `T[]` |
 | `new List<int>[n]`, `new T[n]` of a `T : class` | `new Array<number[] \| null>(n).fill(null)` | `List<List<int>?>.filled(n, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, n)`, `GenericArray.<T>of(Object.class, n)` of the feature `generic_array` |
 | `List<int>[] a = [[4], [5, 6]];` | `[[4], [5, 6]]` | `<List<int>?>[<int>[4], <int>[5, 6]]` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {...})` |
@@ -457,6 +458,12 @@
 | `(double X, double Y)[]`, `new (double, double)[n]` | `([number, number] \| null)[]`, `new Array<[number, number] \| null>(n).fill(null)` | `List<(double, double)?>`, `List<(double, double)?>.filled(n, null)` | `SamplesTupleDoubleDouble[]`, `new SamplesTupleDoubleDouble[n]` |
 | `a[i..j]`, `a[i..]`, `a[1..^1]` | `a.slice(i, j)`, `a.slice(i, a.length)`, `a.slice(1, a.length - 1)` | `a.sublist(i, j)` and so on | `java.util.Arrays.copyOfRange(a, i, j)` and so on |
 | `Make()[1..]`, `a[Next()..]` | `let t1_r = make();` before the statement, then `t1_r.slice(1, t1_r.length)`, and `let t2_s = next();`, then `a.slice(t2_s, a.length)` | the same | the same |
+
+An element of an array of arrays is read with `!` in TypeScript and Dart where C# knows it is not null. Roslyn gives no
+flow state to a value in the right side of a deconstruction, so there an element is read with `!` when C# does not
+annotate the array's element type nullable, as `double[]` of a `double[][]`. `tests/InauguralSwim.Tests/Samples/JaggedElements.cs`
+passes elements of a `double[][]` where a `double[]` is expected in deconstructions, and the probe `JaggedElements.Probe`
+gives .NET's results in every target.
 
 - **A range of an array is a new array of the run, and a range of a string a new string**, as in .NET, so a later
   write to the array is not seen through it. A range of a span is a slice of the span, which [Spans](spans.md) gives, and

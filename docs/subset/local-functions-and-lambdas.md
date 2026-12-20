@@ -58,7 +58,11 @@
   local, as `CapturedLocal<java.util.List<Integer>> current = new CapturedLocal<java.util.List<Integer>>(...);` and
   `current.value.add(value)`. Java makes no array of such a type with `new`, and the holder needs no cast, so a type
   parameter with a constraint is held as one without. A local that a pattern declares is held too, because the output
-  assigns it in the test. A parameter of a method, a constructor, a lambda or a local function that changes and that a
+  assigns it in the test. A local that a deconstruction declares, as `var (low, high) = Split(values);`, is held only
+  when it changes, as another local is, and the locals of `foreach (var (key, value) in pairs)` never change. The method
+  that `LocalFunctionsAsMethods` makes of a local function takes the holder of a capture that is held, as
+  `CapturedLocal<java.util.List<Integer>> seen`, and the value of one that is not, as `java.util.List<Integer> low`, and
+  each call passes the same. A parameter of a method, a constructor, a lambda or a local function that changes and that a
   lambda or a local function inside it captures is held the same way: Java gives the parameter a fresh name, as
   `t1_p`, and the body starts with a local of the parameter's own name that holds it, after a constructor's call of
   another constructor, which reads the parameter itself. **The cost** is an array of one element or an object of
@@ -98,4 +102,8 @@ every target. `Samples/CapturedGenerics.cs` changes captured locals of lists, of
 pattern declares, of a dictionary, of a type parameter, of one constrained to a class, of a generic class, of a
 nullable int and of a ulong, and a captured parameter of a list, and its probes
 `CapturedGenerics.ProbeCapturedLists`, `CapturedGenerics.ProbeCapturedTypeParameters` and
-`CapturedGenerics.ProbeCapturedValues` give .NET's results in every target.
+`CapturedGenerics.ProbeCapturedValues` give .NET's results in every target. `Samples/CapturedDeconstructions.cs`
+holds local functions that capture lists a deconstruction declares that do not change, a list, an int and a type
+parameter it declares that change, and one that calls another, and lambdas that capture the locals of a foreach that
+deconstructs its elements, and its probes `CapturedDeconstructions.ProbeCapturedDeconstructedLocals` and
+`CapturedDeconstructions.ProbeCapturedDeconstructedLoops` give .NET's results in every target.

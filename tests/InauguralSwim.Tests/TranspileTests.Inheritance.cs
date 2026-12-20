@@ -147,8 +147,8 @@ public sealed partial class TranspileTests
 	/// <summary>A construct of inheritance that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
 	[Row(
-		"internal class Base\n{\n\tpublic Base(int size = 1)\n\t{\n\t}\n\n\tpublic Base(string name)\n\t{\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n}\n",
-		"ts", 12, "overload", "Derived declares no constructor and extends Base, whose constructors TypeScript and Dart name and which has none without parameters. Declare a constructor that calls one of them.")]
+		"internal class Base\n{\n\tpublic int OfInt() => 1;\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic Derived(int size)\n\t{\n\t}\n\n\tpublic Derived(string name)\n\t{\n\t}\n}\n",
+		"ts", 8, "overload", "The constructor ofInt has the name of a method of Base.")]
 	public void AConstructOfInheritanceOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text) =>
 		AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(source, target, line, rule, text);
 

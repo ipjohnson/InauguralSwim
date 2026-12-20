@@ -28,6 +28,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `k switch { 0 => s, _ => s[1..] }` | `s_a`, `(k === 0) ? s_o : s_o + 1`, `(k === 0) ? s_n : s_n - 1` | the same, with `==` | the same, with `==` |
 | `k switch { 0 => Rest(s), _ => s }` | `let t4_a; let t5_o; let t6_n; if (k === 0) { ... } else { ... }` before the statement, then `t4_a`, `t5_o`, `t6_n` | the same | the same, as above |
 | `(ReadOnlySpan<char>)s[..n]`, a cast of a span, an array or a string to a span | the span of the operand | the same | the same |
+| `shortened ?? s` of a string that may be null and a span | `(shortened !== null) ? chars(shortened) : s_a`, `(shortened !== null) ? 0 : s_o`, `(shortened !== null) ? shortened.length : s_n` | the same, with `!=` | the same, with `toCharArray()` and `length()` |
 | `Count(text)`, `text.AsSpan(i, n)` of a string | `chars(text)`, `0`, `text.length`, sliced as above | the same | `text.toCharArray()`, `0`, `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
@@ -40,6 +41,8 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
 | `Write("<a"u8)` | `new Int32Array([60, 97])`, `0`, `2` | `Int32List.fromList([60, 97])`, `0`, `2` | `new int[] {60, 97}`, `0`, `2` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
+| `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` | `css_a: (Uint16Array \| null)[]`, `css_o: Int32Array`, `css_n: Int32Array` | `List<Uint16List?> css_a`, `Int32List css_o`, `Int32List css_n` | `char[][] css_a`, `int[] css_o`, `int[] css_n` |
+| `Block(ref css)` of a span local | `block(css_a, css_o, css_n)`, whose local is the three arrays for its whole life | the same | the same |
 
 - **A collection expression of a span is a new array of its elements**, as C# makes a new run of them. Its length is
   the number of elements, so the output writes the array once. One with a spread is the array that a collection
@@ -50,7 +53,13 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   expression of those bytes is. **The cost:** the output makes the array each time the literal is evaluated, where .NET
   reads it from the assembly's data. That was not measured.
 - **A span local without an initializer is the empty span** until it is assigned, which C# does before any read.
-- **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
+- **A span parameter is three parameters**, and a span field of a `ref struct` is three fields. An out or ref span
+  parameter is three arrays of one element, which the callee reads and writes at index 0, and a span local passed as
+  out or by ref is the three arrays for its whole life, as
+  [Types, members and statements](types-members-and-statements.md) gives. So `css = css[(close + 1)..];` in
+  `Block(ref ReadOnlySpan<char> css)` moves the caller's span. A span parameter passed by value that its method passes
+  on by ref is copied into three arrays at the start of the method. **The cost** is the three arrays of each such local
+  and parameter.
 - **A span is assigned in a statement of its own, or as the body of a member that returns nothing**, as
   `private Lexer(ReadOnlySpan<char> source) => _source = source;`. The new offset and length are read into locals
   before the three parts are written, because the value may be a slice of the target. An assignment inside another
@@ -85,6 +94,9 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   statement, as in a loop's condition, the switch expression is refused with the rule `span`. Its value has no side
   effect and it ends with `_`, as any switch expression does.
 - **A cast to a span is the span of its operand**, of a span, an array or a string, as `(ReadOnlySpan<char>)buffer[..n]`.
+- **`??` of a string or an array that may be null and a span is a span of a conditional**, of the left when it is not
+  null and of the right otherwise, as a conditional's is of each branch. The left is written in the test and in each
+  part, so one with a side effect is refused with the rule `span`.
 - **An element of a span of objects is typed as one that may be null**, as an element of an array of objects is, and a
   read is asserted with `!`. A read of a span of a nullable struct is not asserted. `foreach` over a span of tuples,
   `foreach (var keyword in keywords)`, reads each element into a local and declares a local of each of its elements, as
@@ -103,7 +115,9 @@ takes the array from what it passed.
 
 - **The returned span is a slice of one span parameter, of one span field of `this`, or of one array field of `this`**,
   as `public Span<int> Low => _values.AsSpan(_size, _size);`. The transpiler finds which by following each `return`,
-  and refuses a method that returns one of two. The caller reads the array field after the call, so a method that
+  through conditionals, the arms of a switch expression, slices and `Trim`, `TrimStart` and `TrimEnd`, as
+  `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`, and refuses a method that returns one of two, as one
+  that returns its parameter or a scratch buffer. The caller reads the array field after the call, so a method that
   assigns the field a new array first, as one that grows it, returns a slice of the new one. A slice of what a member of
   `this` returns, as `this[i][1..]`, is a slice of that member's span. A field of another object, as
   `_list.AsSpan()` of a field `_list`, is refused with the rule `span-return`.
@@ -194,6 +208,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.Reverse();` of a `Span<char>` | `CharSpan.reverse(a, o, n);` | the same | the same |
 | `s.TryWrite(CultureInfo.InvariantCulture, $"L_{x}", out var w)`, `s.TryWrite($"L_{x}", out var w)` | `CharSpan.tryWrite(a, o, n, `` `L_${x}` ``, w)` | `CharSpan.tryWrite(a, o, n, "L_${x}", w)` | `CharSpan.tryWrite(a, o, n, "L_" + x, w)` |
 | `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
+| `s.Split(parts, ',')`, `s.Split(parts, ", ", StringSplitOptions.TrimEntries)`, `s.SplitAny(parts, ",;", options)` into a `Span<Range>` | `CharSpan.splitCharSpanRangeSpanCharBoolBool(a, o, n, p_a, p_o, p_n, 44, false, false)`, `splitCharSpanRangeSpanCharSpanBoolBool`, `CharSpan.splitAny(...)` | the same | `CharSpan.split(a, o, n, p_a, p_o, p_n, (char) 44, false, false)`, `CharSpan.splitAny(...)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
 | `foreach (var r in s.Split(','))`, `s.SplitAny(' ', '\t')`, `s.SplitAny(" ;")` | `let t1_s = 0; let t2_e = CharSpan.splitEnd(a, o, n, t1_s, 44); for (; t1_s <= n; t1_s = t2_e + 1, t2_e = CharSpan.splitEnd(...))`, `CharSpan.splitAnyEnd(a, o, n, t1_s, b, p, m)` | the same | the same |
 | `s[r]`, `text.AsSpan(r)`, `text[r]` of a string, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, the substring of `text` from `t1_s` of length `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
@@ -223,6 +238,13 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   start of the first, as .NET does. A string as a span is a copy that the output makes where the span is, which
   overlaps no other span, so a span that is a string, `AsSpan` of one or a slice of one is refused with the rule `span`.
   Two span locals made from one string are two copies in the output, which do not overlap where .NET's do.
+- **`Split` and `SplitAny` write the range of each part into the span of ranges** and give the number they wrote, as
+  .NET's do: until the last slot of the span, which takes the rest of the source, with `RemoveEmptyEntries` past the
+  separators of empty parts. `Split` of an empty run splits nothing, and `SplitAny` of no chars splits at white space.
+  Their `StringSplitOptions` is a constant of `None`, `RemoveEmptyEntries`, `TrimEntries` or both, which the call
+  passes as two bools, and another is refused with the rule `call`. `SplitAny` of a span of strings is refused with the
+  rule `call`. `CSharpFeatureTests` holds them to .NET's ranges for every text of five chars of commas, semicolons,
+  spaces and a letter, each separator, each option and each length of the span of ranges.
 - **`foreach` over `Split` of a span of chars by a char, or `SplitAny` by chars or a span of chars, is a `for` over the
   parts.** The span and the separators are read into locals before the loop, as C# reads them once. `SplitEnd` or
   `SplitAnyEnd` of `char_span` gives the end of the part that starts at an index, the next separator or the span's
@@ -245,6 +267,57 @@ to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexO
 loops over `Split` and `SplitAny` with empty parts, a `continue` and each use of the part's `Range`, and its probe
 `Enumerables.ProbeEnumerables` holds every target to .NET's result. `CSharpFeatureTests` holds `char_span` to
 `MemoryExtensions` on .NET, `SplitEnd` and `SplitAnyEnd` to `Split` and `SplitAny`.
+
+## A span sliced by a Range
+
+`System.Range` is the readonly struct of the feature `range`, as [Index and Range](index-and-range.md) gives. A span of
+ranges and a range value in a span slice are written here.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `Span<Range> parts = stackalloc Range[5];` | `let t1_a = Range.newArray(5);`, then `t1_a`, `0`, `t1_a.length` | the same | the same |
+| `s[r]` of a span and a `Range` value | `s_a`, `s_o + r.offsetIn(s_n)`, `r.lengthIn(s_n)` | the same | the same |
+| `a[r]` of an array and a `Range` value | a copy of the run from `r.offsetIn(a.length)` of `r.lengthIn(a.length)` elements | the same, with `sublist` | `java.util.Arrays.copyOfRange(...)` |
+
+- **`s[r]` of a `Range` value is a slice by the range's `OffsetIn` and `LengthIn`** of the span's or the array's length,
+  which throw `ArgumentOutOfRangeException` for a range outside the length, as .NET's `GetOffsetAndLength` throws, which
+  is thrown as `ArgumentException`. A range with a side effect is read into a local before the statement, because the
+  output writes it twice, and elsewhere it is refused with the rule `span`. A range expression in brackets, as
+  `s[1..^1]`, is a slice as above, without a `Range`, and the range of a loop over `Split` is its two ints.
+- **A span of ranges is an array of the feature's struct**, whose zero is `0..0`, so `stackalloc Range[n]` is
+  `NewArray` of zeros, as `new Range[n]` is.
+
+`CSharpFeatureTests` holds `OffsetIn` and `LengthIn` to `GetOffsetAndLength` for each bound from the start and from the
+end and each length.
+
+## A span of chars in a pattern
+
+A span of chars is tested by `is`, by the cases of a switch statement and by the arms of a switch expression, as C# tests
+it against constant strings. Its parts have no side effect, as a span's are, so each test writes them again, and a call
+that returns a span, as `text.Trim() is "nowrap"` or `Text(_text) switch`, is read into locals before the statement.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `s is "hsl"`, `case "hsl":`, `"hsl" => 1` | `CharSpan.isText(s_a, s_o, s_n, "hsl")` of the feature `char_span` | the same | the same |
+| `s is "hsl" or "hsla"`, `s is not ("rgb" or "rgba")` | `CharSpan.isText(...) \|\| CharSpan.isText(...)`, `!(...)` | the same | the same |
+| `s is { Length: > 6 }`, `s is { IsEmpty: true }` | `s_n > 6`, `(s_n === 0) === true` | the same, with `==` | the same, with `==` |
+| `s is ['(', '-', ..]`, `[.., '-', '>']`, `['x']` | `(s_n >= 2) && (s_a[s_o] === 40) && (s_a[s_o + 1] === 45)`, `s_a[s_o + (s_n - 2)]`, `(s_n === 1) && ...` | the same, with `==` | the same, with `==` |
+| `switch (s) { case "a": ... }` | an `if` chain of the tests, as of any switch | the same | the same |
+
+- **A constant string matches a span of the same chars**, as `SequenceEqual` compares them. `IsText` compares the
+  span with the string without a copy.
+- **A list pattern of a span of chars tests its length and each char**: the number of its patterns, or at least that with
+  one `..`, and each char at its index from the start before the `..` and from the end after it, by the pattern of a
+  char. A `..` with a pattern of its own, and more than one, are refused with the rule `span`.
+- **Another pattern of a span, as a type or `var`, is refused with the rule `span`**, and so is a pattern of a span of
+  another element.
+
+`Samples/SpanRanges.cs` splits spans into ranges by each overload and option, makes and reads ranges as values, out
+values and a span of them, slices strings and spans by them, tests spans by constant strings, list patterns and
+property patterns in `is`, switch statements and switch expressions, writes the case of a span into a buffer, takes
+`??` of a string and a span, runs `foreach` over the enumerators of `Split` and `SplitAny`, and passes spans of chars by ref, as `ReadText(ref part, atStart: true)` that takes a
+`|text|` off a part, `Block(ref css)` that a method passes its own ref span on to, and a `ref Span<char>` written
+through. Its probe `SpanRanges.Probe` holds every target to .NET's result.
 
 ## SearchValues of chars
 

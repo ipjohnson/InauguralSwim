@@ -50,6 +50,53 @@ internal sealed partial class Lowerer
 	private static bool IsSystemTextJson(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Json", ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
+	/// <summary>
+	/// The run of a span or an array that a <c>Range</c> value gives, as <c>text[parts[i]]</c>: its offset is the range's
+	/// <c>OffsetIn</c> of the span's length, and its length is the range's <c>LengthIn</c> of it, which throw for a range
+	/// outside the span, as .NET's <c>GetOffsetAndLength</c> does. A range with a side effect is read into a local before the statement,
+	/// because the output writes it twice, and elsewhere it is refused with the rule <c>span</c>.
+	/// </summary>
+	private Triple SliceByRange(Triple span, ExpressionSyntax range)
+	{
+		var type = _model.GetTypeInfo(range).Type!;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type, range);
+			return span;
+		}
+
+		var value = LowerValue(range);
+		if (!IsPure(range))
+		{
+			if (_before is null || !Hoists(range))
+			{
+				Report(range, "span", "A range with a side effect is read into a local before its statement, because the output writes it twice, and here that would change what runs first.");
+			}
+			else
+			{
+				var held = new Name(Fresh("r"), value.Type);
+				_before.Add(new Declare(held.Identifier, held.Type, value));
+				value = held;
+			}
+		}
+
+		var offset = feature.GetMembers("OffsetIn").OfType<IMethodSymbol>().First();
+		var count = feature.GetMembers("LengthIn").OfType<IMethodSymbol>().First();
+		return new Triple(
+			span.Array,
+			Add(span.Offset, new Call(value, Owner(feature, range), offset.Name, [span.Count], false, IrType.Int, Signature(offset))),
+			new Call(value, Owner(feature, range), count.Name, [span.Count], false, IrType.Int, Signature(count)));
+	}
+
+	/// <summary>A new array of a replaced struct of <paramref name="size"/> elements, each its zero, as the feature's <c>NewArray</c> makes them.</summary>
+	private Expr? NewReplacedStructArray(ITypeSymbol element, Expr size, SyntaxNode at, IrType type)
+	{
+		if (StructFeature(element) is not { } feature)
+			return null;
+		var method = feature.GetMembers("NewArray").OfType<IMethodSymbol>().First();
+		return new Call(null, Owner(feature, at), method.Name, [size], false, type, Signature(method));
+	}
+
 	private static bool IsSystemText(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 

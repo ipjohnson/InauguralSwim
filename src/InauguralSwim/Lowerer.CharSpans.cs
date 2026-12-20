@@ -14,6 +14,8 @@ internal sealed partial class Lowerer
 	// The members of char_span that write their span, whose method takes a Span<char> where the others take a ReadOnlySpan<char>.
 	private static readonly HashSet<string> CharSpanWrites = ["Reverse", "TryWrite"];
 
+	private static bool IsRangeSpan(ITypeSymbol type) => IsSpan(type) && IsSystemRange(((INamedTypeSymbol)type).TypeArguments[0]);
+
 	/// <summary>
 	/// The name of the method of the feature char_span that replaces a member of <c>MemoryExtensions</c> of a span of chars
 	/// that gives a bool or an int, or that reverses or writes the span, before a comparison that ignores case adds
@@ -30,6 +32,7 @@ internal sealed partial class Lowerer
 			"IndexOf" when plain.Parameters is [_, { Type.SpecialType: SpecialType.System_Char }] => null,
 			"LastIndexOfAnyExcept" when plain.Parameters is [_, { Type: var values }] && IsSearchValues(values) => plain.Name,
 			"Equals" => "SequenceEqual",
+			"Split" or "SplitAny" when plain.Parameters is [_, { Type: var destination }, ..] && IsRangeSpan(destination) => plain.Name,
 			"StartsWith" or "EndsWith" or "SequenceEqual" or "IndexOf" or "LastIndexOf" or "IndexOfAny" or "IndexOfAnyExcept" or "LastIndexOfAny" or "Contains"
 				or "ContainsAny" or "ContainsAnyExcept" or "Count" or "IndexOfAnyInRange" or "IndexOfAnyExceptInRange" or "LastIndexOfAnyInRange"
 				or "LastIndexOfAnyExceptInRange" or "ContainsAnyInRange" or "ContainsAnyExceptInRange" or "IsWhiteSpace" or "Reverse" or "TryWrite" or "Overlaps" => plain.Name,
@@ -86,6 +89,26 @@ internal sealed partial class Lowerer
 			else if (FixedOf(parameter) == Fixed.Provider)
 			{
 				CheckFixed(plain, parameter, value, invocation);
+			}
+			else if (parameter.Type is { Name: "StringSplitOptions", ContainingNamespace.Name: "System" })
+			{
+				const int Known = (int)(StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+				var constant = value is null ? 0 : _model.GetConstantValue(value) is { HasValue: true, Value: int known } ? known : -1;
+				if (constant < 0 || (constant & ~Known) != 0)
+				{
+					Report((SyntaxNode?)value ?? invocation, "call", $"{replaced} takes a constant StringSplitOptions of None, RemoveEmptyEntries, TrimEntries or both.");
+					return Zero;
+				}
+
+				var flag = Compilation.GetSpecialType(SpecialType.System_Boolean);
+				arguments.AddRange([new Literal((constant & (int)StringSplitOptions.RemoveEmptyEntries) != 0, IrType.Bool), new Literal((constant & (int)StringSplitOptions.TrimEntries) != 0, IrType.Bool)]);
+				parameters.AddRange([flag, flag]);
+			}
+			else if (value is not null && IsRangeSpan(parameter.Type))
+			{
+				var ranges = SpanOf(value);
+				arguments.AddRange([ranges.Array, ranges.Offset, ranges.Count]);
+				parameters.Add(parameter.Type);
 			}
 			else if (value is null)
 			{

@@ -38,6 +38,10 @@ internal sealed partial class Lowerer(
 	private readonly List<OutputName> _names = [];
 
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<IParameterSymbol, bool> _boxedValueSpans = new(SymbolEqualityComparer.Default);
+
+	// The span parameters passed by value that the method's body copies into their boxes before its first statement.
+	private readonly List<(string Name, ITypeSymbol Type, SyntaxNode At)> _spanParameterBoxes = [];
 	private readonly Dictionary<ILocalSymbol, bool> _genericOutLocals = new(SymbolEqualityComparer.Default);
 
 	// The names of the locals that the output names apart from another local of their name.
@@ -1468,10 +1472,20 @@ internal sealed partial class Lowerer(
 			var name = Rename(parameter.Name);
 			if (parameter.IsParams && !IsParamsCollection(parameter.Type))
 				Report(at, "member", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
-			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			if (IsBoxedSpan(parameter))
 			{
 				var boxes = SpanBoxes(name, parameter.Type, at);
 				parameters.AddRange(new[] { boxes.Array, boxes.Offset, boxes.Count }.Cast<Name>().Select(box => new Parameter(box.Identifier, box.Type)));
+				continue;
+			}
+
+			if (IsBoxedValueSpan(parameter))
+			{
+				var array = SpanArray(parameter.Type, at);
+				parameters.Add(new Parameter(name + "_v_a", array));
+				parameters.Add(new Parameter(name + "_v_o", IrType.Int));
+				parameters.Add(new Parameter(name + "_v_n", IrType.Int));
+				_spanParameterBoxes.Add((name, parameter.Type, at));
 				continue;
 			}
 
@@ -1479,8 +1493,6 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.HasExplicitDefaultValue)
 					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
-				if (parameter.RefKind == RefKind.Ref)
-					Report(at, "span", $"The span parameter {parameter.Name} is ref, which has no lowering. A span parameter is passed by value, by in or by ref readonly.");
 				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
@@ -1513,7 +1525,49 @@ internal sealed partial class Lowerer(
 	/// declared. An <c>in</c> and a <c>ref readonly</c> parameter, which the callee does not write, are values.
 	/// </summary>
 	private static bool IsBoxedParameter(IParameterSymbol parameter) =>
-		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type) && !IsSpan(parameter.Type));
+		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type));
+
+	/// <summary>Whether a parameter is an <c>out</c> or <c>ref</c> span, which is the three arrays of <see cref="SpanBoxes"/>.</summary>
+	private static bool IsBoxedSpan(IParameterSymbol parameter) => IsSpan(parameter.Type) && parameter.RefKind is RefKind.Out or RefKind.Ref;
+
+	/// <summary>
+	/// Whether a span parameter of a method, passed by value, is one the method passes on by <c>ref</c> or as <c>out</c>.
+	/// Its three parts come in under the names of <c>_v</c>, and the body copies them into the three arrays of
+	/// <see cref="SpanBoxes"/> before its first statement, which the parameter is for the rest of the method.
+	/// </summary>
+	private bool IsBoxedValueSpan(IParameterSymbol parameter)
+	{
+		if (!IsSpan(parameter.Type) || parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method)
+			return false;
+		if (_boxedValueSpans.TryGetValue(parameter, out var boxed))
+			return boxed;
+		boxed = method.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).Any(declaration =>
+		{
+			var model = Model(declaration.SyntaxTree);
+			return declaration.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.RawKind is (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword
+				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, parameter));
+		});
+		_boxedValueSpans[parameter] = boxed;
+		return boxed;
+	}
+
+	/// <summary>The statements that copy each span parameter passed by value that <see cref="IsBoxedValueSpan"/> into its boxes.</summary>
+	private List<Stmt> SpanParameterBoxes()
+	{
+		var into = new List<Stmt>();
+		foreach (var (name, type, at) in _spanParameterBoxes)
+		{
+			DeclareSpanBoxes(name, type, at, into);
+			var boxes = SpanBoxes(name, type, at);
+			var array = SpanArray(type, at);
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Array), new Name(name + "_v_a", array), array)));
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Offset), new Name(name + "_v_o", IrType.Int), IrType.Int)));
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Count), new Name(name + "_v_n", IrType.Int), IrType.Int)));
+		}
+
+		_spanParameterBoxes.Clear();
+		return into;
+	}
 
 	/// <summary>
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a
@@ -1567,8 +1621,8 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// The arrays of one element that hold the array, the offset and the length of an out span parameter or of a span local
-	/// passed as one, named as the three parts of a span are.
+	/// The arrays of one element that hold the array, the offset and the length of an out or ref span parameter or of a span
+	/// local passed as one, named as the three parts of a span are. A ref span's caller writes them before the call.
 	/// </summary>
 	private Triple SpanBoxes(string name, ITypeSymbol type, SyntaxNode at) =>
 		new(new Name(name + "_a", IrType.BoxOf(SpanArray(type, at))), new Name(name + "_o", IrType.ArrayOf(Kind.Int)), new Name(name + "_n", IrType.ArrayOf(Kind.Int)));
@@ -1639,9 +1693,13 @@ internal sealed partial class Lowerer(
 		_before = null;
 		_catches.Clear();
 		RefuseRepeatedLocalFunctions(block);
+		var statements = SpanParameterBoxes();
 		if (block is not null)
-			return LowerBlock(block.Statements, 0);
-		var statements = new List<Stmt>();
+		{
+			statements.AddRange(LowerBlock(block.Statements, 0));
+			return statements;
+		}
+
 		if (arrow is null)
 			return statements;
 		Hoist(arrow, statements);
@@ -2438,11 +2496,12 @@ internal sealed partial class Lowerer(
 	private void LowerSwitch(SwitchStatementSyntax statement, List<Stmt> into)
 	{
 		var input = _model.GetTypeInfo(statement.Expression).Type;
-		var value = LowerValue(statement.Expression);
+		var span = SpanInput(statement.Expression, input);
+		var value = span is null ? LowerValue(statement.Expression) : Zero;
 
 		// A pattern's local of a value reads the value, so the value is held where no statement changes it.
 		var declares = statement.Sections.SelectMany(section => section.Labels).Any(label => label.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Any());
-		if (value is not (Name or Literal) || (declares && value is not Literal))
+		if (span is null && (value is not (Name or Literal) || (declares && value is not Literal)))
 		{
 			var held = new Name(Fresh("s"), value.Type);
 			into.Add(new Declare(held.Identifier, value.Type, value));
@@ -2466,6 +2525,9 @@ internal sealed partial class Lowerer(
 					case CaseSwitchLabelSyntax { Value: TypeSyntax type } when _model.GetSymbolInfo(type).Symbol is ITypeSymbol:
 						test = Or(test, TypeOnly(value, input, type, label));
 						break;
+					case CaseSwitchLabelSyntax { Value: var constant } when span is { } chars:
+						test = Or(test, SpanConstantTest(chars, constant));
+						break;
 					case CaseSwitchLabelSyntax { Value: var constant } when constant.IsKind(SyntaxKind.NullLiteralExpression):
 						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
 						break;
@@ -2473,7 +2535,7 @@ internal sealed partial class Lowerer(
 						test = Or(test, ConstantTest(value, input, constant));
 						break;
 					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
-						var matched = PatternTest(value, input, pattern, null);
+						var matched = ArmTest(value, span, input, pattern, null);
 						test = Or(test, when is null ? matched : And(matched, LowerValue(when.Condition)));
 						break;
 				}
@@ -2536,6 +2598,7 @@ internal sealed partial class Lowerer(
 	{
 		var type = TypeOf(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
+		var isSpan = input is not null && IsCharSpan(input);
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
 			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
@@ -2544,14 +2607,17 @@ internal sealed partial class Lowerer(
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var branching = _before is not null && Hoists(switching);
-		var value = SwitchValue(switching, out var source, out var first);
+		var span = isSpan ? SpanOf(switching.GoverningExpression) : (Triple?)null;
+		ExpressionSyntax? source = null;
+		Assign? first = null;
+		var value = span is null ? SwitchValue(switching, out source, out first) : Zero;
 		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
 		foreach (var arm in switching.Arms)
 		{
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, source);
+				test = ArmTest(value, span, input, arm.Pattern, source);
 			}
 
 			if (arms.Count == 0)

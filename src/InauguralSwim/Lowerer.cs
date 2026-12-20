@@ -2413,7 +2413,7 @@ internal sealed partial class Lowerer(
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
-			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax);
+			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax or ListPatternSyntax);
 		// Two arms or sections may each declare a local of one name, which the output declares before the statement once each.
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var single in designations)

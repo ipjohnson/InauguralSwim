@@ -395,8 +395,11 @@ public sealed partial class TranspileTests
 			}
 			""", "statement", 12),
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static bool Pick(Point point) => point is (1, 2);\n}\n", "expression", 5),
+		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Pick(Point point) => point is var (x, y) ? x + y : 0;\n}\n", "expression", 5),
+		("internal abstract class Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static bool Pick<T>(Shape shape)\n\t\twhere T : Shape => shape is T;\n}\n", "expression", 8),
+		("internal static class Sample\n{\n\tpublic static int Pick(int[] values) => values is [_, .. [var second, ..]] ? second : 0;\n}\n", "expression", 3),
 		("internal sealed class Box\n{\n\tpublic string Name { get; set; } = \"\";\n\n\tpublic static bool Pick(Box box) => box is { Name: { Length: > 1 } };\n}\n", "expression", 5),
-		("internal static class Sample\n{\n\tpublic static int Pick(string text) => text is var held ? held.Length : 0;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static int Pick(string text)\n\t{\n\t\tif (text is var held)\n\t\t\theld = \"x\";\n\t\treturn text.Length;\n\t}\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tif (value is > 0 and var positive)\n\t\t\treturn ++positive;\n\t\treturn 0;\n\t}\n}\n", "expression", 5),
 		("""
 			internal sealed class Box
@@ -448,5 +451,23 @@ public sealed partial class TranspileTests
 		listed.Files.Should().BeEmpty();
 		listed.Problems.Should().Equal([new Problem("Sample.cs", line, rule, text)]);
 		others.Problems.Should().BeEmpty($"{string.Join('\n', others.Problems)}");
+	}
+
+	/// <summary>A type test that no target can make is refused once, with what to write instead.</summary>
+	[VerifyTest]
+	[Row(
+		"internal static class Sample\n{\n\tpublic static int Pick(object part) => part is int number ? number : 0;\n}\n",
+		3, "An object holds a reference, a string, a double or a bool, and not a int. TypeScript holds every number as one, so an object's test tells only a double from the rest. Hold the number as a double.")]
+	[Row(
+		"internal static class Sample\n{\n\tpublic static int Pick(object part) => part is List<string> texts ? texts.Count : 0;\n}\n",
+		3, "A type test, as and a cast of an object to List<string> have no lowering, because Java and TypeScript erase its type arguments. Hold the value in a class of the sources that is not generic, and test that class.")]
+	[Row(
+		"internal class Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static T? Pick<T>(Shape shape)\n\t\twhere T : class => shape as T;\n}\n",
+		8, "A type test, as and a cast to the type parameter T have no lowering, because Java and TypeScript erase its type argument. Test a class of the sources, or pass the test in as a delegate.")]
+	public void ATypeTestNoTargetCanMakeIsRefusedOnceWithWhatToWrite(string source, int line, string text)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().Equal([new Problem("Sample.cs", line, "expression", text)]);
 	}
 }

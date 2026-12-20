@@ -5,7 +5,8 @@ namespace InauguralSwim.Features;
 /// each in constant time but when the ring grows to twice its size. The ring is a list, because Java makes no array of a
 /// type parameter. The subset has no default of a type parameter, so a slot that holds no element holds the element whose
 /// Enqueue grew the ring, or the one a Dequeue left, until an Enqueue writes over it. TryDequeue takes .NET's default of
-/// the element type, which the transpiler gives.
+/// the element type, which the transpiler gives. It is a T?, because that default is null for a T of a class, as .NET's
+/// out value is after a false.
 /// </summary>
 internal sealed class Queue<T>
 {
@@ -40,7 +41,7 @@ internal sealed class Queue<T>
 		return _ring[_head];
 	}
 
-	public bool TryDequeue(out T result, T absent)
+	public bool TryDequeue(out T? result, T? absent)
 	{
 		if (_count == 0)
 		{

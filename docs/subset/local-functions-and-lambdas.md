@@ -7,6 +7,7 @@
 | `f.Invoke(x)`, `f?.Invoke(x);` | `f(x)`, `if (f !== null) { f!(x); }` | `f(x)`, `if (f != null) { f!(x); }` | `f.apply(x)`, `if (f != null) { f.apply(x); }` |
 | `var count = 0; Visit visit = v => count++;` | `let count: number = 0; let visit: Visit = (v: number): void => { count++; };` | `int count = 0; Visit visit = (int v) => count++;` | `int[] count = new int[] {0}; Visit visit = (int v) -> count[0]++;` |
 | `int Scale(int by) { by++; Func<int, int> f = v => v * by; ... }` | the same, `by++;` | the same, `by++;` | `int scale(int t1_p) { int[] by = new int[] {t1_p}; by[0]++; ... }` |
+| `words.FindAll(kept.Contains)` of a local set of strings | `words.filter((t1_v: string): boolean => kept.has(t1_v))` | `words.where((String t1_v) => kept.contains(t1_v)).toList()` | `words.stream().filter((t1_v) -> kept.contains(t1_v))...` |
 
 - **A local function is declared where its block declares the last local it captures**, itself or through the local
   functions it calls, in TypeScript and Dart. Dart names no local before its declaration, and C# calls a local function
@@ -17,7 +18,11 @@
   that name with `Fn` after it, as `positionFn`, and when one has that name too, it is refused.
 - **A local function as a delegate**, as `sorted.Sort(ByLength)`, is a lambda of fresh parameters that calls it, so Java
   passes the captures of its method there. A static method with a binding, as `string.CompareOrdinal`, is made a
-  delegate the same way, with the binding's template in the lambda.
+  delegate the same way, with the binding's template in the lambda. So is `Contains` of a `List<T>` or a `HashSet<T>`
+  of ints, chars, strings, bools, longs, enums, or objects of a class of the sources that is not a record and does not
+  override `Equals`, as `nodes.FindAll(allNodes.Contains)`, whose elements every target compares as .NET does. Its
+  object is a local or a parameter that does not change, or `this`, because the lambda reads it at each call where C#
+  reads it once, when it makes the delegate.
 - **Java has no local functions**, so `LocalFunctionsAsMethods` makes each a private method of its class, named after its
   member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
   lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
@@ -42,7 +47,8 @@
   ref, out, span or tuple value as a delegate, and two local functions of one name in a member. A local function that
   returns a span returns a slice of one of its span parameters, as [A span that a method
   returns](spans.md#a-span-that-a-method-returns) gives, and one that returns a tuple returns its object, as a method
-  does. With the rule `binding`: an instance method with a binding as a delegate.
+  does. With the rule `binding`: another instance method with a binding as a delegate, `Contains` of other elements,
+which .NET compares with `Equals`, and `Contains` of a field or of another object.
 
 `tests/InauguralSwim.Tests/Samples/Flow.cs` holds a capturing local function, static local functions, a recursive one,
 one of an instance method that reads a field, a lambda that changes two locals and one that outlives its method, and

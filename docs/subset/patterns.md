@@ -22,6 +22,7 @@ the restrictions in [Spans](spans.md).
 | `plot.X is { } x`, of a `double?` | `(t1_p = plot.x) !== null`, and `x` is `t1_p!` | the same, with `!=` | `(t1_p = plot.x) != null`, and `x` is `t1_p.doubleValue()` |
 | `Next() is var n && n > 0` | `((t1_p = next()) === t1_p \|\| true) && t1_p > 0` | `(identical(t1_p = next(), t1_p) \|\| true) && t1_p > 0` | the same as TypeScript, with `==` |
 | `plot.Width switch { > 10 and var w => w * 2, _ => 0 }` | `(t1_s = plot.width) > 10 ? t1_s * 2 : 0` | the same | the same |
+| `Cell(i) is var (column, row)`, of a `(double, double)?` | `(t1_p = cell(i)) !== null`, and `column` is `t1_p![0]` | `(t1_p = cell(i)) != null`, and `column` is `t1_p!.$1` | `(t1_p = cell(i)) != null`, and `column` is `t1_p.item1` |
 | `w is double.NaN or 0` | `Number.isNaN(w) \|\| w === 0.0` | `w.isNaN \|\| w == 0.0` | `Double.isNaN(w) \|\| w == 0.0` |
 | `stage is Stage.Last`, a constant C# parses as a type | `stage === 2` | the same, with `==` | the same, with `==` |
 | `case Circle c when c.Radius > 1:` | the pattern's test `&&` the condition | the same | the same |
@@ -30,7 +31,6 @@ the restrictions in [Spans](spans.md).
 | `text is ['(', .., ')']` | `text !== null && text.length >= 2 && text.charCodeAt(0) === 40 && text.charCodeAt(text.length - 1) === 41` | the same, with `codeUnitAt` | the same, with `charAt` |
 | `hop is { Groups: [{ Lanes: [var a, var b] }] }` | each list read once into a local, then its count and its elements | the same | the same |
 | `Word() is var text`, `case var written:` of a string | `((t1_p = word()) === t1_p \|\| true)`, and `text` is `t1_p` | `identical(t1_p = word(), t1_p) \|\| true` | the same as TypeScript, with `==` |
-| `Range(t) is var (from, to)`, of a `(string, string)?` | `(t1_p = range(t)) !== null`, and `from` is `t1_p![0]` | `t1_p!.$1` | `t1_p.item1` |
 
 - **A pattern is** a constant, a relational pattern of a constant, `and`, `or`, `not`, a type with or without a local,
   `var` with one local or a tuple of locals, `_`, a property pattern of one level, with or without a type and a local,
@@ -48,11 +48,6 @@ the restrictions in [Spans](spans.md).
   test, as `items[1..]`. A list pattern of a span is the pattern of an `is` of a span, without a local, and a span of
   chars is tested as [Spans](spans.md#a-span-of-chars-in-a-pattern) gives. A list pattern of another type that has a
   `Count` and an indexer is refused with the rule `expression`.
-- **`var (a, b)` deconstructs a tuple or a nullable tuple.** A nullable tuple matches when it is not null, and each
-  local is its element, which the output reads in its place: the element of the tuple object, or the local of the
-  element of a tuple local. `var (a, b)` of another value, as a positional record, is refused with the rule
-  `expression`. A lambda that captures a local of `var (a, b)` of a value the output holds is refused for Java with the
-  rule `lambda`, because Java holds no tuple in an array of one element.
 - **A local of a pattern of an object is declared before the statement**, or at the start of a lambda's body for a
   pattern in a lambda's expression, null until the test assigns it, as the local of `out var` is. Two arms or sections
   that each declare a local of one name have a name each in the output, the second with `_2`. A local of a value, as
@@ -60,6 +55,13 @@ the restrictions in [Spans](spans.md).
   when it is a local or a parameter that does not change, and otherwise the local that holds it. So the pattern's local
   does not change. A local of `var` of an object, as `var text` of a string or `case var written:`, is the value too,
   because `var` matches null and assigns nothing the output must keep apart from the value.
+- **`var (a, b)` of a tuple matches every tuple, and of a nullable tuple one that is not null**, as C# deconstructs a
+  tuple there. Each local of a part is the element of the value, which the output reads in its place, as a local of a
+  value is the value: an element of the local that holds the value, or the local of the element of a tuple local. So
+  each part's local does not change. A part that has parts of its own, and `var` of the parts of what is not a tuple, as
+  a `KeyValuePair` or a record, are refused with the rule `expression`. A lambda that
+  captures a part's local of a value the output holds is refused for Java with the rule `lambda`, because Java holds no
+  tuple in an array of one element.
 - **The local that holds a value is declared before the statement.** Where the test is on the right of `&&` or `||`
   and the statement reads that operand into locals before it, the operand's if statement assigns the local, which
   starts as its type's default. A lambda that captures a pattern's local of a value captures the local that holds it,
@@ -93,7 +95,8 @@ that changes after the test, a lambda that captures a pattern's local, switch ex
 and in a lambda, patterns of NaN, `is` of an enum's member, a type test of the object of `Equals` and a type pattern in
 a lambda's expression. Its probes `PatternValues.ProbePropertyValues`, `PatternValues.ProbeCountedCalls`,
 `PatternValues.ProbeChangingLocal`, `PatternValues.ProbeSwitchValues`, `PatternValues.ProbeNaNAndConstants`,
-`PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target.
+`PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target. `Samples/LayoutCalls.cs` tests `var (a, b)` of a call that gives a nullable tuple on the left of `&&`, in a switch
+expression's arm and of a tuple local, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 
 `tests/InauguralSwim.Tests/Samples/ListPatterns.cs` tests list patterns as SplashTheMusical's app writes them: of a
 call's list with one element named by var, of an array whose element a property pattern tests and names, nested in

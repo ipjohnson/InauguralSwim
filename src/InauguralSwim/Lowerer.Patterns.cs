@@ -326,8 +326,8 @@ internal sealed partial class Lowerer
 
 				Declared(value, input, named, single, null, source);
 				return True;
-			case VarPatternSyntax { Designation: ParenthesizedVariableDesignationSyntax elements } named:
-				return TupleVar(value, input, named, elements, source);
+			case VarPatternSyntax { Designation: ParenthesizedVariableDesignationSyntax parts } named:
+				return Deconstructed(value, input, named, parts, source);
 			case RecursivePatternSyntax recursive:
 				return Recursive(value, input, recursive, source);
 			case ListPatternSyntax list:
@@ -349,44 +349,41 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>var (a, b)</c> of a tuple or a nullable tuple: a nullable tuple matches when it is not null, and each local is
-	/// its element, which the output reads in its place, of the tuple object or of the locals of a tuple local.
+	/// <c>var (a, b)</c> of a tuple, which matches every tuple, or of a nullable tuple, which matches one that is not
+	/// null. Each local is the element of the value, which is a local the output holds or a local or a parameter that does
+	/// not change, and which the local does not change either.
 	/// </summary>
-	private Expr TupleVar(Expr value, ITypeSymbol? input, SyntaxNode pattern, ParenthesizedVariableDesignationSyntax designation, ExpressionSyntax? source)
+	private Expr Deconstructed(Expr value, ITypeSymbol? input, VarPatternSyntax pattern, ParenthesizedVariableDesignationSyntax parts, ExpressionSyntax? source)
 	{
-		var nullable = NullableTuple(input);
-		if ((nullable ?? input) is not INamedTypeSymbol { IsTupleType: true } tuple || designation.Variables.Count != tuple.TupleElements.Length)
+		var nullable = IsNullable(input);
+		var tuple = (nullable ? ((INamedTypeSymbol)input!).TypeArguments[0] : input) as INamedTypeSymbol;
+		if (tuple is not { IsTupleType: true } || tuple.TupleElements.Length != parts.Variables.Count)
 		{
-			Report(pattern, "expression", "var (a, b) deconstructs a tuple or a nullable tuple. Deconstruct another value after its test, or name its properties.");
+			Report(pattern, "expression", "A var pattern of parts deconstructs a tuple or a nullable tuple of as many elements.");
 			return False;
 		}
 
-		List<Expr> elements;
-		if (source is not null && IsTupleLocal(source))
+		var present = nullable && value.Type.Nullable ? new NonNull(value, value.Type with { Nullable = false }) : value;
+		for (var i = 0; i < parts.Variables.Count; i++)
 		{
-			elements = TupleValues(source, tuple, []);
-		}
-		else
-		{
-			var whole = nullable is null ? value : new NonNull(value, value.Type with { Nullable = false });
-			elements = [.. tuple.TupleElements.Select((element, i) => (Expr)new TupleItem(whole, i, Map(element.Type, pattern)))];
-		}
-
-		for (var i = 0; i < designation.Variables.Count; i++)
-		{
-			switch (designation.Variables[i])
+			switch (parts.Variables[i])
 			{
-				case SingleVariableDesignationSyntax single when _model.GetDeclaredSymbol(single) is ILocalSymbol local:
-					if (IsRead(local))
-						AliasValue(local, elements[i], single, source);
+				case DiscardDesignationSyntax:
 					break;
-				case ParenthesizedVariableDesignationSyntax nested:
-					Report(nested, "tuple", "A nested tuple or deconstruction has no lowering.");
+				case SingleVariableDesignationSyntax single when _model.GetDeclaredSymbol(single) is ILocalSymbol local:
+					if (!IsRead(local))
+						break;
+					RefuseAliasOf(local, pattern, source);
+					var type = Map(tuple.TupleElements[i].Type, single);
+					_aliases[local] = present is TupleNew made ? made.Elements[i] : new TupleItem(present, i, type);
+					break;
+				default:
+					Report(parts.Variables[i], "expression", "A var pattern of parts declares a local or a discard for each element, without parts of its own.");
 					break;
 			}
 		}
 
-		return nullable is null ? True : new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool);
+		return nullable ? new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool) : True;
 	}
 
 	/// <summary>

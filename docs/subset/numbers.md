@@ -27,6 +27,7 @@
 | `Math.ScaleB(d, n)` | `MathScaleB.scaleB` of the feature `math_scale_b`, C# | the same | `Math.scalb(d, n)` |
 | `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
 | `i.CompareTo(j)` of ints | `NumberCompare.compareToIntInt` of the feature `number_compare`, C# | `i.compareTo(j)` | `Integer.compare(i, j)` |
+| `l.CompareTo(m)` of longs | `NumberCompare.compareToLongLong` of the feature `number_compare`, C# | `l.compareTo(m)` | `Long.compare(l, m)` |
 | `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
 | `s.CompareTo(t)` of shorts or of ushorts | `s - t` | the same | the same |
 | `char.IsAscii(c)`, `IsAsciiDigit(c)`, `IsAsciiHexDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)`, `IsAsciiLetterUpper(c)`, `IsAsciiLetterOrDigit(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
@@ -138,9 +139,11 @@
   feature `math_fused_multiply_add` computes the sum exactly in longs, after musl's `fma`, and rounds it once.
   **The cost:** a call does about fifty operations on longs, which are bigints in TypeScript, as a long costs there. It
   was not timed. `CSharpFeatureTests` holds it to .NET's bits over 500,000 triples.
-- **`CompareTo` of an int or a double gives -1, 0 or 1**, as .NET does. Of a double it orders NaN first, equal to NaN,
+- **`CompareTo` of an int, a long or a double gives -1, 0 or 1**, as .NET does. Of a double it orders NaN first, equal to NaN,
   and -0.0 equal to 0.0, where Java's and Dart's compares of doubles put NaN last and -0.0 before 0.0, so every target
-  writes the feature `number_compare`. Of an int, Dart's and Java's own give -1, 0 or 1.
+  writes the feature `number_compare`. Of an int and of a long, Dart's and Java's own give -1, 0 or 1. `Samples/LayoutCalls.cs`
+  compares longs past an int's range and sorts a list of tuples by one, and its probe `LayoutCalls.Probe` gives .NET's
+  result in every target.
 - **`double.IsFinite`, `IsInfinity`, `IsPositiveInfinity` and `IsNegativeInfinity` are each target's own.** The
   ASCII tests of a char are the feature `char_is_ascii` in every target, whose own tests take a string or more than
   ASCII.

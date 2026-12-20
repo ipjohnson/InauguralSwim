@@ -30,6 +30,8 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
 		INamedTypeSymbol { Name: "Index" } index when IsSystemType(index, "Index") => "index",
 		INamedTypeSymbol { Name: "Range" } range when IsSystemType(range, "Range") => "range",
+		INamedTypeSymbol { Name: "CancellationToken", Arity: 0, ContainingType: null } token when IsSystemThreading(token) => "cancellation_token",
+		INamedTypeSymbol { Name: "DateTimeOffset" } offset when IsSystemType(offset, "DateTimeOffset") => "date_time_offset",
 		INamedTypeSymbol { Arity: 0, ContainingType: null } json when IsSystemTextJson(json) => json.Name switch
 		{
 			"Utf8JsonReader" => "utf8_json_reader",
@@ -105,9 +107,13 @@ internal sealed partial class Lowerer
 				? SymbolEqualityComparer.Default.Equals(pair.First.Type, feature)
 				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type) || IsFeatureOf(pair.First.Type, pair.Second.Type) || IsByteMemory(pair.Second.Type, pair.First.Type)));
 
-	/// <summary>Whether a type is the struct of the feature that replaces a struct of .NET, by its name in the namespace of the features.</summary>
+	/// <summary>
+	/// Whether a type is the class or the struct of the feature that replaces a type of .NET that is not generic, by its name
+	/// in the namespace of the features, as CancellationToken.
+	/// </summary>
 	private static bool IsFeatureOf(ITypeSymbol candidate, ITypeSymbol replaced) =>
-		ReplacingStructFeature(replaced) is { } name && candidate is INamedTypeSymbol { ContainingType: null } named && named.Name == Feature.ClassName(name)
+		replaced is INamedTypeSymbol { Arity: 0 } && (ReplacingFeature(replaced) ?? ReplacingStructFeature(replaced)) is { } name
+		&& candidate is INamedTypeSymbol { ContainingType: null } named && named.Name == Feature.ClassName(name)
 		&& named.ContainingNamespace is { Name: "Features", ContainingNamespace: { Name: "InauguralSwim", ContainingNamespace.IsGlobalNamespace: true } };
 
 	/// <summary>Whether a parameter of .NET is a <c>ReadOnlyMemory&lt;byte&gt;</c> that the feature takes as an array of bytes.</summary>

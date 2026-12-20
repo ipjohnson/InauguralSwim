@@ -695,6 +695,7 @@ internal sealed partial class Lowerer
 			{ HasValue: true, Value: bool value } => new Literal(value, IrType.Bool),
 			{ HasValue: true, Value: char value } => new Literal(value, IrType.Char),
 			{ HasValue: true, Value: string value } => new Literal(value, IrType.String),
+			{ HasValue: true, Value: decimal value } => DecimalConstant(value, syntax),
 			{ HasValue: true, Value: null } => new NullLiteral(new IrType(Kind.Object, Nullable: true)),
 			_ => LowerCore(syntax),
 		};
@@ -1517,6 +1518,8 @@ internal sealed partial class Lowerer
 			return atomic;
 		if (IsArrayPool(method.ContainingType))
 			return LowerArrayPoolCall(invocation, method);
+		if (LowerDecimalCall(invocation, method) is { } decimalCall)
+			return decimalCall;
 		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)
@@ -1725,6 +1728,8 @@ internal sealed partial class Lowerer
 		var kind = Primitive(parameter.Type);
 		switch (parameter.ExplicitDefaultValue)
 		{
+			case decimal or int or long when IsDecimal(parameter.Type):
+				return DecimalConstant(System.Convert.ToDecimal(parameter.ExplicitDefaultValue, System.Globalization.CultureInfo.InvariantCulture), at);
 			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && _featureUnits.ContainsKey(UnitOf(made))):
 				return ZeroOrRefuse(parameter.Type, at);
 			case null:
@@ -2165,7 +2170,8 @@ internal sealed partial class Lowerer
 		if (IsLiftable(op) && (IsLifted(binary.Left) || IsLifted(binary.Right)))
 			return LowerLifted(binary, op);
 		RefuseTypeParameterEquality(binary);
-		if (op is not (BinaryOp.Equal or BinaryOp.NotEqual) && StructOperator(binary) is { } structOperator)
+		if (StructOperator(binary) is { } structOperator && (op is not (BinaryOp.Equal or BinaryOp.NotEqual)
+			|| (structOperator.MethodKind == MethodKind.BuiltinOperator && !IsNullConstant(binary.Left) && !IsNullConstant(binary.Right))))
 			return LowerStructOperator(structOperator, binary, binary.Left, binary.Right);
 		if (op is BinaryOp.Equal or BinaryOp.NotEqual && IsTuple(_model.GetTypeInfo(binary.Left).Type) && IsTuple(_model.GetTypeInfo(binary.Right).Type))
 			return TupleEquality(binary, op == BinaryOp.Equal);
@@ -2220,7 +2226,16 @@ internal sealed partial class Lowerer
 	private Expr LowerUnary(ExpressionSyntax unary, ExpressionSyntax operand, bool isPrefix)
 	{
 		if (StructOperator(unary) is { } structOperator)
+		{
+			if (unary.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostDecrementExpression)
+			{
+				Report(unary, "expression", $"++ and -- of a {Display(structOperator.ContainingType)} have no lowering. Write += 1 or -= 1.");
+				return Zero;
+			}
+
 			return LowerStructOperator(structOperator, unary, operand);
+		}
+
 		var type = TypeOf(unary);
 		if (type.IsNullableValue && !unary.IsKind(SyntaxKind.SuppressNullableWarningExpression))
 			Report(unary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");

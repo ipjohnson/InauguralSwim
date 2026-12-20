@@ -7,8 +7,8 @@
 - Reflection, `dynamic` and regex.
 - `Environment.ProcessorCount`, with the rule `member`, because it is the count of processors of the host, which .NET
   and each target's host count differently. Pass the count in, or use a constant.
-- A double's text in a format other than the shortest one, a format of a hole of an interpolation, and the text of a
-  float or a decimal, with the rule `format`, and a culture other than the invariant one or a comparison other than the
+- A double's text in a format other than the shortest one, a format of a hole of an interpolation, the text of a
+  float, and a decimal in a string or in a format other than `G`, `0` and `0.00##`, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](strings.md) gives.
 - A `Math` function whose results differ between engines, as [Numbers](numbers.md) lists them, with a text that points to
   a port in the subset. A binding file may bind one to each target's own, and a member with a binding may call one on

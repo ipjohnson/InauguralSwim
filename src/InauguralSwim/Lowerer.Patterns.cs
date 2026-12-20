@@ -303,7 +303,7 @@ internal sealed partial class Lowerer
 					SyntaxKind.GreaterThanToken => BinaryOp.Greater,
 					_ => BinaryOp.GreaterOrEqual,
 				};
-				return OfValue(value, input, present => new Binary(op, present, LowerValue(relational.Expression), false, IrType.Bool));
+				return OfValue(value, input, present => DecimalPatternTest(op, present, relational.Expression) ?? new Binary(op, present, LowerValue(relational.Expression), false, IrType.Bool));
 			case BinaryPatternSyntax both when both.IsKind(SyntaxKind.AndPattern):
 				return And(PatternTest(value, input, both.Left, source), PatternTest(value, NarrowedBy(both.Left) ?? input, both.Right, source));
 			case BinaryPatternSyntax either:
@@ -351,7 +351,7 @@ internal sealed partial class Lowerer
 	private Expr ConstantTest(Expr value, ITypeSymbol? input, ExpressionSyntax constant) =>
 		OfValue(value, input, present => _model.GetConstantValue(constant) is { HasValue: true, Value: double number } && double.IsNaN(number)
 			? IsNaN(present, constant)
-			: Equal(present, LowerValue(constant)));
+			: DecimalPatternTest(BinaryOp.Equal, present, constant) ?? Equal(present, LowerValue(constant)));
 
 	private static Literal True => new(true, IrType.Bool);
 

@@ -88,6 +88,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`. |
 | `src/InauguralSwim/Lowerer.Framework.cs` | The front end's part for the members of .NET that no binding can bind, and the refusals of those the subset does not take. |
 | `src/InauguralSwim/Lowerer.Numbers.cs` | The front end's part for the members of numbers and enums that no binding writes. |
+| `src/InauguralSwim/Lowerer.Decimals.cs` | The front end's part for `decimal`, which a struct of a feature of C# replaces. |
 | `src/InauguralSwim/Lowerer.Objects.cs` | The front end's part for `object` as a type and `MemberwiseClone`. |
 | `src/InauguralSwim/Lowerer.Matrices.cs` | The front end's part for arrays of two dimensions, which classes of features of C# replace. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |

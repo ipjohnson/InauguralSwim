@@ -250,7 +250,7 @@ internal static class StringBuilding
 		if (double.IsNaN(value))
 			return 1;
 		var bits = BitConverter.DoubleToInt64Bits(value);
-		return (int)(bits ^ (bits >> 32));
+		return unchecked((int)(bits ^ (bits >> 32)));
 	}
 
 	private static int Text(int sum, string text)

@@ -15,6 +15,7 @@
   "bit_count": { "needs": [], "sources": ["BitCount.cs"] },
   "cancellation_token": { "needs": [], "sources": ["CancellationToken.cs"] },
   "cancellation_token_source": { "needs": [], "sources": ["CancellationTokenSource.cs"] },
+  "captured_local": { "needs": [] },
   "char_category": { "needs": [], "sources": ["CharCategory.cs", "CharCategory.Table.cs"] },
   "char_is_ascii": { "needs": [], "sources": ["CharIsAscii.cs"] },
   "char_is_white_space": { "needs": [], "sources": ["CharIsWhiteSpace.cs"] },

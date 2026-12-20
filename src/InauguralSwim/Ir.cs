@@ -456,7 +456,8 @@ internal sealed record NonNull(Expr Operand, IrType Type) : Expr(Type);
 
 /// <summary>
 /// A local or a parameter. <see cref="Held"/> is a local or a parameter that a lambda or a local function captures and
-/// that changes, which a target whose lambdas capture no local that changes holds in an array of one element.
+/// that changes, which a target whose lambdas capture no local that changes holds in an array of one element or in the
+/// class of the feature captured_local.
 /// </summary>
 internal sealed record Name(string Identifier, IrType Type) : Expr(Type)
 {

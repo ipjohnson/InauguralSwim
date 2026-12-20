@@ -44,18 +44,26 @@
   member and itself, as `sum_add`, which is static when the function is or its member is. A local function inside a
   lambda of a field's value is named after the field, as `_f_g`. The method takes the function's
   parameters and then each local and parameter it captures, and each call passes them, so the method reads each as it
-  is at the call, as the function does. **The cost** is one argument for each capture on each call.
+  is at the call, as the function does. The method of a function of a generic method takes the method's type parameters,
+  with their constraints, before the function's own, so the function may name them, and a call infers them from its
+  arguments. **The cost** is one argument for each capture on each call.
 - **A lambda and a local function capture the locals and the parameters of the member around them.** TypeScript's and
   Dart's closures capture a local as it is, so a write by either is seen by the other. Java's capture only a local that
-  does not change, so `HoldCapturedLocals` makes each captured local that changes after its declaration an array of one
-  element for its whole life, as an out local is, and each read and write is of its element. A local that a pattern
-  declares is held too, because the output assigns it in the test. A parameter of a method, a constructor, a lambda or
-  a local function that changes and that a lambda or a local function inside it captures is held the same way: Java
-  gives the parameter a fresh name, as `t1_p`, and the body starts with a local of the parameter's own name that holds
-  it, after a constructor's call of another constructor, which reads the parameter itself. **The cost** is an array of one element in Java for
-  each such local each time it is declared, which a JIT may remove where the lambda does not escape. That was not
-  measured. A held local or parameter of a nullable value has no array in Java and is refused with the rule `lambda`
-  when `java` is a target.
+  does not change, so `HoldCapturedLocals` makes each captured local that changes after its declaration a holder for
+  its whole life, and each read and write is of the holder's element or field. A number, a char, a bool, a string and
+  an object of a class or a delegate that is not generic are held in an array of one element, as an out local is, as
+  `int[] next = new int[] {start};` and `next[0]++`. A `ulong` is held in a `long[]`, as Java holds the `ulong` as a
+  `long`. Every other type, as a list, a dictionary, a set, an array, a type parameter, a generic class, a `Func`, a
+  tuple or a nullable value, is held in `CapturedLocal<T>` of the feature captured_local, whose field `value` is the
+  local, as `CapturedLocal<java.util.List<Integer>> current = new CapturedLocal<java.util.List<Integer>>(...);` and
+  `current.value.add(value)`. Java makes no array of such a type with `new`, and the holder needs no cast, so a type
+  parameter with a constraint is held as one without. A local that a pattern declares is held too, because the output
+  assigns it in the test. A parameter of a method, a constructor, a lambda or a local function that changes and that a
+  lambda or a local function inside it captures is held the same way: Java gives the parameter a fresh name, as
+  `t1_p`, and the body starts with a local of the parameter's own name that holds it, after a constructor's call of
+  another constructor, which reads the parameter itself. **The cost** is an array of one element or an object of
+  `CapturedLocal` in Java for each such local each time it is declared, which a JIT may remove where the lambda does
+  not escape. That was not measured. A value that `CapturedLocal` holds is boxed, as a nullable value already is.
 - **A tuple local is a local of its own for each element**, so a lambda captures each element it reads, and a local
   function takes each element as a capture, which Java's method takes as a parameter of its own.
 - **What is refused**, with the rule `lambda` or `local-function`: a capture of a span, or of a tuple local that
@@ -86,4 +94,8 @@ one and two type parameters, two local functions named `Fits` in two blocks of a
 a local function capture, a local function whose `Substring` reads properties into locals, `List.Add` and a method of a
 new object as delegates, and its probes `AppText.ProbeGenericLocalFunctions`, `AppText.ProbeRepeatedLocalNames`,
 `AppText.ProbeCapturedTuple`, `AppText.ProbeLocalSubstrings` and `AppText.ProbeAppDelegates` give .NET's results in
-every target.
+every target. `Samples/CapturedGenerics.cs` changes captured locals of lists, of a nullable list, of a list that a
+pattern declares, of a dictionary, of a type parameter, of one constrained to a class, of a generic class, of a
+nullable int and of a ulong, and a captured parameter of a list, and its probes
+`CapturedGenerics.ProbeCapturedLists`, `CapturedGenerics.ProbeCapturedTypeParameters` and
+`CapturedGenerics.ProbeCapturedValues` give .NET's results in every target.

@@ -79,7 +79,9 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// The member of the feature's class that replaces a member of a replaced type, the one of its name and kind, and of its
 	/// parameters where the class declares more than one method of the name, or null for a member of another type and for
-	/// one the class does not declare, which is refused as a member of .NET.
+	/// one the class does not declare, which is refused as a member of .NET. A constructor is a public one of the call's
+	/// parameters, or of the call's count alone when the class is generic, as <c>Queue(int)</c> of <c>Queue&lt;T&gt;</c>.
+	/// So <c>new CancellationTokenSource(500)</c>, whose feature takes only a TimeSpan, is refused.
 	/// </summary>
 	private ISymbol? FeatureMember(ISymbol member)
 	{
@@ -95,9 +97,9 @@ internal sealed partial class Lowerer
 			return LinkedListMember(linked, feature);
 		return member switch
 		{
-			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.Where(made => made.Parameters.Length == constructor.Parameters.Length).ToList() is [var made]
-				&& (!IsException(feature) || SameParameters(made, constructor, feature)) ? made
-				: feature.InstanceConstructors.FirstOrDefault(made => SameParameters(made, constructor, feature)),
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.Where(made => made.DeclaredAccessibility == Accessibility.Public && made.Parameters.Length == constructor.Parameters.Length).ToList() is [var made]
+				&& (feature.Arity > 0 || SameParameters(made, constructor, feature)) ? made
+				: feature.InstanceConstructors.FirstOrDefault(made => made.DeclaredAccessibility == Accessibility.Public && SameParameters(made, constructor, feature)),
 			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? Fits(only, method) ? only : null
 				: feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic == method.IsStatic && SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } property => feature.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(),

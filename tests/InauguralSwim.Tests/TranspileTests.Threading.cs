@@ -19,7 +19,18 @@ public sealed partial class TranspileTests
 	[Row("public static void Registered(CancellationToken token) => token.Register(() => { });", "call")]
 	[Row("public static bool Waited(CancellationToken token) => token.WaitHandle is null;", "member")]
 	[Row("public static int Year(DateTimeOffset now) => now.Year;", "member")]
-	public void AThreadingMemberTheSubsetDoesNotTakeIsRefusedAtItsLine(string member, string rule)
+	public void AThreadingMemberTheSubsetDoesNotTakeIsRefusedAtItsLine(string member, string rule) => RefusedAtThirdLine(member, rule);
+
+	/// <summary>
+	/// A construction of CancellationTokenSource or OperationCanceledException whose parameters no constructor of the
+	/// feature takes is refused, though the feature has a constructor of as many parameters.
+	/// </summary>
+	[VerifyTest]
+	[Row("public static bool Timed() { using var source = new CancellationTokenSource(500); return source.IsCancellationRequested; }")]
+	[Row("public static void Told() => throw new OperationCanceledException(\"text\");")]
+	public void ACancellationConstructorTheFeatureDoesNotDeclareIsRefusedAtItsLine(string member) => RefusedAtThirdLine(member, "expression");
+
+	private static void RefusedAtThirdLine(string member, string rule)
 	{
 		var result = Transpile([new SourceFile("Sample.cs", $"internal static class Sample\n{{\n\t{member}\n}}\n\ninternal sealed class Other\n{{\n\tpublic int Count;\n\tpublic uint Total;\n}}\n")]);
 

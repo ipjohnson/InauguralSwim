@@ -132,6 +132,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_compare_ordinal`, C# | `string.CompareOrdinal` | `string_compare_ordinal.ts`: `StringCompareOrdinal` | `string_compare_ordinal.dart`: `StringCompareOrdinal` | `StringCompareOrdinal.java` |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
 | `string_ignore_case`, C# | `Equals`, `StartsWith`, `EndsWith`, `IndexOf` and `Contains` of strings with `StringComparison.OrdinalIgnoreCase` | `string_ignore_case.ts`: `StringIgnoreCase` | `string_ignore_case.dart`: `StringIgnoreCase` | `StringIgnoreCase.java` |
+| `string_info`, C# | `StringInfo.GetTextElementEnumerator` and `GetNextTextElementLength` of a string, by a table of .NET 10's grapheme-break property that `tools/GenerateGraphemeBreaks.cs` writes | `string_info.ts`: `StringInfo` | `string_info.dart`: `StringInfo` | `StringInfo.java` |
 | `string_join`, C# | `string.Join` of an array, a list or strings one by one, `string.Join` of a list of builders, and `string.Concat` of an array or a list | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
 | `string_reader`, C# | `StringReader` and `TextReader` | `string_reader.ts`: `StringReader` | `string_reader.dart`: `StringReader` | `StringReader.java` |
 | `string_remove`, C# | `string.Remove` | `string_remove.ts`: `StringRemove` | `string_remove.dart`: `StringRemove` | `StringRemove.java` |
@@ -141,6 +142,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_split`, C# | `string.Split` | `string_split.ts`: `StringSplit`, and `split` of one char without options | `string_split.dart`: `StringSplit`, and `split` of one char without options | `StringSplit.java` |
 | `string_trim`, C# | `string.Trim`, `TrimStart` and `TrimEnd` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_writer`, C# | `StringWriter` and `TextWriter`, a StringBuilder | `string_writer.ts`: `StringWriter` | `string_writer.dart`: `StringWriter` | `StringWriter.java` |
+| `text_element_enumerator`, C# | `TextElementEnumerator` of `StringInfo.GetTextElementEnumerator`: `MoveNext`, `ElementIndex` and `GetTextElement` | `text_element_enumerator.ts`: `TextElementEnumerator` | `text_element_enumerator.dart`: `TextElementEnumerator` | `TextElementEnumerator.java` |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `time_provider`, C# | `TimeProvider` and `TimeProvider.System`, which reads the feature `clock` and each target's UTC time | `time_provider.ts`: `TimeProvider` | `time_provider.dart`: `TimeProvider` | `TimeProvider.java` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |

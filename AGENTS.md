@@ -110,6 +110,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pinned commit; the config of each project; the refusals file of each project, whose total is a ceiling; and `run.sh`. |
 | `tools/GenerateCharCategories.cs` | The program, run with `dotnet run tools/GenerateCharCategories.cs` from the root, that writes the table of the feature `char_category`. |
+| `tools/GenerateGraphemeBreaks.cs` | The program, run with `dotnet run tools/GenerateGraphemeBreaks.cs` from the root, that writes the table of the feature `string_info`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json, which `PackageTests` builds and packs from the packed packages. |
 | `docs/subset.md`, `docs/subset/` | The rule of the subset of C#, and a document of each area of the subset with the lowering of each construct to every target. |
 | `docs/config.md` | swim.json, the command and InauguralSwim.Build. |

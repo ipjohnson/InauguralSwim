@@ -220,7 +220,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>Array.BinarySearch</c> of a whole array or of a run of it, of int, short, ushort or char by their order, or
+	/// <c>Array.BinarySearch</c> of a whole array or of a run of it, of int, short, ushort, uint or char by their order, or
 	/// of strings with <c>StringComparer.Ordinal</c>, which calls the feature array_binary_search. Strings without a
 	/// comparer are ordered by the current culture, and another comparer or element type has no lowering.
 	/// </summary>
@@ -231,13 +231,13 @@ internal sealed partial class Lowerer
 		var compared = method.Parameters is [.., { Type: INamedTypeSymbol { Name: "IComparer" } }];
 		var isText = method.TypeArguments is [{ SpecialType: SpecialType.System_String }];
 		if (method is not { IsGenericMethod: true, TypeArguments: [var element] }
-			|| element.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char or SpecialType.System_String)
+			|| element.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_UInt32 or SpecialType.System_Char or SpecialType.System_String)
 			|| arguments.Any(argument => argument.NameColon is not null) || arguments.Count != method.Parameters.Length
 			|| (compared && !(isText && IsOrdinalComparerValue(arguments[^1].Expression))) || (isText && !compared))
 		{
 			Report(
 				invocation, "call",
-				"Array.BinarySearch searches an array of int, short, ushort or char by their order, or of strings with StringComparer.Ordinal, whole or a run of it.");
+				"Array.BinarySearch searches an array of int, short, ushort, uint or char by their order, or of strings with StringComparer.Ordinal, whole or a run of it.");
 			return Zero;
 		}
 
@@ -252,7 +252,11 @@ internal sealed partial class Lowerer
 		}
 
 		var lowered = arguments.Take(parameters.Count).Select(argument => LowerValue(argument.Expression)).ToList();
-		return FeatureMethod(ArrayBinarySearchFeature, method, parameters, lowered, invocation);
+
+		// Java holds a uint[] as an int[], so the search of one has a name of its own.
+		return element.SpecialType == SpecialType.System_UInt32
+			? FeatureMethod(ArrayBinarySearchFeature, "Array.BinarySearch", "BinarySearchUInt", method.ReturnType, parameters, lowered, invocation)
+			: FeatureMethod(ArrayBinarySearchFeature, method, parameters, lowered, invocation);
 	}
 
 	/// <summary>Whether an expression is <c>StringComparer.Ordinal</c>.</summary>

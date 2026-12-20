@@ -1,7 +1,7 @@
 namespace InauguralSwim.Features;
 
 /// <summary>
-/// <c>Array.BinarySearch</c> of a sorted array of <c>int</c> or <c>char</c> by their order, and so of <c>short</c> and
+/// <c>Array.BinarySearch</c> of a sorted array of <c>int</c>, <c>uint</c> or <c>char</c> by their order, and so of <c>short</c> and
 /// <c>ushort</c>, whose arrays are of <c>int</c> in the output, or of strings by <c>StringComparer.Ordinal</c>, as .NET
 /// has it: the index of an element equal to the value, or the bitwise complement of the index of the first element
 /// greater than it. It halves the range in .NET's steps, so of equal elements it finds the one .NET finds. A start or a
@@ -12,6 +12,28 @@ internal static class ArrayBinarySearch
 	public static int BinarySearch(int[] array, int value) => BinarySearch(array, 0, array.Length, value);
 
 	public static int BinarySearch(int[] array, int index, int length, int value)
+	{
+		CheckRange(array.Length, index, length);
+		var low = index;
+		var high = index + length - 1;
+		while (low <= high)
+		{
+			var middle = low + ((high - low) >> 1);
+			var element = array[middle];
+			if (element == value)
+				return middle;
+			if (element < value)
+				low = middle + 1;
+			else
+				high = middle - 1;
+		}
+
+		return ~low;
+	}
+
+	public static int BinarySearchUInt(uint[] array, uint value) => BinarySearchUInt(array, 0, array.Length, value);
+
+	public static int BinarySearchUInt(uint[] array, int index, int length, uint value)
 	{
 		CheckRange(array.Length, index, length);
 		var low = index;

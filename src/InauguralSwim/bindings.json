@@ -679,6 +679,31 @@
     "dart": { "template": "{0}.truncateToDouble()" },
     "java": { "feature": "math_truncate" }
   },
+  "M:System.Numerics.BigInteger.#ctor(System.Int32)": {
+    "ts": { "template": "BigInt({0})" },
+    "dart": { "template": "BigInt.from({0})" },
+    "java": { "template": "java.math.BigInteger.valueOf({0})" }
+  },
+  "M:System.Numerics.BigInteger.#ctor(System.Int64)": {
+    "ts": { "template": "BigInt({0})" },
+    "dart": { "template": "BigInt.from({0})" },
+    "java": { "template": "java.math.BigInteger.valueOf({0})" }
+  },
+  "M:System.Numerics.BigInteger.Pow(System.Numerics.BigInteger,System.Int32)": {
+    "ts": { "template": "{0} ** BigInt({1})" },
+    "dart": { "template": "{0}.pow({1})" },
+    "java": { "template": "{0}.pow({1})" }
+  },
+  "M:System.Numerics.BigInteger.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "{this}.toString()" }
+  },
+  "M:System.Numerics.BigInteger.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "{this}.toString()" },
+    "java": { "template": "{this}.toString()" }
+  },
   "M:System.Numerics.BitOperations.PopCount(System.UInt32)": {
     "ts": { "feature": "bit_count" },
     "dart": { "feature": "bit_count" },
@@ -939,6 +964,16 @@
     "dart": { "template": "{this}.toString()" },
     "java": { "template": "Integer.toUnsignedString({this})" }
   },
+  "M:System.UInt64.ToString": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "BigInt.from({this}).toUnsigned(64).toString()" },
+    "java": { "template": "Long.toUnsignedString({this})" }
+  },
+  "M:System.UInt64.ToString(System.IFormatProvider)": {
+    "ts": { "template": "String({this})" },
+    "dart": { "template": "BigInt.from({this}).toUnsigned(64).toString()" },
+    "java": { "template": "Long.toUnsignedString({this})" }
+  },
   "P:System.Collections.Generic.ICollection`1.Count": {
     "ts": { "template": "{this}.length" },
     "dart": { "template": "{this}.length" },
@@ -968,6 +1003,26 @@
     "ts": { "template": "{this}.length" },
     "dart": { "template": "{this}.length" },
     "java": { "template": "{this}.size()" }
+  },
+  "P:System.Numerics.BigInteger.IsZero": {
+    "ts": { "template": "{this} === 0n" },
+    "dart": { "template": "{this}.sign == 0" },
+    "java": { "template": "{this}.signum() == 0" }
+  },
+  "P:System.Numerics.BigInteger.MinusOne": {
+    "ts": { "template": "-1n" },
+    "dart": { "template": "-BigInt.one" },
+    "java": { "template": "java.math.BigInteger.ONE.negate()" }
+  },
+  "P:System.Numerics.BigInteger.One": {
+    "ts": { "template": "1n" },
+    "dart": { "template": "BigInt.one" },
+    "java": { "template": "java.math.BigInteger.ONE" }
+  },
+  "P:System.Numerics.BigInteger.Zero": {
+    "ts": { "template": "0n" },
+    "dart": { "template": "BigInt.zero" },
+    "java": { "template": "java.math.BigInteger.ZERO" }
   },
   "P:System.Text.StringBuilder.Item(System.Int32)": {
     "ts": { "template": "{this}.charCodeAt({0})" },

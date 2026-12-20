@@ -8,6 +8,7 @@
   "array_sort": { "needs": [], "sources": ["ArraySort.cs"] },
   "ascii": { "needs": [], "sources": ["Ascii.cs"] },
   "base64": { "needs": [], "sources": ["Base64.cs"] },
+  "big_integer_div_rem": { "needs": [], "sources": ["BigIntegerDivRem.cs"] },
   "binary_primitives": { "needs": [], "sources": ["BinaryPrimitives.cs"] },
   "bit_converter": { "needs": [] },
   "bit_count": { "needs": [], "sources": ["BitCount.cs"] },

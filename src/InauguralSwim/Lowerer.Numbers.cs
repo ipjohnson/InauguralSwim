@@ -10,12 +10,14 @@ internal sealed partial class Lowerer
 	private const string IntParseFeature = "int_parse";
 	private const string NumberFormatFeature = "number_format";
 	private const string MathRoundFeature = "math_round";
+	private const string BigIntegerDivRemFeature = "big_integer_div_rem";
 
 	/// <summary>
 	/// A call of a member of a number or an enum that no binding writes, because it takes a style, a span, a format or a
 	/// mode, or is of a uint: <c>Parse</c> and <c>TryParse</c> of an int or a uint, <c>TryFormat</c> of an int, a uint or a
 	/// long, <c>ToString</c> of an int with a format, <c>Math.Round</c> with a <c>MidpointRounding</c>, and
-	/// <c>ToString</c> and <c>GetHashCode</c> of an enum. Null for any other member.
+	/// <c>ToString</c> and <c>GetHashCode</c> of an enum, and <c>BigInteger.DivRem</c> with an out remainder. Null for any
+	/// other member.
 	/// </summary>
 	private Expr? LowerNumber(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -27,6 +29,7 @@ internal sealed partial class Lowerer
 			"ToString" when owner.SpecialType == SpecialType.System_Int32 && method.Parameters is [{ Type.SpecialType: SpecialType.System_String }, ..] => IntegerText(invocation, method),
 			"Round" when IsSystemType(owner, "Math") && method.Parameters.Any(parameter => IsMidpointRounding(parameter.Type)) => RoundInMode(invocation, method),
 			"ToString" or "GetHashCode" when owner.SpecialType == SpecialType.System_Enum => EnumMember(invocation, method),
+			"DivRem" when IsBigInteger(owner) => BigIntegerDivRem(invocation, method),
 			_ => null,
 		};
 	}
@@ -289,5 +292,24 @@ internal sealed partial class Lowerer
 		for (var i = names.Count - 1; i >= 0; i--)
 			text = new Conditional(new Binary(BinaryOp.Equal, value, new Literal(names[i].Value, IrType.Int), false, IrType.Bool), new Literal(names[i].Name, IrType.String), text, IrType.String);
 		return text;
+	}
+
+	/// <summary>
+	/// <c>BigInteger.DivRem(dividend, divisor, out remainder)</c>, which calls the feature big_integer_div_rem. Its out
+	/// value is an array of one element. The overload that returns a tuple has no lowering.
+	/// </summary>
+	private Expr BigIntegerDivRem(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.Parameters is not [_, _, { RefKind: RefKind.Out }] || GivenArguments(invocation, method, "BigInteger.DivRem") is not { } given)
+		{
+			if (method.Parameters.Length != 3)
+				Report(invocation, "call", "BigInteger.DivRem gives its remainder in an out parameter. The overload that returns a tuple has no lowering.");
+			return Zero;
+		}
+
+		var parameters = method.Parameters;
+		return FeatureMethod(
+			BigIntegerDivRemFeature, "BigInteger.DivRem", "DivRem", method.ReturnType, [.. parameters.Select(parameter => parameter.Type)],
+			[LowerValue(given[0]!), LowerValue(given[1]!), OutArgument(given[2]!, parameters[2])], invocation);
 	}
 }

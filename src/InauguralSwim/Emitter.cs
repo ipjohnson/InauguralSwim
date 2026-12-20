@@ -515,6 +515,7 @@ internal abstract class Emitter
 		int value => value.ToString(CultureInfo.InvariantCulture),
 		long value => LongText(value),
 		uint value => UIntText(value),
+		ulong value => ULongText(value),
 		double value => double.IsFinite(value) ? DoubleText(value) : NonFiniteText(value),
 		bool value => value ? "true" : "false",
 		char value => CharText(value),
@@ -561,6 +562,9 @@ internal abstract class Emitter
 	protected virtual string LongText(long value) => value.ToString(CultureInfo.InvariantCulture);
 
 	protected virtual string UIntText(uint value) => value.ToString(CultureInfo.InvariantCulture);
+
+	/// <summary>A ulong, which Dart and Java hold as a long of the same bits.</summary>
+	protected virtual string ULongText(ulong value) => LongText(unchecked((long)value));
 
 	/// <summary>A shift's count as C# takes it, the low bits under the width of the shifted value, for a target that does not mask it itself.</summary>
 	protected string Masked(Expr count, int mask) =>

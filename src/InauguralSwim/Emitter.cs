@@ -309,6 +309,9 @@ internal abstract class Emitter
 			case TryStatement attempt:
 				Try(attempt);
 				break;
+			case LockStatement locked:
+				Lock(locked);
+				break;
 			case ExceptionCall call:
 				Line(ExceptionCallText(call) + ";");
 				break;
@@ -448,8 +451,15 @@ internal abstract class Emitter
 		LocalCall call => $"{call.Function}({List(call.Arguments)})",
 		MessageOf message => MessageText(message),
 		ThrowExpr thrown => ThrowExprText(thrown),
+		Atomic atomic => AtomicText(atomic),
 		_ => throw new InvalidOperationException(expression.GetType().Name),
 	};
+
+	/// <summary><c>Volatile</c> or <c>Interlocked</c> of a location. A target without threads never sees one, because <see cref="AtomicsAsPlain"/> writes it plainly.</summary>
+	protected virtual string AtomicText(Atomic atomic) => throw new InvalidOperationException($"{GetType().Name} writes no atomic.");
+
+	/// <summary><c>lock</c>. A target without threads never sees one, because <see cref="AtomicsAsPlain"/> writes its body.</summary>
+	protected virtual void Lock(LockStatement locked) => throw new InvalidOperationException($"{GetType().Name} writes no lock.");
 
 	protected virtual string ConditionalText(Conditional conditional) =>
 		$"{Operand(conditional.Test)} ? {Operand(conditional.WhenTrue)} : {Operand(conditional.WhenFalse)}";

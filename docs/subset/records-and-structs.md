@@ -4,6 +4,7 @@
 |---|---|---|---|
 | `record P(int X, int Y)`, `readonly record struct`, `readonly struct` | a class with `equals(other)` and `copy()` | a class with `==`, `hashCode`, `copy()` and the constructor `P._copy` | a `final class` that `implements Cloneable`, with `equals`, `hashCode` and `copy()` |
 | a positional parameter `X` | a field `x`, which the constructor assigns | the same | the same |
+| `bool Equals(P? other)`, `override int GetHashCode()`, `override string ToString()` of `P` | `equals(other)`, `hashCode()`, `toString()` | `equals(other)` and `==`, `getHashCode()` and `hashCode`, `toString()` | `equals(P other)` and `equals(Object other)`, `hashCode()`, `toString()` |
 | `a == b`, `a != b`, `a.Equals(b)` | `a.equals(b)`, `!(a.equals(b))` | `a == b`, `!(a == b)` | `a.equals(b)`, `!(a.equals(b))` |
 | `var c = a with { X = 1 };` | `let c = a.copy(); c.x = 1;` | the same | the same |
 | `struct S`, `ref struct S`, `record struct S` that is not readonly | a class with `copy()` | a class with `copy()` and the constructor `S._copy` | a `final class` that `implements Cloneable`, with `copy()` |
@@ -18,12 +19,23 @@
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
   compared by its characters, a field of a record or a readonly struct by its own fields, a field of a tuple or a
   KeyValuePair by its elements, as [Tuples](tuples.md) gives, and any other object by its reference. Dart and Java hash
-  the same fields, so the objects are keys of the targets' own maps. A record compared with `==` is not null, because
-  the output calls `equals` on it, and a record compared with null is compared as a reference. These are refused with
-  the rule `record`: a value type's own `Equals`, `GetHashCode`, `ToString` or `PrintMembers`, a member whose name in
-  the output is `copy`, `equals` or `hashCode`, and a call of a member that C# writes for a record other than `Equals`,
-  such as `ToString`, and a record that extends a record, because its equality compares the fields of its own type. A
-  record may implement interfaces of the sources.
+  the same fields, so the objects are keys of the targets' own maps. A record compared with `==`, `!=` or `Equals` that
+  may be null is tested for null first, as C# does, so two nulls are equal and a null is not equal to a record. Such a
+  value is written twice in the output, so it has no side effect, and the rule `record` refuses one that has. A record
+  compared with the null literal is compared as a reference. `object.Equals(a, b)` of two records, two readonly structs
+  or two objects of a class that overrides `Equals` is the same comparison. A record may implement
+  interfaces of the sources.
+- **A record's or a readonly struct's own `Equals(T)` and `GetHashCode()` are its equality**, declared together, in place
+  of the comparison and the hash of its fields. TypeScript's `equals` and `hashCode` are the methods, which the feature
+  `value_keys` calls, Dart's `==` is `other is T && equals(other)` and its `hashCode` calls `getHashCode`, and Java's
+  `equals(Object)` is `other instanceof T that && this.equals(that)` beside its `equals(T)` and `hashCode`. A readonly
+  struct's override of `Equals(object)` is written as nothing when it is `obj is T other && Equals(other)`, which the
+  output's equality is. **A record's or a readonly struct's own `ToString()`** is the method `toString` of every target.
+  These are refused with the rule `record`: an `Equals(T)` without a `GetHashCode` or the other way round, another
+  `Equals`, `GetHashCode` or `ToString`, `PrintMembers`, a member whose name in the output is `copy`, `equals` or
+  `hashCode`, a call of a member that C# writes for a record other than `Equals`, such as `ToString` and `GetHashCode`,
+  whose hash TypeScript's record does not have, and a record that extends a record, because its equality compares the
+  fields of its own type.
 - **A with expression copies the object, then assigns each member** in order, as an object initializer does, into a
   local before its statement where it is not the value of a local, an assignment or a return. It is refused with the
   rule `initializer` where an object initializer is. It copies a record or a readonly struct, and a with expression of another struct is refused

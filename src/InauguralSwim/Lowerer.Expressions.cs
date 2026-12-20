@@ -884,8 +884,9 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
+		// A struct is never null in C#, though Roslyn gives no flow state to an element of a tuple literal that is deconstructed.
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
-			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))))
+			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type)) || IsSourceStruct(info.Type)))
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
 			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))

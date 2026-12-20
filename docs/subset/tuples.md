@@ -49,7 +49,10 @@
   before it writes a member of null. A discard reads its value and keeps none. A
   tuple object is held in a local, `t1_t`, and then each element is read from it. A local it declares of a tuple, as
   `p0` and `p1` of `var (p0, p1) = (points[i], points[i + 1]);`, is a local of each element of the tuple object, which
-  is held in a local first, as a tuple local of a tuple object is.
+  is held in a local first, as a tuple local of a tuple object is. A value of a struct is not null, so `var (a, b) =
+  (points[i], points[i + 1]);` of an array of a readonly struct declares `let a: PathPoint = points[i]!;` in TypeScript
+  and `PathPoint a = points[i]!;` in Dart, where the array may hold null as
+  [Types, members and statements](types-members-and-statements.md) gives.
 - **A deconstruction of a positional record of the sources reads its properties**, as `var (start, end) = stretch;`,
   which C#'s Deconstruct of a positional record writes. The record is held in a local, `t1_r`, and each value is the
   property of its parameter. The Deconstruct that a type declares is refused with the rule `tuple`.
@@ -110,4 +113,7 @@ that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutPar
 `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
 `ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/ListPatterns.cs` moves and swaps two
 properties in the expression bodies of void methods, and its probe `ListPatterns.ProbeDeconstructionBodies` gives
-.NET's result in every target.
+.NET's result in every target. `Samples/StructElementTuples.cs` reads elements of an array and of a list of a readonly
+record struct into locals, deconstructs them from tuple literals into new locals and into locals it has, and passes them
+on. Its probes `StructElementTuples.ProbeStructElementTuples` and `ProbeFilledStructElements` give .NET's results in
+every target.

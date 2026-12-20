@@ -781,9 +781,10 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// <c>HashCode.Combine</c> of one to eight values, which calls the feature hash_code_combine with the hash of each, so
 	/// every target gives the same value. A value is an int, a char, an enum, a bool, a uint, a long, a double, a string,
-	/// or an object of a class of the sources that overrides GetHashCode, whose hash is its GetHashCode. A record, a
-	/// struct and an object that keeps object's GetHashCode have a hash of their own in each target, and a nullable value
-	/// and a type parameter have no one hash, so the rule <c>hash</c> refuses them.
+	/// an object of a class of the sources that overrides GetHashCode, whose hash is its GetHashCode, an object of a sealed
+	/// class that keeps object's GetHashCode, whose hash is its identity's, or a record or a readonly struct, whose hash
+	/// combines its fields'. A struct that is not readonly and an object of a class that a class may extend have a hash of
+	/// their own in each target, and a type parameter has no one hash, so the rule <c>hash</c> refuses them.
 	/// </summary>
 	private Expr CombineHashes(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -888,15 +889,17 @@ internal sealed partial class Lowerer
 			return hash;
 		Report(
 			syntax, "hash",
-			$"HashCode.Combine and HashCode.Add hash an int, a char, an enum, a bool, a uint, a long, a double, a string, an object of a class of the sources that overrides GetHashCode, or a record of the sources whose fields are public fields or auto-properties of such values, which every target hashes alike. A value that may be null is one without a side effect. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
+			$"HashCode.Combine and HashCode.Add hash an int, a char, an enum, a bool, a uint, a long, a double, a string, an object of a class of the sources that overrides GetHashCode, an object of a sealed class of the sources that keeps object's GetHashCode, or a record or a readonly struct of the sources whose fields are public fields or auto-properties of such values. A value that may be null is one without a side effect. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
 		return Zero;
 	}
 
 	/// <summary>
 	/// The hash of a value of a type, or null when the type has a hash of its own in each target. A value that may be null
 	/// hashes to 0 when it is null, as .NET's <c>HashCode</c> hashes null, so it is read twice and has no side effect. A
-	/// record is the combination of the hash of each field that its equality compares, which are public fields and
-	/// auto-properties, so records that are equal hash alike. <paramref name="records"/> are the records the value is in.
+	/// record or a readonly struct is the combination of the hash of each field that its equality compares, which are
+	/// public fields and auto-properties, so values that are equal hash alike. An object of a sealed class that keeps
+	/// object's GetHashCode is the hash of its identity, as object's GetHashCode is. <paramref name="records"/> are the
+	/// records the value is in.
 	/// </summary>
 	private Expr? HashOf(Func<Expr> value, ITypeSymbol? type, bool pure, SyntaxNode at, ImmutableHashSet<ITypeSymbol> records)
 	{
@@ -920,18 +923,23 @@ internal sealed partial class Lowerer
 				return FeatureMethod(HashCodeCombineFeature, "HashCode.Combine", "Hash", intType, [hashed], [value()], at);
 		}
 
-		if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || !IsSource(named))
+		if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } named || !IsSource(named) || (named.TypeKind == TypeKind.Struct && !IsValueType(named)))
 			return null;
 		var mayBeNull = named.NullableAnnotation == NullableAnnotation.Annotated;
 		if (mayBeNull && !pure)
 			return null;
 		Expr Present() => mayBeNull ? new NonNull(value(), value().Type with { Nullable = false }) : value();
 		Expr? hash = null;
-		if (!named.IsRecord && HashCodeOverride(named) is { } hashCode)
+		var isValue = named.IsRecord || named.TypeKind == TypeKind.Struct;
+		if (!isValue && HashCodeOverride(named) is { } hashCode)
 		{
 			hash = new Call(Present(), Owner(hashCode.ContainingType, at), hashCode.Name, [], false, IrType.Int, Signature(hashCode));
 		}
-		else if (named.IsRecord && pure && !records.Contains(named.OriginalDefinition) && RecordFields(named) is { } fields)
+		else if (!isValue && named.IsSealed)
+		{
+			hash = new Intrinsic(IntrinsicKind.IdentityHash, [Present()], IrType.Int);
+		}
+		else if (isValue && pure && !records.Contains(named.OriginalDefinition) && RecordFields(named) is { } fields)
 		{
 			var inside = records.Add(named.OriginalDefinition);
 			var hashes = new List<Expr>();
@@ -968,16 +976,18 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The members a record of the sources reads its fields by, from its first base record on, with their types: each
+	/// The members a record or a readonly struct of the sources reads its fields by, from its first base record on, with their types: each
 	/// public or internal field, and each public or internal property whose getter gives its backing field. Null when a
 	/// field that the record's equality compares has no such member, or when the record declares its own GetHashCode.
 	/// </summary>
 	private static List<(ISymbol Member, ITypeSymbol Type)>? RecordFields(INamedTypeSymbol record)
 	{
 		var chain = new List<INamedTypeSymbol>();
-		for (var at = record; at is { IsRecord: true } && IsSource(at); at = at.BaseType)
+		if (record.TypeKind == TypeKind.Struct)
+			chain.Add(record);
+		for (var at = record; at is { IsRecord: true, TypeKind: TypeKind.Class } && IsSource(at); at = at.BaseType)
 			chain.Insert(0, at);
-		if (chain[0].BaseType is { SpecialType: not SpecialType.System_Object })
+		if (chain[0].BaseType is { SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) })
 			return null;
 		var members = new List<(ISymbol, ITypeSymbol)>();
 		foreach (var type in chain)

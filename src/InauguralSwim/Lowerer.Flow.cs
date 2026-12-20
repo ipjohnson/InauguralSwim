@@ -35,15 +35,33 @@ internal sealed partial class Lowerer
 	private static bool IsDisposable(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "IDisposable", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
-	/// <summary>Whether a type is a class of the sources whose first base of .NET is <c>Exception</c>.</summary>
-	private static bool IsSourceException(ITypeSymbol? type)
+	/// <summary>Whether a type is a class of the sources whose first base of .NET is one that <see cref="IsBaseException"/> gives.</summary>
+	private bool IsSourceException(ITypeSymbol? type)
 	{
 		if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || !IsSource(named))
 			return false;
 		var at = named.BaseType;
 		while (at is not null && IsSource(at))
 			at = at.BaseType;
-		return IsSystemException(at);
+		return IsBaseException(at);
+	}
+
+	/// <summary>
+	/// Whether a class of the sources may extend an exception of .NET: <c>Exception</c>, or one that neither it nor a base of
+	/// it is bound or replaced, as <c>NotSupportedException</c>. Only a catch of every exception catches such an exception
+	/// of .NET, so the class extends the target's exception as a class that extends <c>Exception</c> does.
+	/// </summary>
+	private bool IsBaseException(ITypeSymbol? type)
+	{
+		if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } || !IsException(type))
+			return false;
+		for (var at = type; at is not null && !IsSystemException(at); at = at.BaseType)
+		{
+			if (IsSource(at) || IsReplaced(at) || bindings.TypeOf(at) is not null)
+				return false;
+		}
+
+		return true;
 	}
 
 	/// <summary>Whether a type is an exception of .NET that the class of a feature replaces, as <c>OperationCanceledException</c>.</summary>
@@ -90,21 +108,28 @@ internal sealed partial class Lowerer
 	/// <c>: base(message)</c> of a constructor of a class whose base is <c>Exception</c>, or <c>: Exception(message)</c> of
 	/// its primary constructor, which gives the exception its message. <c>base(message, inner)</c> gives it the message,
 	/// because the subset reads no inner exception. <c>base()</c>, and a constructor that calls no other, give it the text
-	/// .NET writes from the exception's type.
+	/// .NET writes from the exception's type. A class whose base is another exception of .NET, as
+	/// <c>NotSupportedException</c>, calls <c>base(message)</c> or <c>base(message, inner)</c>, because .NET's text of
+	/// <c>base()</c> is that exception's own.
 	/// </summary>
 	private ExceptionCall? ExceptionCallOf(INamedTypeSymbol exception, IMethodSymbol? called, BaseArgumentListSyntax? arguments, SyntaxNode? initializer, SyntaxNode at)
 	{
+		var extendsException = IsSystemException(exception.BaseType);
 		switch (called)
 		{
-			case null when initializer is null:
-			case { Parameters: [] } when IsSystemException(called.ContainingType):
+			case null when initializer is null && extendsException:
+			case { Parameters: [] } when extendsException && IsSystemException(called.ContainingType):
 				return DefaultExceptionCall(exception);
-			case { Parameters: [{ Type.SpecialType: SpecialType.System_String }, ..] } when initializer is not null && IsSystemException(called.ContainingType)
+			case { Parameters: [{ Type.SpecialType: SpecialType.System_String }, ..] } when initializer is not null && IsBaseException(called.ContainingType)
 				&& called.Parameters.Skip(1).All(parameter => IsSystemException(parameter.Type)):
 				return new ExceptionCall(Arguments(arguments, called, initializer)[0]);
 		}
 
-		Report(initializer ?? at, "exception", "A constructor of an exception of the sources calls base(), base(message) or base(message, inner).");
+		Report(
+			initializer ?? at, "exception",
+			extendsException
+				? "A constructor of an exception of the sources calls base(), base(message) or base(message, inner)."
+				: $"A constructor of an exception of the sources that extends {exception.BaseType!.Name} calls base(message) or base(message, inner), because .NET's message of base() is the text of {exception.BaseType.Name}.");
 		return null;
 	}
 

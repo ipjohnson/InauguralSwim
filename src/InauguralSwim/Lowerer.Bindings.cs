@@ -397,7 +397,10 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Whether a call's values can be read into locals before the statement that holds it without changing C#'s order: the
 	/// statement evaluates the call once, and what it evaluates before the call is quiet, as <see cref="IsQuiet"/> gives.
-	/// A branch that <see cref="Branch"/> lowers into statements of its own is where its calls read their locals.
+	/// A branch that <see cref="Branch"/> lowers into statements of its own is where its calls read their locals, and so is
+	/// the initializer of an object that <see cref="Made"/> makes, whose values it lowers after the object. A static
+	/// field's value reads its locals in the method that gives it, and an instance field's in each constructor that runs
+	/// its initializer.
 	/// </summary>
 	private bool Hoists(ExpressionSyntax call)
 	{
@@ -406,9 +409,13 @@ internal sealed partial class Lowerer
 		{
 			if (child is ExpressionSyntax branch && _branches.Contains(branch))
 				return true;
+			if (node is InitializerExpressionSyntax && node.Parent is ExpressionSyntax made && _made.Contains(made))
+				return true;
 			switch (node)
 			{
 				case ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax:
+					return true;
+				case FieldDeclarationSyntax:
 					return true;
 				case IfStatementSyntax branching:
 					return child == branching.Condition;
@@ -438,7 +445,7 @@ internal sealed partial class Lowerer
 				IsPatternExpressionSyntax test => child == test.Expression,
 				SwitchExpressionSyntax switching => child == switching.GoverningExpression,
 				ConditionalAccessExpressionSyntax conditional => child == conditional.Expression,
-				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax,
+				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax or FieldDeclarationSyntax,
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),
 				InvocationExpressionSyntax invocation => child != invocation.ArgumentList || invocation.Expression is not MemberAccessExpressionSyntax access || IsQuiet(access.Expression),
@@ -469,6 +476,10 @@ internal sealed partial class Lowerer
 	private bool IsQuiet(ExpressionSyntax syntax)
 	{
 		if (IsPure(syntax))
+			return true;
+
+		// An object with an initializer and a with expression are made into a local before the statement in their turn.
+		if (Initialized(syntax) is not null)
 			return true;
 
 		// A new collection of quiet elements is made the same whether it is made before or after the call.

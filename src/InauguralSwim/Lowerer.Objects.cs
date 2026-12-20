@@ -94,18 +94,22 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// <c>object.Equals(a, b)</c> of two objects of a class of the sources that overrides <c>Equals(object)</c>: whether
 	/// they are the same object, or neither is null and the override says they are equal, as .NET compares them. Each
-	/// argument is written twice, so it has no side effect.
+	/// argument is written twice, so it has no side effect. Of a sealed class that keeps object's <c>Equals</c>, it is
+	/// whether they are the same object, as object's <c>Equals</c> gives.
 	/// </summary>
 	private Expr LowerObjectEquals(InvocationExpressionSyntax invocation)
 	{
 		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var left }, { NameColon: null, Expression: var right }]
 			|| _model.GetTypeInfo(left).Type?.WithNullableAnnotation(NullableAnnotation.None) is not INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } type
 			|| !SymbolEqualityComparer.Default.Equals(type, _model.GetTypeInfo(right).Type?.WithNullableAnnotation(NullableAnnotation.None))
-			|| !IsSource(type) || EqualsOverride(type) is not { } equals)
+			|| !IsSource(type) || (EqualsOverride(type) is null && !type.IsSealed))
 		{
-			Report(invocation, "call", "object.Equals(a, b) compares two objects of one class of the sources that overrides Equals(object).");
+			Report(invocation, "call", "object.Equals(a, b) compares two objects of one class of the sources that overrides Equals(object), or of one sealed class that keeps object's Equals, which compares their references.");
 			return Zero;
 		}
+
+		if (EqualsOverride(type) is not { } equals)
+			return new Intrinsic(IntrinsicKind.Same, [LowerValue(left), LowerValue(right)], IrType.Bool);
 
 		foreach (var argument in (ExpressionSyntax[])[left, right])
 		{

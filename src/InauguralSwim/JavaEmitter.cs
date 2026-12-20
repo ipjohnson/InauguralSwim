@@ -310,19 +310,23 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Close();
 		if (!declaration.IsValue)
 			return;
+		var extendsRecord = declaration.ComparesClass && declaration.Base is not null;
+		var test = extendsRecord ? $"super.equals(other) && other instanceof {name} that"
+			: declaration.ComparesClass ? $"other instanceof {name} that && that.getClass() == this.getClass()"
+			: $"other instanceof {name} that";
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");
 		Line(declaration.Methods.FirstOrDefault(method => method.Overrides == ObjectMember.EqualsOfType) is { } own
 			? $"return other instanceof {name} that && this.{own.Identifier}(that);"
-			: $"return other instanceof {name} that{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+			: $"return {test}{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
 		Close();
 		if (declaration.Methods.Any(method => method.Overrides == ObjectMember.GetHashCode))
 			return;
 		Line();
 		Line("@Override");
 		Open("public int hashCode()");
-		Line("int hash = 17;");
+		Line(extendsRecord ? "int hash = super.hashCode();" : "int hash = 17;");
 		foreach (var field in fields)
 			Line($"hash = hash * 31 + {FieldHash(field)};");
 		Line("return hash;");

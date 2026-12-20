@@ -865,6 +865,12 @@ internal sealed record ClassDecl(
 	public bool IsValue { get; init; }
 
 	/// <summary>
+	/// A record that extends a record or that a record extends, whose equality compares the classes of the objects too, as
+	/// C#'s <c>EqualityContract</c> does. One that extends a record compares its own fields after its base's equality.
+	/// </summary>
+	public bool ComparesClass { get; init; }
+
+	/// <summary>
 	/// A struct that is not readonly, which each target gives the member <c>copy</c>, and which the output copies where C#
 	/// copies it.
 	/// </summary>

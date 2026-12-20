@@ -53,6 +53,9 @@ internal sealed partial class Lowerer(
 
 	// The locals that out var declares in the member being lowered, which a statement declares before it runs.
 	private readonly HashSet<ILocalSymbol> _hoisted = new(SymbolEqualityComparer.Default);
+
+	// The speculative model of the right side of each deconstruction statement, which FlowState reads.
+	private readonly Dictionary<AssignmentExpressionSyntax, (SemanticModel Model, ExpressionSyntax Right)?> _deconstructedRights = [];
 	private readonly Dictionary<string, Unit> _featureUnits = features.Values.Where(feature => feature.IsCSharp)
 		.ToDictionary(feature => feature.Name, feature => new Unit(feature.Name, [], feature.Sources), StringComparer.Ordinal);
 	private readonly Dictionary<string, string> _unitOfPath = units.Concat(features.Values.Where(feature => feature.IsCSharp).Select(feature => new Unit(feature.Name, [], feature.Sources)))
@@ -2815,7 +2818,40 @@ internal sealed partial class Lowerer(
 		return type with { Nullable = nullable };
 	}
 
-	private bool MaybeNull(ExpressionSyntax value) => _model.GetTypeInfo(value).Nullability.FlowState != NullableFlowState.NotNull;
+	private bool MaybeNull(ExpressionSyntax value) => FlowState(value) != NullableFlowState.NotNull;
+
+	/// <summary>
+	/// C#'s flow state of an expression. Roslyn gives None for an expression in the right side of a deconstruction, as
+	/// <c>var (w, h) = Size(node)</c>, so there the state is read from a speculative model of <c>_ = Size(node);</c> at
+	/// the deconstruction's statement, which C#'s analysis of the member gives the state at that statement.
+	/// </summary>
+	private NullableFlowState FlowState(ExpressionSyntax value)
+	{
+		var state = _model.GetTypeInfo(value).Nullability.FlowState;
+		if (state != NullableFlowState.None)
+			return state;
+		var deconstruction = value.Ancestors().OfType<AssignmentExpressionSyntax>()
+			.FirstOrDefault(assignment => assignment.Left is DeclarationExpressionSyntax or TupleExpressionSyntax && assignment.Right.Span.Contains(value.Span));
+		if (deconstruction?.Parent is not ExpressionStatementSyntax statement)
+			return state;
+		if (!_deconstructedRights.TryGetValue(deconstruction, out var speculated))
+		{
+			var discard = SyntaxFactory.ExpressionStatement(SyntaxFactory.AssignmentExpression(
+				SyntaxKind.SimpleAssignmentExpression, SyntaxFactory.IdentifierName("_"), deconstruction.Right.WithoutTrivia()));
+			speculated = _model.TryGetSpeculativeSemanticModel(statement.SpanStart, discard, out var speculative)
+				? (speculative, ((AssignmentExpressionSyntax)discard.Expression).Right)
+				: null;
+			_deconstructedRights[deconstruction] = speculated;
+		}
+
+		if (speculated is not { } found)
+			return state;
+		var (model, right) = found;
+		var offset = value.SpanStart - deconstruction.Right.SpanStart;
+		var same = right.DescendantNodesAndSelf().OfType<ExpressionSyntax>()
+			.FirstOrDefault(node => node.RawKind == value.RawKind && node.SpanStart - right.SpanStart == offset && node.Span.Length == value.Span.Length);
+		return same is null ? state : model.GetTypeInfo(same).Nullability.FlowState;
+	}
 
 	// Switch
 

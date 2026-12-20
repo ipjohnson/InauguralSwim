@@ -7,6 +7,9 @@
 | `bool Equals(P? other)`, `override int GetHashCode()`, `override string ToString()` of `P` | `equals(other)`, `hashCode()`, `toString()` | `equals(other)` and `==`, `getHashCode()` and `hashCode`, `toString()` | `equals(P other)` and `equals(Object other)`, `hashCode()`, `toString()` |
 | `a == b`, `a != b`, `a.Equals(b)` | `a.equals(b)`, `!(a.equals(b))` | `a == b`, `!(a == b)` | `a.equals(b)`, `!(a.equals(b))` |
 | `var c = a with { X = 1 };` | `let c = a.copy(); c.x = 1;` | the same | the same |
+| `record Pin(string Name, int Size) : Mark(Name)` | `class Pin extends Mark`, whose constructor calls `super(Name)`, with `override equals(other: Pin)`, `super.equals(other) && this.size === other.size`, and `override copy()` | `class Pin extends Mark` with `Pin._copy(Pin other) : super._copy(other)`, `==` that is `super == other && other is Pin && ...` and `hashCode` of `super.hashCode` and its fields | `class Pin extends Mark` with `equals(Object)` that is `super.equals(other) && other instanceof Pin that && ...` and `hashCode` from `super.hashCode()` |
+| `record Mark(string Name)` that a record extends | `equals` tests `this.constructor === other.constructor` first | `==` tests `other.runtimeType == runtimeType` first | `equals` tests `that.getClass() == this.getClass()` first |
+| `Nullable.Equals(a, b)` of a readonly struct or a readonly record struct | as `a == b` of the struct that may be null | the same | the same |
 | `struct S`, `ref struct S`, `record struct S` that is not readonly | a class with `copy()` | a class with `copy()` and the constructor `S._copy` | a `final class` that `implements Cloneable`, with `copy()` |
 | `var b = a;`, `M(a)`, `return _field;`, `x = items[i];` of such a struct | `let b = a.copy();`, `m(a.copy())`, `return this._field.copy();`, `x = items[i].copy();` | the same | the same |
 | `M(ref a)`, `var b = new S();`, `var b = Make();` | `m(a)`, `let b = new S();`, `let b = make();` | the same | the same |
@@ -23,8 +26,24 @@
   may be null is tested for null first, as C# does, so two nulls are equal and a null is not equal to a record. Such a
   value is written twice in the output, so it has no side effect, and the rule `record` refuses one that has. A record
   compared with the null literal is compared as a reference. `object.Equals(a, b)` of two records, two readonly structs
-  or two objects of a class that overrides `Equals` is the same comparison. A record may implement
-  interfaces of the sources.
+  or two objects of a class that overrides `Equals` is the same comparison, and so is `Nullable.Equals(a, b)` of two
+  readonly structs or readonly record structs that may be null. A record may implement interfaces of the sources.
+- **A record may extend a record**, as C#'s records compare: two objects are equal when they are of one class and the
+  fields of that class and of each base record are equal, as `EqualityContract` gives in C#. A record that extends a
+  record or that a record of any unit extends compares the classes first, and one that extends a record compares its
+  own fields after its base's equality: TypeScript's `equals` calls `super.equals`, Dart's `==` calls `super ==` and
+  Java's `equals(Object)` calls `super.equals`. Dart's and Java's hash starts from the base's, and TypeScript's
+  feature `value_keys` hashes every field of the object. A positional record passes its base the arguments of its base
+  type, `: Mark(Name)`, and a parameter whose name is a property of a base record is passed and is not a field of its
+  own, as C# declares no property of it. A record without arguments calls its base's constructor that takes none, as
+  STM's `private protected` one. A with expression copies the object of the class it is, whatever the type it is read
+  by, because `copy` is a method of each record of the hierarchy, and Dart's `_copy` of a record that extends a record
+  calls its base's. An abstract record's `copy` is abstract in Dart. A record's own `Equals(T)` in a record that
+  extends a record is called by a comparison through the base too, so TypeScript's tests that the other is a `T` or
+  null before its body, as C#'s `Equals(object)` does before it calls it. Two records of one hierarchy compared with
+  `==`, as a `Pin` with a `Mark`, are compared by the left's `equals`, which TypeScript casts to the right's type.
+  **The cost** is a test of the class in each comparison of such a record, and a call of the base's equality for each
+  record it extends.
 - **A record's or a readonly struct's own `Equals(T)` and `GetHashCode()` are its equality**, declared together, in place
   of the comparison and the hash of its fields. TypeScript's `equals` and `hashCode` are the methods, which the feature
   `value_keys` calls, Dart's `==` is `other is T && equals(other)` and its `hashCode` calls `getHashCode`, and Java's
@@ -34,8 +53,10 @@
   These are refused with the rule `record`: an `Equals(T)` without a `GetHashCode` or the other way round, another
   `Equals`, `GetHashCode` or `ToString`, `PrintMembers`, a member whose name in the output is `copy`, `equals` or
   `hashCode`, a call of a member that C# writes for a record other than `Equals`, such as `ToString` and `GetHashCode`,
-  whose hash TypeScript's record does not have, and a record that extends a record, because its equality compares the
-  fields of its own type.
+  whose hash TypeScript's record does not have, a `ToString` that is not sealed in a record that a record extends,
+  because C# writes a `ToString` of its own for each record that extends it, which the output does not, and an
+  `Equals(T)` of a record that extends a record with an `Equals` of its own, because Dart's override of a method takes
+  the base's parameter.
 - **A with expression copies the object, then assigns each member** in order, as an object initializer does, into a
   local before its statement where it is not the value of a local, an assignment or a return. It is refused with the
   rule `initializer` where an object initializer is. It copies a record or a readonly struct, and a with expression of another struct is refused
@@ -118,3 +139,11 @@ target.
 and methods read and write, one whose field is `_text`, a derived class whose primary constructor calls its base's, an
 exception's, a struct's that a copy keeps apart, and a record's initializer that reads its parameters, and the probe
 `TranspileProbe.ProbePrimaryConstructors` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Lineages.cs` holds records that extend records as STM's animation values do: an
+abstract record without fields, positional records that extend it, one with its own `Equals` and `GetHashCode`, one made
+by its private constructor, and a record two records deep that passes its base its parameters and prints itself with a
+sealed `ToString`. It compares them through their bases both ways, copies them with with expressions read by a base,
+and keys a set and a dictionary with them. It makes objects with initializers as STM's app does, and compares and
+hashes a row by `object.Equals`, `Nullable.Equals` and `HashCode` of its fields. Its probes `Lineages.ProbeRecordLines`,
+`ProbeInitializers`, `ProbeRowLines` and `ProbeNotDrawn` give .NET's results in every target.

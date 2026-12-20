@@ -305,10 +305,17 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		foreach (var method in declaration.Methods)
 		{
-			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsOverride ? "override " : "") + (method.IsAbstract ? "abstract " : "")
+			// The Equals of a record that extends a record overrides the base's equals, which a comparison of two objects of the
+			// base calls, so it tests the other's class first, as C#'s Equals(object) does before it calls it.
+			var isDerivedEquals = method.Overrides == ObjectMember.EqualsOfType && declaration.ComparesClass && declaration.Base is not null;
+			// Every base class has Object's toString in TypeScript, so a toString below one overrides it.
+			var isToString = declaration.Base is not null && method is { Identifier: "toString", IsStatic: false, Parameters.Count: 0 };
+			var modifiers = (method.IsPrivate ? "private " : "") + (method.IsStatic ? "static " : "") + (method.IsOverride || isDerivedEquals || isToString ? "override " : "") + (method.IsAbstract ? "abstract " : "")
 				+ (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
 			Line();
 			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
+			if (isDerivedEquals)
+				_named = [.. _named, method.Parameters[0].Identifier];
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
 			var name = method.Identifier + TypeParameters(method.TypeParameters);
 			if (method.IsAbstract)
@@ -318,6 +325,14 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			}
 
 			Open($"{modifiers}{name}({Parameters(method.Parameters)}){returns}");
+			if (isDerivedEquals)
+			{
+				var other = method.Parameters[0].Identifier;
+				Open($"if ({other} !== null && !({other} instanceof {declaration.Identifier}))");
+				Line("return false;");
+				Close();
+			}
+
 			Statements(method.Body);
 			Close();
 		}
@@ -338,11 +353,19 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		var fields = ValueFields(declaration);
 		var name = declaration.Identifier;
+		var extendsRecord = declaration.ComparesClass && declaration.Base is not null;
 		if (declaration.IsValue && !declaration.Methods.Any(method => method.Overrides == ObjectMember.EqualsOfType))
 		{
+			// The first record of a hierarchy takes null, so a record's own Equals(T?) below it overrides its equals.
+			var isRoot = declaration.ComparesClass && !extendsRecord;
+			var tests = fields.Select(FieldEquals).ToList();
+			if (extendsRecord)
+				tests.Insert(0, "super.equals(other)");
+			else if (isRoot)
+				tests.InsertRange(0, ["other !== null", "this.constructor === other.constructor"]);
 			Line();
-			Open($"equals({(fields.Count == 0 ? "_" : "")}other: {name}): boolean");
-			Line($"return {(fields.Count == 0 ? "true" : string.Join(" && ", fields.Select(FieldEquals)))};");
+			Open($"{(extendsRecord ? "override " : "")}equals({(tests.Count == 0 ? "_" : "")}other: {name}{(isRoot ? " | null" : "")}): boolean");
+			Line($"return {(tests.Count == 0 ? "true" : string.Join(" && ", tests))};");
 			Close();
 		}
 
@@ -356,7 +379,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		}
 
 		Line();
-		Open($"copy(): {SelfType(declaration)}");
+		Open($"{(extendsRecord ? "override " : "")}copy(): {SelfType(declaration)}");
 		Line($"return Object.assign(Object.create({name}.prototype) as {SelfType(declaration)}, this{(structs.Count == 0 ? "" : $", {{ {string.Join(", ", structs)} }}")});");
 		Close();
 	}
@@ -610,6 +633,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 
+	// Records of one hierarchy are compared by either's equals, whose parameter TypeScript types as its own record, so the
+	// receiver is cast to the other's type, which the class it holds does not change.
+	protected override string ValueEqualsText(ValueEquals equals) =>
+		equals.Left.Type is { Kind: Kind.Object, Reference: { } mine } && equals.Right.Type is { Kind: Kind.Object, Reference: { } other } && mine.Name != other.Name
+			? $"({Operand(equals.Left)} as {TypeName(equals.Right.Type with { Nullable = false })}).equals({Expression(equals.Right)})"
+			: base.ValueEqualsText(equals);
+
 	/// <summary>A template literal, in which a char is its unit, a bool is .NET's text and a string that is null is empty.</summary>
 	protected override string ConcatText(Concat concat)
 	{
@@ -719,6 +749,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
 			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault
 				or IntrinsicKind.IdentityHash => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.FloatRound => $"Math.fround({arguments})",
 			IntrinsicKind.DictionaryCopy => $"new Map({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",

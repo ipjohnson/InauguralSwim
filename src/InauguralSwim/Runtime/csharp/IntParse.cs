@@ -1,7 +1,7 @@
 namespace InauguralSwim.Features;
 
 /// <summary>
-/// <c>int.Parse</c>, <c>int.TryParse</c>, <c>uint.Parse</c> and <c>uint.TryParse</c> of a string or a span of chars as
+/// <c>Parse</c> and <c>TryParse</c> of an <c>int</c>, a <c>uint</c> and a <c>ushort</c> of a string or a span of chars as
 /// .NET parses them with the invariant culture: white space at either end where the style allows it, one sign where it
 /// allows it, and the digits 0 to 9, or the hexadecimal digits with <c>AllowHexSpecifier</c>, after which only
 /// <c>'\0'</c> may follow. A value past the type is an overflow. A style is the bits of <c>NumberStyles</c> of
@@ -120,6 +120,46 @@ internal static class IntParse
 		}
 
 		result = magnitude;
+		return true;
+	}
+
+	public static ushort ParseUShort(string s, int styles)
+	{
+		if (s is null)
+			throw new ArgumentNullException(nameof(s));
+		return ParseUShort(s.AsSpan(), styles);
+	}
+
+	public static ushort ParseUShort(ReadOnlySpan<char> s, int styles)
+	{
+		var outcome = ScanSpan(s, styles, false, out var magnitude, out _);
+		if (outcome == Malformed)
+			throw new FormatException("The input string was not in a correct format.");
+		if (outcome == Overflowed || magnitude > 65535u)
+			throw new OverflowException("Value was either too large or too small for a UInt16.");
+		return (ushort)magnitude;
+	}
+
+	public static bool TryParseUShort(string? s, int styles, out ushort result)
+	{
+		if (s is null)
+		{
+			result = 0;
+			return false;
+		}
+
+		return TryParseUShort(s.AsSpan(), styles, out result);
+	}
+
+	public static bool TryParseUShort(ReadOnlySpan<char> s, int styles, out ushort result)
+	{
+		if (ScanSpan(s, styles, false, out var magnitude, out _) != Parsed || magnitude > 65535u)
+		{
+			result = 0;
+			return false;
+		}
+
+		result = (ushort)magnitude;
 		return true;
 	}
 

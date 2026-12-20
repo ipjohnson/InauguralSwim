@@ -84,6 +84,9 @@ internal sealed partial class Lowerer(
 	// The tuple the method being lowered returns, in C# and in the output, or null when it returns no tuple.
 	private (INamedTypeSymbol Symbol, IrType Type)? _tupleReturn;
 	private int _unchecked;
+
+	// Whether the expression being lowered is inside checked(...) and not inside an unchecked(...) in it.
+	private bool _checked;
 	private int _temporaries;
 	private bool _arrayData;
 
@@ -110,6 +113,16 @@ internal sealed partial class Lowerer(
 	// The branches of conditionals and the right operands of && and || that are being lowered into statements of their own,
 	// before the statement and inside an if statement, where a call in them reads its values into locals.
 	private readonly HashSet<ExpressionSyntax> _branches = [];
+
+	// The objects with an initializer and the with expressions that are being made into a local before the statement, whose
+	// initializer's values are lowered after the object, so a value in it reads its own locals after the object's.
+	private readonly HashSet<ExpressionSyntax> _made = [];
+
+	// The methods that give the values of the static fields of the type being lowered whose values read values into locals.
+	private readonly List<MethodDecl> _fieldMethods = [];
+
+	// The full names of the records that a record of any unit extends, read once.
+	private HashSet<string>? _extendedRecords;
 
 	// The span of an array or of a call that a statement reads into locals, by its expression, with the statements they are
 	// declared in, so a span that is lowered twice is read once.
@@ -479,6 +492,10 @@ internal sealed partial class Lowerer(
 			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
 		if (IsSpan(type))
 			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value. Hold it in a span local, or copy it with ToArray where an object holds it.");
+		else if (type is INamedTypeSymbol { Name: "Type", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+			Report(
+				at, "type",
+				"System.Type, as GetType() gives it, has no lowering, because the targets keep neither .NET's types nor their names: TypeScript and Java erase a type argument, and an output name may differ from the C# one. Test the type with a pattern, or write the name as a string or with nameof.");
 		else
 			Report(at, "type", $"The type {type?.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString() ?? "?"} has no lowering.");
 		return IrType.Int;
@@ -707,6 +724,8 @@ internal sealed partial class Lowerer(
 			}
 		}
 
+		methods.AddRange(_fieldMethods);
+		_fieldMethods.Clear();
 		if (!isInterface)
 			LowerDefaultMembers(symbol, fields, methods);
 		_model = outer;
@@ -724,14 +743,16 @@ internal sealed partial class Lowerer(
 
 		_structInitializers = null;
 		var (extended, interfaces) = Hierarchy(symbol, parts);
-		if (symbol.IsRecord && extended is not null)
-			Report(parts[0], "record", "A record extends no record, because its equality compares the fields of its own type.");
+		var comparesClass = symbol is { IsRecord: true, TypeKind: TypeKind.Class } && (extended is not null || IsExtendedRecord(symbol));
+		if (comparesClass && OwnEquals(symbol) is { } own && BaseRecords(symbol).Any(record => OwnEquals(record) is not null))
+			Report(own.DeclaringSyntaxReferences[0].GetSyntax(), "record", $"A record that extends a record with an Equals of its own declares no Equals({symbol.Name}), because Dart's override of a method takes the base's parameter. Compare the fields in the base's Equals.");
 		var isException = IsSourceException(symbol);
 		if (isException)
 		{
 			RefuseExceptionMembers(symbol);
-			if (IsSystemException(symbol.BaseType) && symbol.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared))
-				constructors.Add(new ConstructorDecl([], [], [DefaultExceptionCall(symbol)], PlaceOf(parts[0])));
+			if (IsBaseException(symbol.BaseType) && symbol.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared)
+				&& ExceptionCallOf(symbol, null, null, null, parts[0]) is { } call)
+				constructors.Add(new ConstructorDecl([], [], [call], PlaceOf(parts[0])));
 		}
 
 		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods)
@@ -743,6 +764,7 @@ internal sealed partial class Lowerer(
 			Place = PlaceOf(parts[0]),
 			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
 			IsValue = IsValueType(symbol),
+			ComparesClass = comparesClass,
 			IsStruct = IsCopiedStruct(symbol),
 			IsCloned = cloned,
 		};
@@ -757,9 +779,22 @@ internal sealed partial class Lowerer(
 		var primary = _primary!;
 		var owner = Owner(symbol, type);
 		var body = _primaryBody!;
+		if (symbol.BaseType is { IsRecord: true } extended && IsSource(extended))
+		{
+			var baseType = type.BaseList?.Types.FirstOrDefault() as PrimaryConstructorBaseTypeSyntax;
+			var called = baseType is null
+				? extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional))
+				: _model.GetSymbolInfo(baseType).Symbol as IMethodSymbol;
+			if (called is not null)
+				body.Add(new BaseCall(Owner(extended, type), Signature(called), Arguments(baseType?.ArgumentList, called, (SyntaxNode?)baseType ?? type)));
+		}
+
 		foreach (var parameter in primary.Parameters)
 		{
 			var at = parameter.DeclaringSyntaxReferences[0].GetSyntax();
+			// C# declares no property of a parameter whose name is a property of a base record, and passes it to the base.
+			if (!symbol.GetMembers(parameter.Name).Any() && BaseRecords(symbol).Any(record => record.GetMembers(parameter.Name).OfType<IPropertySymbol>().Any()))
+				continue;
 			if (symbol.GetMembers(parameter.Name).OfType<IPropertySymbol>().FirstOrDefault() is not { } property || !IsPositional(property))
 			{
 				Report(at, "record", $"The parameter {parameter.Name} of a positional record is its property, which the record does not declare again.");
@@ -782,6 +817,37 @@ internal sealed partial class Lowerer(
 	/// <summary>Whether a property is one that a positional record's parameter declares.</summary>
 	private static bool IsPositional(IPropertySymbol property) => property.DeclaringSyntaxReferences is [var reference] && reference.GetSyntax() is ParameterSyntax;
 
+	/// <summary>The records of the sources that a record extends, from its base on.</summary>
+	private static IEnumerable<INamedTypeSymbol> BaseRecords(INamedTypeSymbol record)
+	{
+		for (var at = record.BaseType; at is { IsRecord: true } && IsSource(at); at = at.BaseType)
+			yield return at;
+	}
+
+	/// <summary>The <c>Equals(T)</c> that a record or a readonly struct <c>T</c> declares, or null.</summary>
+	private static IMethodSymbol? OwnEquals(INamedTypeSymbol type) =>
+		type.GetMembers("Equals").OfType<IMethodSymbol>().FirstOrDefault(method => method.Name == "Equals" && IsOwnEquality(method));
+
+	/// <summary>Whether a record of any unit extends a record, by its full name, because each unit has symbols of its own.</summary>
+	private bool IsExtendedRecord(INamedTypeSymbol record)
+	{
+		if (_extendedRecords is null)
+		{
+			_extendedRecords = [];
+			foreach (var tree in compilations.Trees)
+			{
+				var model = compilations.Model(tree);
+				foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<RecordDeclarationSyntax>())
+				{
+					if (model.GetDeclaredSymbol(declaration)?.BaseType is { IsRecord: true } extended)
+						_extendedRecords.Add(extended.OriginalDefinition.ToDisplayString());
+				}
+			}
+		}
+
+		return _extendedRecords.Contains(record.OriginalDefinition.ToDisplayString());
+	}
+
 	/// <summary>The primary constructor of a class, a struct or a record, or null when it has none.</summary>
 	private static IMethodSymbol? PrimaryConstructor(INamedTypeSymbol type) =>
 		type.InstanceConstructors.FirstOrDefault(constructor => constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax));
@@ -802,7 +868,7 @@ internal sealed partial class Lowerer(
 		var body = _primaryBody!;
 		var baseType = type.BaseList?.Types.FirstOrDefault() as PrimaryConstructorBaseTypeSyntax;
 		var called = baseType is null ? null : _model.GetSymbolInfo(baseType).Symbol as IMethodSymbol;
-		if (IsSystemException(symbol.BaseType))
+		if (IsBaseException(symbol.BaseType))
 		{
 			if (ExceptionCallOf(symbol, called, baseType?.ArgumentList, baseType, type) is { } call)
 				body.Add(call);
@@ -891,6 +957,8 @@ internal sealed partial class Lowerer(
 
 		if (symbol is IMethodSymbol { Name: "ToString", IsOverride: true, Parameters.Length: 0 } || IsOwnEquality(symbol))
 		{
+			if (symbol is IMethodSymbol { Name: "ToString", IsSealed: false } && _type.IsRecord && IsExtendedRecord(_type))
+				Report(member, "record", $"A record that a record extends declares its ToString sealed, because C# writes a ToString of its own for each record that extends {_type.Name}, which the output does not.");
 			if (symbol.Name is "Equals" or "GetHashCode" && !(_type.GetMembers("Equals").Any(IsOwnEquality) && _type.GetMembers("GetHashCode").Any(IsOwnEquality)))
 				Report(member, "record", $"A record or a readonly struct that declares Equals({_type.Name}) declares GetHashCode too, and one that declares GetHashCode declares Equals({_type.Name}), because the targets' maps and sets call both.");
 			return;
@@ -955,7 +1023,7 @@ internal sealed partial class Lowerer(
 		var parameters = Parameters(constructor, declaration);
 		var body = new List<Stmt>();
 		RefuseVirtualCalls(declaration);
-		if (IsSystemException(_type.BaseType) && declaration.Initializer is not { RawKind: (int)SyntaxKind.ThisConstructorInitializer })
+		if (IsBaseException(_type.BaseType) && declaration.Initializer is not { RawKind: (int)SyntaxKind.ThisConstructorInitializer })
 		{
 			var called = declaration.Initializer is null ? null : _model.GetSymbolInfo(declaration.Initializer).Symbol as IMethodSymbol;
 			if (ExceptionCallOf(_type, called, declaration.Initializer?.ArgumentList, declaration.Initializer, declaration) is { } call)
@@ -1109,10 +1177,21 @@ internal sealed partial class Lowerer(
 		var initializers = isStatic || initializer is null
 			? null
 			: _structInitializers ?? (_primaryBody is not null && ReadsPrimary(initializer) ? _primaryBody : null);
+		// A static field's value that reads values into locals, as an object with an initializer that a call reads, is what
+		// a private static method of the type returns after those statements.
+		var hoisted = isStatic && !isConst && initializer is not null ? new List<Stmt>() : null;
 		var previousBefore = _before;
-		_before = initializers;
+		_before = initializers ?? hoisted;
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_before = previousBefore;
+		if (hoisted is { Count: > 0 } && value is not null)
+		{
+			var method = "Make" + name;
+			for (var i = 2; _type.GetMembers(method).Any() || _fieldMethods.Any(made => made.Identifier == method); i++)
+				method = $"Make{name}{i}";
+			_fieldMethods.Add(new MethodDecl(method, [], type, true, true, false, [.. hoisted, new ReturnValue(value)], Place: PlaceOf(at)));
+			value = new Call(null, Owner(_type, at), method, [], false, type);
+		}
 
 		// An initializer of a struct with constructors is an assignment in each constructor that calls no other, because
 		// its zero, which the output makes by a constructor of its own, does not run it. One of another type that reads a
@@ -2146,6 +2225,11 @@ internal sealed partial class Lowerer(
 
 		if (expression is InvocationExpressionSyntax invocation && LowerFrameworkStatement(invocation, into))
 			return;
+		if (expression is InvocationExpressionSyntax copy && IsViewCopyTo(copy))
+		{
+			LowerViewCopyTo(copy, into);
+			return;
+		}
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
 			if (!IsFixed(assignment.Left) && !IsFixedElement(assignment.Left, creation))
@@ -2332,6 +2416,14 @@ internal sealed partial class Lowerer(
 
 	private void Initialize(Name holder, ExpressionSyntax creation, List<Stmt> into)
 	{
+		var registered = ReferenceEquals(into, _before) && _made.Add(creation);
+		InitializeMembers(holder, creation, into);
+		if (registered)
+			_made.Remove(creation);
+	}
+
+	private void InitializeMembers(Name holder, ExpressionSyntax creation, List<Stmt> into)
+	{
 		var initializer = creation is WithExpressionSyntax with ? with.Initializer : ((BaseObjectCreationExpressionSyntax)creation).Initializer!;
 		if (creation is BaseObjectCreationExpressionSyntax made && IsDictionaryInitializer(made))
 		{
@@ -2517,7 +2609,7 @@ internal sealed partial class Lowerer(
 	{
 		var type = _model.GetTypeInfo(loop.Expression).Type;
 		var item = _model.GetDeclaredSymbol(loop)!;
-		if (LowerCollectionForEach(loop, into))
+		if (LowerCollectionForEach(loop, into) || LowerSortedPartForEach(loop, item, into))
 			return;
 		if (IsList(type))
 		{

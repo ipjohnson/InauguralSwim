@@ -9,7 +9,7 @@ namespace InauguralSwim;
 /// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>, <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> and
 /// <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, the types their keys and elements take, a
 /// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c>, the alternate lookups by a span of chars and <c>foreach</c> over a set and over a dictionary's keys,
-/// values and pairs. Their other members are bindings of the built-in binding file. docs/subset/dictionaries-and-sets.md gives the lowering of each.
+/// values and pairs, the keys and values of a frozen dictionary read as a list, <c>CopyTo</c> of the keys or the values, and <c>SetEquals</c>. Their other members are bindings of the built-in binding file. docs/subset/dictionaries-and-sets.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
@@ -247,27 +247,57 @@ internal sealed partial class Lowerer
 	{
 		if (IsKey(key) || !_refusedKeys.Add(key))
 			return;
+		if (key.SpecialType == SpecialType.System_Double)
+		{
+			Report(
+				at, "key",
+				$"double is not {what}. The targets compare its NaN and -0.0 otherwise than .NET does: Dart's map finds no NaN, Java's tells -0.0 from 0.0, and TypeScript's holds 0 for -0.0. "
+				+ "Wrap the double in a readonly record struct of the sources, as readonly record struct Instant(double Value), which every target compares as .NET does.");
+			return;
+		}
+
 		Report(
 			at, "key",
 			$"{Display(key)}{(key.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} is not {what}. The targets compare it otherwise than .NET does. "
-			+ "A key is a string, an int, a char, an enum, a record or a readonly struct of the sources, an object of a class of the sources that keeps object's Equals and GetHashCode or overrides both, "
-			+ "or a tuple of those, of doubles, longs and bools, and of values that may be null.");
+			+ "A key is a string, an int, a long, a uint, a char, a bool, an enum, a record or a readonly struct of the sources, an object of a class of the sources that keeps object's Equals and GetHashCode or overrides both, a type parameter, "
+			+ "or a tuple of those, of doubles and arrays, and of values that may be null.");
 	}
 
 	/// <summary>
-	/// Whether every target compares and hashes a key as .NET's default comparer does. A string, an int, a char and an enum
-	/// are compared by their values, and an object of a class of the sources that keeps object's Equals and GetHashCode by
-	/// its reference, in each target's own map and set. A record and a readonly struct are compared by their fields, a class
-	/// that overrides Equals and GetHashCode by them, and a tuple by its elements, which TypeScript's own Map and Set do not
-	/// do, so TypeScript writes the feature value_keys for them. A struct that is not readonly, a double, a long, a bool, an
-	/// interface, a type parameter, a key that may be null, and a class that overrides one of Equals and GetHashCode or
-	/// implements IEquatable are refused.
+	/// Refuses the making of a dictionary or a set whose key is a type parameter without a base class that is a key: the
+	/// type parameter may be a double or a type the targets compare otherwise, and the map or the set each target makes is
+	/// chosen where it is made. A dictionary of such a key made elsewhere and passed in compares as its maker's does.
+	/// </summary>
+	private void RefuseMadeKey(ITypeSymbol? collection, SyntaxNode at)
+	{
+		if (collection is not INamedTypeSymbol { TypeArguments: [ITypeParameterSymbol parameter, ..] } || !(IsDictionary(collection) || IsSet(collection)))
+			return;
+		if (parameter.ConstraintTypes.Any(constraint => constraint.TypeKind == TypeKind.Class && IsKey(constraint)))
+			return;
+		Report(
+			at, "key",
+			$"A dictionary or a set of keys of the type parameter {parameter.Name} is made only where {parameter.Name} has a base class that is a key, because {parameter.Name} may be a double or a type the targets compare otherwise than .NET does. "
+			+ $"Constrain {parameter.Name} to such a class, as where {parameter.Name} : Shape, or make the collection where its key type is known and pass it in.");
+	}
+
+	/// <summary>
+	/// Whether every target compares and hashes a key as .NET's default comparer does. A string, an int, a long, a uint, a
+	/// char, a bool and an enum are compared by their values, and an object of a class of the sources that keeps object's
+	/// Equals and GetHashCode by its reference, in each target's own map and set. A record and a readonly struct are
+	/// compared by their fields, a class that overrides Equals and GetHashCode by them, and a tuple by its elements, which
+	/// TypeScript's own Map and Set do not do, so TypeScript writes the feature value_keys for them. A type parameter is a
+	/// key where a dictionary of it is passed, because the dictionary compares as the code that made it chose, and
+	/// <see cref="RefuseMadeKey"/> refuses the making of one. A struct that is not readonly, a double, an interface, a key
+	/// that may be null, and a class that overrides one of Equals and GetHashCode or implements IEquatable are refused.
 	/// </summary>
 	private static bool IsKey(ITypeSymbol key)
 	{
 		if (key.NullableAnnotation == NullableAnnotation.Annotated)
 			return false;
-		if (key.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char || key.TypeKind == TypeKind.Enum)
+		if (key is ITypeParameterSymbol)
+			return true;
+		if (key.SpecialType is SpecialType.System_String or SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char
+			or SpecialType.System_Int64 or SpecialType.System_UInt32 or SpecialType.System_Boolean || key.TypeKind == TypeKind.Enum)
 			return true;
 		if (key is INamedTypeSymbol { IsTupleType: true } tuple)
 			return tuple.TupleElements.All(element => IsTupleKeyElement(element.Type));
@@ -277,14 +307,16 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// Whether an element of a tuple key is compared as .NET compares it: a key, a double, a long, a uint, a bool, or a
-	/// string, a record or an object of a class of the sources that may be null, or an int, a double or a bool that may be.
+	/// Whether an element of a tuple key is compared as .NET compares it: a key, a double, or a string, a record or an
+	/// object of a class of the sources that may be null, or an int, a double or a bool that may be, or an array, which
+	/// .NET and every target compare by its reference.
 	/// </summary>
 	private static bool IsTupleKeyElement(ITypeSymbol element) =>
-		element is INamedTypeSymbol { IsTupleType: false }
-		&& (IsKey(element.WithNullableAnnotation(NullableAnnotation.NotAnnotated))
-			|| element.SpecialType is SpecialType.System_Double or SpecialType.System_Int64 or SpecialType.System_UInt32 or SpecialType.System_Boolean
-			|| NullableValue(element) is not null);
+		element is IArrayTypeSymbol { IsSZArray: true }
+		|| (element is INamedTypeSymbol { IsTupleType: false }
+			&& (IsKey(element.WithNullableAnnotation(NullableAnnotation.NotAnnotated))
+				|| element.SpecialType == SpecialType.System_Double
+				|| NullableValue(element) is not null));
 
 	/// <summary>How a class of the sources compares its objects.</summary>
 	private enum EqualityKind
@@ -438,6 +470,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private ArrayLiteral LowerNewCollection(BaseObjectCreationExpressionSyntax creation)
 	{
+		RefuseMadeKey(_model.GetTypeInfo(creation).Type, creation);
 		var type = TypeOf(creation) with { Nullable = false };
 		if (creation.Initializer is not { } initializer)
 			return new ArrayLiteral([], type);
@@ -489,7 +522,16 @@ internal sealed partial class Lowerer
 		if (count > 0 && constructor.Parameters[^1].Type is INamedTypeSymbol { Name: "IEqualityComparer" })
 		{
 			if (!IsOwnComparer(arguments[^1].Expression, constructor.ContainingType.TypeArguments[0]))
-				return null;
+			{
+				if (!IsReferenceComparer(arguments[^1].Expression))
+					return null;
+				Report(
+					arguments[^1], "call",
+					$"ReferenceEqualityComparer.Instance of keys of {Display(constructor.ContainingType.TypeArguments[0])}, which .NET's default comparer compares by value, has no lowering, because Java's LinkedHashMap and LinkedHashSet compare a key with its equals, and Java has no map or set in the order of insertion that compares by reference. "
+					+ "Key by an object of a class of the sources that keeps object's Equals and GetHashCode, or by an index or an id that the value holds.");
+				return Zero;
+			}
+
 			count--;
 		}
 
@@ -506,6 +548,7 @@ internal sealed partial class Lowerer
 
 		if (creation.Initializer is not null && !IsDictionaryClass(constructor.ContainingType))
 			Report(creation.Initializer, "initializer", "A set that copies a collection has no initializer.");
+		RefuseMadeKey(constructor.ContainingType, creation);
 		var type = TypeOf(creation) with { Nullable = false };
 		if (IsDictionaryClass(constructor.ContainingType))
 			return IsDictionary(_model.GetTypeInfo(first).Type) ? new Intrinsic(IntrinsicKind.DictionaryCopy, [LowerValue(first)], type) : null;
@@ -513,6 +556,9 @@ internal sealed partial class Lowerer
 			.FirstOrDefault(other => other.Parameters is [var only] && SymbolEqualityComparer.Default.Equals(only.Type, constructor.Parameters[0].Type));
 		return copy is not null && bindings.Of(copy) is { } bound ? LowerBound(creation, copy, null, [LowerValue(first)], bound, type) : null;
 	}
+
+	private bool IsReferenceComparer(ExpressionSyntax comparer) =>
+		_model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Instance", ContainingType: { Name: "ReferenceEqualityComparer" } owner } && IsCollectionsGeneric(owner);
 
 	/// <summary>
 	/// Whether a comparer compares keys as the target's own map and set do: <c>StringComparer.Ordinal</c> of strings, by
@@ -568,6 +614,7 @@ internal sealed partial class Lowerer
 			first = 1;
 		}
 
+		RefuseMadeKey(method.ReturnType, invocation);
 		var type = Map(method.ReturnType, invocation) with { Nullable = false };
 		var given = arguments.Skip(first).Select(argument => argument.Expression).ToList();
 		var whole = given is [var single] && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(single).ConvertedType, method.Parameters[^1].Type);
@@ -598,6 +645,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		RefuseMadeKey(method.ReturnType, invocation);
 		return new Intrinsic(IntrinsicKind.DictionaryCopy, [LowerValue(source)], Map(method.ReturnType, invocation) with { Nullable = false });
 	}
 
@@ -626,7 +674,8 @@ internal sealed partial class Lowerer
 
 	private const string FrozenComparer =
 		"A frozen set or dictionary is made with no comparer, with StringComparer.Ordinal of string keys or with ReferenceEqualityComparer.Instance of keys of a class compared by reference. "
-		+ "Another comparer, as StringComparer.OrdinalIgnoreCase, has no lowering, because each target's set and map compare a string by its UTF-16 units.";
+		+ "Another comparer, as StringComparer.OrdinalIgnoreCase, has no lowering, because each target's set and map compare a string by its UTF-16 units. "
+		+ "Keep the keys in lower case and look up the text lowered with ToLowerInvariant.";
 
 	/// <summary>A set with its elements, or an empty dictionary, of a collection expression.</summary>
 	private Expr LowerCollectionData(ExpressionSyntax syntax, IReadOnlyList<ExpressionSyntax> elements, ITypeSymbol collection)
@@ -637,6 +686,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		RefuseMadeKey(collection, syntax);
 		return new ArrayLiteral([.. elements.Select(LowerCopy)], Map(collection, syntax) with { Nullable = false });
 	}
 
@@ -868,6 +918,55 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>set.SetEquals(other)</c> of a HashSet, as <c>SetEquals</c> of the feature set_members, which takes the other
+	/// collection as a new HashSet of its elements, made as <c>new HashSet&lt;T&gt;(other)</c> is, so it compares them as the
+	/// set does and counts each once. Null for another method.
+	/// </summary>
+	private Expr? LowerSetEquals(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "SetEquals", Parameters.Length: 1, ContainingType: { Name: "HashSet" } set } || !IsSet(set))
+			return null;
+		var copy = set.InstanceConstructors.FirstOrDefault(made => made.Parameters is [{ Type: INamedTypeSymbol { Name: "IEnumerable" } }]);
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var other }] || copy is null || bindings.Of(copy) is not { } bound)
+		{
+			Report(invocation, "call", "SetEquals of a HashSet takes its collection without a name.");
+			return Zero;
+		}
+
+		var receiver = Receiver(invocation.Expression);
+		var type = Map(set, invocation) with { Nullable = false };
+		// A set or a dictionary's keys or values is a view that becomes an IEnumerable, which the new set copies at once.
+		var element = set.TypeArguments[0];
+		var items = DictionarySpread(other, element)
+			?? (_model.GetTypeInfo(other).Type is INamedTypeSymbol otherSet && IsSet(otherSet) && KeepsElements(otherSet.TypeArguments[0], element) ? Present(LowerCore(other)) : LowerValue(other));
+		var made = LowerBound(invocation, copy, null, [items], bound, type);
+		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName("set_members"), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
+		var equals = feature.GetMembers("SetEquals").OfType<IMethodSymbol>().First();
+		return new Call(null, new TypeReference(Joined(feature), "set_members", false, Feature: "set_members"), equals.Name, [receiver, made], false, IrType.Bool, Signature(equals))
+		{
+			TypeArguments = [type.Kind == Kind.Set ? type.ElementType() : IrType.Int],
+		};
+	}
+
+	/// <summary>
+	/// Refuses <c>ContainsValue</c> of a dictionary of values that .NET compares with an Equals the targets do not share: a
+	/// double, whose NaN and -0.0 they compare otherwise, and a tuple, a record, a struct or an object of a class that
+	/// overrides Equals, which TypeScript's <c>includes</c> compares by reference.
+	/// </summary>
+	private bool RefuseValueSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "ContainsValue", Parameters.Length: 1 } || !IsDictionaryClass(method.ContainingType))
+			return false;
+		var value = method.ContainingType.TypeArguments[1];
+		if (Primitive(value) != Kind.Double && !IsValueType(value) && !OverridesEquals(value) && !IsTuple(value) && !IsKeyValuePair(value) && !IsSourceStruct(value))
+			return false;
+		Report(
+			invocation, "call",
+			$"ContainsValue of a dictionary of {Display(value)} values compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0, a record, a struct or a tuple. Search the values with == in a loop.");
+		return true;
+	}
+
+	/// <summary>
 	/// A new <c>KeyValuePair</c>, of <c>new KeyValuePair&lt;TKey, TValue&gt;(key, value)</c>, <c>new(key, value)</c> or
 	/// <c>KeyValuePair.Create(key, value)</c>: a new tuple of the key and the value, which are read in order.
 	/// </summary>
@@ -909,8 +1008,75 @@ internal sealed partial class Lowerer
 		if (_model.GetTypeInfo(spread).Type is not INamedTypeSymbol dictionary || !IsDictionary(dictionary) || !IsKeyValuePair(element)
 			|| !dictionary.TypeArguments.Zip(((INamedTypeSymbol)element).TypeArguments).All(pair => SymbolEqualityComparer.Default.Equals(pair.First, pair.Second)))
 			return null;
-		var pairs = Present(LowerValue(spread));
+		// LowerValue of a dictionary that a constructor copies at once would copy it again, through CopiedCollection.
+		var pairs = Present(IsCopiedAtOnce(spread) ? LowerCore(spread) : LowerValue(spread));
 		return new Intrinsic(IntrinsicKind.DictionaryPairs, [pairs], IrType.ListOf(Map(element, spread) with { Nullable = false }));
+	}
+
+	/// <summary>Whether a type is the <c>KeyCollection</c> or the <c>ValueCollection</c> of a Dictionary or an OrderedDictionary.</summary>
+	private static bool IsDictionaryView(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "KeyCollection" or "ValueCollection", ContainingType: { } owner } && IsDictionaryClass(owner);
+
+	/// <summary>
+	/// <c>d.Keys</c> or <c>d.Values</c> of a frozen dictionary read as a value: a copy of its keys or values in its order, as
+	/// the <c>ImmutableArray&lt;T&gt;</c> .NET gives, which is a copy of a dictionary that never changes. Null for another
+	/// member. The keys or the values of another dictionary are a view in .NET, which <see cref="CopiedCollection"/> copies
+	/// where a constructor copies it at once, and which is refused elsewhere.
+	/// </summary>
+	private Expr? LowerDictionaryView(MemberAccessExpressionSyntax access)
+	{
+		if (_model.GetSymbolInfo(access).Symbol is not IPropertySymbol { Name: "Keys" or "Values" } part || part.ContainingType is not INamedTypeSymbol dictionary || !IsFrozen(dictionary))
+			return null;
+		var keys = part.Name == "Keys";
+		var map = Present(LowerValue(access.Expression));
+		var view = new Intrinsic(keys ? IntrinsicKind.DictionaryKeys : IntrinsicKind.DictionaryValues, [map], IrType.ListOf(keys ? KeyOf(map) : ValueOf(map)));
+		return new ArrayLiteral([new Intrinsic(IntrinsicKind.Spread, [view], view.Type)], Map(part.Type, access) with { Nullable = false });
+	}
+
+	/// <summary>
+	/// Whether an effect is <c>d.Keys.CopyTo(array, index)</c> or <c>d.Values.CopyTo(array, index)</c> of a Dictionary
+	/// or an OrderedDictionary, which <see cref="LowerViewCopyTo"/> writes.
+	/// </summary>
+	private bool IsViewCopyTo(InvocationExpressionSyntax invocation) =>
+		invocation.Expression is MemberAccessExpressionSyntax { Expression: var view } && Unwrap(view) is MemberAccessExpressionSyntax { Name.Identifier.Text: "Keys" or "Values" }
+		&& _model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "CopyTo", Parameters: [{ Type: IArrayTypeSymbol }, { Type.SpecialType: SpecialType.System_Int32 }] } method
+		&& IsDictionaryView(method.ContainingType);
+
+	/// <summary>
+	/// <c>d.Keys.CopyTo(array, index)</c>: the dictionary, the array and the index are read in that order into locals, the
+	/// feature dictionary_copy_to throws as .NET does for an index outside the array or an array without room for every key,
+	/// and a loop over the keys or the values writes each to the array from the index on.
+	/// </summary>
+	private void LowerViewCopyTo(InvocationExpressionSyntax invocation, List<Stmt> into)
+	{
+		var view = (MemberAccessExpressionSyntax)Unwrap(((MemberAccessExpressionSyntax)invocation.Expression).Expression);
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var array }, { NameColon: null, Expression: var index }])
+		{
+			Report(invocation, "call", "CopyTo of a dictionary's Keys or Values takes its array and its index in order, without names.");
+			return;
+		}
+
+		Expr Keep(Expr value, string suffix)
+		{
+			if (IsName(value))
+				return value;
+			var held = new Name(Fresh(suffix), value.Type with { Nullable = false });
+			into.Add(new Declare(held.Identifier, held.Type, value));
+			return held;
+		}
+
+		var map = Keep(Present(LowerValue(view.Expression)), "c");
+		var target = Keep(Present(LowerValue(array)), "a");
+		var at = new Name(Fresh("i"), IrType.Int);
+		into.Add(new Declare(at.Identifier, IrType.Int, LowerValue(index)));
+		var number = Compilation.GetSpecialType(SpecialType.System_Int32);
+		into.Add(new Evaluate(FeatureMethod(
+			"dictionary_copy_to", "CopyTo", "Check", Compilation.GetSpecialType(SpecialType.System_Void), [number, number, number], [new Length(target), at, new Length(map)], invocation)));
+		var keys = view.Name.Identifier.Text == "Keys";
+		var item = new Name(Fresh("k"), keys ? KeyOf(map) : ValueOf(map));
+		var element = target.Type.Kind == Kind.Array ? target.Type.ElementType() : item.Type;
+		Stmt[] body = [new Evaluate(new Assign(new Element(target, at, element), item, element)), new Evaluate(new Step(at, true, false, IrType.Int))];
+		into.Add(new ForEachLoop(map, keys ? Iterated.Keys : Iterated.Values, new Parameter(item.Identifier, item.Type), null, "", new Block([.. body])));
 	}
 
 	/// <summary>

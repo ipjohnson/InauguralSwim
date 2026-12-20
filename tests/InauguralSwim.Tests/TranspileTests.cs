@@ -145,7 +145,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/rune.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/sorted_dictionary.dart';\nimport 'src/runtime/sorted_set.dart';\nimport 'src/runtime/span_index_of.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/rune.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/set_members.dart';\nimport 'src/runtime/sorted_dictionary.dart';\nimport 'src/runtime/sorted_set.dart';\nimport 'src/runtime/span_index_of.dart';\n");
 		Regex.IsMatch(result.Files["dart"]["lib/samples.dart"], @"\nimport 'src/runtime/string_trim\.dart';\n(import 'src/runtime/[a-z0-9_]+\.dart';\n)*import 'helpers\.dart';\n").Should().BeTrue();
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
@@ -475,7 +475,6 @@ public sealed partial class TranspileTests
 		("public static int Bump((int A, int B) pair)\n\t{\n\t\tpair.A = 2;\n\t\treturn pair.A;\n\t}", "tuple", 5),
 		("public static void Fill(string?[] names, int i) => names[i++] ??= \"a\";", "expression", 3),
 		("public static int Last(int[] values) => Same(values)[^1];\n\tpublic static int[] Same(int[] values) => values;", "expression", 3),
-		("private static readonly bool Big = Next() is > 3 and < 9;\n\tpublic static int Next() => 4;", "expression", 3),
 		("public static bool Has(List<(int, int)> pairs) => pairs.Contains((1, 2));", "call", 3),
 		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Bump((Cell C, int N) p)\n\t{\n\t\tp.C.X = 5;\n\t\treturn p.C.X;\n\t}", "tuple", 8),
 		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static int Count(List<(Cell C, int N)> cells) => cells.Count;", "tuple", 8),
@@ -486,7 +485,7 @@ public sealed partial class TranspileTests
 		("public static bool Same((int, int) a) => a == Next();\n\tpublic static (int, int) Next() => (1, 2);", "tuple", 3),
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
 		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
-		("public static bool Same(int? a) => a == 3;", "nullable", 3),
+		("public static bool Same(int? a) => -a == 3;", "nullable", 3),
 		("public static int? Add() => Next() + 1;\n\tpublic static int? Next() => 1;", "nullable", 3),
 		("public static int Wrap(double value) => (sbyte)value;", "expression", 3),
 		("public static int Step(sbyte value) => value++;", "expression", 3),
@@ -1070,7 +1069,7 @@ public sealed partial class TranspileTests
 		("""
 			internal enum Side
 			{
-				North,
+				North, Up = 0,
 			}
 
 			internal static class Sample
@@ -1115,6 +1114,10 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n}\n", "record", 3),
 		("internal readonly struct Pair\n{\n\tpublic int A { get; }\n\n\tpublic override bool Equals(object? obj) => obj is Pair;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "record", 5),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
+		("internal record Mark(string Name)\n{\n\tpublic override string ToString() => Name;\n}\n\ninternal sealed record Pin(string Name, int Size) : Mark(Name);\n", "record", 3),
+		("internal record Mark(string Name)\n{\n\tpublic virtual bool Equals(Mark? other) => other is not null && Name == other.Name;\n\n\tpublic override int GetHashCode() => Name.Length;\n}\n\ninternal sealed record Pin(string Name, int Size) : Mark(Name)\n{\n\tpublic bool Equals(Pin? other) => other is not null && Size == other.Size;\n\n\tpublic override int GetHashCode() => Size;\n}\n", "record", 10),
+		("internal sealed class Failure : NotSupportedException\n{\n\tpublic Failure()\n\t{\n\t}\n}\n", "exception", 3),
+		("internal sealed class Failure : NotSupportedException;\n", "exception", 1),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),
 		("internal sealed class Tile : IEquatable<Tile>\n{\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic bool Equals(int other) => other > 0;\n\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 7),
 		("internal sealed class Tile : IEquatable<string>\n{\n\tpublic bool Equals(string? other) => other is not null;\n}\n", "type", 1),

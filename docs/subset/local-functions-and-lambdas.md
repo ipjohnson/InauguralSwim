@@ -25,6 +25,9 @@
   them. TypeScript writes them before the arrow function's parameters, Dart after its name and Java before its
   method's return type, and each infers the type arguments of a call from its arguments. So each type parameter is in
   the type of a parameter, as `T` of `List<T>`, or the function is refused with the rule `local-function`.
+- **A cast of a lambda to a delegate type is the lambda**, as `var f = (Func<string, int>)(s => s.Length);` is
+  `let f = (s: string): number => s.length;` in TypeScript, because the cast only gives the lambda its type.
+  `Samples/TokenKinds.cs` calls one, and `TokenKinds.ProbeCasts` gives .NET's result in every target.
 - **A local function as a delegate**, as `sorted.Sort(ByLength)`, is a lambda of fresh parameters that calls it, so Java
   passes the captures of its method there. A method with a binding, as `string.CompareOrdinal` or `problems.Add`, is
   made a delegate the same way, with the binding's template in the lambda. C# reads the object of an instance method

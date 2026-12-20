@@ -50,6 +50,17 @@ internal sealed class SortedDictionary<TKey, TValue>
 		_values.Insert(~at, value);
 	}
 
+	/// <summary>Adds a key the dictionary does not hold, and gives whether it added it, as <c>CollectionExtensions.TryAdd</c> does.</summary>
+	public bool TryAdd(TKey key, TValue value)
+	{
+		var at = Find(key);
+		if (at >= 0)
+			return false;
+		_keys.Insert(~at, key);
+		_values.Insert(~at, value);
+		return true;
+	}
+
 	public bool ContainsKey(TKey key) => Find(key) >= 0;
 
 	public bool TryGetValue(TKey key, out TValue? value, TValue? absent)

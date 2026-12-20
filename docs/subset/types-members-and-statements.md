@@ -76,6 +76,7 @@
 | `o is Foo`, `o as Foo`, `(Foo)o`, `case Foo f:` | `o instanceof Foo`, `o instanceof Foo ? o : null`, `o as Foo`, as of a class | `o is Foo` and so on | `o instanceof Foo` and so on |
 | `(string)o`, `(double)o`, `o is double d`, `o as string` | `o as string`, `o as number`, `typeof o === "number"` with `d` read as `o as number`, `typeof o === "string" ? o as string \| null : null` | `o as String` and so on | `(String) o`, `(double) o` and so on |
 | `object.Equals(a, b)` of a class that overrides `Equals(object)` | `a === b \|\| a !== null && b !== null && a!.equals(b)` | `identical(a, b) \|\| ...` | `a == b \|\| ...` |
+| `object.Equals(a, b)` of a sealed class that keeps object's `Equals` | `a === b` | `identical(a, b)` | `a == b` |
 | `(Node)MemberwiseClone()` in a sealed class | `this.copy()`, the member a struct has | the same | the same |
 | `RuntimeHelpers.GetHashCode(a)` | `identityHash(a)` of the feature `identity_hash` | `identityHashCode(a)` | `System.identityHashCode(a)` |
 | `LazyInitializer.EnsureInitialized(ref _x, () => Make())` | `(this._x = this._x ?? this.make())` | the same | `(this._x = (this._x != null) ? this._x : this.make())` |
@@ -113,7 +114,9 @@
   because C# compares the references where Dart's `==` calls an override of `Equals` and TypeScript's `===` compares
   numbers and strings by value. `object.Equals(a, b)` of two objects of one class of the sources that overrides
   `Equals(object)` is .NET's: the same object, or neither null and equal by the override. Its arguments are written
-  twice, so they have no side effect, or the rule `expression` refuses it. `Equals`, `ToString`, `GetHashCode` and
+  twice, so they have no side effect, or the rule `expression` refuses it. Of two objects of one sealed class of the
+  sources that keeps object's `Equals`, it is whether they are the same object, which object's `Equals` gives. Of a
+  class that a class may extend it is refused with the rule `call`, because an override there would compare them. `Equals`, `ToString`, `GetHashCode` and
   `GetType` of an object are refused with the rule `call`. The sample `Objects.Probe` holds an object.
 - **`MemberwiseClone()` is the member `copy`** that the output gives a struct that is not readonly, as
   [Records and structs](records-and-structs.md) gives it, in a sealed class of the sources that extends no class: each
@@ -252,7 +255,16 @@
   made inside the `if` that writes the operator as statements, as that section gives. An object on the right of `??`,
   after a call in the same expression, or in a loop's condition is refused with that rule. An element of a collection
   expression or of a collection initializer is such an object when the elements before it have no side effect. A
-  nested object initializer is refused with it too. It costs nothing.
+  nested object initializer is refused with it too. An object with an initializer or a with expression that is a value
+  of another object's initializer, as `Make() with { RoughCall = new Rough { Roughness = 0.2 } }`, is made after the
+  other object and the members before it, as C# makes it, and an object before it in the statement, as the first of
+  `Group(a with { X = 1 }, b with { X = 2 })`, is made into its own local before it, so neither counts as a side effect.
+  A struct of a feature that replaces one of .NET, made of constants, as `new JsonReaderOptions { MaxDepth = 64 }`, is
+  the same wherever it is made, so it is made before the statement after any call, as in
+  `new Utf8JsonReader(Bytes(text), new JsonReaderOptions { MaxDepth = 64 })`. A static field's value that reads values
+  into locals, as `new Dictionary<string, string> { ["a"] = "b" }.ToFrozenDictionary()`, is what a private static
+  method of the type, `MakeColors` of a field `Colors`, returns after it makes them, and the field calls it. It costs
+  nothing, and the static field's method costs a call when the field is made.
 - **A conditional whose branch is an object with an initializer or a with expression** is a local declared before the
   statement, `Waypoint t1_c;`, which an `if` assigns from the branch C# takes, and which the statement then reads. The
   branch's object is made inside the `if`. It is lowered where an object with an initializer is read into a local

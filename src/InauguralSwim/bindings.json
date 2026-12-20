@@ -14,6 +14,11 @@
     "dart": { "template": "int64BitsToDouble({0})", "feature": "bit_converter" },
     "java": { "template": "Double.longBitsToDouble({0})" }
   },
+  "M:System.Boolean.CompareTo(System.Boolean)": {
+    "ts": { "template": "Number({this}) - Number({0})" },
+    "dart": { "template": "({this} ? 1 : 0) - ({0} ? 1 : 0)" },
+    "java": { "template": "Boolean.compare({this}, {0})" }
+  },
   "M:System.Char.ConvertFromUtf32(System.Int32)": {
     "ts": { "feature": "char_surrogate" },
     "dart": { "feature": "char_surrogate" },
@@ -448,6 +453,11 @@
     "ts": { "template": "Number.isNaN({0})" },
     "dart": { "template": "{0}.isNaN" },
     "java": { "template": "Double.isNaN({0})" }
+  },
+  "M:System.Double.IsNegative(System.Double)": {
+    "ts": { "feature": "double_tests" },
+    "dart": { "feature": "double_tests" },
+    "java": { "feature": "double_tests" }
   },
   "M:System.Double.IsNegativeInfinity(System.Double)": {
     "ts": { "template": "{0} === -Infinity" },
@@ -1023,6 +1033,11 @@
     "ts": { "template": "{this} - {0}" },
     "dart": { "template": "{this} - {0}" },
     "java": { "template": "{this} - {0}" }
+  },
+  "M:System.UInt32.CompareTo(System.UInt32)": {
+    "ts": { "template": "Math.sign({this} - {0})" },
+    "dart": { "template": "{this}.compareTo({0})" },
+    "java": { "template": "Integer.compareUnsigned({this}, {0})" }
   },
   "M:System.UInt32.ToString": {
     "ts": { "template": "String({this})" },

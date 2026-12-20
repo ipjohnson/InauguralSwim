@@ -107,16 +107,18 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A part of a string: a string, a char, an int, a long, a bool or a span of chars, whose text every target writes as .NET does,
-	/// or a double, whose text is the feature double_to_string's. An enum's text is the name of its value, which the targets
-	/// do not keep.
+	/// or a double, whose text is the feature double_to_string's, or an enum of the sources, whose text is
+	/// <see cref="EnumText"/>'s.
 	/// </summary>
 	private Expr Part(ExpressionSyntax value)
 	{
 		var type = _model.GetTypeInfo(value).Type;
 		if (type is null && _model.GetConstantValue(value) is { HasValue: true, Value: null })
 			return new NullLiteral(new IrType(Kind.String, Nullable: true));
-		if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum })
-			Report(value, "expression", "An enum's text is the name of its value, which the targets do not keep. Write the text with a switch.");
+		if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType && IsSource(enumType))
+			return IsIntEnum(enumType, "The text", value, "expression") ? EnumText(LowerValue(value), enumType, value, "expression") : new Literal("", IrType.String);
+		else if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum })
+			Report(value, "expression", $"The text of {Display(type)}, an enum of .NET, has no lowering, because the output does not hold its names. Write the text with a switch.");
 		else if (type?.SpecialType is SpecialType.System_Double)
 			return DoubleText(LowerValue(value), value);
 		else if (type?.SpecialType is SpecialType.System_Single or SpecialType.System_Decimal)

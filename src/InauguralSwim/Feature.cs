@@ -17,6 +17,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>Array.Copy</c> and <c>CopyTo</c> of a span.</summary>
 	public const string ArrayCopy = "array_copy";
 
+	/// <summary>A double rounded to the nearest float, which Dart writes through a list of floats.</summary>
+	public const string FloatRound = "float_round";
+
 	/// <summary>A string as a span of its UTF-16 units.</summary>
 	public const string StringChars = "string_chars";
 

@@ -10,6 +10,9 @@
 | `unchecked(a + b)`, `unchecked(a * b)` | `(a + b) \| 0`, `Math.imul(a, b)` | `(a + b).toSigned(32)` | `a + b` |
 | `(int)d` | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `(char)i` | `i & 0xFFFF` | `i & 0xFFFF` | `(char) i` |
+| `(char)l` of a long, `(char)u` of a uint | `Number(BigInt.asIntN(32, l)) & 0xFFFF`, `u & 0xFFFF` | `l.toSigned(32) & 0xFFFF`, `u & 0xFFFF` | `(char) (int) l`, `(char) u` |
+| `checked(a + b * c)` of ints, `checked(l + m)` of longs | `CheckedMath.addIntInt(a, CheckedMath.multiply(b, c))`, `CheckedMath.addLongLong(l, m)` of the feature `checked_math`, C# | the same | `CheckedMath.add(a, CheckedMath.multiply(b, c))`, `CheckedMath.add(l, m)` |
+| `(double)(float)d`, `(float)d` as a double | `Math.fround(d)` | `floatRound(d)` of the feature `float_round` | `(double) (float) d` |
 | `Math.Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` | `Math.floor`, `Math.ceil` and so on | `floorToDouble`, `ceilToDouble`, `math.sqrt` and so on | `Math.floor`, `Math.ceil` and so on |
 | `Math.Min(a, b)`, `Math.Max(a, b)` of a short, a ushort, a byte, an sbyte or a uint | `Math.min(a, b)`, `Math.max(a, b)` | `math.min(a, b)`, `math.max(a, b)` | `Math.min(a, b)` of a short to an sbyte, and `MathMinMax.min` of the feature `math_min_max`, C#, of a uint |
 | `Math.Min(a, b)`, `Math.Max(a, b)` of longs | `MathMinMax.minLongLong` of the feature `math_min_max`, C# | `math.min(a, b)` | `Math.min(a, b)` |
@@ -23,6 +26,7 @@
 | `Math.Round(d, n)`, `Math.Round(d, mode)`, `Math.Round(d, n, mode)` | `MathRound` of the feature `math_round`, C#: `Round(d, n)`, `RoundIn(d, 0, 1)` and `RoundIn(d, n, 1)` of `MidpointRounding.AwayFromZero`, whose value is 1 | the same | the same |
 | `BitOperations.PopCount(u)` | `BitCount.PopCount` of the feature `bit_count`, C# | the same | the same |
 | `double.IsInteger(d)`, `d.Equals(e)` | `DoubleTests.IsInteger(d)`, `DoubleTests.Equals(d, e)` of the feature `double_tests`, C# | the same | the same |
+| `double.IsNegative(d)` | `DoubleTests.isNegative(d)` of the feature `double_tests`, C# | the same | the same |
 | `Math.Truncate(d)` | `Math.trunc(d)` | `d.truncateToDouble()` | `MathTruncate.truncate` of the feature `math_truncate`, C# |
 | `Math.ScaleB(d, n)` | `MathScaleB.scaleB` of the feature `math_scale_b`, C# | the same | `Math.scalb(d, n)` |
 | `Math.FusedMultiplyAdd(x, y, z)` | `MathFusedMultiplyAdd.fusedMultiplyAdd` of the feature `math_fused_multiply_add`, C# | the same | `Math.fma(x, y, z)` |
@@ -30,6 +34,9 @@
 | `l.CompareTo(m)` of longs | `NumberCompare.compareToLongLong` of the feature `number_compare`, C# | `l.compareTo(m)` | `Long.compare(l, m)` |
 | `d.CompareTo(e)` of doubles | `NumberCompare.compareToDoubleDouble` of the feature `number_compare`, C# | the same | `NumberCompare.compareTo` |
 | `s.CompareTo(t)` of shorts or of ushorts | `s - t` | the same | the same |
+| `u.CompareTo(v)` of uints | `Math.sign(u - v)` | `u.compareTo(v)` | `Integer.compareUnsigned(u, v)` |
+| `a.CompareTo(b)` of bools | `Number(a) - Number(b)` | `(a ? 1 : 0) - (b ? 1 : 0)` | `Boolean.compare(a, b)` |
+| `ushort.Parse(s, style, CultureInfo.InvariantCulture)`, `ushort.TryParse` | `IntParse.parseUShort…` of the feature `int_parse`, C# | the same | `IntParse.parseUShort` |
 | `char.IsAscii(c)`, `IsAsciiDigit(c)`, `IsAsciiHexDigit(c)`, `IsAsciiLetter(c)`, `IsAsciiLetterLower(c)`, `IsAsciiLetterUpper(c)`, `IsAsciiLetterOrDigit(c)` | `CharIsAscii` of the feature `char_is_ascii`, C# | the same | the same |
 | `char.IsWhiteSpace(c)` | `CharIsWhiteSpace` of the feature `char_is_white_space`, C# | the same | the same |
 | `char.IsLetter(c)`, `IsLetterOrDigit(c)`, `IsLower(c)`, `IsControl(c)`, `IsPunctuation(c)`, `IsSymbol(c)` | `CharCategory` of the feature `char_category`, C# | the same | the same |
@@ -113,6 +120,22 @@
   .NET gives it, and not -1, 0 or 1. **The cost** is a wrap at each conversion, and an array takes four bytes for each
   element, where .NET takes two. That was not measured.
 - **A cast from `double` to `int` is of a value in range.** Out of range and NaN differ between the targets.
+- **A cast of a long or a uint to `char` keeps its low 16 bits**, as C# does outside `checked`: the long is cut to an
+  int first, and the uint is masked as an int is.
+- **`checked(...)` of `+`, `-` and `*` of ints and of `+` and `-` of longs throws `OverflowException`** where the
+  result is past its type, as .NET does, through the feature `checked_math`. It computes ints in doubles, where each
+  sum, difference and product of two ints that fits an int is exact, and tests a long's sum and difference by the
+  signs of the operands and the result. Nested arithmetic calls the feature at each step, and `unchecked(...)` inside
+  `checked(...)` wraps as it does outside. `*` of longs, arithmetic of another integer type, `-` of an int, `++`, `--`, a compound
+  assignment and a cast to an integer type inside `checked(...)`, which .NET also checks, and a lambda inside it are
+  refused with the rule `expression`. A `checked` block is refused with the rule `statement`. **The cost** is a call
+  and two compares for each operator.
+- **`(float)x` of a double or an int whose value C# converts back to a double is the double rounded to the nearest
+  float**, as `(double)(float)x`, an argument of a double parameter or an element of a tuple of doubles is.
+  TypeScript writes `Math.fround`, Java `(double) (float) x`, and Dart, which has no such function, the feature
+  `float_round`, which writes the double to a `Float32List` of one element and reads it back. Each rounds a tie to
+  even, as .NET does, and gives infinity past a float's range. A float that stays one is refused with the rule
+  `expression`, because `float` is refused as a type.
 - **`Math` is the functions whose results IEEE 754 fixes**: `Floor`, `Ceiling`, `Sqrt`, `Abs`, `Min`, `Max` and
   `Sign`, of `int` and `double`, `Min` and `Max` of the other integers but `ulong`, which only compare, `Clamp`, and
   `Round`, `Truncate`, `ScaleB` and `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`,
@@ -130,9 +153,16 @@
   `math_round`, Java too. The mode is a constant, and a mode that is not is refused with the rule `call`, as
   `Math.Round` of a decimal is. `CSharpFeatureTests` holds the feature to .NET's bits for each count of digits and each
   mode.
-- **`BitOperations.PopCount` of a uint, `double.IsInteger` and `Equals` of two doubles are features of C#**, bindings of
-  the built-in binding file. A double equals another as `==` gives, and NaN equals NaN, as .NET's `Equals` gives.
-  TypeScript's `Object.is` and Java's `Double.equals` tell -0.0 from 0.0, so they are not used.
+- **`BitOperations.PopCount` of a uint, `double.IsInteger`, `double.IsNegative` and `Equals` of two doubles are
+  features of C#**, bindings of the built-in binding file. A double equals another as `==` gives, and NaN equals NaN,
+  as .NET's `Equals` gives. TypeScript's `Object.is` and Java's `Double.equals` tell -0.0 from 0.0, so they are not
+  used. `double.IsNegative` is true of a value below 0, of -0.0 and of NaN, because .NET's `double.NaN` has its sign
+  bit set. A NaN that an operation makes on Arm64 has no sign bit in .NET, whose `IsNegative` of it is false, and no
+  target keeps a NaN's sign, so the targets give true there.
+- **`CompareTo` of two uints and of two bools gives -1, 0 or 1**, as .NET's does: uints compare unsigned, and false is
+  less than true.
+- **`ushort.Parse` and `ushort.TryParse` are `uint.Parse`'s** with the same styles and cultures, and a value past 65535
+  is an overflow, as .NET's is.
 - **`Math.Truncate` is each target's own**, and Java, which has none, writes the feature `math_truncate`.
 - **`Math.ScaleB` multiplies by 2^n and rounds once**, also below the least normal double. The feature `math_scale_b` is a
   port of musl's `scalbn`, which .NET's is, and Java's `Math.scalb` is specified to give the same.
@@ -267,6 +297,14 @@ each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uin
 `BitOperations.PopCount` of uints. It passes a uint by ref as a local, a field and a ref parameter. It tests doubles with `double.IsInteger` and
 `Equals`, writes the text of longs and uints and the text and hash of enums of int and byte, and decodes base64. The
 probe `NumberMembers.Probe` gives .NET's results in every target.
+
+`Samples/TokenKinds.cs` tests doubles with `double.IsNegative`, NaN and -0.0 among them, rounds doubles and an int to
+floats in a cast back to a double, an argument and a tuple, as SplashTheMusical's layouts do, and writes the digits of
+a long through casts to char. It adds lengths in `checked`, as ints and as longs, catches the overflow of a sum and of a product of ints and of a
+sum of longs, parses
+hexadecimal escapes and decimal text with `ushort.Parse`, catches its overflow, and compares uints past 2^31 and bools
+with `CompareTo`. The probes `TokenKinds.ProbeCasts` and `TokenKinds.ProbeNumberMembers` give .NET's results in every
+target.
 
 `Samples/BigNumbers.cs` writes doubles as JavaScript's `toFixed` does with BigInteger fractions of their exact values,
 as SplashTheMusical's `D3Format` does, with `Pow`, `DivRem`, shifts of either way and `One`. It divides, takes the

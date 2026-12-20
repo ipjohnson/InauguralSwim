@@ -485,7 +485,7 @@ public sealed partial class TranspileTests
 		("public static bool Same((int, int) a) => a == Next();\n\tpublic static (int, int) Next() => (1, 2);", "tuple", 3),
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
 		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
-		("public static bool Same(int? a) => a == 3;", "nullable", 3),
+		("public static bool Same(int? a) => -a == 3;", "nullable", 3),
 		("public static int? Add() => Next() + 1;\n\tpublic static int? Next() => 1;", "nullable", 3),
 		("public static int Wrap(double value) => (sbyte)value;", "expression", 3),
 		("public static int Step(sbyte value) => value++;", "expression", 3),
@@ -1061,7 +1061,7 @@ public sealed partial class TranspileTests
 		("""
 			internal enum Side
 			{
-				North,
+				North, Up = 0,
 			}
 
 			internal static class Sample

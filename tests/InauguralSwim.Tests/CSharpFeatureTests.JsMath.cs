@@ -146,7 +146,8 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// ChromiumPow gives the correctly rounded power: each power of ten that a double literal writes, each power of two,
-	/// JavaScript's NaN of a negative base to a power that is not whole, and the sign of a negative base to an odd power.
+	/// JavaScript's NaN of a negative base to a power that is not whole, the sign of a negative base to an odd power, and
+	/// V8's infinity or 0 where the product of the power and the logarithm overflows.
 	/// </summary>
 	[VerifyTest]
 	public void TheChromiumPowerIsCorrectlyRounded()
@@ -160,6 +161,10 @@ public sealed partial class CSharpFeatureTests
 		JsMath.ChromiumPow(-3.0, 4.0).Should().Be(81.0);
 		JsMath.ChromiumPow(1e300, 2.5).Should().Be(double.PositiveInfinity);
 		JsMath.ChromiumPow(1e-300, 2.5).Should().Be(0.0);
+		JsMath.ChromiumPow(10.0, 1e308).Should().Be(double.PositiveInfinity);
+		JsMath.ChromiumPow(0.1, 1e308).Should().Be(0.0);
+		JsMath.ChromiumPow(-10.0, 1e308).Should().Be(double.PositiveInfinity);
+		JsMath.ChromiumPow(7.0, -1.7e308).Should().Be(0.0);
 	}
 
 	/// <summary>

@@ -39,6 +39,12 @@ internal static partial class JsMath
 
 		LogDoubleDouble(x, out var logHi, out var logLo);
 		MultiplyDoubleDouble(logHi, logLo, y, 0, out var tHi, out var tLo);
+		if (double.IsNaN(tHi))
+		{
+			// The product overflowed, and its error term made the sum NaN. Its sign gives the power's limit.
+			tHi = logHi * y;
+		}
+
 		double result;
 		if (tHi > 710)
 		{

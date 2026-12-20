@@ -242,7 +242,7 @@ internal static partial class JsMath
 		var hy = High(y);
 		var iy = hy & 0x7fffffff;
 		var ly = Low(y);
-		if (((hx - 0x3ff00000) | unchecked((int)lx)) == 0)
+		if ((unchecked(hx - 0x3ff00000) | unchecked((int)lx)) == 0)
 		{
 			return Atan(y);
 		}
@@ -1041,11 +1041,13 @@ internal static partial class JsMath
 		while (true)
 		{
 			z = q[jz];
-			for (i = 0, j = jz; j > 0; i++, j--)
+			i = 0;
+			for (j = jz; j > 0; j--)
 			{
 				fw = (int)(twon24 * z);
 				iq[i] = (int)(z - (two24 * fw));
 				z = q[j - 1] + fw;
+				i++;
 			}
 
 			z = Math.ScaleB(z, q0);

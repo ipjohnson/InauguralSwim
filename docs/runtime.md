@@ -246,7 +246,8 @@ their tables:
   `Hypot` follow fdlibm as V8 12.4, Node 22's, has it in `src/base/ieee754.cc`, with the fused multiply-adds clang makes
   on macOS arm64, so each gives Node 22's double there. `Round` is `Math.round`, but it gives 0 from -0.5 to 0, where V8
   gives -0. `ChromiumSin`, `ChromiumCos` and `ChromiumPow` give the correctly rounded result, as Chromium 157 does on
-  SplashTheMusical's arguments. The functions come from SplashTheMusical, whose tests pin them to V8's last digits.
+  SplashTheMusical's arguments. Where the product of the power and the logarithm overflows, as in `ChromiumPow(10,
+  1e308)`, `ChromiumPow` gives V8's infinity or 0, where SplashTheMusical's copy gives NaN. The functions come from SplashTheMusical, whose tests pin them to V8's last digits.
   .NET's `Math.Sin` and the others come from the platform's C runtime, so [subset/numbers.md](subset/numbers.md) refuses
   them, and the refusal names the function of `JsMath`.
 - **A call is a call of the feature.** The transpiler compiles a unit whose sources name `JsMath` with the same files,

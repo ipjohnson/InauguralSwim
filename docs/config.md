@@ -112,8 +112,8 @@ writes only the one named. A target is an object with these keys:
 | `java` | `dependencies` | Each name `groupId:artifactId`, each of the characters of `groupId`. Each version a Maven version or a range, such as `1.0.0` or `[1.0,2.0)`. |
 | every target | `runtime` | `vendored` or `published`, as [the runtime](#the-runtime) says. `vendored` when left out. |
 | every target | `runtimePackage` | The runtime package of the runtime `published`, an object of strings. Required with `published`, and refused without it. |
-| `ts`, `dart` | `runtimePackage` | `name` and `version`, which are a dependency's, as `{ "name": "inauguralswim-runtime", "version": "^0.1.0" }`. |
-| `java` | `runtimePackage` | `groupId`, `artifactId` and `version`, which are a dependency's, as `{ "groupId": "inauguralswim", "artifactId": "inauguralswim-runtime", "version": "0.1.0-alpha" }`. |
+| `ts`, `dart` | `runtimePackage` | `name` and `version`, which are a dependency's, as `{ "name": "inauguralswim-runtime", "version": "^0.2.0" }`. |
+| `java` | `runtimePackage` | `groupId`, `artifactId` and `version`, which are a dependency's, as `{ "groupId": "inauguralswim", "artifactId": "inauguralswim-runtime", "version": "0.2.0-alpha" }`. |
 
 A dependency is listed as each manifest lists one, sorted by name:
 
@@ -244,7 +244,7 @@ its file and line, so `dotnet build` fails and an editor shows the error at that
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Build" Version="0.1.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Build" Version="0.2.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 

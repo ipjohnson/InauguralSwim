@@ -582,10 +582,6 @@ public sealed partial class TranspileTests
 				return false;
 			}
 			""", "out", 5),
-		("""
-			public static int Pick(int a, int b) => a - b;
-			public static int Use() => Pick(b: 1, a: 2);
-			""", "call", 4),
 		("public static int Calls { get; set; }", "static-state", 3),
 		("""
 			private static readonly int count = 1;
@@ -633,7 +629,6 @@ public sealed partial class TranspileTests
 				var size = text?.Length;
 			}
 			""", "expression", 5),
-		("public static int Size(string?[] texts, int at) => texts[at++]?.Length ?? 0;", "expression", 3),
 		("public static int? First(int[]? values) => values?[0];", "expression", 3),
 		("public static int Size(string?[]? texts, int at) => texts?[at++]?.Length ?? 0;", "expression", 3),
 		("public static int Size(string?[]? texts, int[] sizes) => texts?[0]?.Length ?? sizes[Next()];\n\tpublic static int Next() => 0;", "expression", 3),
@@ -844,7 +839,7 @@ public sealed partial class TranspileTests
 					return first;
 				}
 			}
-			""", "expression", 7),
+			""", "expression", 11),
 		("""
 			internal sealed class Cells
 			{
@@ -959,20 +954,6 @@ public sealed partial class TranspileTests
 				public static void Write(string text) => Log.Write(text);
 			}
 			""", "static-state", 3),
-		("""
-			internal sealed class Cells
-			{
-				private readonly int[] _values = new int[4];
-
-				public int this[int at]
-				{
-					get => _values[at];
-					set => _values[at] = value;
-				}
-
-				public int Fill() => this[0] = 3;
-			}
-			""", "expression", 11),
 		("""
 			internal class Cells
 			{
@@ -1236,6 +1217,18 @@ public sealed partial class TranspileTests
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
 		("internal static class Sample\n{\n\tpublic static int Count(IEnumerable<IReadOnlyList<int>> rows) => 0;\n\n\tpublic static int Rows(List<int[]> rows) => Count(rows);\n}\n", "type", 5),
+		(StructSample("public static int Reset(Counter[] counters)\n\t{\n\t\tref var counter = ref counters[0];\n\t\tcounter = default;\n\t\treturn counter.Count;\n\t}"), "struct-copy", 11),
+		("internal sealed class Sample\n{\n\tprivate int _count;\n\n\tpublic int Bump()\n\t{\n\t\tref var count = ref _count;\n\t\treturn ++count;\n\t}\n}\n", "expression", 7),
+		("[System.Runtime.CompilerServices.InlineArray(4)]\ninternal struct Four\n{\n\tprivate int _element;\n}\n\ninternal sealed class Sample\n{\n\tprivate Four _four;\n\n\tpublic int First()\n\t{\n\t\tvar copy = _four;\n\t\treturn copy[0];\n\t}\n}\n", "struct-copy", 13),
+		("[System.Runtime.CompilerServices.InlineArray(4)]\ninternal struct Four\n{\n\tprivate int _element;\n}\n\ninternal record struct Held(int Size)\n{\n\tpublic Four Values;\n}\n", "struct-copy", 9),
+		("[System.Runtime.CompilerServices.InlineArray(4)]\ninternal struct Four\n{\n\tprivate int _element;\n}\n\ninternal struct Holder\n{\n\tpublic Four Values;\n}\n\ninternal static class Sample\n{\n\tpublic static int First(Holder holder)\n\t{\n\t\tvar copy = holder;\n\t\treturn copy.Values[0];\n\t}\n}\n", "struct-copy", 16),
+		(StructSample("public static int Reset(Counter[] counters, Counter other)\n\t{\n\t\tref var counter = ref counters[0];\n\t\tcounters[1] = other;\n\t\treturn counter.Count;\n\t}"), "struct-copy", 11),
+		("internal static class Sample\n{\n\tpublic static int Sum(int[,] grid)\n\t{\n\t\tvar sum = 0;\n\t\tforeach (var cell in grid)\n\t\t\tsum += cell;\n\t\treturn sum;\n\t}\n}\n", "statement", 6),
+		("internal static class Sample\n{\n\tpublic static long Half(long value) => value >>> 1;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static int Size()\n\t{\n\t\t(string Name, int Size) entry = default;\n\t\treturn entry.Size;\n\t}\n}\n", "tuple", 5),
+		("internal static class Sample\n{\n\tprivate static int Pair(int a, int b) => a - b;\n\n\tpublic static int Count(int[] values)\n\t{\n\t\tvar i = 0;\n\t\twhile (Pair(b: values[i++], a: values[i++]) > 0)\n\t\t{\n\t\t}\n\n\t\treturn i;\n\t}\n}\n", "call", 8),
+		("internal sealed class Slots\n{\n\tprivate readonly int[] _values = new int[2];\n\n\tpublic int this[int at]\n\t{\n\t\tget => _values[at];\n\t\tset => _values[at] = value;\n\t}\n\n\tpublic int Fill(int n)\n\t{\n\t\twhile ((this[0] = n--) > 0)\n\t\t{\n\t\t}\n\n\t\treturn n;\n\t}\n}\n", "expression", 13),
+		("internal sealed class Sample\n{\n\tpublic static int Count(List<int>[] lists, int at)\n\t{\n\t\twhile ((lists[at++]?.Count ?? 0) > 0)\n\t\t{\n\t\t}\n\n\t\treturn at;\n\t}\n}\n", "expression", 5),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Drop(List<Point> points) => points.Remove(new Point(1));\n}\n", "call", 5),
 	];
 

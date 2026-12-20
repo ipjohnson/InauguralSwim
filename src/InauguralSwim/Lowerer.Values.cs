@@ -726,9 +726,27 @@ internal sealed partial class Lowerer
 			return lowered;
 		}
 
+		if (InlineArrayElement(type) is not null)
+		{
+			Report(syntax, "struct-copy", "An inline array is read and written by its elements, and a copy of it whole has no lowering.");
+			return lowered;
+		}
+
 		if (MayHoldStruct(type))
 			return new Intrinsic(IntrinsicKind.CopyValue, [lowered], lowered.Type);
-		return IsCopiedStruct(type) ? CopyCall(lowered) : lowered;
+		return IsCopiedStruct(type) ? StructCopy(type, lowered, syntax) : lowered;
+	}
+
+	/// <summary>
+	/// The copy of a struct of the C# type <paramref name="type"/> that is not readonly, as <see cref="CopyCall"/> gives it.
+	/// A struct that holds an inline array is refused with the rule <c>struct-copy</c>, because its copy would share the
+	/// array.
+	/// </summary>
+	private Expr StructCopy(ITypeSymbol? type, Expr value, SyntaxNode at)
+	{
+		if (HoldsInlineArray(type))
+			Report(at, "struct-copy", $"This copies the struct {type!.Name}, which holds an inline array, and the copy would share the array in the output, where C# copies its elements. Pass it by ref.");
+		return CopyCall(value);
 	}
 
 	/// <summary>The copy of a struct that is not readonly, or the value as it is when it was refused and has no type of a struct.</summary>
@@ -798,7 +816,7 @@ internal sealed partial class Lowerer
 			ElementAccessExpressionSyntax element => element.Expression,
 			_ => null,
 		};
-		return IsUnchangeable(target, syntax) ? CopyCall(receiver) : receiver;
+		return IsUnchangeable(target, syntax) ? StructCopy(member.ContainingType, receiver, syntax) : receiver;
 	}
 
 	/// <summary>
@@ -836,8 +854,9 @@ internal sealed partial class Lowerer
 	/// constructors makes it with the constructor without parameters that the output gives it. Null for a struct that
 	/// declares a constructor without parameters, whose zero the output has no form of.
 	/// </summary>
-	private New? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
-		IsReplacedStruct(type) ? StructZero(type, at)
+	private Expr? ZeroOf(ITypeSymbol type, SyntaxNode at) =>
+		InlineArrayElement(type) is { } inline ? new NewArray(new Literal(inline.Length, IrType.Int), Map(type, at))
+		: IsReplacedStruct(type) ? StructZero(type, at)
 		: type is INamedTypeSymbol named && IsSourceStruct(named) && HasZero(named)
 			? new New(Owner(named, at), [], [], Map(named, at) with { Nullable = false })
 			: null;
@@ -859,6 +878,8 @@ internal sealed partial class Lowerer
 	{
 		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is IParameterSymbol { RefKind: RefKind.Ref } parameter && !IsBoxedParameter(parameter))
 			Report(assignment, "struct-copy", $"This assigns the whole struct of the ref parameter {parameter.Name}, which the output has no lowering of. Assign its fields.");
+		if (_model.GetSymbolInfo(Unwrap(assignment.Left)).Symbol is ILocalSymbol { IsRef: true } local && IsCopiedStruct(local.Type))
+			Report(assignment, "struct-copy", $"This assigns the whole struct of the ref local {local.Name}, which the output has no lowering of. Assign its fields.");
 	}
 
 	/// <summary>

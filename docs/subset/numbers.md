@@ -43,6 +43,7 @@
 | `a / b`, `a % b` of longs | `a / b`, `a % b` | `a ~/ b`, `a.remainder(b)` | `a / b`, `a % b` |
 | `unchecked(a * b)`, `unchecked(a + b)` of uints | `Math.imul(a, b) >>> 0`, `(a + b) >>> 0` | `(a * b).toUnsigned(32)` | `a * b`, `a + b` |
 | `a & b`, `a << n`, `a >> n`, `~a` of uints | `(a & b) >>> 0`, `(a << n) >>> 0`, `a >>> n`, `~a >>> 0` | `a & b`, `(a << (n & 31)).toUnsigned(32)`, `a >> (n & 31)`, `(~a).toUnsigned(32)` | `a & b`, `a << n`, `a >>> n`, `~a` |
+| `a >>> n` of an int, of a uint | `((a >>> 0) >>> n) \| 0`, `a >>> n` | `((a.toUnsigned(32)) >> n).toSigned(32)`, `a >> (n & 31)` | `a >>> n` |
 | `a / b`, `a % b`, `a < b` of uints | `Math.trunc(a / b)`, `a % b`, `a < b` | `a ~/ b`, `a.remainder(b)`, `a < b` | `Integer.divideUnsigned(a, b)`, `Integer.remainderUnsigned(a, b)`, `Integer.compareUnsigned(a, b) < 0` |
 | an int as a long, `(int)l` | `BigInt(i)`, `Number(BigInt.asIntN(32, l))` | `i`, `l.toSigned(32)` | `(long) i`, `(int) l` |
 | a uint as a long, `(uint)i`, `(int)u` | `BigInt(u)`, `i >>> 0`, `u \| 0` | `u`, `i.toUnsigned(32)`, `u.toSigned(32)` | `Integer.toUnsignedLong(u)`, `i`, `u` |

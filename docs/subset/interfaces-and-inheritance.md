@@ -41,11 +41,11 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **A type with several constructors neither extends a class of the sources nor is extended by one** when `ts` or
   `dart` is a target. They make such an object by one constructor and call another by name, which a base's or a derived
   type's constructor does not call, and the rule `overload` refuses it.
-- **`as` and a pattern write their operand twice**, so it has no side effect. An operand of `as` with a side effect, as
-  a call, is read into a local before the statement, where what the statement evaluates before it has no side effect. A pattern's local is declared before the
-  statement that holds the test, as a local of `out var` is, so a pattern with a local is in a statement of a member's
-  body and not in a lambda's expression or a field's initializer. A local the member never reads is not declared, and
-  the test is `is`.
+- **`as` writes its operand twice**, so it has no side effect, or it is read into a local before the statement when it
+  has one, as a call, where what the statement evaluates before it has no side effect. A pattern holds a value with a
+  side effect in a local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or
+  at the start of the body of a lambda whose expression holds it, as a local of `out var` is, so a pattern with a local
+  is not in a field's initializer. A local the member never reads is not declared, and the test is `is`.
 - **A cast is checked in Dart and Java and not in TypeScript.** `(Circle)x` of an object that is not a `Circle` throws in
   .NET, Dart and Java, and TypeScript goes on with the object. As with an index, .NET's tests hold it. A cast of null
   gives null in every target, because the output casts to a type that may be null where the operand may be.

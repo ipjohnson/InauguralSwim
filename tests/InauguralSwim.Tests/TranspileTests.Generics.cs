@@ -99,7 +99,7 @@ public sealed partial class TranspileTests
 		arrays.Should().Contain("GenericArray.<java.util.List<Integer>>of(java.util.List.class, new Object[] {new java.util.ArrayList<Integer>(");
 		arrays.Should().Contain("rows.toArray(GenericArray.<java.util.List<Integer>>of(java.util.List.class, 0))");
 		arrays.Should().Contain("Bins<String>[] shelves = GenericArray.<Bins<String>>of(Bins.class, new Object[] {slots, new Bins<String>(2)});");
-		arrays.Should().Contain("SamplesTupleDoubleDouble[] centers = new SamplesTupleDoubleDouble[count];");
+		arrays.Should().Contain("HelpersTupleDoubleDouble[] centers = new HelpersTupleDoubleDouble[count];");
 		java[$"{javaSamples}/Bins.java"].Should().Contain("this._items = GenericArray.<T>of(Object.class, capacity);");
 		java[$"{javaSamples}/Bins.java"].Should().Contain("_resized = GenericArray.<T>of(Object.class, t");
 		java[$"{javaSamples}/Bins.java"].Should().Contain("import example.swim.runtime.GenericArray;");

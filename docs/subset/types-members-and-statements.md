@@ -80,7 +80,7 @@
   written in full, so its target is read twice. When `ts` is a target, a target whose object or index is not a local, a
   parameter, `this`, a field or a constant, such as `Make().Done |= b` or `a[Next()] &= b`, is refused with the rule
   `expression`. A compound assignment of a property with a setter is refused for Java as
-  [Types, members and statements](#types-members-and-statements) gives it, and an element of a list as
+  [Types, members and statements](types-members-and-statements.md) gives it, and an element of a list as
   [Lists](lists.md) gives it.
 - **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
   `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
@@ -219,21 +219,23 @@
   `tests/InauguralSwim.Tests/Samples/ParamsCalls.cs` calls params arrays, spans and lists of a method, a constructor, a
   primary constructor and a local function with no element, one, many, the collection and a collection expression, and
   the probe `ParamsCalls.Probe` gives .NET's results in every target.
-- **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local
-  that a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement
-  that holds it: before a loop, for a loop's condition. `out _` passes a new array. The value is of any type the subset
-  lowers but a tuple and a nullable tuple, which are refused with the rule `out`. An int, a long, a
-  double, a char, a bool, a string and an object of a class, an interface or a struct of the sources that is not
-  generic are in the array of their type. Any other value, as a uint, a list, a dictionary, a set, an array, a delegate, a
-  generic class or a type parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a
-  `number[]`, a `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no
-  array of a generic type, so it makes such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is
-  inside the runtime. A struct that is not readonly is out only when it has a zero, as an array of it does.
-- **An out nullable value and an out nullable struct are in an array of their type**, as a type parameter's value is.
-  A nullable value, a nullable enum and a nullable struct hold null until they are written: `(number | null)[]`,
-  `List<int?>`, and `Integer[]`, `Boolean[]` or `Double[]` in Java, which reads the box as a nullable value. A nullable
-  struct is the struct's object or null, as [Nullable values](nullable-values.md) gives, and a struct that is not readonly
-  is copied where C# copies it into the array. **The cost** is Java's box of each value written, as for a nullable value.
+- **An out parameter is an array of one element**, which the callee writes and the caller reads at index 0. A local that
+  a method passes as `out` is that array for its whole life, and `out var v` declares it before the statement that holds
+  it: before a loop, for a loop's condition, and at the start of a lambda whose body is an expression. `out _` passes a
+  new array. The value is of any type the subset lowers. A nullable value and a span are in the arrays the bullets below
+  give, and a tuple in an array of its object, as [Tuples](tuples.md) gives. An int, a long, a double, a char, a bool, a
+  string and an object of a class, an interface or a struct of the sources that is not generic are in the array of their
+  type. Any other value, as a uint, a list, a dictionary, a set, an array, a delegate, a generic class or a type
+  parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a `number[]`, a
+  `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no array of a generic type, so it makes
+  such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is inside the runtime. A
+  struct that is not readonly is out only when it has a zero, as an array of it does.
+- **An out nullable value, nullable struct and nullable tuple are in an array of their type**, as a type parameter's
+  value is. A nullable value, a nullable enum, a nullable struct and a nullable tuple hold null until they are written:
+  `(number | null)[]`, `List<int?>`, and `Integer[]`, `Boolean[]` or `Double[]` in Java, which reads the box as a
+  nullable value. A nullable struct is the struct's object or null and a nullable tuple the tuple's object or null, as
+  [Nullable values](nullable-values.md) gives, and a struct that is not readonly is copied where C# copies it into the
+  array. **The cost** is Java's box of each value written, as for a nullable value.
 - **An out span is three arrays of one element**, `v_a`, `v_o` and `v_n`, which hold the span's array, offset and
   length, as a span is three values. A method's out span parameter is the three, a span local passed as out is the
   three for its whole life, and `out var v` and `out _` declare or make the three as they do one array. Each read of
@@ -254,25 +256,30 @@
   call. A local that a method passes by `ref` to a method of the sources is that array for its whole life, and a for
   statement whose local is one declares its locals before the loop, in a block that ends with the loop. A ref
   parameter passes its array on by `ref` or as `out`. The value is of the types an out parameter takes but a nullable
-  value and a nullable struct, which are refused with the rule `out`, and a ref
+  value, a nullable struct and a nullable tuple, which are refused with the rule `out`, and a ref
   parameter of a type parameter takes the array of the boxed value in Java, as an out one does. A struct that is not
   readonly is one object in the output, which its ref parameter holds, so the callee changes the caller's struct in
   place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
   of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
   time such a local is declared.
-- **A ref argument of a field, an element of an array or a parameter passed by value is copied in and out.** No array
-  of one element holds such a place for its whole life, so the output reads the object and the index that name it into
-  locals, copies the place into a new array of one element, and runs the call before its statement in a `try` whose
-  `finally` writes the element back to the place. So the place holds what the callee wrote when the call returns, and
-  when it throws. The call's value is read into a local that the statement reads, and a void call is its statement.
-  `Swap(ref _count, ref marks[i]);` is `let t1_r = new Int32Array(1); t1_r[0] = this._count; let t2_r = ...; try {
-  swap(t1_r, t2_r); } finally { this._count = t1_r[0]; marks[i] = t2_r[0]; }` in TypeScript, and the same in Dart and
-  Java. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or writes the place
-  another way during the call, as through the field of `this`, sees it change when it writes the parameter, and the
-  output's does not. The call is read before its statement only where that keeps C#'s order, as a call with a binding
-  is, and its object and its other arguments have no side effect, or are lambdas. Otherwise, as in a loop's condition, it
-  is refused with the rule `out`. **The cost** is an array of one element per such argument at each call. A ref
-  argument of anything else is refused with the rule `out`.
+- **An out or ref argument of a field, an element of an array or a span, or a parameter passed by value is copied in and
+  out.** No array of one element holds such a place for its whole life, so the output reads the object and the index
+  that name it into locals, copies the place into a new array of one element, and runs the call before its statement in
+  a `try` whose `finally` writes the element back to the place. So the place holds what the callee wrote when the call
+  returns, and when it throws. The call's value is read into a local that the statement reads, and a void call is its
+  statement. `Swap(ref _count, ref marks[i]);` is `let t1_r = new Int32Array(1); t1_r[0] = this._count; let t2_r = ...;
+  try { swap(t1_r, t2_r); } finally { this._count = t1_r[0]; marks[i] = t2_r[0]; }` in TypeScript, and the same in Dart
+  and Java. An out argument is copied in too, so a callee that throws before it writes the parameter leaves the place as
+  it was, as C# does. **What differs from .NET:** .NET's callee works on the place itself, so a callee that reads or
+  writes the place another way during the call, as through the field of `this`, sees it change when it writes the
+  parameter, and the output's does not. The call is read before its statement only where that keeps C#'s order, as a
+  call with a binding is, and its object and its other arguments have no side effect, or are lambdas. The right of `&&`
+  and `||` and a branch of a conditional are read in an `if` of their own before the statement, so `count ==
+  numbers.Length || !TryNumber(text, out numbers[count])` reads the call only when C# does. An operand of an operator
+  that evaluates both operands, as `&`, may be such a call too, as `Read(a, out n[0]) & Read(b, out n[1])`, because it
+  is read before the statement in its turn. Otherwise, as in a loop's condition, it is refused with the rule `out`.
+  **The cost** is an array of one element per such argument at each call. An out or ref argument of anything else is
+  refused with the rule `out`.
 - **An `in` or a `ref readonly` parameter is a value parameter**, which the callee does not write. A struct that is not
   readonly is passed as its object without a copy, as .NET passes a reference, and a member of it that is not readonly
   is called on a copy, as C# calls it. An int, a string, an object of a class and a readonly struct are passed as their
@@ -283,10 +290,11 @@
   `RefParameters.ProbeInts`, `RefParameters.ProbePlaces`, `RefParameters.ProbeObjects` and `RefParameters.ProbeStructs`
   give .NET's results in every target. `ProbePlaces` passes fields, elements of an array and a parameter by ref, and a
   callee that writes its ref parameter and throws.
-- **An out argument is a local, an out or ref parameter of the method or a discard**, and `out var` in a lambda's
-  expression, a field's initializer or a constructor's `: this(...)` is refused. **The cost** is one array of one
-  element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
-  JIT may remove the array when it inlines the call, and that was not measured.
+- **An out argument is a local, an out or ref parameter of the method, a field, an element of an array or a span, a
+  parameter passed by value or a discard**, and `out var` in a field's initializer or a constructor's `: this(...)` is
+  refused. **The cost** is one array of one element in every target each time such a local is declared and for each
+  discard, where .NET passes a reference. A JIT may remove the array when it inlines the call, and that was not
+  measured.
 - **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
   `AccountEntry` for `Account.Entry`, in a file of its own. It reads the private members of the types around it, so a
   type with nested types writes its private members as public. Its name is its own within its unit, as every type's
@@ -395,7 +403,7 @@
   the interface.
 - **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
   readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
-  of the unit's class of the tuple's shape, which is not generic, so it takes no feature.
+  of the class of the tuple's shape, which is not generic, so it takes no feature.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
 of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives

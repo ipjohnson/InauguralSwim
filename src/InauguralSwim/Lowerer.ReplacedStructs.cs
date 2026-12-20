@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace InauguralSwim;
@@ -6,11 +7,14 @@ namespace InauguralSwim;
 /// <summary>
 /// The front end's part for the structs of .NET that a struct of a feature of C# of the subset replaces in every target:
 /// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
-/// which the readonly struct of the feature <c>rune</c> replaces, and <c>System.HashCode</c>, which the struct of the
-/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it, and
-/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces. It gives their type, their
+/// which the readonly struct of the feature <c>rune</c> replaces, <c>System.HashCode</c>, which the struct of the
+/// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it,
+/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces, and the
+/// structs of <c>System.Text.Json</c>, including <c>Utf8JsonReader</c>, reader and writer options, and a document's
+/// options, elements, properties and enumerators. It gives their type, their
 /// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
-/// HashCode, and their operators, which are the struct's static methods named after them. <c>==</c> and <c>!=</c> compare
+/// HashCode, their object initializers, <c>foreach</c> over an enumerator, and their operators, which are the struct's static
+/// methods named after them. <c>==</c> and <c>!=</c> compare
 /// the struct's fields, as of any readonly struct. docs/subset.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
@@ -22,8 +26,23 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
+		INamedTypeSymbol { Arity: 0, ContainingType: null } json when IsSystemTextJson(json) => json.Name switch
+		{
+			"Utf8JsonReader" => "utf8_json_reader",
+			"JsonReaderOptions" => "json_reader_options",
+			"JsonWriterOptions" => "json_writer_options",
+			"JsonDocumentOptions" => "json_document_options",
+			"JsonElement" => "json_element",
+			"JsonProperty" => "json_property",
+			_ => null,
+		},
+		INamedTypeSymbol { Name: "ObjectEnumerator" or "ArrayEnumerator", Arity: 0, ContainingType: { Name: "JsonElement", ContainingType: null } element } when IsSystemTextJson(element) =>
+			type.Name == "ObjectEnumerator" ? "json_object_enumerator" : "json_array_enumerator",
 		_ => null,
 	};
+
+	private static bool IsSystemTextJson(INamedTypeSymbol type) =>
+		type.ContainingNamespace is { Name: "Json", ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	private static bool IsSystemText(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
@@ -72,14 +91,25 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Whether a method of a feature takes the parameters of a member of .NET it replaces: of the same types and kinds, where
-	/// the replaced type itself is the feature's.
+	/// the replaced type itself is the feature's, another replaced struct is its feature's struct, and a
+	/// <c>ReadOnlyMemory&lt;byte&gt;</c> is an array of bytes, which is what converts to it.
 	/// </summary>
 	private static bool SameParameters(IMethodSymbol candidate, IMethodSymbol method, INamedTypeSymbol feature) =>
 		candidate.Parameters.Length == method.Parameters.Length
 		&& candidate.Parameters.Zip(method.Parameters).All(pair => pair.First.RefKind == pair.Second.RefKind
 			&& (SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType) || SymbolEqualityComparer.Default.Equals(pair.Second.Type, method.ContainingType.OriginalDefinition)
 				? SymbolEqualityComparer.Default.Equals(pair.First.Type, feature)
-				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type)));
+				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type) || IsFeatureOf(pair.First.Type, pair.Second.Type) || IsByteMemory(pair.Second.Type, pair.First.Type)));
+
+	/// <summary>Whether a type is the struct of the feature that replaces a struct of .NET, by its name in the namespace of the features.</summary>
+	private static bool IsFeatureOf(ITypeSymbol candidate, ITypeSymbol replaced) =>
+		ReplacingStructFeature(replaced) is { } name && candidate is INamedTypeSymbol { ContainingType: null } named && named.Name == Feature.ClassName(name)
+		&& named.ContainingNamespace is { Name: "Features", ContainingNamespace: { Name: "InauguralSwim", ContainingNamespace.IsGlobalNamespace: true } };
+
+	/// <summary>Whether a parameter of .NET is a <c>ReadOnlyMemory&lt;byte&gt;</c> that the feature takes as an array of bytes.</summary>
+	private static bool IsByteMemory(ITypeSymbol replaced, ITypeSymbol candidate) =>
+		replaced is INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Byte }] } memory && IsSystemType(memory, "ReadOnlyMemory")
+		&& candidate is IArrayTypeSymbol { Rank: 1, ElementType.SpecialType: SpecialType.System_Byte };
 
 	/// <summary>
 	/// The zero of a replaced struct, as <c>default</c>, a field without a value and an absent out value hold it: the
@@ -195,6 +225,30 @@ internal sealed partial class Lowerer
 
 		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == arguments.Count + 1);
 		return new New(Owner(feature, invocation), Signature(constructor), [LowerValue(text), .. arguments.Select(argument => LowerValue(argument.Expression))], MapReplacedStruct(method.ReturnType, invocation));
+	}
+
+	/// <summary>
+	/// <c>foreach</c> over a replaced struct that is an enumerator, as <c>JsonElement.ObjectEnumerator</c>, as the loop C#
+	/// compiles over the GetEnumerator, MoveNext and Current of the feature's struct. .NET's Dispose of such an enumerator
+	/// changes nothing that is read after the loop, so the feature declares none and the loop calls none.
+	/// </summary>
+	private void LowerReplacedEnumeratorForEach(ForEachStatementSyntax loop, ILocalSymbol item, INamedTypeSymbol type, List<Stmt> into)
+	{
+		if (StructFeature(type) is null)
+		{
+			MapReplacedStruct(type, loop.Expression);
+			return;
+		}
+
+		if (_model.GetForEachStatementInfo(loop) is not { GetEnumeratorMethod: { } replacedGet, MoveNextMethod: { } replacedNext, CurrentProperty: { } replacedCurrent }
+			|| FeatureMember(replacedGet) is not IMethodSymbol getEnumerator || FeatureMember(replacedNext) is not IMethodSymbol moveNext
+			|| FeatureMember(replacedCurrent) is not IPropertySymbol current)
+		{
+			Report(loop, "statement", $"foreach over {Display(type)} has no lowering, because its feature declares no GetEnumerator, MoveNext and Current of its own.");
+			return;
+		}
+
+		LowerEnumeratorLoop(loop, item, getEnumerator, moveNext, current, into);
 	}
 
 	/// <summary>The element of an array creation that makes a one-dimensional array of a replaced struct with a count and no elements, or null.</summary>

@@ -16,13 +16,14 @@
 
 - **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
-  compared by its characters, a field of a record or a readonly struct by its own fields, and any other object by its
-  reference. Dart and Java hash the same fields, so the objects are keys of the targets' own maps. A record compared
-  with `==` is not null, because the output calls `equals` on it, and a record compared with null is compared as a
-  reference. These are refused with the rule `record`: a value type's own `Equals`, `GetHashCode`, `ToString` or
-  `PrintMembers`, a member whose name in the output is `copy`, `equals` or `hashCode`, and a call of a member that C#
-  writes for a record other than `Equals`, such as `ToString`, and a record that extends a record, because its
-  equality compares the fields of its own type. A record may implement interfaces of the sources.
+  compared by its characters, a field of a record or a readonly struct by its own fields, a field of a tuple or a
+  KeyValuePair by its elements, as [Tuples](tuples.md) gives, and any other object by its reference. Dart and Java hash
+  the same fields, so the objects are keys of the targets' own maps. A record compared with `==` is not null, because
+  the output calls `equals` on it, and a record compared with null is compared as a reference. These are refused with
+  the rule `record`: a value type's own `Equals`, `GetHashCode`, `ToString` or `PrintMembers`, a member whose name in
+  the output is `copy`, `equals` or `hashCode`, and a call of a member that C# writes for a record other than `Equals`,
+  such as `ToString`, and a record that extends a record, because its equality compares the fields of its own type. A
+  record may implement interfaces of the sources.
 - **A with expression copies the object, then assigns each member** in order, as an object initializer does, into a
   local before its statement where it is not the value of a local, an assignment or a return. It is refused with the
   rule `initializer` where an object initializer is. It copies a record or a readonly struct, and a with expression of another struct is refused

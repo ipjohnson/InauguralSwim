@@ -89,7 +89,6 @@ public sealed partial class TranspileTests
 	[Row("internal class Base\n{\n\t[InauguralSwim.TargetName(\"other\")]\n\tpublic virtual int Size() => 1;\n}\n", "target-name", 3)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.DotNetOnly]\n\tpublic virtual int Size() => 1;\n}\n", "dotnet-only", 3)]
 	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: { } };\n}\n", "expression", 5)]
-	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal delegate bool Test(Box box);\n\ninternal static class Sample\n{\n\tpublic static Test Make() => box => box is Tin tin && tin.A > 1;\n}\n", "expression", 14)]
 	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Count(Box[] boxes)\n\t{\n\t\tvar at = 0;\n\t\twhile ((boxes[at++] as Tin) != null)\n\t\t{\n\t\t}\n\n\t\treturn at;\n\t}\n}\n", "expression", 14)]
 	public void AConstructOfInheritanceOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{

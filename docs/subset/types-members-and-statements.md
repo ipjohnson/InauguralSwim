@@ -288,10 +288,15 @@
   only reads, as of a field, an auto-property or an element, a local of its own, `t1_discard`. A value outside the
   subset is refused with its own rule. It costs nothing, and a local in Java.
 - **The statements are** locals, local functions, assignments, deconstructions, `if`, `while`, `do`, `for`, `foreach`
-  over a span, an array, a string, a [list](lists.md) or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
+  over a span, an array, a string, a [list](lists.md), `Split` and `SplitAny` of a span of chars, as
+  [MemoryExtensions of a span of chars](spans.md#memoryextensions-of-a-span-of-chars) gives, `EnumerateRunes` of a
+  string, as [UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives, or an enumerator of the sources, `switch`, `return`, `break`, `continue`, `throw`, `try`, `using`, blocks and
   `unchecked` blocks.
 - **`foreach` over a string is a `for` over its indexes**, of `charCodeAt`, `codeUnitAt` and `charAt`, which reads the
   string and its length once.
+- **`foreach` over an array made in its header is a loop over that array**, as `foreach (var x in new[] { a, b })` and
+  `foreach (var s in (string[])["a", "b"])`, where C# converts the array to the `IEnumerable` it runs over. A
+  collection expression cast to an array type is that array anywhere.
 - **`foreach` over a value whose `GetEnumerator` is a method of the sources is the loop C# compiles**: a local of what
   `GetEnumerator()` gives, and a `while` over its `MoveNext()` whose body starts with the local of its `Current`, as
   `let t1_e: Walker = g.walk().getEnumerator(); while (t1_e.moveNext()) { let x: number = t1_e.current; ... }`. A struct
@@ -354,7 +359,18 @@
   the interface.
 - **An array of tuples holds null until its elements are written**, where .NET holds the tuple of zeros, as an array of a
   readonly struct does. A read of an element is asserted with `!`, because a tuple is never null in C#. Java's array is
-  of the class of the tuple's shape, which is not generic, so it takes no feature.
+  of the class of the tuple's shape, which is not generic, so it takes no feature. An array of `KeyValuePair` is the
+  array of the tuple of its key and value, as `KeyValuePair<string, string>[]` is `([string, string] | null)[]`,
+  `List<(String, String)?>` and `SamplesTupleStringString[]`, and it holds null until it is written, where .NET holds
+  the pair of the key's and the value's zeros.
+- **An array of a nullable struct, a nullable tuple or a nullable `KeyValuePair` holds null until it is written**, as
+  .NET's does, as `TextMark?[]` is `(TextMark | null)[]`, `List<TextMark?>` and `TextMark[]`. A nullable
+  `KeyValuePair` is the tuple of its key and value or null, as a nullable tuple is, and `pair?.Key` and `pair?.Value`
+  read an element of it after the test, as `(pair === null) ? 0 : pair![1]`.
+
+`tests/InauguralSwim.Tests/Samples/Enumerables.cs` fills and reads arrays of `KeyValuePair`, of a nullable `KeyValuePair`
+and of a nullable struct, and loops over arrays made in a loop's header, and the probe `Enumerables.ProbeEnumerables`
+gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/GenericArrays.cs` makes, reads, writes, grows, clears and deconstructs arrays of lists,
 of nullable lists, of dictionaries, of a type parameter, of a generic class and of tuples, and the probe `GenericArrays.Probe` gives

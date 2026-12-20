@@ -102,9 +102,15 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   written in the subset, as `tests/InauguralSwim.Tests/Helpers/StableSort.cs` is. Java's sort may throw for a comparison
   that is not consistent, where .NET does not.
 - **`Contains`, `IndexOf` and `Remove` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their
-  characters, and objects of classes by their references. A list of doubles and a list of records or readonly structs are refused
-  with the rule `call`: the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object
-  by its reference. Search those with `==` in a loop.
+  characters, and objects of classes by their references. `Contains` and `IndexOf` of a list of records, readonly
+  structs or classes that override `Equals` compare each element with the record's `equals`, as
+  `ListMembers.findIndex<Weighed>(list, (e: Weighed): boolean => e.equals(v)) >= 0` of the feature `list_members`, where
+  `v` is a local before the statement when the value has a side effect, and an element that is null is skipped. The
+  value is not null, because the output calls `equals` on the element with it, and a value that may be null is refused
+  with the rule `call`. `Remove` of such a list and the three of a list of doubles are refused with the rule `call`:
+  the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object by its reference.
+  Search those with `==` in a loop. `Samples/Enumerables.cs` finds records in a list and an `IList<T>` with `Contains` and
+  `IndexOf`, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`AddRange` takes a list**, as every `IEnumerable<T>` of the subset is, the list itself included. TypeScript and Dart
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
   argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's
@@ -123,7 +129,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   feature `list_spread` adds each element and copies each collection where Java evaluates it, and boxes the elements
   of an array of ints, longs, doubles, chars or bools. C# leaves it open whether a spread is read before or after
   the elements after it are evaluated, and the output reads it in its place. An array of strings or objects holds null
-  in the output, so its spread makes a collection whose elements may be null, or the rule `expression` refuses it. A
+  in the output's type, so its spread into a collection whose elements are not null is the array's view as a list of
+  them, as `...(words as unknown as string[])`, `...words.cast<String>()` and `.addAll(ListViews.<String>of(words))`,
+  which holds a null the array holds as C# does. A
   struct that is not readonly is copied in C#, so a spread of one is refused with the rule `struct-copy`. An array of
   longs, chars or bools made with a spread is refused with the rule `expression`, because Java has no stream of them.
   **The cost**: Java's `ListSpread` holds a list that a set or an array then copies, and an array is made as a list in

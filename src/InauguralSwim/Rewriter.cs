@@ -82,6 +82,7 @@ internal abstract class Rewriter
 		TryStatement node => Rewrite(node),
 		ExceptionCall node => Rewrite(node),
 		LocalFunction node => Rewrite(node),
+		LockStatement node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {statement.GetType().Name}."),
 	};
 
@@ -126,6 +127,8 @@ internal abstract class Rewriter
 	public virtual Stmt Rewrite(ThrowValue node) => node with { Value = Expression(node.Value) };
 
 	public virtual Stmt Rewrite(Rethrow node) => node;
+
+	public virtual Stmt Rewrite(LockStatement node) => node with { Monitor = Expression(node.Monitor), Body = Statements(node.Body) };
 
 	public virtual Stmt Rewrite(TryStatement node) => node with
 	{
@@ -203,6 +206,7 @@ internal abstract class Rewriter
 		LocalCall node => Rewrite(node),
 		MessageOf node => Rewrite(node),
 		ThrowExpr node => Rewrite(node),
+		Atomic node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {expression.GetType().Name}."),
 	};
 
@@ -297,6 +301,8 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(MessageOf node) => node with { Exception = Expression(node.Exception) };
 
 	public virtual Expr Rewrite(ThrowExpr node) => node with { Thrown = Statement(node.Thrown) };
+
+	public virtual Expr Rewrite(Atomic node) => node with { Location = Expression(node.Location), Values = Expressions(node.Values), Type = Rewrite(node.Type) };
 
 	private List<Parameter> Parameters(IEnumerable<Parameter> parameters) => [.. parameters.Select(parameter => parameter with { Type = Rewrite(parameter.Type) })];
 

@@ -550,7 +550,43 @@ internal sealed record MessageOf(Expr Exception) : Expr(IrType.String);
 /// </summary>
 internal sealed record ThrowExpr(Stmt Thrown, IrType Type) : Expr(Type);
 
+/// <summary>What an <see cref="Atomic"/> does to its location.</summary>
+internal enum AtomicOp
+{
+	/// <summary><c>Volatile.Read</c> and <c>Interlocked.Read</c>, which give the location's value.</summary>
+	Read,
+
+	/// <summary><c>Volatile.Write</c>, which writes the value and gives nothing.</summary>
+	Write,
+
+	/// <summary><c>Interlocked.Exchange</c>, which writes the value and gives the one it replaced.</summary>
+	Exchange,
+
+	/// <summary>
+	/// <c>Interlocked.CompareExchange</c>, which writes the value when the location holds the comparand, a reference by
+	/// its identity, and gives the value it held.
+	/// </summary>
+	CompareExchange,
+
+	/// <summary><c>Interlocked.Add</c>, <c>Increment</c> and <c>Decrement</c>, which add the value and give the sum.</summary>
+	Add,
+}
+
+/// <summary>
+/// <c>Volatile</c> or <c>Interlocked</c> of a location, a <see cref="FieldRef"/> of <c>this</c> or of a type, or an
+/// <see cref="Element"/> of an array. <see cref="Values"/> are the value written or added, then the comparand. Its type
+/// is the location's, or void for <see cref="AtomicOp.Write"/>. <see cref="AtomicsAsPlain"/> writes it as plain reads
+/// and writes for a target whose code runs on one thread.
+/// </summary>
+internal sealed record Atomic(AtomicOp Op, Expr Location, IReadOnlyList<Expr> Values, IrType Type) : Expr(Type);
+
 internal abstract record Stmt;
+
+/// <summary>
+/// <c>lock (x) { }</c>: <see cref="Body"/>, which runs while the thread holds <see cref="Monitor"/>.
+/// <see cref="AtomicsAsPlain"/> writes it as its body for a target whose code runs on one thread.
+/// </summary>
+internal sealed record LockStatement(Expr Monitor, IReadOnlyList<Stmt> Body) : Stmt;
 
 /// <summary>
 /// A local. <see cref="Held"/> is where a local is declared that a lambda or a local function captures and that changes
@@ -715,6 +751,12 @@ internal enum ObjectMember
 
 	/// <summary><c>GetHashCode()</c>, which TypeScript and Java name <c>hashCode</c> and Dart <c>getHashCode</c>.</summary>
 	GetHashCode,
+
+	/// <summary>
+	/// <c>Equals(T)</c> of a record or a readonly struct <c>T</c>, which every target names <c>equals</c>, and which the
+	/// type's equality calls in place of the comparison of its fields.
+	/// </summary>
+	EqualsOfType,
 }
 
 /// <summary>What a class may be extended or made as.</summary>

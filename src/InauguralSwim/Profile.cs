@@ -95,4 +95,11 @@ internal sealed record Profile
 	/// declares a local that holds it.
 	/// </summary>
 	public required bool ValueStatements { get; init; }
+
+	/// <summary>
+	/// Code runs on several threads that share objects, as Java's does, so <c>Volatile</c>, <c>Interlocked</c> and
+	/// <c>lock</c> are written with the language's own synchronization. Without it, as in TypeScript and Dart, whose code of
+	/// one worker or isolate runs on one thread, each of the first two is a plain read or write and a lock is its body.
+	/// </summary>
+	public required bool Threads { get; init; }
 }

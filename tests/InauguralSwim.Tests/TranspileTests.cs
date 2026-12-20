@@ -909,16 +909,6 @@ public sealed partial class TranspileTests
 			}
 			""", "member", 3),
 		("""
-			internal sealed class Failure(string message) : Exception(message);
-
-			internal static class Sample
-			{
-				public static string Pick(int at) => Next() ?? throw new Failure($"none {at}");
-
-				public static string? Next() => null;
-			}
-			""", "coalesce", 5),
-		("""
 			internal sealed class Tree
 			{
 				private readonly int[] _values = new int[4];
@@ -1347,6 +1337,49 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
+	public void APassRefusesAMemberWhenTheFrontEndRefusesAnotherAndNothingIsWritten()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"""
+			internal enum Side
+			{
+				North,
+			}
+
+			internal sealed class Sample
+			{
+				public Sample(int value)
+				{
+				}
+
+				public Sample(Side side)
+				{
+				}
+			}
+
+			internal sealed class Log
+			{
+				static Log()
+				{
+				}
+			}
+
+			""");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], Target.All);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal(
+		[
+			new Problem("Sample.cs", 19, "member", "A type has no static constructor."),
+			new Problem(
+				"Sample.cs", 12, "overload",
+				"Two constructors of Sample take the same types in the output, where an enum is an int, and a target with constructor overloads cannot tell them apart."),
+		]);
+	}
+
+	[VerifyTest]
 	public void AConstructorNamedAsAMethodIsRefusedOnceAndOnlyForTheTargetsThatNameIt()
 	{
 		var source = new SourceFile(
@@ -1637,13 +1670,11 @@ public sealed partial class TranspileTests
 		"internal sealed class Box\n{\n\tpublic Box()\n\t\t: this(1)\n\t{\n\t}\n\n\tpublic Box(int value)\n\t{\n\t}\n\n\tpublic int InitOfInt { get; set; }\n}\n",
 		"dart", 8, "overload", "The constructor's body is the method InitOfInt in Dart, whose name Box has already.")]
 	[Row(
-		"internal static class Box\n{\n\tpublic static string? Make(string? text) => text;\n\n\tpublic static string? Pick(string? text, string? other) => Make(text) ?? other;\n}\n",
-		"java", 5, "coalesce",
-		"Java has no ??, so the output writes its left twice or evaluates its right first. The left or the right is a local, a parameter, a field or a constant, and such a right is not null.")]
+		"internal sealed class Box\n{\n\tpublic Box(string? text)\n\t\t: this(Make(text) ?? Make(text), 0)\n\t{\n\t\ttext = null;\n\t}\n\n\tprivate Box(string? text, int weight)\n\t{\n\t}\n\n\tpublic static string? Make(string? text) => text;\n}\n",
+		"java", 4, "coalesce", CoalesceOutsideAStatement)]
 	[Row(
-		"internal sealed class Box\n{\n\tprivate int? _value;\n\n\tpublic int? Next() => _value;\n\n\tpublic int? Read() => Next() ?? _value;\n}\n",
-		"java", 7, "coalesce",
-		"Java has no ??, so the output writes its left twice or evaluates its right first. The left or the right is a local, a parameter, a field or a constant, and such a right is not null.")]
+		"internal sealed class Box\n{\n\tpublic Box(string? text)\n\t\t: this(Make(text) ?? Make(text = \"x\"), 0)\n\t{\n\t}\n\n\tprivate Box(string? text, int weight)\n\t{\n\t}\n\n\tpublic static string? Make(string? text) => text;\n}\n",
+		"java", 4, "coalesce", CoalesceOutsideAStatement)]
 	[Row(
 		"internal static class Box\n{\n\tpublic static int Set(List<int> values) => values[0] = 5;\n}\n",
 		"java", 3, "list", "An assignment to an element of a list is a statement of its own in Java, whose set gives the element it replaced.")]
@@ -1668,6 +1699,60 @@ public sealed partial class TranspileTests
 		listed.Files.Should().BeEmpty();
 		listed.Problems.Should().Equal([new Problem("Sample.cs", line, rule, text)]);
 		others.Problems.Should().BeEmpty($"{string.Join('\n', others.Problems)}");
+	}
+
+	private const string CoalesceOutsideAStatement =
+		"Java has no ??, and outside a statement the output gives its right from a lambda, which neither assigns a local nor reads one that changes. Write the ?? in a statement of a method.";
+
+	/// <summary>
+	/// Java evaluates the left of a ?? once and its right only when the left is null: into a local declared before the
+	/// statement, or with Optional.orElseGet outside a statement.
+	/// </summary>
+	[VerifyTest]
+	public void JavaWritesACoalesceOfCallsWithALocalOrALambda()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal sealed class Failure(string message) : Exception(message);
+
+			internal sealed class Sample
+			{
+				private static readonly string Shared = Next() ?? Next() ?? "none";
+
+				public Sample(int at)
+					: this(Next() ?? Other(at), 0)
+				{
+				}
+
+				private Sample(string? text, int weight)
+				{
+				}
+
+				public static string Pick(int at) => Next() ?? throw new Failure($"none {at}");
+
+				public static int Count()
+				{
+					var count = 0;
+					while ((Step(count) ?? Step(-1) ?? 0) >= 0)
+						count++;
+					return count;
+				}
+
+				public static string? Next() => null;
+
+				public static string? Other(int at) => at > 0 ? "other" : null;
+
+				public static int? Step(int at) => at < 3 && at >= 0 ? at : null;
+			}
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		java.Should().Contain("\tprivate static final String Shared = java.util.Optional.ofNullable(Sample.next()).orElseGet(() -> java.util.Objects.requireNonNullElse(Sample.next(), \"none\"));\n");
+		java.Should().Contain("\t\tthis(java.util.Optional.ofNullable(Sample.next()).orElseGet(() -> Sample.other(at)), 0);\n");
+		java.Should().Contain("\t\tString t1_coalesce;\n\t\treturn ((t1_coalesce = Sample.next()) != null) ? t1_coalesce : (ThrowExpression.<String>raise(new Failure(\"none \" + at)));\n");
+		java.Should().Contain("\t\tInteger t2_coalesce;\n\t\twhile ((((t2_coalesce = Sample.step(count)) != null) ? t2_coalesce.intValue() : (java.util.Objects.requireNonNullElse(Sample.step(-1), 0))) >= 0) {\n");
 	}
 
 	/// <summary>The output makes the object before the assignment, which is C#'s order when the target cannot move.</summary>
@@ -2332,6 +2417,24 @@ public sealed partial class TranspileTests
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Equal([new Problem("Other", 0, "type", "The type Other is named 2 times in the unit code in the target dart. A type's name is its own within its unit.")]);
+	}
+
+	[VerifyTest]
+	public void ATypeNameTheFrontEndRefusesIsNotRefusedAgainForEachTarget()
+	{
+		var first = new SourceFile("First.cs", "namespace One;\n\ninternal static class Twice\n{\n}\n");
+		var second = new SourceFile(
+			"Second.cs",
+			"using InauguralSwim;\n\nnamespace Two;\n\ninternal static class Twice\n{\n}\n\n[TargetName(\"Other\", Target = \"dart\")]\ninternal static class Sample\n{\n}\n\ninternal static class Other\n{\n}\n");
+
+		var result = Transpile([first, second]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal(
+		[
+			new Problem("Twice", 0, "type", "The type Twice is named 2 times in the unit code. A type's name is its own within its unit."),
+			new Problem("Other", 0, "type", "The type Other is named 2 times in the unit code in the target dart. A type's name is its own within its unit."),
+		]);
 	}
 
 	/// <summary>

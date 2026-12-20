@@ -62,12 +62,12 @@ the restrictions in [Spans](spans.md).
   a `KeyValuePair` or a record, are refused with the rule `expression`. Because `var (a, b)` of a tuple always matches, a
   conditional or an `if` whose test is only that has a branch that Dart's analyzer reports as dead code, so such a test
   goes with another condition, as `t is var (a, b) && a < b`, or is a deconstruction. A lambda that
-  captures a part's local of a value the output holds is refused for Java with the rule `lambda`, because Java holds no
-  tuple in an array of one element.
+  captures a part's local of a value the output holds captures that local, which Java holds in `CapturedLocal<T>` of
+  the feature captured_local, as [Local functions and lambdas](local-functions-and-lambdas.md) gives.
 - **The local that holds a value is declared before the statement.** Where the test is on the right of `&&` or `||`
   and the statement reads that operand into locals before it, the operand's if statement assigns the local, which
   starts as its type's default. A lambda that captures a pattern's local of a value captures the local that holds it,
-  which Java holds in an array of one element. Field initializers emitted in a constructor can declare the local
+  which Java holds in an array of one element or in `CapturedLocal<T>`. Field initializers emitted in a constructor can declare the local
   there. Other field initializers that need a temporary are refused with the rule `expression`,
   or `switch` for a switch expression. A test that uses no part of the value evaluates its assignment in an identity
   comparison and ignores the comparison's result. This keeps the value evaluation inside a condition or loop.

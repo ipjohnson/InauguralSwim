@@ -78,6 +78,77 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// Java holds a captured local that changes of a type it makes no array of, as a list, a type parameter or a nullable
+	/// int, and such a parameter, in the class of the feature captured_local, and the other targets capture it as it is. The
+	/// method of a local function of a generic method takes the method's type parameters.
+	/// </summary>
+	[VerifyTest]
+	public void JavaHoldsACapturedLocalOfATypeWithoutAnArrayInTheFeatureCapturedLocal()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal static class Sample
+			{
+				public static int Count(int[] values)
+				{
+					var current = new List<int>();
+					void Flush() => current = new List<int>();
+					foreach (var value in values)
+						current.Add(value);
+					Flush();
+					return current.Count;
+				}
+
+				public static T Last<T>(List<T> items, T fallback)
+				{
+					Action<T> keep = item => fallback = item;
+					foreach (var item in items)
+						keep(item);
+					return fallback;
+				}
+
+				public static int? First(int[] values)
+				{
+					int? found = null;
+					Action<int> see = value => found ??= value;
+					foreach (var value in values)
+						see(value);
+					return found;
+				}
+
+				public static T Kept<T>(List<T> items)
+				{
+					var kept = items[0];
+					void Keep(T item) => kept = item;
+					foreach (var item in items)
+						Keep(item);
+					return kept;
+				}
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		java.Should().Contain("import swim.runtime.CapturedLocal;");
+		java.Should().Contain("\t\tCapturedLocal<java.util.List<Integer>> current = new CapturedLocal<java.util.List<Integer>>(new java.util.ArrayList<Integer>());\n");
+		java.Should().Contain("\t\t\tcurrent.value.add(value);\n");
+		java.Should().Contain("\t\treturn current.value.size();\n");
+		java.Should().Contain("private static void count_flush(CapturedLocal<java.util.List<Integer>> current) {");
+		java.Should().Contain("\t\tCapturedLocal<T> fallback = new CapturedLocal<T>(t5_p);\n");
+		java.Should().Contain("\t\treturn fallback.value;\n");
+		java.Should().Contain("\t\tCapturedLocal<Integer> found = new CapturedLocal<Integer>(null);\n");
+		java.Should().Contain("\tprivate static <T> void kept_keep(T item, CapturedLocal<T> kept) {\n\t\tkept.value = item;\n\t}\n");
+		result.Files["java"].Keys.Should().Contain("swim/runtime/CapturedLocal.java");
+		result.Files["java"]["swim/runtime/CapturedLocal.java"].Should().Contain("public final class CapturedLocal<T> {");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("\t\tlet current: number[] = [];\n");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("\t\tList<int> current = <int>[];\n");
+		foreach (var target in new[] { "ts", "dart" })
+			result.Files[target].Keys.Where(key => key.Contains("captured_local", StringComparison.Ordinal)).Should().BeEmpty(target);
+	}
+
+	/// <summary>
 	/// A Func or an Action of more than two parameters is a function type in TypeScript and Dart and an interface of the
 	/// feature functions in Java. A parameter that changes and that a lambda captures is held in an array in Java, under
 	/// its own name, and the parameter takes a fresh one.
@@ -439,10 +510,6 @@ public sealed partial class TranspileTests
 		"internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic Failure(int code)\n\t\t: base(\"code\")\n\t{\n\t}\n}\n",
 		"ts", 3, "overload",
 		"Failure has several constructors and extends Exception. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call.")]
-	[Row(
-		"internal delegate void Bump();\n\ninternal static class Sample\n{\n\tpublic static int? Pick()\n\t{\n\t\tint? total = null;\n\t\tBump bump = () => total = 1;\n\t\tbump();\n\t\treturn total;\n\t}\n}\n",
-		"java", 7, "lambda",
-		"A lambda or a local function captures total, which changes, and Java holds such a local in an array, which a value of its type has none of.")]
 	public void AConstructOfFlowOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
 	{
 		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };

@@ -94,9 +94,9 @@
   switch expression, and is of the type of the expression around it. Dart writes its own `throw`. TypeScript calls an
   arrow function that throws, whose type is `never`. Java has none, so it calls `ThrowExpression.raise` of the feature
   `throw_expression`, which throws the exception and is of the type its type argument gives. Java writes `x ?? throw`
-  with a left that has a side effect as `Objects.requireNonNullElseGet(x, () -> ...)`, so the exception is made of
-  constants there, as a new exception of .NET with its constant message is, or the rule `coalesce` refuses it, because a
-  Java lambda reads only a local that does not change. `throw e` of the caught exception is refused with the rule
+  with a left that has a side effect and an exception made of constants, as a new exception of .NET with its constant
+  message is, as `Objects.requireNonNullElseGet(x, () -> ...)`. Another such `x ?? throw` holds `x` in a local, as
+  [Nullable values](nullable-values.md) gives. `throw e` of the caught exception is refused with the rule
   `exception`. **The cost** is a call where .NET throws, in TypeScript and Java, which only runs when it throws.
 - **An exception that .NET throws itself is the target's**: an index past an array's end throws in Dart and Java, as
   `RangeError` and `IndexOutOfBoundsException`, which a catch of `IndexOutOfRangeException` catches, and does not throw

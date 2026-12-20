@@ -30,13 +30,14 @@ internal sealed class OutputNames : Rewriter
 
 	/// <summary>
 	/// The units with their names in the target. Two types of one name in a unit's output, or a type named as the class of
-	/// a feature of C#, are refused with the rule type.
+	/// a feature of C#, are refused with the rule type, unless the front end refused their names in the C#, which
+	/// <paramref name="refused"/> gives.
 	/// </summary>
-	public static IReadOnlyList<LoweredUnit> Run(string target, IReadOnlyList<LoweredUnit> units, List<Problem> problems)
+	public static IReadOnlyList<LoweredUnit> Run(string target, IReadOnlyList<LoweredUnit> units, List<Problem> problems, IReadOnlySet<(string Unit, string Type)>? refused = null)
 	{
 		var namer = new OutputNames(target, units);
 		var named = units.Select(namer.Rewrite).ToList();
-		Transpiler.CheckTypeNames(named, named.Where(unit => unit.IsFeature), target, problems);
+		Transpiler.CheckTypeNames(named, named.Where(unit => unit.IsFeature), target, problems, units, refused);
 		return named;
 	}
 

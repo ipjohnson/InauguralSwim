@@ -62,6 +62,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>The functional interfaces of a Func or an Action of more than two parameters, which java.util.function has not.</summary>
 	public const string Functions = "functions";
 
+	/// <summary>The holder of a local of a type Java has no array for that a lambda captures and that changes, which Java's lambdas cannot capture.</summary>
+	public const string CapturedLocal = "captured_local";
+
 	/// <summary>An array of a type parameter or of a generic type, which Java makes with an unchecked cast.</summary>
 	public const string GenericArray = "generic_array";
 

@@ -456,7 +456,8 @@ internal sealed record NonNull(Expr Operand, IrType Type) : Expr(Type);
 
 /// <summary>
 /// A local or a parameter. <see cref="Held"/> is a local or a parameter that a lambda or a local function captures and
-/// that changes, which a target whose lambdas capture no local that changes holds in an array of one element.
+/// that changes, which a target whose lambdas capture no local that changes holds in an array of one element or in the
+/// class of the feature captured_local.
 /// </summary>
 internal sealed record Name(string Identifier, IrType Type) : Expr(Type)
 {
@@ -588,9 +589,10 @@ internal sealed record TupleItem(Expr Tuple, int Index, IrType Type) : Expr(Type
 
 /// <summary>
 /// <c>left ?? right</c>, which reads <see cref="Right"/> only when <see cref="Left"/> is null. <see cref="Place"/> is where
-/// it is in the C#, which a pass that writes the left twice reports when it has a side effect.
+/// it is in the C#, which a pass that rewrites it reports when it cannot. <see cref="Lazy"/> is one that a target without
+/// <c>??</c> writes with the right in a lambda, which it calls only when the left is null.
 /// </summary>
-internal sealed record Coalesce(Expr Left, Expr Right, IrType Type, Place Place) : Expr(Type);
+internal sealed record Coalesce(Expr Left, Expr Right, IrType Type, Place Place, bool Lazy = false) : Expr(Type);
 
 /// <summary>Whether two values of a value type of the sources, a record or a readonly struct, hold equal fields.</summary>
 internal sealed record ValueEquals(Expr Left, Expr Right) : Expr(IrType.Bool);

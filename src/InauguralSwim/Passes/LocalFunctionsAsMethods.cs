@@ -4,9 +4,10 @@ namespace InauguralSwim;
 /// Makes each local function a private method of its class, for a target without local functions, as Java has none. The
 /// method is named after its member and itself, as <c>Count_add</c>, and takes the function's parameters, then each local
 /// and parameter it captures. A call passes them, so the function reads each as it is at the call. A captured local that
-/// changes is held in an array of one element by <see cref="HoldCapturedLocals"/>, which runs first, and the method takes
-/// the array, so a write is seen by the member. The method is static when the function is. A local function inside a
-/// lambda of a field's value is lifted too, named after the field.
+/// changes is held by <see cref="HoldCapturedLocals"/>, which runs first, and the method takes the holder, so a write is
+/// seen by the member. The method is static when the function is. It takes the type parameters
+/// of a generic member before the function's own, so a function of a generic method may name them. A local function
+/// inside a lambda of a field's value is lifted too, named after the field.
 /// </summary>
 internal sealed class LocalFunctionsAsMethods : Pass
 {
@@ -22,16 +23,16 @@ internal sealed class LocalFunctionsAsMethods : Pass
 		var owner = new TypeReference(declaration.Identifier, unit, false, IsValue: declaration.IsValue);
 		var taken = declaration.Methods.Select(method => method.Identifier).Concat(declaration.Fields.Select(field => field.Identifier)).ToHashSet(StringComparer.Ordinal);
 		var lifted = new List<MethodDecl>();
-		Lifter Start(string member, Action<Finder> find)
+		Lifter Start(string member, IReadOnlyList<TypeParameter> typeParameters, Action<Finder> find)
 		{
 			var finder = new Finder();
 			find(finder);
-			return new Lifter(owner, member, taken, finder.Found);
+			return new Lifter(owner, member, typeParameters, taken, finder.Found);
 		}
 
-		List<Stmt> Body(string member, IReadOnlyList<Stmt> body)
+		List<Stmt> Body(string member, IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<Stmt> body)
 		{
-			var lifter = Start(member, finder => finder.Body(body));
+			var lifter = Start(member, typeParameters, finder => finder.Body(body));
 			var rewritten = lifter.Body(body);
 			lifted.AddRange(lifter.Methods());
 			return rewritten;
@@ -41,15 +42,15 @@ internal sealed class LocalFunctionsAsMethods : Pass
 		{
 			if (field.Initializer is not { } value)
 				return field;
-			var lifter = Start(field.Identifier, finder => finder.Expression(value));
+			var lifter = Start(field.Identifier, [], finder => finder.Expression(value));
 			var rewritten = lifter.Expression(value);
 			lifted.AddRange(lifter.Methods());
 			return field with { Initializer = rewritten };
 		}
 
 		var fields = declaration.Fields.Select(Field).ToList();
-		var methods = declaration.Methods.Select(method => method with { Body = Body(method.IsSetter ? "Set" + method.Identifier : method.Identifier, method.Body) }).ToList();
-		var constructors = declaration.Constructors.Select(constructor => constructor with { Body = Body("Constructor", constructor.Body) }).ToList();
+		var methods = declaration.Methods.Select(method => method with { Body = Body(method.IsSetter ? "Set" + method.Identifier : method.Identifier, method.TypeParameters, method.Body) }).ToList();
+		var constructors = declaration.Constructors.Select(constructor => constructor with { Body = Body("Constructor", [], constructor.Body) }).ToList();
 		return lifted.Count == 0 ? declaration : declaration with { Fields = fields, Methods = [.. methods, .. lifted], Constructors = constructors };
 	}
 
@@ -57,11 +58,13 @@ internal sealed class LocalFunctionsAsMethods : Pass
 	private sealed class Lifter : Rewriter
 	{
 		private readonly TypeReference _owner;
+		private readonly IReadOnlyList<TypeParameter> _typeParameters;
 		private readonly Dictionary<string, (LocalFunction Function, string Method)> _functions = new(StringComparer.Ordinal);
 
-		public Lifter(TypeReference owner, string member, HashSet<string> taken, IReadOnlyList<LocalFunction> found)
+		public Lifter(TypeReference owner, string member, IReadOnlyList<TypeParameter> typeParameters, HashSet<string> taken, IReadOnlyList<LocalFunction> found)
 		{
 			_owner = owner;
+			_typeParameters = typeParameters;
 			foreach (var function in found)
 			{
 				var method = member + "_" + function.Identifier;
@@ -85,7 +88,7 @@ internal sealed class LocalFunctionsAsMethods : Pass
 				Statements(entry.Function.Body),
 				Place: entry.Function.Place)
 			{
-				TypeParameters = entry.Function.TypeParameters,
+				TypeParameters = [.. _typeParameters, .. entry.Function.TypeParameters],
 			}).ToList();
 
 		protected override List<Stmt> Statements(IEnumerable<Stmt> statements) => base.Statements(statements.Where(statement => statement is not LocalFunction));

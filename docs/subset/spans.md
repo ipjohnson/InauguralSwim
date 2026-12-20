@@ -38,6 +38,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
+| `var s = CollectionsMarshal.AsSpan(list);`, `s[i]`, `s[i] = v` | `let s_a: number[] = list; let s_n = s_a.length;`, `s_a[i]`, `s_a[i] = v` | `List<int> s_a = list;`, the same | `java.util.List<Integer> s_a = list;`, `s_a.get(i)`, `s_a.set(i, v)` |
 | `Write("<a"u8)` | `new Int32Array([60, 97])`, `0`, `2` | `Int32List.fromList([60, 97])`, `0`, `2` | `new int[] {60, 97}`, `0`, `2` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 
@@ -94,6 +95,15 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   not readonly is copied where C# copies it, as [Records and structs](records-and-structs.md) gives.
 - **The output does not check an index against the span's length.** An index past the span's end and inside its array
   reads the neighbour, where .NET throws. .NET's tests hold the bounds.
+- **A span local of `CollectionsMarshal.AsSpan(list)` holds the list itself as its array**, from 0, and its count as
+  its length, because no target's list has an array of its own that a span can hold. So it is read and written by
+  index, its `Length` is read, and a `foreach` reads it, and each write is a write of the list, as .NET's span writes
+  the list's array. Any other use of the local, as an argument, an assignment, a slice or `ref` of an element, and
+  `AsSpan` of a list anywhere but a span local's initializer, is refused with the rule `span`. .NET's span keeps the
+  array the list had when it was made, so a list that grows, shrinks or moves its elements while the span is read
+  differs: the output reads the list as it is. **The cost** is none in TypeScript and Dart, and in Java a call of `get`
+  or `set` for each element, as for any element of a list. `Samples/LayoutCalls.cs` reads and writes spans of lists of
+  ints and of objects, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 
 ## A span that a method returns
 
@@ -338,8 +348,10 @@ every target.
 | `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
 | `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
 | `Array.Sort(names, StringComparer.Ordinal)`, `names.AsSpan().Sort(StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
+| `Array.Sort(slots, 0, n, SlotOrder.Instance)` of an `IComparer<Slot>` of the sources | `ArraySort.sortTSpanComparison<Slot>(slots, 0, n, (a: Slot, b: Slot): number => SlotOrder.Instance.compare(a, b))` | the same, with `(Slot a, Slot b) => ...` | `ArraySort.<Slot>sort(slots, 0, n, (a, b) -> SlotOrder.Instance.compare(a, b))` |
 | `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.IndexOf(nodes, null)`, `Array.IndexOf(nodes, v, i)` of objects | `ArrayIndexOf.findIndexTArrayPredicate<Node>(nodes, (e: Node \| null): boolean => e === null)` | `ArrayIndexOf.findIndexTArrayPredicate<Node>(nodes, (Node? e) => identical(e, null))` | `ArrayIndexOf.<Node>findIndex(nodes, (e) -> e == null)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.BinarySearch(v)` of a span of int, byte, sbyte, short, ushort or char | `ArrayBinarySearch.searchSpanIntSpanInt(a, o, n, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.searchSpan(a, o, n, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
@@ -355,17 +367,30 @@ every target.
   own sort gives. It sorts ints, longs and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
   ints, strings, or classes, records and readonly structs of the sources, as .NET's `ArraySortHelper<T>` sorts by one,
   so elements that the comparison finds equal end in .NET's order. `StringComparer.Ordinal` is the comparison of
-  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. Double keys and spans of long keys sort
+  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. A comparer of a class or a struct of
+  the sources that implements `IComparer<T>` with a public `Compare` is the comparison of its `Compare`, as .NET's
+  `ArraySortHelper<T>` sorts by `comparer.Compare`. The comparer is read once, as in .NET, into a local before the
+  statement unless it is a name, and then the arguments before it have no side effect. Double keys and spans of long keys sort
   with int items, which move with their keys, as .NET's `Array.Sort(keys, items)` and `MemoryExtensions.Sort(keys,
   items)` sort them. Items shorter than the keys throw `ArgumentException` as .NET's `Array.Sort` does, and a span of
-  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as an `IComparer<T>` of the
-  sources, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
+  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as one of .NET, a value of the
+  type `IComparer<T>` or one whose `Compare` is an explicit implementation, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
   moves too, an array of another type, and a struct that is not readonly by a comparison,
   which the generic sort moves without a copy, are refused with the rule `call` or `struct-copy`. **The cost** is a
   call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
   `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and
   keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
+  `Samples/LayoutCalls.cs` sorts a run and a whole array of record structs by an `IComparer<T>` of the sources, with
+  ties, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+  `Array.IndexOf` of an array of a class of the sources that is not a record and does not override `Equals` finds the
+  same object, or null, as .NET's `Equals` of object does: `FindIndex` of the feature with a lambda of whether each
+  element is the value. The value is read once, into a local before the statement unless it is a constant, a local or
+  a parameter that does not change, or `this`, and then the array too when it has a side effect, so the output reads
+  them in C#'s order. A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An
+  array of another type, as of records, of a class that overrides `Equals` or of `object`, is refused with the rule
+  `call`, because .NET calls the element's `Equals`. `Samples/LayoutCalls.cs` finds objects and null, from a start and
+  for a count, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,
   sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. A span of chars to find in
@@ -375,8 +400,6 @@ every target.
 - **`StartsWith`, `EndsWith` and `SequenceEqual` of spans of int, byte, sbyte, short or ushort** call the feature
   `span_sequence`, which compares each element by its value, as .NET does. Of chars they call `char_span`. A span of
   another element and a comparer are refused with the rule `call`.
-  A start or a count outside the array throws `ArgumentOutOfRangeException` as .NET's does. An array of another type is
-  refused with the rule `call`, because .NET calls an object's `Equals`.
 - **`BinarySearch` gives .NET's index**, because the feature `array_binary_search` halves the range in .NET's steps:
   the index of an element equal to the value, which of a run of equal elements is the one .NET finds, or the bitwise
   complement of the index of the first element greater than it. It searches an array of `int`, `short`, `ushort`
@@ -392,7 +415,10 @@ every target.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
   parameter**, which the output reads more than once. It throws `ArgumentOutOfRangeException` for a negative size, makes a new array of null when C#'s
   flow says the array may be null, and makes a new array and copies the first elements only when the length differs, so
-  an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first.
+  an array of the size stays the same object, as in .NET. A size that is not a name is read into a local first. A
+  local passed as out or ref, as the out local of `TryGetValue`, is the one element of its array, which the output reads
+  and writes as it reads the local. `Samples/LayoutCalls.cs` resizes the out local of `TryGetValue`, and its probe
+  `LayoutCalls.Probe` gives .NET's result in every target.
 - **`Clone` of an array is the operand of a cast to the array's own type**, as `(int[])a.Clone()`, and copies the
   elements once. Another use is refused with the rule `call`.
 - **`ToArray` of a span is a new array of its run**, of the array the target writes for its element, as .NET's is.

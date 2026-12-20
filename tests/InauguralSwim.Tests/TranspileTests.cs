@@ -620,7 +620,7 @@ public sealed partial class TranspileTests
 		("public static string Joined(object[] parts) => string.Concat(parts);", "call", 3),
 		("public static string Joined(string[] parts) => new System.Text.StringBuilder().AppendJoin(',', parts).ToString();", "call", 3),
 		("public static string Shown(int value) => $\"{value:x2} {(short)value:X}\";", "format", 3),
-		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
+		("public static int Cut(System.Text.StringBuilder text) => text.Length--;", "binding", 3),
 		("""
 			public static void Size(string? text)
 			{

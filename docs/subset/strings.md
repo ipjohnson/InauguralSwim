@@ -66,6 +66,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `b.ToString(i, n)` | `StringBuilderMembers.Substring(b, i, n)` of the feature `string_builder_members`, C# | the same | the same |
 | `b[i]`, `b[^1]` | `b.charCodeAt(i)`, `b.charCodeAt(b.length - 1)` | `b.toString().codeUnitAt(i)` | `b.charAt(i)` |
 | `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
+| `b.Length = n`, `b.Length--`, `b.Length -= n` | `StringBuilderMembers.setLength(b, n)`, `StringBuilderMembers.setLength(b, b.length - 1)` of the feature `string_builder_members`, C# | the same | the same, with `b.length()` |
 | `string[]`, `new string[n]` | `(string \| null)[]`, `new Array<string \| null>(n).fill(null)` | `List<String?>`, `List<String?>.filled(n, null)` | `String[]`, `new String[n]` |
 | `switch (s)`, `s switch { "a" => ... }` | an `if` chain of `===` | an `if` chain of `==` | an `if` chain of `java.util.Objects.equals` |
 | `a?.b` | `a === null ? null : a!.b` | `a == null ? null : a!.b` | `(a == null) ? null : a.b` |
@@ -289,8 +290,12 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   array that is not a name, as `text.Split(',')`, reads it into a local once.
 - **`StringBuilder` is the target's own**, `StringBuffer` and `StringBuilder`, and in TypeScript the class of the
   feature `string_builder` over a string, which appends with `+=`. `Append` of null, a string or a builder, appends nothing. An `Append` gives the
-  builder, so calls chain: Dart writes a cascade. `Length` is read and not assigned, and an assignment to it is refused
-  with the rule `binding`. `Append` of a span of chars appends the span's text: a string or `AsSpan` of a string is that
+  builder, so calls chain: Dart writes a cascade. An assignment to `Length`, a compound assignment of it, and `++` and
+  `--` of it call `SetLength` of the feature `string_builder_members` with the new length, which cuts the text or pads
+  it with `'\0'` as .NET does, throws `ArgumentException` for a negative length, and gives the new length. A compound
+  assignment and a step read the builder twice, so the builder has no side effect, and a postfix step gives the new
+  length, so its value is not read: it is a statement or a part of a for statement's header. Either is refused with the
+  rule `binding` otherwise. **The cost** of a cut is a copy of the text, as of `Remove`. `Append` of a span of chars appends the span's text: a string or `AsSpan` of a string is that
   string or its `Substring`, and another span is `new string(span)`. `Append(c, n)` appends `c` `n` times with the
   feature `string_builder_append`, which throws `ArgumentException` for a negative `n` in every target, where Dart's
   own repeat is empty. `Clear` empties the builder and gives it. `b[i]` reads a char, and `b[^1]` reads `Length`, so `b`
@@ -350,6 +355,8 @@ the dotless i and null, hashes them with `StringComparer.Ordinal`, makes strings
 chars, and appends slices, repeats and spans to a `StringBuilder` that it reads by index and clears. The probes
 `StringMembers.ProbeStringComparisons`, `ProbeStringCreates`, `ProbeStringSplits`, `ProbeStringTrims`,
 `ProbeStringJoins`, `ProbeStringReplaces` and `ProbeStringBuilders` give .NET's results in every target.
+`Samples/LayoutCalls.cs` cuts and pads the `Length` of a `StringBuilder` with `=`, `-=`, `--` and `++`, and its probe
+`LayoutCalls.Probe` gives .NET's result in every target.
 `Samples/DoubleText.cs` writes the text of doubles at each bound of the layout without an exponent, of powers of ten,
 of subnormals, of integers above 2^53, of zeros of each sign, of NaN and of the infinities, in each form above, and its
 probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `DoubleText.ProbeDoubleTextSubnormals`,

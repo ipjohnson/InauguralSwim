@@ -514,6 +514,11 @@
     "dart": { "feature": "int_parse" },
     "java": { "feature": "int_parse" }
   },
+  "M:System.Int64.CompareTo(System.Int64)": {
+    "ts": { "feature": "number_compare" },
+    "dart": { "template": "{this}.compareTo({0})" },
+    "java": { "template": "Long.compare({this}, {0})" }
+  },
   "M:System.Int64.ToString": {
     "ts": { "template": "String({this})" },
     "dart": { "template": "{this}.toString()" },

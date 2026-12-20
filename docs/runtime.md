@@ -45,7 +45,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
-| `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
+| `array_index_of`, C# | `Array.IndexOf` of `int`, `double`, `char` and `string`, and of objects compared by reference, by `FindIndex` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `array_pool`, C# | the length of the array of `ArrayPool<T>.Shared.Rent`, which the transpiler makes a new array of | `array_pool.ts`: `ArrayPool` | `array_pool.dart`: `ArrayPool` | `ArrayPool.java` |
 | `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
@@ -111,7 +111,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `math_scale_b`, C# | `Math.ScaleB` | `math_scale_b.ts`: `MathScaleB` | `math_scale_b.dart`: `MathScaleB` | none, `Math.scalb` |
 | `math_truncate`, C# | `Math.Truncate` of `double` | none, `Math.trunc` | none, `truncateToDouble` | `MathTruncate.java` |
 | `memory_stream`, C# | `MemoryStream` and `Stream`, an array that grows as .NET's does | `memory_stream.ts`: `MemoryStream` | `memory_stream.dart`: `MemoryStream` | `MemoryStream.java` |
-| `number_compare`, C# | `CompareTo` of `int` and `double` | `number_compare.ts`: `NumberCompare` | `number_compare.dart`: `NumberCompare`, of `double` only | `NumberCompare.java`, of `double` only |
+| `number_compare`, C# | `CompareTo` of `int`, `long` and `double` | `number_compare.ts`: `NumberCompare` | `number_compare.dart`: `NumberCompare`, of `double` only | `NumberCompare.java`, of `double` only |
 | `number_format`, C# | `TryFormat` of an int, a uint and a long into a span of chars, `ToString` of an int with `D` or `X`, `N0` of a long in a hole, and the digits of an enum's value without a name | `number_format.ts`: `NumberFormat` | `number_format.dart`: `NumberFormat` | `NumberFormat.java` |
 | `operation_canceled_exception`, C# | `OperationCanceledException` of a token, which `ThrowIfCancellationRequested` throws | `operation_canceled_exception.ts`: `OperationCanceledException` | `operation_canceled_exception.dart`: `OperationCanceledException` | `OperationCanceledException.java` |
 | `ordered_dictionary` | `OrderedDictionary<TKey, TValue>.IndexOf` and `GetAt`, which walk the map from its first key | `ordered_dictionary.ts`: `orderedDictionaryIndexOf`, `orderedDictionaryGetAt` | `ordered_dictionary.dart`: `orderedDictionaryIndexOf`, `orderedDictionaryGetAt` | `OrderedDictionary.java`, whose `getAt` takes the constructor of the unit's class of the pair |
@@ -128,7 +128,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `stackArena` | `stack_arena.dart`: `stack` | none, a new array |
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
 | `string_builder_append`, C# | `StringBuilder.Append(char, int)` | `string_builder_append.ts`: `StringBuilderAppend` | `string_builder_append.dart`: `StringBuilderAppend` | `StringBuilderAppend.java` |
-| `string_builder_members`, C# | `StringBuilder.Append(string, int, int)`, `AppendJoin`, `ToString(int, int)`, `Remove` and `Replace` | `string_builder_members.ts`: `StringBuilderMembers` | `string_builder_members.dart`: `StringBuilderMembers` | `StringBuilderMembers.java` |
+| `string_builder_members`, C# | `StringBuilder.Append(string, int, int)`, `AppendJoin`, `ToString(int, int)`, `Remove`, `Replace` and the set of `Length` | `string_builder_members.ts`: `StringBuilderMembers` | `string_builder_members.dart`: `StringBuilderMembers` | `StringBuilderMembers.java` |
 | `string_chars` | a string as a `ReadOnlySpan<char>` | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
 | `string_compare_ordinal`, C# | `string.CompareOrdinal` | `string_compare_ordinal.ts`: `StringCompareOrdinal` | `string_compare_ordinal.dart`: `StringCompareOrdinal` | `StringCompareOrdinal.java` |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |

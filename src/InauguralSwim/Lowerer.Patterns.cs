@@ -112,13 +112,16 @@ internal sealed partial class Lowerer
 	private bool StablePatternValue(ExpressionSyntax value) =>
 		Unwrap(value) is ThisExpressionSyntax || _model.GetConstantValue(value).HasValue || IsSteady(value);
 
-	/// <summary>The locals a pattern declares of the value it tests, not of a member's, which the output reads as the value.</summary>
+	/// <summary>
+	/// The locals a pattern declares of the value it tests, not of a member's, which the output reads as the value, or as
+	/// an element of it for <c>var (a, b)</c>.
+	/// </summary>
 	private IEnumerable<ILocalSymbol> ValueLocals(PatternSyntax pattern) =>
 		pattern.DescendantNodesAndSelf(node => node is not SubpatternSyntax)
 			.OfType<SingleVariableDesignationSyntax>()
-			.Select(single => _model.GetDeclaredSymbol(single))
-			.OfType<ILocalSymbol>()
-			.Where(local => !local.Type.IsReferenceType && IsRead(local));
+			.Select(single => (Local: _model.GetDeclaredSymbol(single) as ILocalSymbol, IsElement: single.Parent is ParenthesizedVariableDesignationSyntax))
+			.Where(pair => pair.Local is not null && (!pair.Local.Type.IsReferenceType || pair.IsElement) && IsRead(pair.Local))
+			.Select(pair => pair.Local!);
 
 	private bool AliasesValue(PatternSyntax pattern) => ValueLocals(pattern).Any();
 
@@ -230,12 +233,52 @@ internal sealed partial class Lowerer
 
 				Declared(value, input, named, single, null, source);
 				return True;
+			case VarPatternSyntax { Designation: ParenthesizedVariableDesignationSyntax parts } named:
+				return Deconstructed(value, input, named, parts, source);
 			case RecursivePatternSyntax recursive:
 				return Recursive(value, input, recursive, source);
 		}
 
 		Report(pattern, "expression", $"{pattern.Kind()} has no lowering. A pattern is a constant, a relational pattern, and, or, not, a type with or without a name, var, or a property pattern of one level.");
 		return False;
+	}
+
+	/// <summary>
+	/// <c>var (a, b)</c> of a tuple, which matches every tuple, or of a nullable tuple, which matches one that is not
+	/// null. Each local is the element of the value, which is a local the output holds or a local or a parameter that does
+	/// not change, and which the local does not change either.
+	/// </summary>
+	private Expr Deconstructed(Expr value, ITypeSymbol? input, VarPatternSyntax pattern, ParenthesizedVariableDesignationSyntax parts, ExpressionSyntax? source)
+	{
+		var nullable = IsNullable(input);
+		var tuple = (nullable ? ((INamedTypeSymbol)input!).TypeArguments[0] : input) as INamedTypeSymbol;
+		if (tuple is not { IsTupleType: true } || tuple.TupleElements.Length != parts.Variables.Count)
+		{
+			Report(pattern, "expression", "A var pattern of parts deconstructs a tuple or a nullable tuple of as many elements.");
+			return False;
+		}
+
+		var present = nullable && value.Type.Nullable ? new NonNull(value, value.Type with { Nullable = false }) : value;
+		for (var i = 0; i < parts.Variables.Count; i++)
+		{
+			switch (parts.Variables[i])
+			{
+				case DiscardDesignationSyntax:
+					break;
+				case SingleVariableDesignationSyntax single when _model.GetDeclaredSymbol(single) is ILocalSymbol local:
+					if (!IsRead(local))
+						break;
+					RefuseAliasOf(local, pattern, source);
+					var type = Map(tuple.TupleElements[i].Type, single);
+					_aliases[local] = present is TupleNew made ? made.Elements[i] : new TupleItem(present, i, type);
+					break;
+				default:
+					Report(parts.Variables[i], "expression", "A var pattern of parts declares a local or a discard for each element, without parts of its own.");
+					break;
+			}
+		}
+
+		return nullable ? new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool) : True;
 	}
 
 	/// <summary>A pattern of NaN, which matches NaN as <c>double.IsNaN</c> does, where the output's <c>==</c> does not.</summary>

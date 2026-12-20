@@ -72,4 +72,31 @@ public sealed partial class TranspileTests
 		result.Files["java"].Keys.Any(path => path.EndsWith("runtime/Atomics.java", StringComparison.Ordinal)).Should().BeTrue();
 		result.Files["ts"].Keys.Any(path => path.EndsWith("runtime/atomics.ts", StringComparison.Ordinal)).Should().BeFalse();
 	}
+
+	/// <summary>
+	/// The feature cancellation_token_source reads and writes its state with Volatile, so Java's worker sees a Cancel of
+	/// another thread through Atomics, which a build that uses only a source writes, and TypeScript reads a plain field.
+	/// </summary>
+	[VerifyTest]
+	public void TheSourceOfATokenReadsItsStateThroughAtomicsInJava()
+	{
+		var result = Transpile([new SourceFile("Sample.cs", """
+			internal static class Sample
+			{
+				public static bool Stopped(CancellationTokenSource source)
+				{
+					source.Cancel();
+					return source.Token.IsCancellationRequested;
+				}
+			}
+			""")]);
+
+		result.Problems.Should().BeEmpty();
+		var java = result.Files["java"].Single(file => file.Key.EndsWith("runtime/CancellationTokenSource.java", StringComparison.Ordinal)).Value;
+		java.Should().Contain("Atomics.readBoolean(() -> this._canceled)");
+		java.Should().Contain("Atomics.writeBoolean(held$ -> this._canceled = held$, true);");
+		result.Files["java"].Keys.Any(path => path.EndsWith("runtime/Atomics.java", StringComparison.Ordinal)).Should().BeTrue();
+		var ts = result.Files["ts"].Single(file => file.Key.EndsWith("runtime/cancellation_token_source.ts", StringComparison.Ordinal)).Value;
+		ts.Should().Contain("if (this._canceled) {");
+	}
 }

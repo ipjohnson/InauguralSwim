@@ -4,8 +4,9 @@ namespace InauguralSwim.Features;
 /// <c>CancellationTokenSource</c> as .NET has it for work that polls its token. Cancel cancels it at once. CancelAfter
 /// keeps the time of the call on the monotonic clock of <see cref="TimeProvider.System"/>, and the source is cancelled
 /// once that much time has passed when it is next asked, where .NET's timer cancels it on another thread. A linked source
-/// is cancelled when one of the tokens it was made from is. It runs no callbacks and holds no timer, so Dispose has
-/// nothing to release.
+/// is cancelled when one of the tokens it was made from is. Its state is read and written with Volatile, so a worker sees a
+/// Cancel or a CancelAfter of another thread in Java. It runs no callbacks and holds no timer, so Dispose has nothing to
+/// release.
 /// </summary>
 internal sealed class CancellationTokenSource : IDisposable
 {
@@ -38,10 +39,17 @@ internal sealed class CancellationTokenSource : IDisposable
 	{
 		get
 		{
-			if (!_canceled && (_first.IsCancellationRequested || _second.IsCancellationRequested
-				|| (_delayTicks != Infinite && TimeProvider.System.GetElapsedTime(_start).Ticks >= _delayTicks)))
-				_canceled = true;
-			return _canceled;
+			if (Volatile.Read(ref _canceled))
+				return true;
+			var delayTicks = Volatile.Read(ref _delayTicks);
+			if (_first.IsCancellationRequested || _second.IsCancellationRequested
+				|| (delayTicks != Infinite && TimeProvider.System.GetElapsedTime(Volatile.Read(ref _start)).Ticks >= delayTicks))
+			{
+				Volatile.Write(ref _canceled, true);
+				return true;
+			}
+
+			return false;
 		}
 	}
 
@@ -49,7 +57,7 @@ internal sealed class CancellationTokenSource : IDisposable
 
 	public static CancellationTokenSource CreateLinkedTokenSource(CancellationToken token1, CancellationToken token2) => new(token1, token2);
 
-	public void Cancel() => _canceled = true;
+	public void Cancel() => Volatile.Write(ref _canceled, true);
 
 	public void CancelAfter(TimeSpan delay)
 	{
@@ -79,9 +87,9 @@ internal sealed class CancellationTokenSource : IDisposable
 
 	private void Delay(long milliseconds)
 	{
-		if (_canceled)
+		if (Volatile.Read(ref _canceled))
 			return;
-		_start = TimeProvider.System.GetTimestamp();
-		_delayTicks = milliseconds == -1 ? Infinite : TimeSpan.FromMilliseconds(milliseconds).Ticks;
+		Volatile.Write(ref _start, TimeProvider.System.GetTimestamp());
+		Volatile.Write(ref _delayTicks, milliseconds == -1 ? Infinite : TimeSpan.FromMilliseconds(milliseconds).Ticks);
 	}
 }

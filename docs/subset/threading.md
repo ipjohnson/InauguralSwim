@@ -33,8 +33,10 @@ as `CSharpFeatureTests` holds them to .NET's.
   of a delay keep the time of the call on the monotonic clock of `TimeProvider.System`, and the source is cancelled
   when it or its token is next asked once that much time has passed, where .NET's timer cancels it on another thread.
   `CancelAfter(-1)` is no delay, and a delay below -1 millisecond or past 4294967294 throws `ArgumentOutOfRangeException`
-  as .NET's does. A linked source is cancelled when one of its tokens is. `Dispose` releases nothing, because the source
-  holds no timer. **What differs from .NET:** `CancelAfter(0)` cancels at once, where .NET's timer cancels a moment later.
+  as .NET's does. A linked source is cancelled when one of its tokens is. The source reads and writes its state with
+  `Volatile`, so a worker in Java sees a `Cancel` or a `CancelAfter` that a host calls from another thread, through
+  `Atomics` of the feature `atomics`. `Dispose` releases nothing, because the source holds no timer. **What differs
+  from .NET:** `CancelAfter(0)` cancels at once, where .NET's timer cancels a moment later.
 - **`OperationCanceledException` is a class of the sources**, which `ThrowIfCancellationRequested` throws with .NET's
   message, so a catch of it catches it in every target. It has the one constructor of a token, because an exception of
   the subset has one constructor when TypeScript or Dart is a target. Another constructor is refused with the rule

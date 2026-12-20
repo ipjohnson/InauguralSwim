@@ -727,6 +727,9 @@ internal sealed partial class Lowerer(
 			}
 		}
 
+		_model = Model(parts[0].SyntaxTree);
+		if (DefaultConstructor(symbol, parts[0]) is { } implicitConstructor)
+			constructors.Add(implicitConstructor);
 		methods.AddRange(_fieldMethods);
 		_fieldMethods.Clear();
 		if (!isInterface)
@@ -786,7 +789,7 @@ internal sealed partial class Lowerer(
 		{
 			var baseType = type.BaseList?.Types.FirstOrDefault() as PrimaryConstructorBaseTypeSyntax;
 			var called = baseType is null
-				? extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional))
+				? DefaultBaseConstructor(symbol, extended)
 				: _model.GetSymbolInfo(baseType).Symbol as IMethodSymbol;
 			if (called is not null)
 				body.Add(new BaseCall(Owner(extended, type), Signature(called), Arguments(baseType?.ArgumentList, called, (SyntaxNode?)baseType ?? type)));
@@ -885,7 +888,7 @@ internal sealed partial class Lowerer(
 			body.Add(ReadOnlyBaseCall(called, baseType!.ArgumentList, baseType));
 		}
 		else if (baseType is null && symbol.BaseType is { } extended && IsSource(extended)
-			&& extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional)) is { } implicitBase)
+			&& DefaultBaseConstructor(symbol, extended) is { } implicitBase)
 		{
 			body.Add(new BaseCall(Owner(extended, type), Signature(implicitBase), Arguments(null, implicitBase, type)));
 		}

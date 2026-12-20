@@ -35,10 +35,10 @@ package's package.json, and compares the probe of each target with .NET's. `test
 another commit, and `RRK_ROOT=<folder>` runs a checkout in place.
 
 `tests/stm/run.sh` fetches STM from `ipjohnson/SplashTheMusical` at the commit of `tests/stm/commit.txt` into
-`.artifacts/stm`, with only the folders of the projects it measures. It measures three projects of STM, each the unit
-of its own config with the units it uses: `layout`, `src/SplashTheMusical.Layout`; `app`, `src/SplashTheMusical`; and
-`cli`, `src/SplashTheMusical.Cli`. STM's `src/SplashTheMusical.Layout.Sugiyama` is not transpiled, and nothing measures
-it. It runs `swim check` on each `tests/stm/<project>.swim.json` and compares the problems of the project's own files by
+`.artifacts/stm`, with only the folders of the projects it measures. It measures two projects of STM, each the unit of
+its own config with the units it uses: `layout`, `src/SplashTheMusical.Layout`, and `app`, `src/SplashTheMusical`.
+STM's `src/SplashTheMusical.Layout.Sugiyama`, cli, Raster and IconPacks are not transpiled, and nothing measures them.
+It runs `swim check` on each `tests/stm/<project>.swim.json` and compares the problems of the project's own files by
 rule with `tests/stm/<project>-refusals.txt`, whose total is a ceiling. A config leaves out what the transpiler cannot
 compile, as the header of `tests/stm/run.sh` says, so that no project has a problem of the rule `csharp`.
 `tests/stm/run.sh --write` writes the refusals files from a run at the pin. `tests/stm/run.sh --app` measures one
@@ -56,7 +56,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
   `tests/stm/run.sh --write` at the pin. When a project's total reaches 0, `tests/stm/run.sh` can build it with
   `swim build`, and its file is deleted.
 - The workflow `Mains`, `.github/workflows/mains.yml`, runs daily and on demand at the main of each repository. Its job
-  `rrk-main` holds RRK's four units to .NET's lines there, and its job `stm-main` holds the totals of STM's three
+  `rrk-main` holds RRK's four units to .NET's lines there, and its job `stm-main` holds the totals of STM's two
   projects to the lines of their refusals files. Each job's summary names its repository's commit, the first problems
   and the pin. A failing daily run means the transpiler or a pin is behind that main. It changes no file. Moving a pin
   is a pull request that edits `tests/rrk/commit.txt`, or `tests/stm/commit.txt` and the counts of the refusals files

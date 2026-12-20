@@ -117,7 +117,7 @@ jobs:
           test -z "$(git status --porcelain)"
 
   # Counts the refusals of SplashTheMusical's projects by rule at the commit of tests/stm/commit.txt: its layout
-  # project, src/SplashTheMusical and Cli, each against its tests/stm/<project>-refusals.txt. It fails only when a
+  # project and src/SplashTheMusical, each against its tests/stm/<project>-refusals.txt. It fails only when a
   # project's total is over its line, so a pull request that lowers refusals passes without editing those files. The
   # summary shows each project's total against its line and each rule's change. tests/stm/run.sh is the whole run.
   stm:

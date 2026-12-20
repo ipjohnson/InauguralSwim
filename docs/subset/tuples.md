@@ -39,7 +39,8 @@
   is one allocation for each tuple made, where .NET holds the tuple in place. A JIT may remove the allocation of a tuple
   that does not leave its method. That was not measured. Dart's VM may hold a record without allocating, and that was
   not measured either.
-- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It
+- **A deconstruction reads every value before it writes any place**, as C# does, so `(a, b) = (b, a)` swaps. It is a
+  statement, or the body of a member that returns nothing, as `void Move(Point p) => (X, Y) = (p.X, p.Y);`. It
   declares locals, or writes a local, a parameter, a field, a property, an element of a tuple local, or an element of an
   array or a list. C# finds each place before it reads the values, so the object of a member and the array and the
   index of an element are read into locals, `t1_p`, in order before the values, unless they are constants, or names

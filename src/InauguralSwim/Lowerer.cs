@@ -1484,6 +1484,9 @@ internal sealed partial class Lowerer(
 			statements.Add(SpanReturn(arrow.Expression));
 		else if (isVoid && arrow.Expression is ConditionalAccessExpressionSyntax access)
 			statements.Add(LowerConditionalEffect(access));
+		else if (isVoid && arrow.Expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment
+			&& !IsDiscard(assignment.Left) && (assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left)))
+			Deconstruct(assignment, statements);
 		else if (isVoid)
 			LowerEffect(arrow.Expression, statements);
 		else

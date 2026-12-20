@@ -34,6 +34,16 @@ internal sealed class KeptLines
 	public int Count => _lines?.Count ?? -1;
 }
 
+/// <summary>A point whose void member deconstructs a tuple into its properties.</summary>
+internal sealed class FormPoint
+{
+	public int X { get; set; }
+
+	public int Y { get; set; }
+
+	public void Swap(int x, int y) => (X, Y) = (y, x);
+}
+
 /// <summary>Slots with an indexer of a getter and a setter.</summary>
 internal sealed class FormSlots
 {
@@ -107,7 +117,9 @@ internal static class ExpressionForms
 		kept.Add("b");
 		var dropped = new KeptLines(false);
 		dropped.Add("c");
-		return kept.Count * 10 + dropped.Count;
+		var point = new FormPoint();
+		point.Swap(3, 4);
+		return kept.Count * 10 + dropped.Count + point.X * 1000 + point.Y * 100;
 	}
 
 	public static int ProbeMade()

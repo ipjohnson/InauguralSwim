@@ -125,7 +125,7 @@ internal sealed partial class Lowerer
 		var receiver = syntax is MemberAccessExpressionSyntax access ? _model.GetTypeInfo(access.Expression).Type : syntax is MemberBindingExpressionSyntax ? _conditionalType : _type;
 		if (IsSourceException(receiver))
 			return new MessageOf(Receiver(syntax));
-		Report(syntax, "exception", "Message is read of an exception of a class of the sources. .NET writes its own text for its exceptions, which the targets do not. Throw and catch an exception of a class of the sources, whose message every target keeps.");
+		Report(syntax, "exception", "Message is read only of an exception of a class of the sources, and this exception is of .NET. .NET writes its own text for its exceptions, which the targets do not. Throw and catch an exception of a class of the sources, whose message every target keeps.");
 		return new Literal("", IrType.String);
 	}
 

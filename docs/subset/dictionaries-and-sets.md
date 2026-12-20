@@ -226,7 +226,9 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 - **A dictionary and a set are made with a capacity, a collection to copy, or neither**, and with or without a
   comparer that compares keys as the target's own map and set do: `StringComparer.Ordinal` of string keys, and
   `ReferenceEqualityComparer.Instance` of keys of a class of the sources that keeps object's `Equals` and `GetHashCode`.
-  The targets make it without its capacity, so the capacity has no side effect, or the rule `expression` refuses it. A
+  The targets make it without its capacity. A capacity with a side effect, as `new Dictionary<string, Route>(Count(graph),
+  StringComparer.Ordinal)`, is read into a local before the statement, as a list's is in [Lists](lists.md), and the rule
+  `expression` refuses one where that would change what runs first. A
   dictionary copies a dictionary, in its order, and a set copies a list, an array or a set. TypeScript copies a
   dictionary of keys compared by value into a `ValueMap`.
 - **`Add` throws `ArgumentException` for a key the dictionary holds**, through the feature `dictionary_add`, and `TryAdd`

@@ -904,7 +904,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				case New creation:
 					AddAll(creation.Arguments, names);
 					break;
-				case NewArray creation:
+				// A list's capacity is not written, so a local that only it reads is not declared.
+				case NewArray creation when creation.Type.Kind != Kind.List:
 					Add(creation.Count, names);
 					break;
 				case ArrayLiteral literal:

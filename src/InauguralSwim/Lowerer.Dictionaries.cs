@@ -9,7 +9,7 @@ namespace InauguralSwim;
 /// <c>IReadOnlyDictionary&lt;TKey, TValue&gt;</c>, <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> and
 /// <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, the types their keys and elements take, a
 /// tuple as a key, the overrides of <c>Equals</c> and <c>GetHashCode</c> of a class that is a key, their creation, the indexer, <c>Count</c>, <c>TryGetValue</c>, <c>GetValueOrDefault</c>, the alternate lookups by a span of chars and <c>foreach</c> over a set and over a dictionary's keys,
-/// values and pairs, their keys, values and pairs read as a list, <c>CopyTo</c> of the keys or the values, and <c>SetEquals</c>. Their other members are bindings of the built-in binding file. docs/subset/dictionaries-and-sets.md gives the lowering of each.
+/// values and pairs, the keys and values of a frozen dictionary read as a list, <c>CopyTo</c> of the keys or the values, and <c>SetEquals</c>. Their other members are bindings of the built-in binding file. docs/subset/dictionaries-and-sets.md gives the lowering of each.
 /// </summary>
 internal sealed partial class Lowerer
 {
@@ -935,7 +935,11 @@ internal sealed partial class Lowerer
 
 		var receiver = Receiver(invocation.Expression);
 		var type = Map(set, invocation) with { Nullable = false };
-		var made = LowerBound(invocation, copy, null, [LowerValue(other)], bound, type);
+		// A set or a dictionary's keys or values is a view that becomes an IEnumerable, which the new set copies at once.
+		var element = set.TypeArguments[0];
+		var items = DictionarySpread(other, element)
+			?? (_model.GetTypeInfo(other).Type is INamedTypeSymbol otherSet && IsSet(otherSet) && KeepsElements(otherSet.TypeArguments[0], element) ? Present(LowerCore(other)) : LowerValue(other));
+		var made = LowerBound(invocation, copy, null, [items], bound, type);
 		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName("set_members"), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
 		var equals = feature.GetMembers("SetEquals").OfType<IMethodSymbol>().First();
 		return new Call(null, new TypeReference(Joined(feature), "set_members", false, Feature: "set_members"), equals.Name, [receiver, made], false, IrType.Bool, Signature(equals))
@@ -1004,7 +1008,8 @@ internal sealed partial class Lowerer
 		if (_model.GetTypeInfo(spread).Type is not INamedTypeSymbol dictionary || !IsDictionary(dictionary) || !IsKeyValuePair(element)
 			|| !dictionary.TypeArguments.Zip(((INamedTypeSymbol)element).TypeArguments).All(pair => SymbolEqualityComparer.Default.Equals(pair.First, pair.Second)))
 			return null;
-		var pairs = Present(LowerValue(spread));
+		// LowerValue of a dictionary that a constructor copies at once would copy it again, through CopiedCollection.
+		var pairs = Present(IsCopiedAtOnce(spread) ? LowerCore(spread) : LowerValue(spread));
 		return new Intrinsic(IntrinsicKind.DictionaryPairs, [pairs], IrType.ListOf(Map(element, spread) with { Nullable = false }));
 	}
 
@@ -1013,85 +1018,19 @@ internal sealed partial class Lowerer
 		type is INamedTypeSymbol { Name: "KeyCollection" or "ValueCollection", ContainingType: { } owner } && IsDictionaryClass(owner);
 
 	/// <summary>
-	/// <c>d.Keys</c> or <c>d.Values</c> read as a value: of a frozen dictionary, a copy of its keys or values in its order, as
-	/// the <c>ImmutableArray&lt;T&gt;</c> .NET gives; of another dictionary, where C# converts it to a list type, a copy
-	/// of them, as <c>[.. d.Keys]</c> makes. The argument of <c>new List&lt;T&gt;(d.Keys)</c> or <c>new
-	/// HashSet&lt;T&gt;(d.Values)</c>, which copy it at once, is the target's own view, which the constructor copies. Null
-	/// for another member, or for a view that is not converted to a list type.
+	/// <c>d.Keys</c> or <c>d.Values</c> of a frozen dictionary read as a value: a copy of its keys or values in its order, as
+	/// the <c>ImmutableArray&lt;T&gt;</c> .NET gives, which is a copy of a dictionary that never changes. Null for another
+	/// member. The keys or the values of another dictionary are a view in .NET, which <see cref="CopiedCollection"/> copies
+	/// where a constructor copies it at once, and which is refused elsewhere.
 	/// </summary>
 	private Expr? LowerDictionaryView(MemberAccessExpressionSyntax access)
 	{
-		if (_model.GetSymbolInfo(access).Symbol is not IPropertySymbol { Name: "Keys" or "Values" } part || part.ContainingType is not INamedTypeSymbol dictionary || !IsDictionary(dictionary))
-			return null;
-		var frozen = IsFrozen(dictionary);
-		var converted = _model.GetTypeInfo(access).ConvertedType;
-		if (!frozen && !IsReadOnlyListType(converted))
+		if (_model.GetSymbolInfo(access).Symbol is not IPropertySymbol { Name: "Keys" or "Values" } part || part.ContainingType is not INamedTypeSymbol dictionary || !IsFrozen(dictionary))
 			return null;
 		var keys = part.Name == "Keys";
-		var list = frozen ? part.Type : converted!;
-		if (ElementOf(list) is not { } element || !KeepsElements(dictionary.TypeArguments[keys ? 0 : 1], element))
-		{
-			Report(access, "type", $"{Display(dictionary)}.{part.Name} becomes {Display(converted ?? list)}, whose elements are not the dictionary's. Make a List<T> of it.");
-			return Zero;
-		}
-
 		var map = Present(LowerValue(access.Expression));
 		var view = new Intrinsic(keys ? IntrinsicKind.DictionaryKeys : IntrinsicKind.DictionaryValues, [map], IrType.ListOf(keys ? KeyOf(map) : ValueOf(map)));
-		return IsCopiedByConstructor(access) ? view : ListCopy(view, Map(list, access) with { Nullable = false });
-	}
-
-	/// <summary>
-	/// A set, or a dictionary as its pairs, that C# converts to a list type, as an <c>IEnumerable&lt;T&gt;</c>: a copy of its
-	/// elements or pairs in its order, or the set or the pairs themselves as the argument of a constructor that copies them
-	/// at once. Null for another value.
-	/// </summary>
-	private Expr? CollectionAsList(Expr value, TypeInfo info, ExpressionSyntax syntax)
-	{
-		if (!IsReadOnlyListType(info.ConvertedType))
-			return null;
-		var to = (INamedTypeSymbol)info.ConvertedType!;
-		var element = to.TypeArguments[0];
-		Expr part;
-		if (info.Type is INamedTypeSymbol set && IsSet(set) && KeepsElements(set.TypeArguments[0], element))
-			part = Present(value);
-		else if (info.Type is INamedTypeSymbol dictionary && IsDictionary(dictionary) && IsKeyValuePair(element)
-			&& dictionary.TypeArguments.Zip(((INamedTypeSymbol)element).TypeArguments).All(pair => SymbolEqualityComparer.Default.Equals(pair.First, pair.Second)))
-			part = new Intrinsic(IntrinsicKind.DictionaryPairs, [Present(value)], IrType.ListOf(Map(element, syntax) with { Nullable = false }));
-		else
-			return null;
-
-		if (info.Nullability.FlowState == NullableFlowState.MaybeNull)
-		{
-			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, which the output copies, so it is not null here.");
-			return value;
-		}
-
-		return IsCopiedByConstructor(syntax) ? part : ListCopy(part, Map(to, syntax) with { Nullable = false });
-	}
-
-	/// <summary>
-	/// Whether a type is <c>IEnumerable&lt;T&gt;</c>, <c>IReadOnlyCollection&lt;T&gt;</c> or <c>IReadOnlyList&lt;T&gt;</c>,
-	/// through which no member writes, so a copy of a view or of a set is read as the value itself would be. A copy as an
-	/// <c>ICollection&lt;T&gt;</c> or an <c>IList&lt;T&gt;</c> would take writes that .NET makes to the collection.
-	/// </summary>
-	private static bool IsReadOnlyListType(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { Arity: 1, Name: "IEnumerable" or "IReadOnlyCollection" or "IReadOnlyList" } named && IsCollectionsGeneric(named);
-
-	/// <summary>A new list of the elements of a collection, as <c>[.. items]</c> makes.</summary>
-	private static ArrayLiteral ListCopy(Expr items, IrType list) => new([new Intrinsic(IntrinsicKind.Spread, [items], items.Type)], list);
-
-	/// <summary>
-	/// Whether an expression is the collection that <c>new List&lt;T&gt;(items)</c> or <c>new HashSet&lt;T&gt;(items)</c>
-	/// copies, with or without a comparer, which each target's constructor of the binding copies from any collection.
-	/// </summary>
-	private bool IsCopiedByConstructor(ExpressionSyntax syntax)
-	{
-		while (syntax.Parent is ParenthesizedExpressionSyntax inner)
-			syntax = inner;
-		return syntax.Parent is ArgumentSyntax { NameColon: null, Parent: ArgumentListSyntax { Parent: BaseObjectCreationExpressionSyntax creation } list } argument
-			&& list.Arguments[0] == argument
-			&& _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [{ Type: INamedTypeSymbol { Name: "IEnumerable" } }, ..] } constructor
-			&& (IsListClass(constructor.ContainingType) || constructor.ContainingType is { Name: "HashSet" } && IsSet(constructor.ContainingType));
+		return new ArrayLiteral([new Intrinsic(IntrinsicKind.Spread, [view], view.Type)], Map(part.Type, access) with { Nullable = false });
 	}
 
 	/// <summary>

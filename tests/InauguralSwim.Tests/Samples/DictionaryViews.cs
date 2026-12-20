@@ -21,7 +21,7 @@ internal sealed class NamedTag(string name)
 }
 
 /// <summary>
-/// The Keys and the Values of dictionaries read as lists, sets and dictionaries read as IEnumerable, Keys.Count and
+/// The Keys and the Values of dictionaries copied into lists and sets, of a frozen dictionary read as a list, Keys.Count and
 /// Keys.CopyTo, ContainsValue, SetEquals, TryAdd and loops over the Keys and the Values of a sorted dictionary, and keys of
 /// long, uint and bool, of a tuple that holds an array and of a type parameter, as STM's app reads and searches them.
 /// </summary>
@@ -32,9 +32,9 @@ internal sealed class DictionaryViews
 	private readonly Dictionary<string, SwimLane> _bySource = new(StringComparer.Ordinal);
 	private readonly OrderedDictionary<string, string> _classes = new(StringComparer.Ordinal);
 
-	public IEnumerable<string> SourceIds => _bySource.Keys;
+	public IEnumerable<string> SourceIds => new List<string>(_bySource.Keys);
 
-	public IEnumerable<string> Classes => _classes.Values;
+	public IEnumerable<string> Classes => new List<string>(_classes.Values);
 
 	public static IReadOnlyCollection<string> SizeNames => Sizes.Keys;
 
@@ -49,7 +49,7 @@ internal sealed class DictionaryViews
 		return Mix(sum, GenericKeys());
 	}
 
-	/// <summary>Keys and Values copied by the constructor of a list or a set, returned as an IEnumerable and counted.</summary>
+	/// <summary>Keys and Values copied by the constructor of a list or a set, the Keys of a frozen dictionary returned as an IReadOnlyCollection, and Keys counted.</summary>
 	private static int Views()
 	{
 		var views = new DictionaryViews();
@@ -80,22 +80,21 @@ internal sealed class DictionaryViews
 		return Text(sum, string.Join(",", views.Classes));
 	}
 
-	/// <summary>A set and a dictionary read as an IEnumerable, and the Values of an IReadOnlyDictionary and of a local dictionary returned.</summary>
+	/// <summary>A set, a dictionary's pairs and the Values of dictionaries copied into lists.</summary>
 	private static int Collections()
 	{
 		var wanted = new HashSet<string>(StringComparer.Ordinal) { "gamma", "alpha", "beta" };
 		var unnamed = new List<string>(wanted);
 		unnamed.Sort(StringComparer.Ordinal);
 		var sum = Text(0, string.Join(",", unnamed));
-		sum = Mix(sum, Total(wanted));
+		sum = Mix(sum, Total(new List<string>(wanted)));
 		var icons = new Dictionary<string, int>(StringComparer.Ordinal) { ["cloud"] = 5, ["disk"] = 7 };
-		sum = Mix(sum, Weigh(icons));
-		IReadOnlyDictionary<string, int> entries = icons;
-		sum = Mix(sum, Sum(entries.Values));
+		sum = Mix(sum, Weigh(new List<KeyValuePair<string, int>>(icons)));
+		sum = Mix(sum, Sum(new List<int>(icons.Values)));
 		foreach (var group in Groups())
 			sum = Text(sum, string.Join("+", group));
 		var options = new OrderedDictionary<string, string?>(StringComparer.Ordinal) { ["a"] = "1", ["b"] = null };
-		return Mix(sum, Present(options));
+		return Mix(sum, Present(new List<KeyValuePair<string, string?>>(options)));
 	}
 
 	/// <summary>Keys.CopyTo of long keys into an array, at an index, and into an array without room, which throws.</summary>
@@ -138,7 +137,7 @@ internal sealed class DictionaryViews
 		sum = Mix(sum, (lit.SetEquals(["b", "a", "b"]) ? 1 : 0) + (lit.SetEquals(["a"]) ? 2 : 0) + (lit.SetEquals(["a", "b", "c"]) ? 4 : 0));
 		var tags = new HashSet<NamedTag> { new("x"), new("y") };
 		List<NamedTag> same = [new("y"), new("x"), new("y")];
-		return Mix(sum, (tags.SetEquals(same) ? 1 : 0) + (new HashSet<NamedTag>(same).SetEquals(tags) ? 2 : 0));
+		return Mix(sum, (tags.SetEquals(same) ? 1 : 0) + (new HashSet<NamedTag>(same).SetEquals(tags) ? 2 : 0) + (lit.SetEquals(made.Values) ? 4 : 0));
 	}
 
 	/// <summary>TryAdd of a sorted dictionary, and loops over its Keys and its Values in the order of the keys.</summary>
@@ -245,7 +244,7 @@ internal sealed class DictionaryViews
 		flattened["left"] = ["a", "b"];
 		flattened["right"] = ["c"];
 		flattened["left"].Add("d");
-		return flattened.Values;
+		return new List<List<string>>(flattened.Values);
 	}
 
 	private static int Present(IReadOnlyList<KeyValuePair<string, string?>> options)

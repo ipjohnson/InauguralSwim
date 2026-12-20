@@ -46,8 +46,8 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 | `KeyValuePair<string, int>`, `KeyValuePair.Create(k, v)`, `new KeyValuePair<string, int>(k, v)`, `p.Key`, `p.Value` | `[string, number]`, `[k, v]`, `p[0]`, `p[1]` | `(String, int)`, `(k, v)`, `p.$1`, `p.$2` | `SamplesTupleStringInt`, `new SamplesTupleStringInt(k, v)`, `p.item1`, `p.item2` |
 | `List<KeyValuePair<string, int>> l = [.. d];` | `[...d]` | `<(String, int)>[...dictionaryPairs<String, int>(d)]` of the feature `dictionary_pairs` | `new ListSpread<SamplesTupleStringInt>().addAll(DictionaryPairs.pairs(d, SamplesTupleStringInt::new)).toList()` |
 | `List<string> l = [.. d.Keys];`, `[.. d.Values]` | `[...d.keys()]`, `[...d.values()]` | `<String>[...d.keys]`, `[...d.values]` | `new ListSpread<String>().addAll(d.keySet()).toList()`, `d.values()` |
-| `new List<string>(d.Keys)`, `new HashSet<string>(d.Values, StringComparer.Ordinal)`, `new List<string>(s)` | `Array.from(d.keys())`, `new Set(d.values())`, `Array.from(s)` | `List.of(d.keys)`, `Set.of(d.values)`, `List.of(s)` | `new java.util.ArrayList<>(d.keySet())`, `new java.util.LinkedHashSet<>(d.values())`, `new java.util.ArrayList<>(s)` |
-| `IEnumerable<string> Names => d.Keys;`, `IReadOnlyCollection<string> Sizes => frozen.Keys;`, `Sum(s)` and `Weigh(d)` of an `IEnumerable<int>` and an `IEnumerable<KeyValuePair<string, int>>` | `[...d.keys()]`, `[...frozen.keys()]`, `[...s]`, `[...d]` | `<String>[...d.keys]`, `[...frozen.keys]`, `<int>[...s]`, `[...dictionaryPairs<String, int>(d)]` | `new ListSpread<String>().addAll(d.keySet()).toList()`, and so on |
+| `new List<string>(d.Keys)`, `new HashSet<string>(d.Values, StringComparer.Ordinal)`, as [Lists](lists.md) gives | `Array.from([...d.keys()])`, `new Set([...d.values()])` | `List.of(<String>[...d.keys])`, `Set.of(<String>[...d.values])` | `new java.util.ArrayList<>(new ListSpread<String>().addAll(d.keySet()).toList())`, and so on |
+| `IReadOnlyCollection<string> Sizes => frozen.Keys;`, `frozen.Values` | `[...frozen.keys()]`, `[...frozen.values()]` | `<String>[...frozen.keys]`, `[...frozen.values]` | `new ListSpread<String>().addAll(frozen.keySet()).toList()`, and so on |
 | `d.Keys.Count`, `d.Values.Count` | `d.size` | `d.length` | `d.size()` |
 | `d.Keys.CopyTo(a, i)`, `d.Values.CopyTo(a, i)` | `let t1_i = i; DictionaryCopyTo.check(a.length, t1_i, d.size); for (const t2_k of d.keys()) { a[t1_i] = t2_k; t1_i++; }` of the feature `dictionary_copy_to` | the same with `for (final String t2_k in d.keys)` | the same with `for (String t2_k : d.keySet())` |
 | `d.ContainsValue(v)` | `[...d.values()].includes(v)` | `d.containsValue(v)` | `d.containsValue(v)` |
@@ -192,19 +192,14 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   too. TypeScript spreads its map's entries, which are its tuples, Dart writes the feature `dictionary_pairs`, a record
   of each entry, and Java the feature `dictionary_pairs`, which makes an object of the class of the tuple's shape of each
   entry with its constructor.
-- **`Keys` and `Values` are read as a list where C# converts them to `IEnumerable<T>`, `IReadOnlyCollection<T>` or
-  `IReadOnlyList<T>`**, and so are a set, and a dictionary as its pairs. `new List<T>(d.Keys)` and `new HashSet<T>(d.Values)`
-  copy them at once, as STM's `new List<string>(_ids.Keys)` does, so the constructor of each target takes the target's
-  own view of the keys or the values, a set, or the pairs, and copies it as .NET does. Elsewhere, as `IEnumerable<string>
-  SourceIds => _bySourceId.Keys`, `return flattened.Values;` or the argument of a method, the output makes a copy of them in
-  the dictionary's order, as `[.. d.Keys]` makes, because every target writes `IEnumerable<T>` as its list. `Keys` and
-  `Values` of a frozen dictionary are `ImmutableArray<T>`s in .NET, copies of the dictionary that never changes, and
-  the copy is the same value. **The cost** is a list of the keys, the values or the pairs for each read that no
-  constructor copies, where .NET passes a view of the dictionary. **A copy does not see a later change**: .NET's view of
-  a dictionary or a set that the code changes after it read the view gives the keys of the change, and the copy the keys
-  of the read. Code that holds a view across a change reads it again after the change. The output does not check it.
-  `ICollection<T>` and `IList<T>` are refused, because a copy would take writes that .NET makes to the collection or
-  refuses. `d.Keys.Count` and `d.Values.Count` are the dictionary's `Count`.
+- **`Keys` and `Values` of a frozen dictionary are read as a list**, as `IReadOnlyCollection<string> Names =>
+  _icons.Keys`: a copy of them in the dictionary's order, as `[.. d.Keys]` makes. They are `ImmutableArray<T>`s in .NET,
+  copies of a dictionary that never changes, so the copy is the same value. **The cost** is the copy for each read, where
+  .NET gives the array it made once. The `Keys` and the `Values` of another dictionary, a set, and a dictionary as its
+  pairs are copied where `new List<T>(collection)`, a `HashSet<T>` constructor or `AddRange` copies them at once, as
+  [Lists](lists.md) gives, and `SetEquals` takes them too. Elsewhere they are a view in .NET that sees the collection's
+  later changes, which a copy would not see, so they are refused with the rule `type` or `member`: make a `List<T>` of
+  them where they are read. `d.Keys.Count` and `d.Values.Count` are the dictionary's `Count`.
 - **`d.Keys.CopyTo(array, index)` and `d.Values.CopyTo(array, index)` write each key or value from the index on**, as a
   statement or the body of a method that returns nothing. The dictionary, the array and the index are read in that
   order into locals, and `Check` of the feature `dictionary_copy_to` throws `ArgumentOutOfRangeException` for an index
@@ -219,7 +214,8 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   `src/InauguralSwim/Runtime/csharp/SetMembers.cs`. The other collection is made a new set of the same type, as `new
   HashSet<T>(items)` is, so a list's duplicates count once and its elements are compared as the set compares them, in a
   `ValueSet` in TypeScript where the keys are compared by value. The feature compares the counts and finds each element
-  of the new set in the set. **The cost** is the new set, where .NET walks the other collection.
+  of the new set in the set. The other collection is a list, a set, or the `Keys` or the `Values` of a dictionary, which
+  the new set copies at once. **The cost** is the new set, where .NET walks the other collection.
 - **A dictionary read as an `IReadOnlyDictionary` is copied by the constructor of a dictionary**, as `new
   OrderedDictionary<string, V>(value.Entries, StringComparer.Ordinal)`, where C# converts it to an
   `IEnumerable<KeyValuePair<TKey, TValue>>`: the copy is the map's, as of any dictionary.
@@ -319,9 +315,9 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   class of the feature `value_keys` does. Its argument is a list, as every `IEnumerable<T>` of the subset is.
 - **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, a value other than a
   `HashSet<T>` or a `FrozenSet<T>` converted to `IReadOnlySet<T>`, as a `SortedSet<T>`, and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
-  [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), and a dictionary or a set where C# converts it to
-  `ICollection<T>` or `IList<T>`, or a set that may be null where C# converts it to `IEnumerable<T>`. With the rule
-  `member`: `Keys` and `Values` of a dictionary that is not frozen as a value of their own type or of `ICollection<T>`. With the rule `call`: a member without a binding, such as
+  [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), and a dictionary, a set or the `Keys` or the `Values` of a dictionary that is not frozen
+  where C# converts it to a list type outside a constructor that copies it, as [Lists](lists.md) gives. With the rule
+  `member`: the `Keys` and the `Values` of such a dictionary as a value outside such a constructor. With the rule `call`: a member without a binding, such as
   `IntersectWith`, `ExceptWith` and the other operations of a set, `SetAt`, `Insert`, `RemoveAt` and `IndexOf` of a key compared by value of an OrderedDictionary,
   `GetValueOrDefault` called as a static method or with named arguments, a constructor with another comparer or of
   other arguments, `ReferenceEqualityComparer.Instance` of keys compared by value, `ContainsValue` of values compared by
@@ -352,11 +348,11 @@ element, reads `^n` of an array, a list, a string and a span and a span's range,
 patterns. The probe `TranspileProbe.ProbeLayoutIdioms` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/DictionaryViews.cs` reads the `Keys` and the `Values` of dictionaries, ordered
-dictionaries and a frozen dictionary as STM's app does: copied by the constructor of a list or a set, returned as an
-`IEnumerable<T>` and an `IReadOnlyCollection<T>`, counted, and copied with `CopyTo` of long keys and of double values,
-at an index and into an array without room. It reads a set and a dictionary as an `IEnumerable<T>` and an ordered
-dictionary as an `IReadOnlyList<KeyValuePair<TKey, TValue>>`, searches values with `ContainsValue`, compares sets of
-strings and of a class that overrides `Equals` with `SetEquals` of lists with duplicates, adds to a sorted dictionary with
+dictionaries and a frozen dictionary as STM's app does: copied by the constructor of a list or a set, the frozen one's
+returned as an `IReadOnlyCollection<T>`, counted, and copied with `CopyTo` of long keys and of double values, at an index
+and into an array without room. It copies a set and the pairs of a dictionary and of an ordered dictionary into lists,
+searches values with `ContainsValue`, compares sets of strings and of a class that overrides `Equals` with `SetEquals`
+of lists with duplicates, of a set and of a dictionary's values, adds to a sorted dictionary with
 `TryAdd` and walks its `Keys` and `Values`, keys dictionaries and sets by long, uint and bool, passes a set and a
 dictionary to methods of a type parameter, and finds a tuple key that holds an array by the same array and not by an
 equal one. The probe `DictionaryViews.ProbeDictionaryViews` gives .NET's results in every target.

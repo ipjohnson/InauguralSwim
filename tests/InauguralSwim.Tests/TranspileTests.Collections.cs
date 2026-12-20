@@ -351,8 +351,8 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// The Keys and the Values of a dictionary copied by the constructor of a list or a set are the target's own view of
-	/// them, and copied as a list where they become an IEnumerable. CopyTo checks the array and then writes each key,
+	/// The Keys and the Values of a dictionary copied by the constructor of a list or a set are a spread of the target's own
+	/// view of them, and those of a frozen dictionary are copied as a list. CopyTo checks the array and then writes each key,
 	/// SetEquals makes a set of the other collection for the feature set_members, and ContainsValue is each target's own.
 	/// </summary>
 	[VerifyTest]
@@ -364,17 +364,17 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["src/samples/DictionaryViews.ts"];
 		var dart = result.Files["dart"]["lib/src/samples/dictionary_views.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/samples/DictionaryViews.java"];
-		ts.Should().Contain("let names: string[] = Array.from(views._bySource.keys());");
-		ts.Should().Contain("let distinct: Set<string> = new Set(views._classes.values());");
-		ts.Should().Contain("return [...(this._bySource.keys())];");
+		ts.Should().Contain("let names: string[] = Array.from([...(views._bySource.keys())]);");
+		ts.Should().Contain("let distinct: Set<string> = new Set([...(views._classes.values())]);");
+		ts.Should().Contain("return [...(DictionaryViews.Sizes.keys())];");
 		ts.Should().Contain("DictionaryCopyTo.check(rows.length, t");
 		ts.Should().Contain("SetMembers.setEquals<NamedTag>(tags, new ValueSet<NamedTag>(same))");
 		ts.Should().Contain("[...made.values()].includes(\"n#2\")");
-		dart.Should().Contain("List<String> names = List.of(views._bySource.keys);");
-		dart.Should().Contain("return <String>[...(this._bySource.keys)];");
+		dart.Should().Contain("List<String> names = List.of(<String>[...(views._bySource.keys)]);");
+		dart.Should().Contain("return <String>[...(DictionaryViews.Sizes.keys)];");
 		dart.Should().Contain("made.containsValue(\"n#2\")");
-		java.Should().Contain("java.util.List<String> names = new java.util.ArrayList<>(views._bySource.keySet());");
-		java.Should().Contain("return new ListSpread<String>().addAll(this._bySource.keySet()).toList();");
+		java.Should().Contain("java.util.List<String> names = new java.util.ArrayList<>(new ListSpread<String>().addAll(views._bySource.keySet()).toList());");
+		java.Should().Contain("return new ListSpread<String>().addAll(DictionaryViews.Sizes.keySet()).toList();");
 		java.Should().Contain("positions.containsKey((long) three)");
 		java.Should().Contain("for (long t");
 	}
@@ -411,6 +411,7 @@ public sealed partial class TranspileTests
 		("public static bool Has(OrderedDictionary<string, double> sizes) => sizes.ContainsValue(0.5);", "call", 1),
 		("public static bool Same(HashSet<int> values) => values.SetEquals(other: [1]);", "call", 1),
 		("public static ICollection<string> Names(Dictionary<string, int> counts) => counts.Keys;", "member", 1),
+		("public static IEnumerable<string> Names(Dictionary<string, int> counts) => counts.Keys;", "type", 1),
 		("public static int Total(HashSet<int>? values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int>? items) => 0;", "type", 1),
 		("public static void Copy(Dictionary<string, int> counts, string[] keys)\n\t{\n\t\tcounts.Keys.CopyTo(index: 0, array: keys);\n\t}", "call", 3),
 		("public static Dictionary<Point, int> Same() => new Dictionary<Point, int>(ReferenceEqualityComparer.Instance);", "call", 1),
@@ -476,8 +477,10 @@ public sealed partial class TranspileTests
 		("public static List<Mutable> Part(List<Mutable> values) => values.GetRange(0, 1);", "struct-copy", 1),
 		("public static List<Mutable> Big(List<Mutable> values) => values.FindAll(value => value.X > 1);", "struct-copy", 1),
 		("public static bool Drop(List<Point> values, Point point) => values.Remove(point);", "call", 1),
-		("public static Mutable? First(List<Mutable> values) => values.Find(value => value.X > 1);", "call", 1),
-		("public static int Last(List<int> values) => values.FindLast(value => value > 1);", "call", 1),
+		("public static Mutable? First(List<Mutable> values) => values.Find(value => value.X > 1);", "struct-copy", 1),
+		("public static (string, int) Last(List<(string, int)> values) => values.FindLast(value => value.Item2 > 1);", "call", 1),
+		("public static IEnumerable<string> Names(HashSet<string> names) => names;", "type", 1),
+		("public static void Copy(List<Mutable> values, Span<Mutable> into) => values.CopyTo(into);", "struct-copy", 1),
 		("public static ICollection<int> View(HashSet<int> values) => values;", "type", 1),
 		("public static IReadOnlySet<int> View(SortedSet<int> values) => values;", "type", 1),
 		("public static void Grow(List<Mutable> values, Mutable[] more) => values.AddRange(more.AsSpan());", "struct-copy", 1),

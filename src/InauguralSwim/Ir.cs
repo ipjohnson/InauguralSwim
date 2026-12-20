@@ -386,6 +386,18 @@ internal enum IntrinsicKind
 	/// </summary>
 	DoubleTryParse,
 
+	/// <summary><c>o is string</c> of an <c>object</c>, which is false for null: the object.</summary>
+	IsString,
+
+	/// <summary><c>o is bool</c> of an <c>object</c>, which is false for null: the object.</summary>
+	IsBool,
+
+	/// <summary>
+	/// <c>o is double</c> of an <c>object</c>, which is false for null: the object. An object holds no other number, so
+	/// TypeScript's one number type is the double's.
+	/// </summary>
+	IsDouble,
+
 	/// <summary>
 	/// <c>RuntimeHelpers.GetHashCode</c>, the hash of an object's identity, which is the same for each call on one object:
 	/// the object.
@@ -823,6 +835,9 @@ internal sealed record ClassDecl(
 	/// copies it.
 	/// </summary>
 	public bool IsStruct { get; init; }
+
+	/// <summary>A class that calls <c>MemberwiseClone</c>, which each target gives the member <c>copy</c> of a struct.</summary>
+	public bool IsCloned { get; init; }
 
 	/// <summary>
 	/// A class that derives from .NET's <c>Exception</c>: directly when it has no <see cref="Base"/>, or through a class of

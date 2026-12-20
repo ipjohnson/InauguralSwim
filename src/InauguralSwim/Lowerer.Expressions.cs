@@ -678,6 +678,8 @@ internal sealed partial class Lowerer
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
 		RefuseErasedArray(info, syntax);
+		RefuseBoxing(info, syntax);
+		result = ConvertToIndex(result, info, syntax);
 		result = ConvertToList(result, info, syntax);
 		RefuseSetConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
@@ -760,11 +762,10 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
 				return LowerNew(creation, constructor);
+			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var rows, var columns] }] } creation:
+				return LowerNewMatrix(creation, rows, columns);
 			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var count] }] } creation when NewReplacedStructs(creation) is { } element:
 				return LowerNewReplacedStructs(creation, element, count);
-			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [var rows, var columns] }] } creation
-				when _model.GetTypeInfo(creation).Type is IArrayTypeSymbol { Rank: 2 } rectangular && IsRectangular(rectangular):
-				return LowerNewRectangular(creation, rows, columns);
 			// An array of arrays gives its own length, and its elements are null until they are written.
 			case ArrayCreationExpressionSyntax { Initializer: null, Type.RankSpecifiers: [{ Sizes: [{ } size] }, ..] } creation
 				when creation.Type.RankSpecifiers.Skip(1).All(rank => rank.Sizes is [OmittedArraySizeExpressionSyntax]):
@@ -806,6 +807,8 @@ internal sealed partial class Lowerer
 				return LowerTypeAs(test.Left, type, test);
 			case BinaryExpressionSyntax binary:
 				return LowerBinary(binary);
+			case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd:
+				return LowerFromEnd(fromEnd);
 			case PrefixUnaryExpressionSyntax unary:
 				return LowerUnary(unary, unary.Operand, isPrefix: true);
 			case PostfixUnaryExpressionSyntax unary:
@@ -827,6 +830,8 @@ internal sealed partial class Lowerer
 			case StackAllocArrayCreationExpressionSyntax:
 				Report(syntax, "span", "stackalloc is the initializer of a span local.");
 				return Zero;
+			case RangeExpressionSyntax range:
+				return LowerRangeValue(range);
 			case QueryExpressionSyntax:
 				Report(syntax, "linq", "A query expression is LINQ, which is not in the subset. Write a loop.");
 				return Zero;
@@ -1038,7 +1043,13 @@ internal sealed partial class Lowerer
 				return SpanOf(access.Expression).Count;
 			if (IsSpan(receiver) && member == "IsEmpty")
 				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
-			if ((receiver is IArrayTypeSymbol { Rank: 1 } || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
+			if (receiver is IArrayTypeSymbol { Rank: > 1 } && member is "Length" or "Rank")
+				return LowerMatrixProperty(access, member);
+
+			// The size of a pointer of the 64-bit hosts that .NET and the targets run on.
+			if (member == "Size" && receiver?.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr)
+				return new Literal(8, IrType.Int);
+			if ((receiver is IArrayTypeSymbol || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
 				return new Length(LowerValue(access.Expression));
 			if (IsNullable(receiver) && member is "HasValue" or "Value")
 				return NullableMember(access, member);
@@ -1153,18 +1164,13 @@ internal sealed partial class Lowerer
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
 		if (InlineArrayElement(receiver) is { } inline && element.ArgumentList.Arguments is [{ Expression: var slot }] && !IsFromEnd(slot) && slot is not RangeExpressionSyntax)
 			return new Element(LowerValue(element.Expression), LowerValue(slot), Map(inline.Element, element));
-		if (receiver is IArrayTypeSymbol { Rank: 2 } rectangular && IsRectangular(rectangular)
-			&& element.ArgumentList.Arguments is [{ Expression: var row }, { Expression: var column }] && !IsFromEnd(row) && !IsFromEnd(column)
-			&& row is not RangeExpressionSyntax && column is not RangeExpressionSyntax)
-		{
-			var grid = LowerValue(element.Expression);
-			var line = new Element(grid, LowerValue(row), grid.Type.ElementType());
-			return new Element(new NonNull(line, line.Type with { Nullable = false }), LowerValue(column), line.Type.ElementType());
-		}
-
+		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: not RangeExpressionSyntax and var ranged }]
+			&& IsSystemRange(_model.GetTypeInfo(ranged).Type))
+			return RangeOfString(element.Expression, ranged, "SliceOf", element);
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
 		{
-			Report(element, "expression", "An element access of more than one index has no lowering.");
+			if (!RefuseTypeOf(element.Expression, element))
+				Report(element, "expression", "An element access of more than one index has no lowering.");
 			return Zero;
 		}
 
@@ -1243,31 +1249,6 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>new T[rows, columns]</c>, an array of <c>rows</c> arrays of <c>columns</c> elements each, made before the statement
-	/// that holds it: the array of rows, the count of columns, and a loop that makes each row.
-	/// </summary>
-	private Expr LowerNewRectangular(ArrayCreationExpressionSyntax creation, ExpressionSyntax rows, ExpressionSyntax columns)
-	{
-		if (_before is null || !Hoists(creation))
-		{
-			Report(creation, "expression", "An array of two dimensions is made before its statement, because the output makes each row in a loop, and here that would change what runs first.");
-			return Zero;
-		}
-
-		var type = TypeOf(creation) with { Nullable = false };
-		var row = type.ElementType();
-		var grid = new Name(Fresh("grid"), type);
-		var width = new Name(Fresh("w"), IrType.Int);
-		var at = new Name(Fresh("i"), IrType.Int);
-		_before.Add(new Declare(grid.Identifier, type, new NewArray(LowerValue(rows), type)));
-		_before.Add(new Declare(width.Identifier, IrType.Int, LowerValue(columns)));
-		_before.Add(new ForLoop(
-			[new Declare(at.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, at, new Length(grid), false, IrType.Bool),
-			[new Step(at, true, false, IrType.Int)], new Evaluate(new Assign(new Element(grid, at, row), new NewArray(width, row), row))));
-		return grid;
-	}
-
-	/// <summary>
 	/// Whether an expression is in the getter of an indexer that gives a ref, which returns <c>ref</c> of an element that the
 	/// output's getter returns the value of.
 	/// </summary>
@@ -1285,7 +1266,7 @@ internal sealed partial class Lowerer
 	/// indexer of .NET, when it is written as methods and the access gives no index from the end and no range, or null.
 	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
-		FeatureSymbol(_model.GetSymbolInfo(element).Symbol) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+		(FeatureSymbol(_model.GetSymbolInfo(element).Symbol) ?? MatrixIndexer(element)) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
 		&& (element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
 			|| (element.ArgumentList.Arguments is [{ Expression: PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } }] && CountOf(indexer) is not null))
 			? indexer
@@ -1467,7 +1448,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The position from the start of a <c>System.Index</c> of a collection of <paramref name="length"/>: the length less
-	/// n of <c>^n</c>, an int as it is, and a conditional of the positions of its branches.
+	/// n of <c>^n</c>, an int as it is, a conditional of the positions of its branches, and the <c>GetOffset</c> of an Index
+	/// that is a value.
 	/// </summary>
 	private Expr FromStart(ExpressionSyntax index, Expr length)
 	{
@@ -1476,6 +1458,8 @@ internal sealed partial class Lowerer
 			return Subtract(length, LowerValue(fromEnd.Operand));
 		if (index is ConditionalExpressionSyntax conditional && IsFromEnd(conditional))
 			return new Conditional(LowerValue(conditional.Condition), FromStart(conditional.WhenTrue, length), FromStart(conditional.WhenFalse, length), IrType.Int);
+		if (IsSystemType(_model.GetTypeInfo(index).Type as INamedTypeSymbol, "Index"))
+			return OffsetOfIndex(index, length);
 		return LowerValue(index);
 	}
 
@@ -2175,6 +2159,8 @@ internal sealed partial class Lowerer
 	{
 		if (binary.IsKind(SyntaxKind.CoalesceExpression))
 			return LowerCoalesce(binary);
+		if (binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression)
+			RefuseObjectEquality(binary);
 		BinaryOp? found = binary.Kind() switch
 		{
 			SyntaxKind.AddExpression => BinaryOp.Add,

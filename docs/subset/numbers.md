@@ -183,7 +183,9 @@
   holds it exactly.
 - **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
   TypeScript's bigint and Dart.
-- **`ulong`, `float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`.
+- **`ulong`, `float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`. `nint.Size`
+  and `nuint.Size` are 8, as .NET gives them on the 64-bit hosts it and the targets run on, which the sample
+  `SmallMembers.Probe` holds.
 - **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
   `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
   list of boxed ints where the VM may not unbox them. That was not measured.

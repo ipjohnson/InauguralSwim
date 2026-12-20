@@ -22,9 +22,13 @@ internal sealed partial class Lowerer
 	/// parameter that does not change, is held in a local declared before the statement, which the test's first read
 	/// assigns. A pattern that reads no part of the value, as <c>Next() is var n</c>, assigns before running its test.
 	/// </summary>
-	private Expr LowerPattern(IsPatternExpressionSyntax test) =>
-		LowerPatternValue(test.Expression, test.Pattern, AliasesValue(test.Pattern), HoldsCaptured(test.Pattern),
+	private Expr LowerPattern(IsPatternExpressionSyntax test)
+	{
+		if (SpanInput(test.Expression, _model.GetTypeInfo(test.Expression).Type) is { } span)
+			return SpanPatternTest(span, test.Pattern);
+		return LowerPatternValue(test.Expression, test.Pattern, AliasesValue(test.Pattern), HoldsCaptured(test.Pattern),
 			(value, source) => PatternTest(value, _model.GetTypeInfo(test.Expression).Type, test.Pattern, source));
+	}
 
 	private Expr LowerPatternValue(ExpressionSyntax operand, SyntaxNode at, bool bindsValue, bool captured, Func<Expr, ExpressionSyntax?, Expr> test)
 	{
@@ -151,6 +155,99 @@ internal sealed partial class Lowerer
 			Kind.Bool => new Literal(false, IrType.Bool),
 			_ => type is null ? null : ZeroOf(type, at),
 		};
+	}
+
+	/// <summary>
+	/// The span of the value that a pattern, a switch statement or a switch expression tests, when it is a span of chars,
+	/// or null for another value. Its parts have no side effect, as <see cref="SpanOf"/> gives them, so each test may write
+	/// them again.
+	/// </summary>
+	private Triple? SpanInput(ExpressionSyntax value, ITypeSymbol? input) => input is not null && IsCharSpan(input) ? SpanOf(value) : null;
+
+	/// <summary>The test of a switch's arm or section: of the span when the switch tests a span of chars, and of the value otherwise.</summary>
+	private Expr ArmTest(Expr value, Triple? span, ITypeSymbol? input, PatternSyntax pattern, ExpressionSyntax? source) =>
+		span is { } chars ? SpanPatternTest(chars, pattern) : PatternTest(value, input, pattern, source);
+
+	/// <summary>
+	/// The test that a span of chars matches a pattern: a constant string, which the span matches when it holds the same
+	/// chars, as .NET's pattern tests it, <c>_</c>, <c>and</c>, <c>or</c>, <c>not</c>, parentheses, and a property pattern
+	/// of <c>Length</c> or <c>IsEmpty</c>. The constant calls <c>IsText</c> of the feature char_span, which compares the
+	/// span with the string without a copy.
+	/// </summary>
+	private Expr SpanPatternTest(Triple span, PatternSyntax pattern)
+	{
+		switch (pattern)
+		{
+			case ParenthesizedPatternSyntax inner:
+				return SpanPatternTest(span, inner.Pattern);
+			case DiscardPatternSyntax:
+				return True;
+			case ConstantPatternSyntax { Expression: var constant }:
+				return SpanConstantTest(span, constant);
+			case BinaryPatternSyntax both when both.IsKind(SyntaxKind.AndPattern):
+				return And(SpanPatternTest(span, both.Left), SpanPatternTest(span, both.Right));
+			case BinaryPatternSyntax either:
+				return Or(SpanPatternTest(span, either.Left), SpanPatternTest(span, either.Right));
+			case UnaryPatternSyntax not:
+				return Negate(SpanPatternTest(span, not.Pattern));
+			case ListPatternSyntax { Designation: null } list when list.Patterns.OfType<SlicePatternSyntax>().Count() <= 1 && list.Patterns.OfType<SlicePatternSyntax>().All(slice => slice.Pattern is null):
+				return SpanListTest(span, list);
+			case RecursivePatternSyntax { Type: null, Designation: null, PositionalPatternClause: null, PropertyPatternClause.Subpatterns: var subpatterns }
+				when subpatterns.All(subpattern => subpattern.NameColon?.Name.Identifier.Text is "Length" or "IsEmpty"):
+				Expr test = True;
+				foreach (var subpattern in subpatterns)
+				{
+					var isLength = subpattern.NameColon!.Name.Identifier.Text == "Length";
+					var read = isLength ? span.Count : new Binary(BinaryOp.Equal, span.Count, Zero, false, IrType.Bool);
+					var type = Compilation.GetSpecialType(isLength ? SpecialType.System_Int32 : SpecialType.System_Boolean);
+					test = And(test, PatternTest(read, type, subpattern.Pattern, null));
+				}
+
+				return test;
+		}
+
+		Report(pattern, "span", "A span of chars is tested by a constant string, by and, or, not and parentheses of them, by a list pattern of chars with at most one .., or by a property pattern of Length or IsEmpty.");
+		return False;
+	}
+
+	/// <summary>
+	/// A list pattern of a span of chars, as <c>['(', '-', ..]</c>: its length is the number of the patterns of chars, or
+	/// at least that with <c>..</c>, and each char before the <c>..</c> is tested at its index from the start and each
+	/// after it at its index from the end.
+	/// </summary>
+	private Expr SpanListTest(Triple span, ListPatternSyntax list)
+	{
+		var patterns = list.Patterns;
+		var slice = patterns.IndexOf(pattern => pattern is SlicePatternSyntax);
+		var count = new Literal(patterns.Count - (slice >= 0 ? 1 : 0), IrType.Int);
+		Expr test = new Binary(slice >= 0 ? BinaryOp.GreaterOrEqual : BinaryOp.Equal, span.Count, count, false, IrType.Bool);
+		var element = Compilation.GetSpecialType(SpecialType.System_Char);
+		for (var i = 0; i < patterns.Count; i++)
+		{
+			if (i == slice)
+				continue;
+			var index = slice < 0 || i < slice ? new Literal(i, IrType.Int) : Subtract(span.Count, new Literal(patterns.Count - i, IrType.Int));
+			var read = new Element(span.Array, Add(span.Offset, index), span.Array.Type.ElementType());
+			test = And(test, PatternTest(read, element, patterns[i], null));
+		}
+
+		return test;
+	}
+
+	/// <summary>Whether a span of chars holds the chars of a constant string, by <c>IsText</c> of the feature char_span.</summary>
+	private Expr SpanConstantTest(Triple span, ExpressionSyntax constant)
+	{
+		if (_model.GetConstantValue(constant) is not { HasValue: true, Value: string })
+		{
+			Report(constant, "span", "A constant that tests a span of chars is a string.");
+			return False;
+		}
+
+		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
+		var text = Compilation.GetSpecialType(SpecialType.System_String);
+		return FeatureMethod(
+			CharSpanFeature, "A constant pattern of a span of chars", "IsText", Compilation.GetSpecialType(SpecialType.System_Boolean), [charSpan, text],
+			[span.Array, span.Offset, span.Count, LowerValue(constant)], constant);
 	}
 
 	/// <summary>

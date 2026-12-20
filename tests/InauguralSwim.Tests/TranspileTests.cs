@@ -219,12 +219,12 @@ public sealed partial class TranspileTests
 		var path = Path.Combine(HelpersFolder(), "Wide.cs");
 		var wide = new SourceFile(
 			path,
-			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static ulong Twice(ulong value) => value * 2;\n}\n");
+			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static float Twice(float value) => value * 2;\n}\n");
 
 		var result = Transpiler.Run(Units(wide), Target.All, SwimJson().ReadBindings());
 
 		result.Files.Should().BeEmpty();
-		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type ulong has no lowering."));
+		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type float has no lowering."));
 		result.Problems.Where(problem => problem.File != path).Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
@@ -470,7 +470,7 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Member, string Rule, int Line)[] RefusedMembers =
 	[
-		("public static ulong Twice(ulong value) => value * 2;", "type", 3),
+		("public static float Twice(float value) => value * 2;", "type", 3),
 		("public static long? Maybe() => null;", "type", 3),
 		("public static int Bump((int A, int B) pair)\n\t{\n\t\tpair.A = 2;\n\t\treturn pair.A;\n\t}", "tuple", 5),
 		("public static void Fill(string?[] names, int i) => names[i++] ??= \"a\";", "expression", 3),
@@ -503,12 +503,12 @@ public sealed partial class TranspileTests
 		("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3),
 		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
-		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }", "span", 3),
+		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }\n\tpublic ref struct Reader\n\t{\n\t\tprivate ReadOnlySpan<char> _text;\n\t\tpublic void Skip() => Cut(ref _text);\n\t}", "out", 7),
 		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static Cell[] Tail(Cell[] cells) => cells[1..];", "struct-copy", 8),
 		("public static int[] Make() => [1, 2];\n\tpublic static int Count()\n\t{\n\t\tvar n = 0;\n\t\twhile (Make()[1..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "expression", 7),
 		("public static int Cut(string text, int at)\n\t{\n\t\tvar n = 0;\n\t\twhile (text[(at++)..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "span", 6),
 		("public static System.Collections.Immutable.ImmutableArray<int> Tail(System.Collections.Immutable.ImmutableArray<int> values) => values[1..];", "expression", 3),
-		("public static int Kind(ReadOnlySpan<char> text, int at) => text[..at] is \"ab\" ? 1 : 0;", "span", 3),
+		("public static int Kind(ReadOnlySpan<char> text) => text is ['a', .. var rest] ? rest.Length : 0;", "span", 3),
 		("public static bool Bump(ref int at) => at++ < 3;\n\tprivate static int _at;\n\tpublic static void Use()\n\t{\n\t\twhile (Bump(ref _at))\n\t\t{\n\t\t}\n\t}", "out", 7),
 		("public static int Bump(ref int at, int by) => at += by;\n\tpublic static int Next() => 1;\n\tpublic static int Use(int[] values) => Bump(ref values[0], Next());", "out", 5),
 		("public static int Bump(ref int at) => at++;\n\tpublic static void Use(int at)\n\t{\n\t\tfor (var i = 0; Bump(ref at) < 3; i++)\n\t\t{\n\t\t}\n\t}", "out", 6),
@@ -699,7 +699,7 @@ public sealed partial class TranspileTests
 		("public static bool Same(ReadOnlySpan<char> text) => text.Equals(\"a\", StringComparison.CurrentCulture);", "culture", 3),
 		("public static bool Same(ReadOnlySpan<char> text) => text.SequenceEqual(\"a\", EqualityComparer<char>.Default);", "call", 3),
 		("public static void Skip(ReadOnlySpan<char> text, int at, bool given)\n\t{\n\t\twhile (given && text.Slice(at++).Length > 0)\n\t\t\tgiven = false;\n\t}", "span", 5),
-		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
+		("public static int Sum(ReadOnlySpan<ulong> values) => values.Length;", "span", 3),
 		("public static int Count(ReadOnlySpan<int?> values) => values.Length;", "span", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
@@ -862,7 +862,7 @@ public sealed partial class TranspileTests
 			{
 				private readonly Cell[] _cells = new Cell[2];
 
-				public ref Cell this[int at] => ref _cells[at];
+				public ref readonly Cell this[int at] => ref _cells[at];
 			}
 			""", "member", 10),
 		("""
@@ -1195,7 +1195,6 @@ public sealed partial class TranspileTests
 			}
 			""", "target-name", 3),
 		(StructSample("public static T Keep<T>(T value)\n\t\twhere T : struct\n\t{\n\t\tvar kept = value;\n\t\treturn kept;\n\t}"), "struct-copy", 11),
-		(StructSample("public static T Same<T>(T value) => value;\n\n\tpublic static int Count() => Same(new Counter()).Count;"), "struct-copy", 10),
 		(StructSample("public static void Fill(Counter[] counters) => Array.Fill(counters, new Counter());"), "struct-copy", 8),
 		(StructSample("public static Counter[] Listed(List<Counter> counters) => counters.ToArray();"), "struct-copy", 8),
 		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter() => Count = 1;"), "struct", 10),
@@ -2263,7 +2262,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The members of a native type that other types call are written by hand in each target, so they take and give types of the subset.</summary>
 	[VerifyTest]
-	[Row("public ulong Now() => 1;", 6)]
+	[Row("public float Now() => 1;", 6)]
 	[Row("public int Now() => 1;\n\tpublic int Now(int at) => at;", 7)]
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]

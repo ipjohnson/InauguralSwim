@@ -62,6 +62,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
 		IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => Feature.GenericArray,
+		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
@@ -78,7 +79,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.Void => "void",
 		Kind.Bool => "boolean",
 		Kind.Int or Kind.UInt => "int",
-		Kind.Long => "long",
+		Kind.Long or Kind.ULong => "long",
+		Kind.BigInteger => "java.math.BigInteger",
 		Kind.Double => "double",
 		Kind.Char => "char",
 		Kind.String => "String",
@@ -97,7 +99,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	protected override string TypeArgumentName(IrType type) => type.Kind switch
 	{
 		Kind.Int or Kind.UInt => "Integer",
-		Kind.Long => "Long",
+		Kind.Long or Kind.ULong => "Long",
 		Kind.Double => "Double",
 		Kind.Char => "Character",
 		Kind.Bool => "Boolean",
@@ -226,7 +228,10 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		{
 			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "")
 				+ (declaration.IsException && !field.IsStatic ? "transient " : "");
-			var value = field.Initializer is null ? "" : " = " + Expression(field.Initializer);
+			// A BigInteger is an object in Java, so a field that the constructor may not assign starts at its zero.
+			var value = field.Initializer is not null ? " = " + Expression(field.Initializer)
+				: field.Type is { Kind: Kind.BigInteger, Nullable: false } && !field.IsReadOnly ? " = java.math.BigInteger.ZERO"
+				: "";
 			Line($"{modifiers}{TypeName(field.Type)} {field.Identifier}{value};");
 		}
 
@@ -333,7 +338,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			{ Kind: Kind.Double, Nullable: false } => $"({mine} == {other} || (Double.isNaN({mine}) && Double.isNaN({other})))",
 			{ Kind: Kind.Double } =>
 				$"({mine} == null ? {other} == null : {other} != null && ({mine}.doubleValue() == {other}.doubleValue() || ({mine}.isNaN() && {other}.isNaN())))",
-			{ Kind: Kind.Int or Kind.UInt or Kind.Long or Kind.Char or Kind.Bool, Nullable: false } => $"{mine} == {other}",
+			{ Kind: Kind.Int or Kind.UInt or Kind.Long or Kind.ULong or Kind.Char or Kind.Bool, Nullable: false } => $"{mine} == {other}",
 
 			// C# compares a collection by its reference, and Java's collections compare their elements in equals.
 			{ Kind: Kind.List or Kind.Map or Kind.Set } => $"{mine} == {other}",
@@ -349,7 +354,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		{
 			{ Kind: Kind.Double, Nullable: false } => $"Double.hashCode({mine} == 0.0 ? 0.0 : {mine})",
 			{ Kind: Kind.Double } => $"({mine} == null ? 0 : Double.hashCode({mine} == 0.0 ? 0.0 : {mine}))",
-			{ Kind: Kind.Long, Nullable: false } => $"Long.hashCode({mine})",
+			{ Kind: Kind.Long or Kind.ULong, Nullable: false } => $"Long.hashCode({mine})",
 			{ Kind: Kind.Bool, Nullable: false } => $"Boolean.hashCode({mine})",
 			{ Kind: Kind.Int or Kind.UInt or Kind.Char, Nullable: false } => mine,
 			{ Kind: Kind.List or Kind.Map or Kind.Set } => $"System.identityHashCode({mine})",
@@ -589,10 +594,44 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		? $"{Operand(element.Array)}.get({Expression(element.Index)})"
 		: base.ElementText(element);
 
-	// A string's == in C# compares its characters, and Java's compares references. A uint is an int whose division,
-	// remainder, order and right shift Java's unsigned methods and >>> give.
+	// A string's == in C# compares its characters, and Java's compares references. A uint is an int and a ulong a long
+	// whose division, remainder, order and right shift Java's unsigned methods and >>> give. A BigInteger has methods
+	// for its operators.
 	protected override string BinaryText(Binary binary)
 	{
+		if (binary.Left.Type.Kind == Kind.BigInteger && binary.Op is not (BinaryOp.ShiftLeft or BinaryOp.ShiftRight) && binary.Left is not NullLiteral && binary.Right is not NullLiteral)
+		{
+			var left = Operand(binary.Left);
+			var right = Expression(binary.Right);
+			return binary.Op switch
+			{
+				BinaryOp.Equal => $"{left}.equals({right})",
+				BinaryOp.NotEqual => $"!{left}.equals({right})",
+				BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual => $"{left}.compareTo({right}) {Symbol(binary.Op)} 0",
+				_ => $"{left}.{BigIntegerMethod(binary.Op)}({right})",
+			};
+		}
+
+		if (binary.Type.Kind == Kind.BigInteger)
+			return $"{Operand(binary.Left)}.{BigIntegerMethod(binary.Op)}({Expression(binary.Right)})";
+
+		if (binary.Type.Kind == Kind.ULong || (binary.Left.Type.Kind == Kind.ULong && binary.Right.Type.Kind == Kind.ULong))
+		{
+			var left = Expression(binary.Left);
+			var right = Expression(binary.Right);
+			switch (binary.Op)
+			{
+				case BinaryOp.Divide:
+					return $"Long.divideUnsigned({left}, {right})";
+				case BinaryOp.Remainder:
+					return $"Long.remainderUnsigned({left}, {right})";
+				case BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual:
+					return $"Long.compareUnsigned({left}, {right}) {Symbol(binary.Op)} 0";
+				case BinaryOp.ShiftRight:
+					return $"{Operand(binary.Left)} >>> {Operand(binary.Right)}";
+			}
+		}
+
 		if (binary.Type.Kind == Kind.UInt || (binary.Left.Type.Kind == Kind.UInt && binary.Right.Type.Kind == Kind.UInt))
 		{
 			var left = Expression(binary.Left);
@@ -616,6 +655,28 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		var equals = $"java.util.Objects.equals({Expression(binary.Left)}, {Expression(binary.Right)})";
 		return binary.Op == BinaryOp.Equal ? equals : "!" + equals;
 	}
+
+	private static string BigIntegerMethod(BinaryOp op) => op switch
+	{
+		BinaryOp.Add => "add",
+		BinaryOp.Subtract => "subtract",
+		BinaryOp.Multiply => "multiply",
+		BinaryOp.Divide => "divide",
+		BinaryOp.Remainder => "remainder",
+		BinaryOp.ShiftLeft => "shiftLeft",
+		BinaryOp.ShiftRight => "shiftRight",
+		BinaryOp.BitAnd => "and",
+		BinaryOp.BitOr => "or",
+		BinaryOp.BitXor => "xor",
+		_ => throw new InvalidOperationException(op.ToString()),
+	};
+
+	protected override string UnaryText(Unary unary) => unary switch
+	{
+		{ Op: UnaryOp.Negate, Type.Kind: Kind.BigInteger } => Operand(unary.Operand) + ".negate()",
+		{ Op: UnaryOp.BitNot, Type.Kind: Kind.BigInteger } => Operand(unary.Operand) + ".not()",
+		_ => base.UnaryText(unary),
+	};
 
 	protected override bool ConcatIsTerm => false;
 
@@ -672,6 +733,15 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Conversion.UIntToLong => $"Integer.toUnsignedLong({Expression(conversion.Operand)})",
 		Conversion.UIntToDouble => $"(double) Integer.toUnsignedLong({Expression(conversion.Operand)})",
 		Conversion.DoubleToUInt => "(int) (long) " + Operand(conversion.Operand),
+		Conversion.IntToULong => "(long) " + Operand(conversion.Operand),
+		Conversion.UIntToULong => $"Integer.toUnsignedLong({Expression(conversion.Operand)})",
+		Conversion.ULongToInt or Conversion.ULongToUInt => "(int) " + Operand(conversion.Operand),
+		Conversion.ULongToDouble => $"new java.math.BigInteger(Long.toUnsignedString({Expression(conversion.Operand)})).doubleValue()",
+		Conversion.IntToBigInteger or Conversion.LongToBigInteger => $"java.math.BigInteger.valueOf({Expression(conversion.Operand)})",
+		Conversion.UIntToBigInteger => $"java.math.BigInteger.valueOf(Integer.toUnsignedLong({Expression(conversion.Operand)}))",
+		Conversion.ULongToBigInteger => $"new java.math.BigInteger(Long.toUnsignedString({Expression(conversion.Operand)}))",
+		Conversion.BigIntegerToInt => Operand(conversion.Operand) + ".intValue()",
+		Conversion.BigIntegerToLong => Operand(conversion.Operand) + ".longValue()",
 		_ => Expression(conversion.Operand),
 	};
 
@@ -685,6 +755,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.Fill =>
 				$"java.util.Arrays.fill({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
+			IntrinsicKind.CopyValue => $"{JavaTarget.FeatureClass(Feature.StructValue)}.copyValue({arguments})",
+			IntrinsicKind.CopyValues => $"{JavaTarget.FeatureClass(Feature.StructValue)}.copyValues({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
 			IntrinsicKind.StringOf => $"new String({arguments})",
 			IntrinsicKind.EmptyArray when FeatureOf(intrinsic) is not null => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",

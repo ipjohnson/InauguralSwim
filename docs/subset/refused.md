@@ -5,6 +5,8 @@
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter of a type that is not an array, a span
   or a list, and a static constructor, with the rule `member`.
 - Reflection, `dynamic` and regex.
+- `Environment.ProcessorCount`, with the rule `member`, because it is the count of processors of the host, which .NET
+  and each target's host count differently. Pass the count in, or use a constant.
 - A double's text in a format other than the shortest one, a format of a hole of an interpolation, and the text of a
   float or a decimal, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](strings.md) gives.

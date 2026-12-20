@@ -192,8 +192,10 @@
   or a ref, and one that gives a span and has a setter are refused with the rule `member`, and an element of one with
   `^n` or a range, as before.
 - **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
-  returns the element's value, which is what a read of the element gives in C#. Its element is not a struct that is
-  not readonly, which C# changes in place through the ref, or it is refused with the rule `member`. An assignment, a
+  returns the element's value, which is what a read of the element gives in C#. Of a struct that is not readonly the
+  value is the element's object, so `s[i].Count++` changes the element as C# changes it through the ref, and a copy of
+  `s[i]`, as `var t = s[i];`, copies the struct, as it copies the value of any member that gives a ref. Such an indexer
+  that gives a `ref readonly`, whose struct C# copies before it calls a member, is refused with the rule `member`. An assignment, a
   step or a compound assignment of its element is refused with the rule `expression`, as of an indexer without a
   setter, and so are `ref s[i]` and an argument passed by `ref`, `out` or `in`. `??=` of an
   element and an assignment whose value is read are refused with the rule `expression`, and a type with another member
@@ -252,9 +254,15 @@
   nullable value. A nullable struct is the struct's object or null and a nullable tuple the tuple's object or null, as
   [Nullable values](nullable-values.md) gives, and a struct that is not readonly is copied where C# copies it into the
   array. **The cost** is Java's box of each value written, as for a nullable value.
-- **An out span is three arrays of one element**, `v_a`, `v_o` and `v_n`, which hold the span's array, offset and
-  length, as a span is three values. A method's out span parameter is the three, a span local passed as out is the
-  three for its whole life, and `out var v` and `out _` declare or make the three as they do one array. Each read of
+- **An out or ref span is three arrays of one element**, `v_a`, `v_o` and `v_n`, which hold the span's array, offset
+  and length, as a span is three values. A method's out or ref span parameter is the three, a span local passed as out
+  or by ref is the three for its whole life, and `out var v` and `out _` declare or make the three as they do one array.
+  A ref span's caller writes the three before the call, as a span local's assignment does, and reads what the callee
+  wrote after it, as `Block(ref css)` that takes a block off the front of `css`. An out or ref span parameter passes its
+  three on by `ref` or as `out`. A span parameter passed by value that its method passes on by `ref` or as `out` comes
+  in as three values named with `_v`, as `css_v_a`, which the method copies into its three arrays before its first
+  statement. An out or ref argument of a span is a local, a span parameter of a method or a discard. A span field, an
+  element and such a parameter of a lambda, a local function or a constructor are refused with the rule `out`. Each read of
   the span reads index 0 of each, and its array is not null there, because C# assigns an out value before it is read. An
   assignment reads the new offset and length before it writes the three, as a span local's does. A method that returns
   a span does not return its out span parameter or a span local passed as out, which is refused with the rule
@@ -276,8 +284,8 @@
   parameter of a type parameter takes the array of the boxed value in Java, as an out one does. A struct that is not
   readonly is one object in the output, which its ref parameter holds, so the callee changes the caller's struct in
   place, and an assignment of the whole struct to the parameter is refused with the rule `struct-copy`. A ref parameter
-  of a span is refused with the rule `span`. **The cost** is that of an out parameter: one array of one element each
-  time such a local is declared.
+  of a span is the three arrays of an out span, as the bullet above gives. **The cost** is that of an out parameter:
+  one array of one element each time such a local is declared, and three of a span.
 - **An out or ref argument of a field, an element of an array or a span, or a parameter passed by value is copied in and
   out.** No array of one element holds such a place for its whole life, so the output reads the object and the index
   that name it into locals, copies the place into a new array of one element, and runs the call before its statement in

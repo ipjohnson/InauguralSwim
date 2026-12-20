@@ -45,6 +45,28 @@
 | `a / b`, `a % b`, `a < b` of uints | `Math.trunc(a / b)`, `a % b`, `a < b` | `a ~/ b`, `a.remainder(b)`, `a < b` | `Integer.divideUnsigned(a, b)`, `Integer.remainderUnsigned(a, b)`, `Integer.compareUnsigned(a, b) < 0` |
 | an int as a long, `(int)l` | `BigInt(i)`, `Number(BigInt.asIntN(32, l))` | `i`, `l.toSigned(32)` | `(long) i`, `(int) l` |
 | a uint as a long, `(uint)i`, `(int)u` | `BigInt(u)`, `i >>> 0`, `u \| 0` | `u`, `i.toUnsigned(32)`, `u.toSigned(32)` | `Integer.toUnsignedLong(u)`, `i`, `u` |
+| `uint[]`, `new uint[n]`, a span of uints | `Uint32Array` | `Uint32List` | `int[]` of the same bits |
+| `Array.BinarySearch` of a `uint[]` | `ArrayBinarySearch.binarySearchUInt` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearchUInt`, which compares unsigned |
+| `ulong`, `5UL` | `bigint` from 0 to 2^64, `5n` | `int` of the same bits, `5` | `long` of the same bits, `5L` |
+| `unchecked(a * b)`, `unchecked(a + b)`, `a << n` of ulongs | `BigInt.asUintN(64, a * b)` | `a * b` | `a * b` |
+| `a / b`, `a % b` of ulongs | `a / b`, `a % b` | `(BigInt.from(a).toUnsigned(64) ~/ BigInt.from(b).toUnsigned(64)).toSigned(64).toInt()`, and `remainder` | `Long.divideUnsigned(a, b)`, `Long.remainderUnsigned(a, b)` |
+| `a < b`, `a >> n` of ulongs | `a < b`, `a >> BigInt(n & 63)` | `(a ^ MIN) < (b ^ MIN)` of the least long, `a >>> (n & 63)` | `Long.compareUnsigned(a, b) < 0`, `a >>> n` |
+| a uint or a constant int as a ulong, `(ulong)i`, `(ulong)l` | `BigInt(u)`, `BigInt.asUintN(64, BigInt(i))`, `BigInt.asUintN(64, l)` | `u`, `i`, `l` | `Integer.toUnsignedLong(u)`, `(long) i`, `l` |
+| `(int)u`, `(uint)u`, `(long)u` of a ulong | `Number(BigInt.asIntN(32, u))`, `Number(BigInt.asUintN(32, u))`, `BigInt.asIntN(64, u)` | `u.toSigned(32)`, `u.toUnsigned(32)`, `u` | `(int) u`, `(int) u`, `u` |
+| a ulong as a double | `Number(u)` | `BigInt.from(u).toUnsigned(64).toDouble()` | `new java.math.BigInteger(Long.toUnsignedString(u)).doubleValue()` |
+| `u.ToString()` of a ulong | `String(u)` | `BigInt.from(u).toUnsigned(64).toString()` | `Long.toUnsignedString(u)` |
+| `BigInteger` | `bigint` | `BigInt` | `java.math.BigInteger` |
+| an int, a long or a uint as a BigInteger, `new BigInteger(l)` | `BigInt(i)`, `5n` of a constant | `BigInt.from(i)` | `java.math.BigInteger.valueOf(i)` |
+| a ulong as a BigInteger | `u` | `BigInt.from(u).toUnsigned(64)` | `new java.math.BigInteger(Long.toUnsignedString(u))` |
+| `(int)b`, `(long)b` of a BigInteger | `Number(BigInt.asIntN(32, b))`, `b` | `b.toInt()` | `b.intValue()`, `b.longValue()` |
+| `a + b`, `a - b`, `a * b`, `-a` of BigIntegers | `a + b` and so on | the same | `a.add(b)`, `a.subtract(b)`, `a.multiply(b)`, `a.negate()` |
+| `a / b`, `a % b` of BigIntegers | `a / b`, `a % b` | `a ~/ b`, `a.remainder(b)` | `a.divide(b)`, `a.remainder(b)` |
+| `a << n`, `a >> n`, `&`, `\|`, `^`, `~` of BigIntegers | `a << BigInt(n)`, `a >> BigInt(n)`, `a & b` and so on | `a << n`, `a >> n`, `a & b` and so on | `a.shiftLeft(n)`, `a.shiftRight(n)`, `a.and(b)`, `a.or(b)`, `a.xor(b)`, `a.not()` |
+| `a == b`, `a < b` of BigIntegers, or of a BigInteger and a number | `a === b`, `a < b` | `a == b`, `a < b` | `a.equals(b)`, `a.compareTo(b) < 0` |
+| `BigInteger.Zero`, `One`, `MinusOne`, `b.IsZero` | `0n`, `1n`, `-1n`, `b === 0n` | `BigInt.zero`, `BigInt.one`, `-BigInt.one`, `b.sign == 0` | `java.math.BigInteger.ZERO`, `ONE`, `ONE.negate()`, `b.signum() == 0` |
+| `BigInteger.Pow(b, n)` | `b ** BigInt(n)` | `b.pow(n)` | `b.pow(n)` |
+| `BigInteger.DivRem(a, b, out r)` | `BigIntegerDivRem.divRem` of the feature `big_integer_div_rem`, C# | the same | the same |
+| `b.ToString()`, `b.ToString(CultureInfo.InvariantCulture)` | `String(b)` | `b.toString()` | `b.toString()` |
 | `sbyte`, `new sbyte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
 | `(sbyte)i`, `(sbyte)l`, `(sbyte)u` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
 | `s++`, `s += i` of an sbyte | `s = (s + 1) << 24 >> 24` | `s = (s + 1).toSigned(8)` | `s = (int) (byte) (s + 1)` |
@@ -182,8 +204,34 @@
   holds it exactly.
 - **A shift's count is masked as C# masks it**, to 6 bits for a long and 5 for a uint, where a target does not mask it:
   TypeScript's bigint and Dart.
-- **`ulong`, `float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`. `nint.Size`
-  and `nuint.Size` are 8, as .NET gives them on the 64-bit hosts it and the targets run on, which the sample
+- **A ulong is the bits of a long in Dart and Java, and a bigint from 0 to 2^64 in TypeScript.** Its addition,
+  subtraction, multiplication and bit operators are each target's own on those bits. A result that C# wraps, inside
+  `unchecked` or by a left shift, is cut back with `BigInt.asUintN(64, ...)` in TypeScript, and Dart's and Java's
+  longs wrap as C#'s ulong does. Its order, division, remainder, right shift and text are unsigned: TypeScript's own,
+  Java's unsigned methods of `Long` and `>>>`, and in Dart a flip of the sign bit for the order, `>>>`, and a `BigInt`
+  for division, remainder, text and a double. A ulong as a double rounds to the nearest double, ties to even, as .NET
+  does. **The cost** in Dart is a `BigInt` for each division, remainder, text and double of a ulong, and in Java a
+  `java.math.BigInteger` for each double of one. That was not measured. Dart on the web does not hold a ulong past 2^53,
+  as it does not hold such a long. An array of ulongs is refused with the rule `type`.
+- **A uint[] is an array of unsigned 32-bit ints**: TypeScript's `Uint32Array`, Dart's `Uint32List` and Java's `int[]`
+  of the same bits, whose element is read and written as a uint is. `Array.BinarySearch` of one is
+  `BinarySearchUInt` of the feature `array_binary_search`, which compares as uints, so Java's `int[]` is searched in
+  .NET's order.
+- **A BigInteger is each target's own integer of any size**: TypeScript's `bigint`, Dart's `BigInt` and Java's
+  `java.math.BigInteger`. Each divides toward zero and gives a remainder with the sign of the dividend, as .NET does,
+  and each writes its text in decimal with a leading `-`, as .NET's invariant culture does. A shift's count is not
+  masked. A right shift of a negative BigInteger rounds toward negative infinity in every target, as .NET's does. A
+  count below 0 shifts the other way in TypeScript, Java and .NET, and throws in Dart, so a count is not negative. `Pow`
+  of an exponent below 0 throws in every target. A cast to `int` or `long` is of a value in range, as a cast from a
+  double is. An operator of a BigInteger and a long or a ulong, as .NET has for `==` and the order, converts the number
+  to a BigInteger first. Java's BigInteger has no operators, so a compound assignment of one is written in full and its
+  target has no side effect, and `++` and `--` of one are refused with the rule `expression`. A field of one that the
+  constructor does not assign starts at `java.math.BigInteger.ZERO` in Java, as .NET's starts at 0. `DivRem` with an
+  out remainder is the feature `big_integer_div_rem`, C#, whose out value is an array of one element. An array of
+  BigIntegers, a BigInteger in a string's interpolation, its text with a format, and its other members are refused.
+  **The cost** of a BigInteger is each target's own. It was not measured.
+- **`float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`. `nint.Size` and
+  `nuint.Size` are 8, as .NET gives them on the 64-bit hosts it and the targets run on, which the sample
   `SmallMembers.Probe` holds.
 - **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
   `Int64List`, which Dart on the web does not have, so it holds longs in a list of its int. **The cost** in Dart is a
@@ -214,6 +262,15 @@ each `MidpointRounding`, and takes `Math.Min` and `Math.Max` of ints, longs, uin
 `BitOperations.PopCount` of uints. It passes a uint by ref as a local, a field and a ref parameter. It tests doubles with `double.IsInteger` and
 `Equals`, writes the text of longs and uints and the text and hash of enums of int and byte, and decodes base64. The
 probe `NumberMembers.Probe` gives .NET's results in every target.
+
+`Samples/BigNumbers.cs` writes doubles as JavaScript's `toFixed` does with BigInteger fractions of their exact values,
+as SplashTheMusical's `D3Format` does, with `Pow`, `DivRem`, shifts of either way and `One`. It divides, takes the
+remainder of, shifts, compares and writes BigIntegers of either sign past 2^64, and writes them in other radixes. It
+hashes text with 64-bit FNV-1a in ulongs whose product wraps, reads digits into a ulong while they are exact, as
+SplashTheMusical's `JsNumberParse` does, and orders, divides, shifts, converts, rounds to doubles and writes ulongs
+past 2^63. It searches a sorted `uint[]` of glyph pairs, as SplashTheMusical's `GlyphPairs` does, whole and a run of
+it, reads a span of it, and searches uints past 2^31. The probe `BigNumbers.Probe` gives .NET's results in every
+target.
 
 `Samples/CharClasses.cs` classifies the chars of Latin, Greek, Cyrillic, Arabic, Devanagari, CJK, Hangul and Thai text,
 controls, marks, format chars, punctuation, symbols, surrogate pairs, lone surrogates, private use and unassigned chars

@@ -7,7 +7,8 @@ public sealed partial class CSharpFeatureTests
 {
 	/// <summary>
 	/// BinarySearch of the feature gives Array.BinarySearch's index, or its complement, for random sorted arrays with runs
-	/// of equal elements, every start and length, in and outside the array, and values below, among and above the elements.
+	/// of equal elements, every start and length, in and outside the array, and values below, among and above the elements,
+	/// and the span of each run gives MemoryExtensions.BinarySearch's index in it.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureArrayBinarySearchGivesTheIndexOfArrayBinarySearch()
@@ -35,6 +36,7 @@ public sealed partial class CSharpFeatureTests
 			// The output's arrays of short and ushort are of int, which the feature searches.
 			var shortInts = shorts.Select(value => (int)value).ToArray();
 			var ushortInts = ushorts.Select(value => (int)value).ToArray();
+			var uints = ints.Select(value => (uint)(value + 5) * 0x1800_0000u).ToArray();
 			var chars = ints.Select(value => (char)('m' + value)).ToArray();
 			var texts = ints.Select(value => value == -4 ? null : new string('a', value + 4)).ToArray();
 			var shown = string.Join(',', ints);
@@ -45,6 +47,7 @@ public sealed partial class CSharpFeatureTests
 				Check($"[{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(ints, v), () => Array.BinarySearch(ints, v));
 				Check($"shorts [{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(shortInts, v * 1000), () => Array.BinarySearch(shorts, (short)(v * 1000)));
 				Check($"ushorts [{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(ushortInts, (v + 5) * 6000), () => Array.BinarySearch(ushorts, (ushort)((v + 5) * 6000)));
+				Check($"uints [{shown}] for {v}", () => ArrayBinarySearch.BinarySearchUInt(uints, (uint)(v + 5) * 0x1800_0000u), () => Array.BinarySearch(uints, (uint)(v + 5) * 0x1800_0000u));
 				Check($"chars [{shown}] for {v}", () => ArrayBinarySearch.BinarySearch(chars, (char)('m' + v)), () => Array.BinarySearch(chars, (char)('m' + v)));
 				Check($"texts [{shown}] for {text}", () => ArrayBinarySearch.BinarySearch(texts, text), () => Array.BinarySearch(texts, text, StringComparer.Ordinal));
 				for (var start = -1; start <= ints.Length + 1; start++)
@@ -56,7 +59,19 @@ public sealed partial class CSharpFeatureTests
 						Check(
 							$"ushorts [{shown}] from {s} for {n} for {v}",
 							() => ArrayBinarySearch.BinarySearch(ushortInts, s, n, (v + 5) * 6000), () => Array.BinarySearch(ushorts, s, n, (ushort)((v + 5) * 6000)));
+						Check(
+							$"uints [{shown}] from {s} for {n} for {v}",
+							() => ArrayBinarySearch.BinarySearchUInt(uints, s, n, (uint)(v + 5) * 0x1800_0000u), () => Array.BinarySearch(uints, s, n, (uint)(v + 5) * 0x1800_0000u));
 						Check($"texts [{shown}] from {s} for {n} for {text}", () => ArrayBinarySearch.BinarySearch(texts, s, n, text), () => Array.BinarySearch(texts, s, n, text, StringComparer.Ordinal));
+						if (s >= 0 && n >= 0 && s + n <= ints.Length)
+						{
+							Check(
+								$"span of [{shown}] from {s} for {n} for {v}",
+								() => ArrayBinarySearch.SearchSpan(new ReadOnlySpan<int>(ints, s, n), v), () => ints.AsSpan(s, n).BinarySearch(v));
+							Check(
+								$"span of chars [{shown}] from {s} for {n} for {v}",
+								() => ArrayBinarySearch.SearchSpan(new ReadOnlySpan<char>(chars, s, n), (char)('m' + v)), () => chars.AsSpan(s, n).BinarySearch((char)('m' + v)));
+						}
 					}
 				}
 			}

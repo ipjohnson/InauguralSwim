@@ -41,7 +41,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 
 | Feature | Replaces | TypeScript | Dart | Java |
 |---|---|---|---|---|
-| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort` and `char`, and of `string` with `StringComparer.Ordinal` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
+| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort`, `uint` and `char`, and of `string` with `StringComparer.Ordinal`, and `MemoryExtensions.BinarySearch` of a span of `int` and of `char` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
@@ -51,6 +51,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
 | `atomics` | `Volatile.Read` and `Write` and `Interlocked.Read`, `Exchange`, `CompareExchange`, `Increment`, `Decrement` and `Add` of a field or an element of an array, in a block synchronized on one lock | none, plain reads and writes | none, plain reads and writes | `Atomics.java`: `read`, `write`, `exchange`, `compareExchange` and `add`, and those of an int, a long, a bool and a double |
 | `base64`, C# | `Convert.FromBase64String` | `base64.ts`: `Base64` | `base64.dart`: `Base64` | `Base64.java` |
+| `big_integer_div_rem`, C# | `BigInteger.DivRem` with an out remainder | `big_integer_div_rem.ts`: `BigIntegerDivRem` | `big_integer_div_rem.dart`: `BigIntegerDivRem` | `BigIntegerDivRem.java` |
 | `binary_primitives`, C# | `BinaryPrimitives.ReadInt16`, `ReadUInt16` and `ReadUInt32`, little-endian and big-endian, of a span of bytes | `binary_primitives.ts`: `BinaryPrimitives` | `binary_primitives.dart`: `BinaryPrimitives` | `BinaryPrimitives.java` |
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
 | `bit_count`, C# | `BitOperations.PopCount` of a `uint` | `bit_count.ts`: `BitCount` | `bit_count.dart`: `BitCount` | `BitCount.java` |
@@ -60,7 +61,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `char_is_ascii`, C# | `char.IsAscii`, `IsAsciiDigit`, `IsAsciiHexDigit`, `IsAsciiLetter`, `IsAsciiLetterLower`, `IsAsciiLetterUpper`, `IsAsciiLetterOrDigit` | `char_is_ascii.ts`: `CharIsAscii` | `char_is_ascii.dart`: `CharIsAscii` | `CharIsAscii.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` and `string.IsNullOrWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
 | `char_memory`, C# | `ReadOnlyMemory<char>` of a string, a readonly struct over a copy of the run's chars and its length | `char_memory.ts`: `CharMemory` | `char_memory.dart`: `CharMemory` | `CharMemory.java` |
-| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite` and `Overlaps` | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
+| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite`, `Overlaps`, `Split` and `SplitAny` into ranges, and the test of a constant string pattern | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
 | `char_surrogate`, C# | `char.IsSurrogate`, `IsHighSurrogate`, `IsLowSurrogate`, `ConvertToUtf32` and `ConvertFromUtf32` | `char_surrogate.ts`: `CharSurrogate` | `char_surrogate.dart`: `CharSurrogate` | `CharSurrogate.java` |
 | `clock` | the monotonic clock of `TimeProvider.System` | `clock.ts`: `clockTimestamp`, which reads `performance.now()` | `clock.dart`: `clockTimestamp`, which reads a `Stopwatch` | none, `System.nanoTime()` |
 | `date_time_offset`, C# | `DateTimeOffset` of UTC, which `TimeProvider.GetUtcNow` and `FromUnixTimeMilliseconds` make | `date_time_offset.ts`: `DateTimeOffset` | `date_time_offset.dart`: `DateTimeOffset` | `DateTimeOffset.java` |
@@ -142,6 +143,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_split`, C# | `string.Split` | `string_split.ts`: `StringSplit`, and `split` of one char without options | `string_split.dart`: `StringSplit`, and `split` of one char without options | `StringSplit.java` |
 | `string_trim`, C# | `string.Trim`, `TrimStart` and `TrimEnd` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_writer`, C# | `StringWriter` and `TextWriter`, a StringBuilder | `string_writer.ts`: `StringWriter` | `string_writer.dart`: `StringWriter` | `StringWriter.java` |
+| `struct_value` | the copy of a value of a type parameter that a struct that is not readonly is the type argument of, and the mark of such a struct | `struct_value.ts`: `StructValue`, `copyValue`, `copyValues` | `struct_value.dart`: `StructValue`, `copyValue`, `copyValues` | `StructValue.java` |
 | `text_element_enumerator`, C# | `TextElementEnumerator` of `StringInfo.GetTextElementEnumerator`: `MoveNext`, `ElementIndex` and `GetTextElement` | `text_element_enumerator.ts`: `TextElementEnumerator` | `text_element_enumerator.dart`: `TextElementEnumerator` | `TextElementEnumerator.java` |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `time_provider`, C# | `TimeProvider` and `TimeProvider.System`, which reads the feature `clock` and each target's UTC time | `time_provider.ts`: `TimeProvider` | `time_provider.dart`: `TimeProvider` | `TimeProvider.java` |
@@ -210,7 +212,8 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 `SortedDictionary<TKey, TValue>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs` `Encoding.UTF8`, `Ascii`
 and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
 `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
-`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/ByteBuffers.cs` an
+`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/SpanRanges.cs` the `Split` of
+`char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/ByteBuffers.cs` an
 `ArrayBufferWriter<byte>`, `Samples/Shorts.cs` the reads of `BinaryPrimitives`, `Samples/JsonReading.cs` a
 `Utf8JsonReader` and a `JsonDocument`, and `Samples/JsonWriting.cs` a `Utf8JsonWriter`, a `TextWriter`, a
 `TextReader`, streams and `ArrayPool<T>`. Every target runs them and gives

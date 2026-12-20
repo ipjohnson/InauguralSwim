@@ -147,13 +147,14 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>ArrayPool&lt;T&gt;.Shared.Return(array)</c> and <c>Return(array, clearArray)</c> as a statement: the output keeps no
-	/// pool, so it only evaluates the arguments that have an effect. Gives whether the call was one.
+	/// pool, so it only evaluates the arguments that have an effect, and not <c>RuntimeHelpers.IsReferenceOrContainsReferences</c>,
+	/// which has none. Gives whether the call was one.
 	/// </summary>
 	private bool LowerArrayPoolReturn(InvocationExpressionSyntax invocation, IMethodSymbol method, List<Stmt> into)
 	{
 		if (method.Name != "Return" || !IsArrayPool(method.ContainingType) || !OnSharedPool(invocation))
 			return false;
-		foreach (var argument in invocation.ArgumentList.Arguments)
+		foreach (var argument in invocation.ArgumentList.Arguments.Where(argument => !IsReferencesTest(argument.Expression)))
 			Discard(LowerValue(argument.Expression), into);
 		return true;
 	}

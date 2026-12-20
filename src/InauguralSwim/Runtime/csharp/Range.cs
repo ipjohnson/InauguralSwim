@@ -50,6 +50,12 @@ internal readonly struct Range
 		return new CharMemory(text, start, _end.GetOffset(text.Length) - start);
 	}
 
+	/// <summary>The start of the range in a run of the length, which throws where the range is not inside it, as <c>GetOffsetAndLength</c> does.</summary>
+	public int OffsetIn(int length) => Offset(length);
+
+	/// <summary>The length of the range in a run of the length, which throws as <see cref="OffsetIn"/> does.</summary>
+	public int LengthIn(int length) => _end.GetOffset(length) - Offset(length);
+
 	/// <summary><c>new Range[count]</c>, whose elements are the zero, the range from 0 to 0 from the start.</summary>
 	public static Range[] NewArray(int count)
 	{

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -96,7 +97,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
-	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
+	/// <c>Array.Empty</c>, <c>RuntimeHelpers.IsReferenceOrContainsReferences</c>, and <c>Array.IndexOf</c>,
+	/// <c>Array.BinarySearch</c>, <c>MemoryExtensions.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
 	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span, and the members of numbers and
 	/// enums of <see cref="LowerNumber"/>. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
@@ -127,6 +129,8 @@ internal sealed partial class Lowerer
 				return IndexOf(invocation, method);
 			case "BinarySearch" when isArray:
 				return BinarySearch(invocation, method);
+			case "IsReferenceOrContainsReferences" when IsRuntimeHelpers(owner) && method is { IsGenericMethod: true, TypeArguments: [var held] }:
+				return ReferencesTest(held, invocation);
 			case "GetHashCode" when owner is { Name: "RuntimeHelpers", ContainingNamespace.Name: "CompilerServices" } && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]:
 				return IdentityHash(invocation);
 			case "GetValues" when IsSystemType(owner, "Enum") && method is { IsGenericMethod: true, Parameters: [], TypeArguments: [INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType] }
@@ -145,6 +149,8 @@ internal sealed partial class Lowerer
 				return CharSpanCall(invocation, method, member, null, null);
 			case "IndexOf" or "Contains" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanIndexOf(invocation, method);
+			case "BinarySearch" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanBinarySearch(invocation, method);
 			case "StartsWith" or "EndsWith" or "SequenceEqual" when IsSystemType(owner, "MemoryExtensions"):
 				return SpanSequence(invocation, method);
 			case "AsMemory" when IsSystemType(owner, "MemoryExtensions") && (method.ReducedFrom ?? method).Parameters[0].Type.SpecialType == SpecialType.System_String:
@@ -255,9 +261,9 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerSpanToArray(InvocationExpressionSyntax invocation, ExpressionSyntax span, ITypeSymbol element)
 	{
-		if (IsCopiedStruct(element))
+		if (IsCopiedElement(element))
 		{
-			Report(invocation, "struct-copy", $"ToArray of a span of the struct {element.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			Report(invocation, "struct-copy", $"ToArray of a span of {StructText(element)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
 			return Zero;
 		}
 
@@ -446,6 +452,71 @@ internal sealed partial class Lowerer
 		var index = FeatureMethod(
 			SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
 		return plain.Name == "Contains" ? new Binary(BinaryOp.GreaterOrEqual, index, Zero, false, IrType.Bool) : index;
+	}
+
+	/// <summary>Whether a type is <c>System.Runtime.CompilerServices.RuntimeHelpers</c>.</summary>
+	private static bool IsRuntimeHelpers(INamedTypeSymbol? type) =>
+		type is { Name: "RuntimeHelpers", ContainingType: null, ContainingNamespace: { Name: "CompilerServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } } };
+
+	/// <summary>Whether a call is <c>RuntimeHelpers.IsReferenceOrContainsReferences&lt;T&gt;()</c>, which has no effect.</summary>
+	private bool IsReferencesTest(ExpressionSyntax syntax) =>
+		_model.GetSymbolInfo(Unwrap(syntax)).Symbol is IMethodSymbol { Name: "IsReferenceOrContainsReferences" } method && IsRuntimeHelpers(method.ContainingType);
+
+	/// <summary>
+	/// <c>RuntimeHelpers.IsReferenceOrContainsReferences&lt;T&gt;()</c> of a type that C# knows, which is the constant .NET
+	/// gives: true for a reference type and a struct with a field that holds one, and false for a number, a char, a bool,
+	/// an enum and a struct of them. Of a type parameter it depends on the type argument, which TypeScript and Java erase,
+	/// so the rule <c>call</c> refuses it, but where it is the <c>clearArray</c> of <c>ArrayPool&lt;T&gt;.Shared.Return</c>,
+	/// whose value the output does not read.
+	/// </summary>
+	private Expr ReferencesTest(ITypeSymbol type, InvocationExpressionSyntax invocation)
+	{
+		if (type is ITypeParameterSymbol { HasReferenceTypeConstraint: false } parameter)
+		{
+			Report(
+				invocation, "call",
+				$"RuntimeHelpers.IsReferenceOrContainsReferences<{parameter.Name}>() depends on the type argument of {parameter.Name}, which TypeScript and Java erase, so it has no lowering but as the clearArray of ArrayPool<T>.Shared.Return, which the output does not read.");
+			return new Literal(false, IrType.Bool);
+		}
+
+		return new Literal(HoldsReferences(type, []), IrType.Bool);
+	}
+
+	/// <summary>Whether a value of a type is a reference or holds one in a field, as .NET's IsReferenceOrContainsReferences gives.</summary>
+	private static bool HoldsReferences(ITypeSymbol type, HashSet<ITypeSymbol> seen)
+	{
+		if (type.IsReferenceType || type is ITypeParameterSymbol || type.TypeKind == TypeKind.Pointer)
+			return type.TypeKind != TypeKind.Pointer;
+		if (type.TypeKind == TypeKind.Enum || !seen.Add(type))
+			return false;
+		return type.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && !field.IsConst && HoldsReferences(field.Type, seen));
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.BinarySearch</c> of a sorted span of int, byte, sbyte, short, ushort or char for a value of its
+	/// element, which calls the feature array_binary_search with the span. It gives the index in the span, as .NET does.
+	/// A comparer and an <c>IComparable&lt;T&gt;</c> of another type have no lowering.
+	/// </summary>
+	private Expr SpanBinarySearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.GetConstructedReducedFrom() ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element, var comparable], Parameters: [_, _] }
+			|| !SymbolEqualityComparer.Default.Equals(comparable, element) || Primitive(element) is not (Kind.Int or Kind.Char) || arguments.Count != 2
+			|| invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", "BinarySearch of a span searches a sorted span of int, byte, sbyte, short, ushort or char for a value of its element, by their order. A comparer has no lowering.");
+			return Zero;
+		}
+
+		var span = SpanOf(arguments[0]);
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var held = Primitive(element) == Kind.Int ? intType : element;
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
+		return FeatureMethod(
+			ArrayBinarySearchFeature, "MemoryExtensions.BinarySearch", "SearchSpan", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
 	}
 
 	/// <summary>
@@ -720,32 +791,124 @@ internal sealed partial class Lowerer
 	private Expr HashOf(ExpressionSyntax syntax)
 	{
 		var type = _model.GetTypeInfo(syntax).Type;
-		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		switch (Primitive(type))
-		{
-			case Kind.Int or Kind.Char when !IsNullable(type):
-				return LowerValue(syntax);
-			case Kind.Bool when !IsNullable(type):
-				var test = LowerValue(syntax);
-				return test is Literal { Value: bool known } ? new Literal(known ? 1 : 0, IrType.Int) : new Conditional(test, new Literal(1, IrType.Int), Zero, IrType.Int);
-			case Kind.UInt:
-				return new Convert(Conversion.UIntToInt, LowerValue(syntax), IrType.Int);
-			case Kind.Long or Kind.Double or Kind.String:
-				var hashed = Compilation.GetSpecialType(type!.SpecialType);
-				return FeatureMethod(HashCodeCombineFeature, "HashCode.Combine", "Hash", intType, [hashed], [LowerValue(syntax)], syntax);
-		}
-
-		if (type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false, NullableAnnotation: not NullableAnnotation.Annotated } named && IsSource(named)
-			&& HashCodeOverride(named) is { } hashCode)
-		{
-			return new Call(LowerValue(syntax), Owner(hashCode.ContainingType, syntax), hashCode.Name, [], false, IrType.Int, Signature(hashCode));
-		}
-
+		Expr? lowered = null;
+		if (HashOf(() => lowered ??= LowerValue(syntax), type, IsPure(syntax), syntax, ImmutableHashSet.Create<ITypeSymbol>(SymbolEqualityComparer.Default)) is { } hash)
+			return hash;
 		Report(
 			syntax, "hash",
-			$"HashCode.Combine and HashCode.Add hash an int, a char, an enum, a bool, a uint, a long, a double, a string, or an object of a class of the sources that overrides GetHashCode, which every target hashes alike. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
+			$"HashCode.Combine and HashCode.Add hash an int, a char, an enum, a bool, a uint, a long, a double, a string, an object of a class of the sources that overrides GetHashCode, or a record of the sources whose fields are public fields or auto-properties of such values, which every target hashes alike. A value that may be null is one without a side effect. A {Display(type!)}{(type?.NullableAnnotation == NullableAnnotation.Annotated ? "?" : "")} has a hash of its own in each target.");
 		return Zero;
 	}
+
+	/// <summary>
+	/// The hash of a value of a type, or null when the type has a hash of its own in each target. A value that may be null
+	/// hashes to 0 when it is null, as .NET's <c>HashCode</c> hashes null, so it is read twice and has no side effect. A
+	/// record is the combination of the hash of each field that its equality compares, which are public fields and
+	/// auto-properties, so records that are equal hash alike. <paramref name="records"/> are the records the value is in.
+	/// </summary>
+	private Expr? HashOf(Func<Expr> value, ITypeSymbol? type, bool pure, SyntaxNode at, ImmutableHashSet<ITypeSymbol> records)
+	{
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var inner] })
+		{
+			return pure && HashOf(() => new NonNull(value(), Map(inner, at)), inner, pure, at, records) is { } innerHash ? HashOrZero(value(), innerHash) : null;
+		}
+
+		switch (Primitive(type))
+		{
+			case Kind.Int or Kind.Char:
+				return value();
+			case Kind.Bool:
+				var test = value();
+				return test is Literal { Value: bool known } ? new Literal(known ? 1 : 0, IrType.Int) : new Conditional(test, new Literal(1, IrType.Int), Zero, IrType.Int);
+			case Kind.UInt:
+				return new Convert(Conversion.UIntToInt, value(), IrType.Int);
+			case Kind.Long or Kind.Double or Kind.String:
+				var hashed = Compilation.GetSpecialType(type!.SpecialType);
+				return FeatureMethod(HashCodeCombineFeature, "HashCode.Combine", "Hash", intType, [hashed], [value()], at);
+		}
+
+		if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || !IsSource(named))
+			return null;
+		var mayBeNull = named.NullableAnnotation == NullableAnnotation.Annotated;
+		if (mayBeNull && !pure)
+			return null;
+		Expr Present() => mayBeNull ? new NonNull(value(), value().Type with { Nullable = false }) : value();
+		Expr? hash = null;
+		if (!named.IsRecord && HashCodeOverride(named) is { } hashCode)
+		{
+			hash = new Call(Present(), Owner(hashCode.ContainingType, at), hashCode.Name, [], false, IrType.Int, Signature(hashCode));
+		}
+		else if (named.IsRecord && pure && !records.Contains(named.OriginalDefinition) && RecordFields(named) is { } fields)
+		{
+			var inside = records.Add(named.OriginalDefinition);
+			var hashes = new List<Expr>();
+			foreach (var (member, memberType) in fields)
+			{
+				if (HashOf(() => Member(Present(), member, at), memberType, pure, at, inside) is not { } fieldHash)
+					return null;
+				hashes.Add(fieldHash);
+			}
+
+			hash = CombineInts(hashes, at);
+		}
+
+		return hash is null ? null : mayBeNull ? HashOrZero(value(), hash) : hash;
+	}
+
+	/// <summary>0 where a value is null, and its hash where it is not.</summary>
+	private static Conditional HashOrZero(Expr value, Expr hash) =>
+		new(new Binary(BinaryOp.Equal, value, new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool), Zero, hash, IrType.Int);
+
+	/// <summary>The feature hash_code_combine's Combine of ints, eight at a time, and 0 of none.</summary>
+	private Expr CombineInts(List<Expr> hashes, SyntaxNode at)
+	{
+		if (hashes.Count == 0)
+			return Zero;
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		while (hashes.Count > 1 || hashes[0] is not Call)
+		{
+			var taken = hashes.Take(8).ToList();
+			hashes = [FeatureMethod(HashCodeCombineFeature, "HashCode.Combine", "Combine", intType, [.. taken.Select(_ => (ITypeSymbol)intType)], taken, at), .. hashes.Skip(8)];
+		}
+
+		return hashes[0];
+	}
+
+	/// <summary>
+	/// The members a record of the sources reads its fields by, from its first base record on, with their types: each
+	/// public or internal field, and each public or internal property whose getter gives its backing field. Null when a
+	/// field that the record's equality compares has no such member, or when the record declares its own GetHashCode.
+	/// </summary>
+	private static List<(ISymbol Member, ITypeSymbol Type)>? RecordFields(INamedTypeSymbol record)
+	{
+		var chain = new List<INamedTypeSymbol>();
+		for (var at = record; at is { IsRecord: true } && IsSource(at); at = at.BaseType)
+			chain.Insert(0, at);
+		if (chain[0].BaseType is { SpecialType: not SpecialType.System_Object })
+			return null;
+		var members = new List<(ISymbol, ITypeSymbol)>();
+		foreach (var type in chain)
+		{
+			if (type.GetMembers("GetHashCode").OfType<IMethodSymbol>().Any(method => method is { IsOverride: true, Parameters.Length: 0, IsImplicitlyDeclared: false }))
+				return null;
+			foreach (var field in type.GetMembers().OfType<IFieldSymbol>().Where(field => !field.IsStatic && !field.IsConst))
+			{
+				ISymbol member = field.AssociatedSymbol is IPropertySymbol property ? property : field;
+				if (member.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal)
+					|| (member is IPropertySymbol { GetMethod: var getter } && (getter is null || !IsAutoGetter(getter))))
+					return null;
+				members.Add((member, field.Type));
+			}
+		}
+
+		return members;
+	}
+
+	/// <summary>Whether a getter gives its property's backing field: one without a body, or a positional record's.</summary>
+	private static bool IsAutoGetter(IMethodSymbol getter) =>
+		getter.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal
+		&& getter.DeclaringSyntaxReferences.All(reference => reference.GetSyntax() is not AccessorDeclarationSyntax { Body: not null } and not AccessorDeclarationSyntax { ExpressionBody: not null });
 
 	/// <summary>
 	/// A call of the static method of a feature of C# of the name of <paramref name="method"/>, of the parameter types given

@@ -862,7 +862,7 @@ public sealed partial class TranspileTests
 			{
 				private readonly Cell[] _cells = new Cell[2];
 
-				public ref Cell this[int at] => ref _cells[at];
+				public ref readonly Cell this[int at] => ref _cells[at];
 			}
 			""", "member", 10),
 		("""
@@ -1195,7 +1195,6 @@ public sealed partial class TranspileTests
 			}
 			""", "target-name", 3),
 		(StructSample("public static T Keep<T>(T value)\n\t\twhere T : struct\n\t{\n\t\tvar kept = value;\n\t\treturn kept;\n\t}"), "struct-copy", 11),
-		(StructSample("public static T Same<T>(T value) => value;\n\n\tpublic static int Count() => Same(new Counter()).Count;"), "struct-copy", 10),
 		(StructSample("public static void Fill(Counter[] counters) => Array.Fill(counters, new Counter());"), "struct-copy", 8),
 		(StructSample("public static Counter[] Listed(List<Counter> counters) => counters.ToArray();"), "struct-copy", 8),
 		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter() => Count = 1;"), "struct", 10),

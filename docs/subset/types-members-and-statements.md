@@ -192,8 +192,10 @@
   or a ref, and one that gives a span and has a setter are refused with the rule `member`, and an element of one with
   `^n` or a range, as before.
 - **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
-  returns the element's value, which is what a read of the element gives in C#. Its element is not a struct that is
-  not readonly, which C# changes in place through the ref, or it is refused with the rule `member`. An assignment, a
+  returns the element's value, which is what a read of the element gives in C#. Of a struct that is not readonly the
+  value is the element's object, so `s[i].Count++` changes the element as C# changes it through the ref, and a copy of
+  `s[i]`, as `var t = s[i];`, copies the struct, as it copies the value of any member that gives a ref. Such an indexer
+  that gives a `ref readonly`, whose struct C# copies before it calls a member, is refused with the rule `member`. An assignment, a
   step or a compound assignment of its element is refused with the rule `expression`, as of an indexer without a
   setter, and so are `ref s[i]` and an argument passed by `ref`, `out` or `in`. `??=` of an
   element and an assignment whose value is read are refused with the rule `expression`, and a type with another member

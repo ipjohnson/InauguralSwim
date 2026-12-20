@@ -5,7 +5,8 @@ namespace InauguralSwim.Features;
 /// <c>ushort</c>, whose arrays are of <c>int</c> in the output, or of strings by <c>StringComparer.Ordinal</c>, as .NET
 /// has it: the index of an element equal to the value, or the bitwise complement of the index of the first element
 /// greater than it. It halves the range in .NET's steps, so of equal elements it finds the one .NET finds. A start or a
-/// length below 0 throws <c>ArgumentOutOfRangeException</c>, and a range past the end <c>ArgumentException</c>.
+/// length below 0 throws <c>ArgumentOutOfRangeException</c>, and a range past the end <c>ArgumentException</c>. A span of
+/// <c>int</c> or <c>char</c> is searched as <c>MemoryExtensions.BinarySearch</c> searches it, in the same steps.
 /// </summary>
 internal static class ArrayBinarySearch
 {
@@ -42,6 +43,45 @@ internal static class ArrayBinarySearch
 		{
 			var middle = low + ((high - low) >> 1);
 			var element = array[middle];
+			if (element == value)
+				return middle;
+			if (element < value)
+				low = middle + 1;
+			else
+				high = middle - 1;
+		}
+
+		return ~low;
+	}
+
+	/// <summary><c>MemoryExtensions.BinarySearch</c> of a span, whose index is in the span.</summary>
+	public static int SearchSpan(ReadOnlySpan<int> span, int value)
+	{
+		var low = 0;
+		var high = span.Length - 1;
+		while (low <= high)
+		{
+			var middle = low + ((high - low) >> 1);
+			var element = span[middle];
+			if (element == value)
+				return middle;
+			if (element < value)
+				low = middle + 1;
+			else
+				high = middle - 1;
+		}
+
+		return ~low;
+	}
+
+	public static int SearchSpan(ReadOnlySpan<char> span, char value)
+	{
+		var low = 0;
+		var high = span.Length - 1;
+		while (low <= high)
+		{
+			var middle = low + ((high - low) >> 1);
+			var element = span[middle];
 			if (element == value)
 				return middle;
 			if (element < value)

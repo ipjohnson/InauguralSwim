@@ -41,7 +41,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 
 | Feature | Replaces | TypeScript | Dart | Java |
 |---|---|---|---|---|
-| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort` and `char`, and of `string` with `StringComparer.Ordinal` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
+| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort` and `char`, and of `string` with `StringComparer.Ordinal`, and `MemoryExtensions.BinarySearch` of a span of `int` and of `char` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
 | `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
@@ -141,6 +141,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_split`, C# | `string.Split` | `string_split.ts`: `StringSplit`, and `split` of one char without options | `string_split.dart`: `StringSplit`, and `split` of one char without options | `StringSplit.java` |
 | `string_trim`, C# | `string.Trim`, `TrimStart` and `TrimEnd` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_writer`, C# | `StringWriter` and `TextWriter`, a StringBuilder | `string_writer.ts`: `StringWriter` | `string_writer.dart`: `StringWriter` | `StringWriter.java` |
+| `struct_value` | the copy of a value of a type parameter that a struct that is not readonly is the type argument of, and the mark of such a struct | `struct_value.ts`: `StructValue`, `copyValue`, `copyValues` | `struct_value.dart`: `StructValue`, `copyValue`, `copyValues` | `StructValue.java` |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `time_provider`, C# | `TimeProvider` and `TimeProvider.System`, which reads the feature `clock` and each target's UTC time | `time_provider.ts`: `TimeProvider` | `time_provider.dart`: `TimeProvider` | `TimeProvider.java` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |

@@ -68,6 +68,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>The call that throws in the place of a throw expression, which Java has not.</summary>
 	public const string ThrowExpression = "throw_expression";
 
+	/// <summary>The copy of a value of a type parameter that may hold a struct that is not readonly, and the mark of such a struct.</summary>
+	public const string StructValue = "struct_value";
+
 	/// <summary>The map and the set of TypeScript whose keys are compared by value, as a tuple's, a record's and an equatable class's are.</summary>
 	public const string ValueKeys = "value_keys";
 

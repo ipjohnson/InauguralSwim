@@ -259,6 +259,18 @@ internal enum IntrinsicKind
 	/// <summary>Copies a run of an array, as memmove does: the source, its offset, the target, its offset and the length.</summary>
 	Copy,
 
+	/// <summary>
+	/// A copy of a value of a type parameter that may hold a struct that is not readonly: the struct's copy, or the value
+	/// itself, which the feature struct_value tells apart. The value.
+	/// </summary>
+	CopyValue,
+
+	/// <summary>
+	/// <see cref="Copy"/> of an array of a type parameter that may hold a struct that is not readonly, which copies each
+	/// struct with <see cref="CopyValue"/>: the source, its offset, the target, its offset and the length.
+	/// </summary>
+	CopyValues,
+
 	/// <summary>The UTF-16 units of a string as an array, which is one copy.</summary>
 	Chars,
 

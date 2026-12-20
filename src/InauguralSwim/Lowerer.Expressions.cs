@@ -885,8 +885,8 @@ internal sealed partial class Lowerer
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
 		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
-			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))
-				|| (result is Element && info.Nullability.FlowState == NullableFlowState.None && IsElementDeclaredNotNull(syntax))))
+			&& (FlowState(syntax) == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))
+				|| (result is Element && FlowState(syntax) == NullableFlowState.None && IsElementDeclaredNotNull(syntax))))
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
 			&& result.Type.IsPrimitive && HoldsTypeParameter(syntax))
@@ -895,7 +895,7 @@ internal sealed partial class Lowerer
 		// The array of a value of a type parameter holds null until it is written, and the value is of the type parameter, which
 		// may be a type that holds null. A T? of a T : class may be null in C# too.
 		if (result is Element { Array.Type: { Kind: Kind.Array, Element: Kind.Array, Elements: [{ Kind: Kind.Parameter }] } } && result.Type.Nullable
-			&& !(info.Type is ITypeParameterSymbol { HasReferenceTypeConstraint: true } && info.Nullability.FlowState != NullableFlowState.NotNull))
+			&& !(info.Type is ITypeParameterSymbol { HasReferenceTypeConstraint: true } && FlowState(syntax) != NullableFlowState.NotNull))
 			result = new NonNull(result, result.Type with { Nullable = false });
 
 		// A local passed to an out parameter of a type parameter holds an int, a long, a double, a char or a bool boxed in Java.

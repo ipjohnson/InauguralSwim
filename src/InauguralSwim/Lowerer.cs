@@ -2887,7 +2887,47 @@ internal sealed partial class Lowerer(
 		return type with { Nullable = nullable };
 	}
 
-	private bool MaybeNull(ExpressionSyntax value) => _model.GetTypeInfo(value).Nullability.FlowState != NullableFlowState.NotNull;
+	private bool MaybeNull(ExpressionSyntax value) => FlowState(value) != NullableFlowState.NotNull;
+
+	// The speculative model of the right side of each deconstruction, and that right side in it.
+	private readonly Dictionary<AssignmentExpressionSyntax, (SemanticModel Model, ExpressionSyntax Right)?> _deconstructed = [];
+
+	/// <summary>
+	/// The nullable flow state C# gives an expression. Roslyn's semantic model gives no state to an expression in the right
+	/// side of a deconstruction, so that one is the state of the same expression in the right side as the value of a local,
+	/// <c>var t = right;</c>, where the deconstruction starts.
+	/// </summary>
+	private NullableFlowState FlowState(ExpressionSyntax syntax)
+	{
+		var state = _model.GetTypeInfo(syntax).Nullability.FlowState;
+		if (state != NullableFlowState.None)
+			return state;
+		var deconstruction = syntax.FirstAncestorOrSelf<AssignmentExpressionSyntax>(assignment =>
+			assignment is { Left: TupleExpressionSyntax or DeclarationExpressionSyntax, Parent: ExpressionStatementSyntax or ArrowExpressionClauseSyntax }
+			&& assignment.Right.Span.Contains(syntax.Span));
+		if (deconstruction is null)
+			return state;
+		if (!_deconstructed.TryGetValue(deconstruction, out var speculated))
+		{
+			var local = SyntaxFactory.LocalDeclarationStatement(SyntaxFactory.VariableDeclaration(
+				SyntaxFactory.IdentifierName("var"),
+				[SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier("swim_t"), null, SyntaxFactory.EqualsValueClause(deconstruction.Right))]));
+			speculated = Model(deconstruction.SyntaxTree).TryGetSpeculativeSemanticModel(deconstruction.SpanStart, local, out var model)
+				? (model, local.Declaration.Variables[0].Initializer!.Value)
+				: null;
+			_deconstructed[deconstruction] = speculated;
+		}
+
+		if (speculated is not var (speculative, right))
+			return state;
+		var path = new Stack<int>();
+		for (SyntaxNode node = syntax; node != deconstruction.Right; node = node.Parent!)
+			path.Push(node.Parent!.ChildNodes().TakeWhile(child => child != node).Count());
+		SyntaxNode same = right;
+		while (path.Count > 0)
+			same = same.ChildNodes().ElementAt(path.Pop());
+		return same is ExpressionSyntax expression ? speculative.GetTypeInfo(expression).Nullability.FlowState : state;
+	}
 
 	// Switch
 

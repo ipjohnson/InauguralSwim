@@ -9,10 +9,13 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `a + b`, `$"{a}:{b}"`, `s += x` | a template literal: `` `${a}:${b}` `` | an interpolated string: `"${a}:${b}"` | `a + ":" + b` |
 | a char in a string | `${String.fromCharCode(c)}` | `${String.fromCharCode(c)}` | `c` |
 | a bool in a string | `${b ? "True" : "False"}` | the same | `(b ? "True" : "False")` |
+| a long in a string | `${l}` | `${l}` | `l` |
+| `$"{i:x2}"`, `$"{i:D3}"` of an int, a byte or a ushort, `$"{l:N0}"` of a long, `$"{d:R}"`, `$"{d:G}"` of a double | `NumberFormat.ToHex(i, 2, false)`, `NumberFormat.ToDecimal(i, 3)`, `NumberFormat.ToGrouped(l)` of the feature `number_format`, C#, and `DoubleToString.format(d)` | the same | the same |
 | a string that may be null in a string | `${s ?? ""}` | the same | `java.util.Objects.toString(s, "")` |
 | `i.ToString()`, `i.ToString(CultureInfo.InvariantCulture)` | `String(i)` | `i.toString()` | `Integer.toString(i)` |
 | `l.ToString()`, `u.ToString()` of a long and a uint, with or without `CultureInfo.InvariantCulture` | `String(l)` | `l.toString()` | `Long.toString(l)`, `Integer.toUnsignedString(u)` |
 | a double in a string, `d.ToString()`, `d.ToString(CultureInfo.InvariantCulture)`, `d.ToString("R", CultureInfo.InvariantCulture)`, `d.ToString("G")` | `DoubleToString.format(d)` of the feature `double_to_string`, C# | the same | the same |
+| `d.ToString("F2", CultureInfo.InvariantCulture)`, `d.ToString("F" + n.ToString(CultureInfo.InvariantCulture), ...)`, `d.ToString("G6", ...)`, `d.ToString("0.###", ...)` | `DoubleFormat.Fixed(d, 2)`, `DoubleFormat.Fixed(d, n)`, `DoubleFormat.General(d, 6)`, `DoubleFormat.Places(d, 3)` of the feature `double_format`, C# | the same | the same |
 | `d.TryFormat(span, out n)`, `d.TryFormat(span, out n, "R", CultureInfo.InvariantCulture)` | `DoubleToString.tryFormat(d, span_a, span_o, span_n, n)` of the feature `double_to_string`, C# | the same | the same |
 | `c.ToString()` | `String.fromCharCode(c)` | the same | `String.valueOf(c)` |
 | `int.Parse(s)`, `int.TryParse(s, out v)`, with or without `CultureInfo.InvariantCulture` | `IntParse` of the feature `int_parse`, C# | the same | the same |
@@ -21,10 +24,13 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `i.ToString("x2", CultureInfo.InvariantCulture)`, `i.ToString("D5")` of an int | `NumberFormat.ToHex(i, 2, false)`, `NumberFormat.ToDecimal(i, 5)` of the feature `number_format`, C# | the same | the same |
 | `e.ToString()`, `e.GetHashCode()` of an enum of the sources | `e === 100 ? "Thin" : e === 400 ? "Normal" : NumberFormat.ToDecimal(e, 0)`, `e` | the same, with `==` | the same, with `==` |
 | `Convert.FromBase64String(s)` | `Base64.FromBase64String(s)` of the feature `base64`, C# | the same | the same |
-| `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with `AllowThousands` too | `doubleParse(s, false)`, `doubleTryParse(s, false, v)`, and `doubleParseSpan(s_a, s_o, s_n, false)` of a span, of the feature `double_parse` | the same | `DoubleParse.parse(s, false)`, `DoubleParse.tryParse(s, false, v)` |
+| `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with a style of the white space, the leading sign, the point, the thousands and the exponent | `doubleParse(s, 167)`, `doubleTryParse(s, 32, v)`, and `doubleParseSpan(s_a, s_o, s_n, 167)` of a span, of the feature `double_parse`, with the bits of the style | the same | `DoubleParse.parse(s, 167)`, `DoubleParse.tryParse(s, 32, v)` |
 | `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
 | `s.IndexOf(c)`, `s.IndexOf(c, i)`, `s.IndexOf(c, StringComparison.Ordinal)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
 | `s.IndexOf(t, StringComparison.Ordinal)`, `s.IndexOf(t, i, StringComparison.Ordinal)` | `s.indexOf(t, i)` | the same | the same |
+| `s.LastIndexOf(c)`, `s.LastIndexOf(c, i)` | `s.lastIndexOf(String.fromCharCode(c), i)` | the same | `s.lastIndexOf(c, i)` |
+| `s.IndexOfAny(chars)`, `s.IndexOfAny(['#', '<'])` | `StringSearch.IndexOfAny(s, chars)` of the feature `string_search`, C# | the same | the same |
+| `s.Remove(i)`, `s.Remove(i, n)` | `StringRemove.Remove(s, i, n)` of the feature `string_remove`, C# | the same | the same |
 | `s.StartsWith(t, StringComparison.Ordinal)`, `s.EndsWith(...)` | `s.startsWith(t)`, `s.endsWith(t)` | the same | the same |
 | `s.StartsWith(c)`, `s.EndsWith(c)` | `s.startsWith(String.fromCharCode(c))` | the same | `s.startsWith(String.valueOf(c))` |
 | `s.Contains(t)`, `s.Contains(t, StringComparison.Ordinal)`, `s.Contains(c)`, `s.Contains(c, StringComparison.Ordinal)` | `s.includes(t)` | `s.contains(t)` | `s.contains(t)`, `s.indexOf(c) >= 0` |
@@ -32,10 +38,10 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `s.Trim()`, `s.Trim(c)`, `s.Trim(c1, c2)`, `s.Trim([c1, c2])`, `s.Trim(chars)`, and `TrimStart` and `TrimEnd` of each | `StringTrim` of the feature `string_trim`, C# | the same | the same |
 | `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
 | `s.Split(c, options)`, `s.Split([c1, c2], options)`, `s.Split((char[]?)null, options)`, `s.Split(t, options)` | `StringSplit` of the feature `string_split`, C#, with whether the options remove empty parts and trim them | the same | the same |
-| `string.Join(t, parts)`, `string.Join(c, parts)`, of an array or a list | `StringJoin` of the feature `string_join`, C# | the same | the same |
+| `string.Join(t, parts)`, `string.Join(c, parts)`, of an array or a list, `string.Join(c, a, b, c)`, `string.Join(c, builders)` of a list of `StringBuilder` | `StringJoin.Join(t, parts)`, `StringJoin.Join(c, [a, b, c])` and `StringJoin.JoinBuilders(c, builders)` of the feature `string_join`, C# | the same | the same |
 | `s.Replace(a, b)`, `s.Replace(a, b, StringComparison.Ordinal)`, `s.Replace(c, d)` | `StringReplace` of the feature `string_replace`, C# | the same | the same |
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
-| `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)` | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
+| `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)`, `span.ToLowerInvariant(destination)` of spans of chars | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `string.IsNullOrWhiteSpace(s)` | `CharIsWhiteSpace.isNullOrWhiteSpace(s)` of the feature `char_is_white_space`, C# | the same | the same |
 | `string.Equals(a, b)`, `string.Equals(a, b, StringComparison.Ordinal)` | `a === b` | `a == b` | `java.util.Objects.equals(a, b)` |
@@ -43,16 +49,21 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `string.Empty` | `""` | `""` | `""` |
 | `string.Create(CultureInfo.InvariantCulture, $"...")` | the interpolated string | the same | the same |
 | `StringComparer.Ordinal.GetHashCode(s)` | `HashCodeCombine` of the feature `hash_code_combine`, C# | the same | the same |
-| `string.Concat(a, b)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))` | `` `${a ?? ""}${b ?? ""}` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` `` | an interpolated string, the same | `a + b`, `s.substring(0, 0 + i) + " " + s.substring(j)` |
+| `string.Concat(a, b, c, d, e)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))`, `string.Concat(c1, c2)` of chars | `` `${a ?? ""}${b ?? ""}...` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` ``, `` `${String.fromCharCode(c1)}${String.fromCharCode(c2)}` `` | an interpolated string, the same | `a + b + ...`, `s.substring(0, 0 + i) + " " + s.substring(j)`, `"" + c1 + c2` |
+| `string.Concat(parts)` of an array or a list of strings | `StringJoin.Join("", parts)` of the feature `string_join`, C# | the same | the same |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
+| `new string(c, n)` | `StringRepeat.Repeat(c, n)` of the feature `string_repeat`, C# | the same | the same |
 | `s[i..j]`, `s[..j]`, `s[i..]`, `s[1..^1]` | `s.substring(i, j)`, `s.substring(0, j)`, `s.substring(i, s.length)`, `s.substring(1, s.length - 1)` | the same | `s.substring(i, j)` and so on, with `s.length()` |
 | `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
-| `new StringBuilder(text)`, `new StringBuilder(text, capacity)` | `new StringBuilder().append(text)` | `(StringBuffer()..write(text ?? ""))` | `new StringBuilder(java.util.Objects.toString(text, ""))` |
+| `new StringBuilder(text)`, `new StringBuilder(text, capacity)` | `new StringBuilder().append(text)` | `StringBuffer(text ?? "")` | `new StringBuilder(java.util.Objects.toString(text, ""))` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
 | `b.Append(span)` | `b.append(text)` of the span's text, as `b.Append(s)` | the same | the same |
 | `b.Append(c, n)` | `StringBuilderAppend` of the feature `string_builder_append`, C# | the same | the same |
 | `b.Append(other)` of a `StringBuilder` | `b.append(other?.toString() ?? null)` | `(b..write(other ?? ""))` | `b.append(java.util.Objects.<CharSequence>requireNonNullElse(other, ""))` |
 | `b.Clear()` | `b.clear()` | `(b..clear())` | `b.delete(0, Integer.MAX_VALUE)` |
+| `b.Append(CultureInfo.InvariantCulture, $"{n}")`, `FormattableString.Invariant($"{n}")` | `` b.append(`${n}`) ``, `` `${n}` `` | `(b..write("${n}"))`, `"${n}"` | `b.append("" + n)`, `"" + n` |
+| `b.Append(s, i, n)`, `b.AppendJoin(c, list)`, `b.AppendJoin(t, list)`, `b.Remove(i, n)`, `b.Replace(t, u)`, `b.Replace(c, d)` | `StringBuilderMembers.Append(b, s, i, n)` and so on, of the feature `string_builder_members`, C# | the same | the same |
+| `b.ToString(i, n)` | `StringBuilderMembers.Substring(b, i, n)` of the feature `string_builder_members`, C# | the same | the same |
 | `b[i]`, `b[^1]` | `b.charCodeAt(i)`, `b.charCodeAt(b.length - 1)` | `b.toString().codeUnitAt(i)` | `b.charAt(i)` |
 | `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
 | `string[]`, `new string[n]` | `(string \| null)[]`, `new Array<string \| null>(n).fill(null)` | `List<String?>`, `List<String?>.filled(n, null)` | `String[]`, `new String[n]` |
@@ -62,11 +73,15 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `a?[i]?.b ?? c`, `a?.b?.c ?? d` | `a === null ? c : a![i] === null ? c : a![i]!.b` | the same, with `==` | the same, with `==` |
 | `a ?? b` | `a ?? b` | `a ?? b` | as [Nullable values](nullable-values.md) gives it |
 
-- **A part of a string is a string, a char, an int, a bool, a double or a span of chars**, of `+`, `+=` and an
-  interpolation. A char is its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a double is its text as the
-  next item gives it, a span of chars is a new string of its units, as its `ToString` gives, and a string that is null is
-  empty. `1 + 2 + s` adds before it
-  joins, as C# does. A hole of an interpolation has no alignment and no format. An enum's text is the name of its value,
+- **A part of a string is a string, a char, an int, a long, a bool, a double or a span of chars**, of `+`, `+=` and an
+  interpolation. A char is its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a long is its digits, a double
+  is its text as the next item gives it, a span of chars is a new string of its units, as its `ToString` gives, and a
+  string that is null is empty. `1 + 2 + s` adds before it
+  joins, as C# does. A hole of an interpolation has no alignment. Its format is `D` or `X` of an int, a byte or a ushort,
+  as `ToString` of an int takes them below, `N0` of a long, which writes its digits in groups of three with `,` and a
+  `-` before a negative one, or `R` or `G` of a double, which is the double's text. Another format, as `{d:F2}` or
+  `{i:N0}` of an int, and a format of a short or an sbyte, whose `X` writes 16 or 8 bits, are refused with the rule
+  `format`. An enum's text is the name of its value,
   which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
   `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
   strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
@@ -83,11 +98,32 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   then takes the one digit that reads back, as .NET does, which it checks with `double_parse`. `TryFormat` writes
   nothing and gives false and 0 when the span is too short, as .NET's does. `ToString()` and a double in a string read
   the current culture in .NET, which writes `∞` for an infinity in many cultures and `,` as the decimal separator in
-  some, and the output writes the invariant culture's text. Another format, as `"F2"` or `"0.##"`, and a format of a hole, as `{d:R}`, are refused with the rule
+  some, and the output writes the invariant culture's text. A format of the next item is the feature `double_format`'s.
+  Another format, as `"N2"` or `"0.00"`, and a hole of another format, as `{d:F2}`, are refused with the rule
   `format`, a culture other than the invariant one with the rule `culture`, and `TryFormat` into a span of UTF-8 bytes
   and `StringBuilder.Append(d)` with the rule `call`. A `float` and a `decimal` in a string are refused with the rule
   `format`. **The cost** of a text is the target's own text of the double, a scan of it and an array of 32 chars, and
   the parse of one digit for a subnormal of two.
+- **`ToString` of a double with `F` or `G` and a count of digits, or with `0` and `#`s after the point, is .NET's**
+  with the invariant culture. `F` and up to two digits, and `F` alone, which is `F2`, write the digits to that many places
+  after the point, padded with zeros. `"F" + n.ToString(CultureInfo.InvariantCulture)` of an int `n` is `F` and `n`, and
+  the output does not check that `n` is from 0 to 99, where .NET reads another text as a custom format. `G` and one or two
+  digits other than 0 write that many significant digits without zeros at the end, with an exponent of `E`, a sign and
+  at least two digits, as `1.23457E+15`, when the first digit is at or past the precision's place or more than 4 zeros
+  after the point. `"0"`, and `"0."` and `#`s, as `"0.###"`, write the digits to as many places as `#`s, without zeros at
+  the end and without the point when none are left. .NET rounds the exact value of the double halfway to the even digit
+  for `F` and `G`, so `2.5` is `2` with `F0` and `0.125` is `0.12` with `F2`. For `0` and `#`s, it rounds the exact value
+  so to 15 significant digits, and then rounds those digits halfway up, so `0.125` is `0.13` with `"0.##"` and
+  `1234567890123455` is `1234567890123460` with `"0"`. A negative value keeps its sign when it rounds to zero, as
+  `-0.00` and `-0`, and so does -0. NaN and the infinities are `NaN`, `Infinity` and `-Infinity`. The feature
+  `double_format`, C#, reads the exact decimal digits of the double, an integer below 2^53 times a power of two, which no
+  target's own text gives, and rounds them as .NET does. `CSharpFeatureTests` holds it to .NET for each format over
+  doubles at the halfway points, at the bounds of the layouts and of random bits and magnitudes. Another custom format,
+  as `"0.00"`, `G0` and `g` with a count, a format that is not a constant of these, and a format of a hole, are refused
+  with the rule `format`. **The cost:** the digits of a double are up to 767, which the feature computes in limbs of four
+  digits, a multiplication of each limb for each 6 powers of five or 13 powers of two of its exponent, and the doubling
+  or halving that finds the exponent. A double near 1 takes a few dozen steps, and the least subnormal about 40,000. That
+  was not timed.
 - **An int's text is its invariant text**: `-` and the digits 0 to 9. .NET writes the current culture's negative sign
   for `ToString()` and in a string, which is `-` in the invariant culture and in most cultures.
 - **`int.Parse` and `int.TryParse` are .NET's with `NumberStyles.Integer` and the invariant culture**: white space of
@@ -134,14 +170,18 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   throws `FormatException` for any other text and `ArgumentNullException` for null. The result is a `byte[]`, as
   [Numbers](numbers.md) gives. `CSharpFeatureTests` holds it to .NET for each text of up to six chars of an alphabet of
   letters, digits, padding, white space and others.
-- **`double.Parse` and `double.TryParse` are .NET's with `NumberStyles.Float` and the invariant culture**, as .NET 10
-  reads a text: white space of .NET's at either end, one sign, the digits 0 to 9 with one decimal point, an exponent of
-  `e` or `E` with one sign, and trailing `'\0'`. Where that does not read a number, .NET reads `Infinity`, `-Infinity`
+- **`double.Parse` and `double.TryParse` are .NET's with a constant style and the invariant culture**, as .NET 10
+  reads a text. `NumberStyles.Float` takes white space of .NET's at either end, one sign, the digits 0 to 9 with one
+  decimal point, an exponent of `e` or `E` with one sign, and trailing `'\0'`. A style of some of `AllowLeadingWhite`,
+  `AllowTrailingWhite`, `AllowLeadingSign`, `AllowDecimalPoint`, `AllowThousands` and `AllowExponent` takes only the
+  parts it names, so `NumberStyles.None` takes digits and trailing `'\0'` only, and `AllowDecimalPoint` takes `1.5` and
+  not `-1.5`. Where the style does not read a number, .NET reads `Infinity`, `-Infinity`
   and `NaN` in either case of each ASCII letter, `+` before any of them and `-` before `NaN`, between any of Unicode's
-  White_Space and without `'\0'`. A value that rounds past the greatest double is an infinity, and one of at most half
+  White_Space and without `'\0'`, with any style. A value that rounds past the greatest double is an infinity, and one of at most half
   of the least is a zero of its sign. An overload without a style takes `NumberStyles.Float | NumberStyles.AllowThousands`, which skips
-  `,` after a digit and before the point, and so does that style given. Another style is refused with the rule `call`,
-  and an overload without a culture with the rule `culture`. `double.Parse` throws where .NET throws, as `int.Parse`
+  `,` after a digit and before the point, and so does a style with `AllowThousands`. The feature takes the style's bits.
+  A style that is not a constant, or that has another bit, as `AllowTrailingSign`, `AllowParentheses`, `AllowCurrencySymbol` or
+  `AllowHexSpecifier`, is refused with the rule `call`, and an overload without a culture with the rule `culture`. `double.Parse` throws where .NET throws, as `int.Parse`
   does, and `double.TryParse` writes 0 for a text it does not parse. Each target's own parser takes another grammar, as
   measured on Node 22, Dart 3.14 and JDK 21: TypeScript's `Number` takes `0x10`, Unicode's white space and an empty
   text as 0, Dart's `double.parse` takes Unicode's white space, and Java's `Double.parseDouble` takes `0x1p4`, a
@@ -164,10 +204,13 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   `CultureInfo.InvariantCulture`. The output leaves both out. An overload that reads the
   current culture, as `StartsWith(string)` and `IndexOf(string)` do, is refused with a text that names the ordinal one.
   `ToUpper`, `ToLower`, `CompareTo` and `string.Compare` have no binding and are refused with the rule `call`.
-- **`string.Concat` joins two to four strings or spans of chars** as `+` joins them, so a string that is null is empty.
-  A span that is a string, or `AsSpan` of a string with a start and a length, is that string or its `Substring`, so
-  nothing is copied into chars, and the string is not null. Another span of chars is `new string(span)`. `Concat` of
-  objects, of an array or of more than four parts is refused with the rule `call`.
+- **`string.Concat` joins strings, spans of chars and objects given one by one** as `+` joins them, so a string that is
+  null is empty. Five or more strings are the params span of .NET's overload, which the output does not make. A span
+  that is a string, or `AsSpan` of a string with a start and a length, is that string or its `Substring`, so nothing is
+  copied into chars, and the string is not null. Another span of chars is `new string(span)`. An object is the text of
+  its value, which is one of the parts of a string above, as `string.Concat(c1, c2)` of chars. `Concat` of an array or a
+  list of strings is `string.Join` of them with an empty separator. `Concat` of an array of objects, of a span given
+  whole and of a list of another type is refused with the rule `call`.
 - **`OrdinalIgnoreCase` compares as the feature char_span does for spans**: a char by `char.ToUpperInvariant`, except
   U+017F, which .NET keeps, and a surrogate pair by its code point's upper case, so `"\U00010428"` equals
   `"\U00010400"`. `Equals`, `StartsWith`, `EndsWith`, `IndexOf` of a string, from the start or from an index, and
@@ -195,7 +238,9 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 - **`ToUpperInvariant` and `ToLowerInvariant` map by a table of Unicode 17.0.0**, the simple case mappings of its
   UnicodeData.txt, which the feature `invariant_case` holds. U+0131 stays itself in upper case and U+0130 in lower case,
   as in .NET. A string's mapping maps a surrogate pair as its code point, as U+10428 to U+10400, and keeps a lone
-  surrogate. A char's mapping maps one UTF-16 unit. Each target's own `toUpperCase` is a full mapping, which turns U+00DF
+  surrogate. A char's mapping maps one UTF-16 unit. `ToLowerInvariant` and `ToUpperInvariant` of a span of chars write
+  the span's mapping into a destination span and give its length, or write nothing and give -1 when the destination is
+  shorter, as `MemoryExtensions` does. Each target's own `toUpperCase` is a full mapping, which turns U+00DF
   into `SS` and may change a string's length, so every target writes the feature. .NET takes its mappings from the
   machine's ICU, so its results follow that ICU's Unicode version. ICU 74 of Ubuntu 24.04 follows Unicode 15.1, and .NET
   there leaves unchanged the letters of the case pairs that Unicode 16.0 and 17.0 added, 110 mappings such as U+A7CB to
@@ -207,7 +252,19 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   changes. That was not timed.
 - **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
   joins do not all do, so every target writes the feature `string_join`. Its array or its list of strings is passed
-  whole. Elements given one by one, and a list of another type, are refused with the rule `call`.
+  whole. Strings given one by one, which C# passes as a span of params, are an array of them. A list of `StringBuilder`
+  is the text of each, and a builder that is null is empty, which the feature's `JoinBuilders` writes, because Java
+  erases its list to the list of strings' type. Objects given one by one, a span given whole, and a list of another type
+  are refused with the rule `call`.
+- **`new string(c, n)` is the char `c` `n` times**, of the feature `string_repeat`, and an empty string for 0. A
+  negative `n` throws `ArgumentException`, of which .NET's `ArgumentOutOfRangeException` is a kind.
+- **`LastIndexOf` of a char, from the end or from an index, is the target's own `lastIndexOf`**, which searches back
+  from the index, as .NET's does. **`IndexOfAny` of chars** gives the index of the first char of the string that is one
+  of them, of the feature `string_search`, which no target's string has. **`Remove(i)` and `Remove(i, n)`** give the
+  string without its chars from `i`, or without the run of `n` from `i`, of the feature `string_remove`, which throws
+  `ArgumentException` for an index or a count out of the string, as .NET's does, and gives the string itself for 0.
+  `LastIndexOf` of a string, `IndexOfAny` from an index and `LastIndexOfAny` are refused, with the rule `culture` where
+  the overload reads the current culture and `call` otherwise.
 - **`Replace` replaces each run of the old value that does not overlap one before it**, from the start, and a new value
   that is null is empty, as in .NET. An empty old value throws `ArgumentException`. TypeScript's `replace` of a string
   replaces the first run only and writes null as `null`, and Java's `replaceAll` takes a regular expression, so every
@@ -239,7 +296,16 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   own repeat is empty. `Clear` empties the builder and gives it. `b[i]` reads a char, and `b[^1]` reads `Length`, so `b`
   has no side effect. An element of a builder that is written is refused with the rule `binding`. `new
   StringBuilder(capacity)` is a new builder, and the output does not keep the capacity or check that it is not
-  negative. **`Capacity` is refused by design with the rule `member`**, because it is .NET's allocation, which no target
+  negative. `new StringBuilder(s)` starts with `s`, which is empty when it is null. `Append(CultureInfo.InvariantCulture,
+  $"...")` appends the interpolated string, as `FormattableString.Invariant($"...")` is it. `Append(s, i, n)` appends
+  the run of `n` chars of `s` from `i`, `AppendJoin` of a char or a string and a list of strings appends them with the
+  separator between, `ToString(i, n)` gives a run of the text, `Remove(i, n)` removes a run, and `Replace` of strings or
+  chars replaces each run of the old value that does not overlap one before it, from the start, as `string.Replace`
+  does. Each calls the feature `string_builder_members`, which throws `ArgumentException` for a run out of the text,
+  an empty old value and an `Append` of a run of null, where .NET throws `ArgumentOutOfRangeException`,
+  `ArgumentException` or `ArgumentNullException`, which are kinds of it. `AppendJoin` of strings one by one or of an
+  array is refused with the rule `call`. **The cost:** `ToString(i, n)` makes the builder's whole string, and `Remove`
+  and `Replace` make it and append it again, as no target's builder removes or replaces in place. **`Capacity` is refused by design with the rule `member`**, because it is .NET's allocation, which no target
   has. **The cost:** Dart's `StringBuffer` has no index, so Dart's `b[i]` makes the builder's string, of its whole
   length, at each read. That was not timed.
 - **`new string` of chars copies the run once**, as .NET does. TypeScript reads it 4096 units at a time with
@@ -289,6 +355,13 @@ chars, and appends slices, repeats and spans to a `StringBuilder` that it reads 
 of subnormals, of integers above 2^53, of zeros of each sign, of NaN and of the infinities, in each form above, and its
 probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `DoubleText.ProbeDoubleTextSubnormals`,
 `DoubleText.ProbeDoubleTextIntegers` and `DoubleText.ProbeDoubleTextForms` give .NET's results in every target.
+`Samples/StringBuilding.cs` makes strings of a char and a count, searches and cuts them with `LastIndexOf`, `IndexOfAny`
+and `Remove`, maps spans with `ToLowerInvariant` and `ToUpperInvariant`, joins strings with `Concat` and `Join` of each
+form above, writes longs and formatted holes, uses the `StringBuilder` members above with their throws, reads `char?`
+and `uint?`, parses doubles with each style SplashTheMusical's parsers pass, and writes doubles with each format above
+at the halfway points, and its probes `StringBuilding.ProbeRepeatedStrings`, `ProbeStringSearches`,
+`ProbeConcatsAndJoins`, `ProbeFormattedHoles`, `ProbeBuilderMembers`, `ProbeNullableCharsAndUInts`,
+`ProbeParsedStyles` and `ProbeDoubleFormats` give .NET's results in every target.
 `Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
 and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
 `?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.

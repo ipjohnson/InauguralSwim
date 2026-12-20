@@ -4,7 +4,8 @@ namespace InauguralSwim.Features;
 /// The text of an int, a uint or a long as .NET writes it with the invariant culture: <c>TryFormat</c> into a span of
 /// chars without a format, which writes nothing and gives false when the span is too short, and <c>ToString</c> with the
 /// format <c>D</c> or <c>d</c>, which pads the digits with zeros to a least count after the sign, and <c>X</c> or
-/// <c>x</c>, the hexadecimal digits of the value's bits in upper or lower case, padded the same way.
+/// <c>x</c>, the hexadecimal digits of the value's bits in upper or lower case, padded the same way, and <c>N0</c> of a
+/// long, its digits in groups of three.
 /// </summary>
 internal static class NumberFormat
 {
@@ -133,5 +134,25 @@ internal static class NumberFormat
 		while (text.Length < digits)
 			text = "0" + text;
 		return text;
+	}
+
+	/// <summary><c>value.ToString("N0")</c> of a long: a minus sign of a negative value, then its digits with a comma before each group of three.</summary>
+	public static string ToGrouped(long value)
+	{
+		var text = "";
+		var rest = value;
+		var count = 0;
+		do
+		{
+			if (count > 0 && count % 3 == 0)
+				text = "," + text;
+			var digit = (int)(rest % 10L);
+			text = (char)('0' + (digit < 0 ? -digit : digit)) + text;
+			rest /= 10L;
+			count++;
+		}
+		while (rest != 0L);
+
+		return value < 0L ? "-" + text : text;
 	}
 }

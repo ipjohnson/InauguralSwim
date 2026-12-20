@@ -18,6 +18,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	private string _emptyReturn = "return;";
 
+	/// <summary>Whether the member being written is a named constructor, a method that the object made by <c>new</c> runs.</summary>
+	private bool _inNamedConstructor;
+
 	/// <summary>
 	/// The identifiers the member being written names. TypeScript's noUnusedParameters and noUnusedLocals refuse a
 	/// parameter or a local that is never read, and a span that is lowered to three values may leave one of them unread.
@@ -37,22 +40,26 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	/// <summary>
 	/// A unit's module, <c>ts/&lt;unit&gt;.ts</c>, which exports each type from its file <c>ts/&lt;unit&gt;/&lt;type&gt;.ts</c>,
-	/// its native types included.
+	/// its native types included. A file that holds a class and the classes that extend it exports each of them.
 	/// </summary>
 	public static string Index(LoweredUnit unit) => string.Join('\n', [
 		Written,
-		.. unit.Files().Select(file => $"export {(IsTypeOnly(file) ? "type " : "")}{{ {file.Identifier} }} from './{unit.Unit}/{file.Identifier}.ts';"),
+		.. unit.Files().Select(file => $"export {(IsTypeOnly(file) ? "type " : "")}{{ {string.Join(", ", Declared(file))} }} from './{unit.Unit}/{file.Identifier}.ts';"),
 		.. unit.Natives.Select(native => $"export {{ {native.Identifier} }} from './{unit.Unit}/{native.Identifier}.ts';"),
 		""]);
 
 	/// <summary>Whether a file declares only a type, a delegate or an interface, which TypeScript erases.</summary>
 	private static bool IsTypeOnly(Module file) => file.Delegates.Count > 0 || file.Classes is [{ Kind: ClassKind.Interface }];
 
+	/// <summary>The names of the types a file declares.</summary>
+	private static IEnumerable<string> Declared(Module file) =>
+		file.Delegates.Select(declaration => declaration.Identifier).Concat(file.Classes.Select(declaration => declaration.Identifier));
+
 	protected override string TargetName => TargetKey;
 
 	/// <summary>
 	/// The file imports what the bindings it calls import, the names it uses of each feature of the runtime, and each type
-	/// it names from the type's file.
+	/// it names from the type's file, which is its base's when its base names it.
 	/// </summary>
 	protected override void Header(Module module)
 	{
@@ -62,11 +69,11 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Line(import);
 		foreach (var (used, names) in RuntimeNames(references).Where(pair => !feature || pair.Key != module.Unit))
 			Line(FeatureImport(used, names));
-		foreach (var type in references.Types.Where(type => type.Unit != module.Unit || type.Name != module.Identifier))
+		foreach (var type in references.Types.Where(type => !module.Declares(type)))
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
 			var alias = module.IsQualified(type) ? " as " + QualifiedName(type) : "";
-			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{type.Name}.ts';");
+			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{module.FileOf(type)}.ts';");
 		}
 	}
 
@@ -313,7 +320,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			var self = declaration.Identifier + (declaration.TypeParameters.Count == 0 ? "" : $"<{string.Join(", ", declaration.TypeParameters.Select(parameter => parameter.Name))}>");
 			Open($"{constructor.Name}({Parameters(constructor.Parameters)}): {self}");
 			_emptyReturn = "return this;";
+			_inNamedConstructor = true;
 			Statements(constructor.Body);
+			_inNamedConstructor = false;
 			_emptyReturn = "return;";
 			if (constructor.Body is not [.., ReturnValue or Throw or ThrowValue])
 				Line("return this;");
@@ -670,10 +679,36 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string ThisCallText(ThisCall call) => $"this.{call.Constructor}({List(call.Arguments)})";
 
-	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
+	/// <summary>
+	/// A named constructor is a method, which the object runs after <c>new</c> made it and ran its base's constructor
+	/// without arguments. So a base's named constructor is called as the base's method, after <c>super()</c> in a
+	/// constructor, and in a named constructor a base's constructor without a name is not called again.
+	/// </summary>
+	protected override void BaseCallStatement(BaseCall call)
+	{
+		if (!_inNamedConstructor)
+			Line(call.Constructor is null ? BaseCallText(call) + ";" : "super();");
+		if (call.Constructor is { } name)
+			Line($"super.{name}({List(call.Arguments)});");
+	}
+
+	/// <summary>A named constructor of an exception writes the message that <c>new</c> left empty.</summary>
+	protected override string ExceptionCallText(ExceptionCall call) =>
+		_inNamedConstructor ? $"this.message = {Expression(call.Message)}" : base.ExceptionCallText(call);
+
+	protected override string TypeTestText(TypeTest test) =>
+		test.Mark is { } mark ? MarkTest(test.Operand, mark) : $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
+
+	/// <summary>
+	/// The test of an interface, which TypeScript erases: the getter that each class that implements it has is true. A
+	/// null, and an object of another class, has no such getter.
+	/// </summary>
+	private string MarkTest(Expr operand, string mark) => $"({Expression(operand)} as unknown as {{ readonly {mark}?: boolean }} | null)?.{mark} === true";
 
 	// TypeScript narrows the operand to the class in the branch that the test takes.
-	protected override string TypeAsText(TypeAs test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
+	protected override string TypeAsText(TypeAs test) => test.Mark is { } mark
+		? $"{MarkTest(test.Operand, mark)} ? {Operand(test.Operand)} as unknown as {TypeName(test.Type with { Nullable = false })} : null"
+		: $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
 
 	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 

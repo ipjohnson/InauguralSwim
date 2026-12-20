@@ -248,4 +248,42 @@ internal static class PatternValues
 		var fieldResult = field.Small ? fieldCounter.Calls : 0;
 		return getter * 100000 + member * 10000 + cast * 1000 + reads * 100 + selected + knownType + counter.Calls * 10 + fieldResult;
 	}
+
+	/// <summary>Property patterns inside property patterns, as STM's <c>node.Parent is { Element: { } owner } parent</c>: each member is read once.</summary>
+	public static int ProbeNestedProperties()
+	{
+		var root = new PatternLink { Label = "root", Rank = 3 };
+		var middle = new PatternLink { Parent = root, Rank = 5 };
+		var leaf = new PatternLink { Parent = middle, Label = "leaf", Rank = 1 };
+		var total = 0;
+		if (leaf.Rank >= 0 && leaf.Parent is { Parent: { Label: { } label } top } parent)
+			total += label.Length + (top.Rank * 10) + (parent.Rank * 100);
+		total += leaf is { Counted: { Rank: > 2, Parent: { Label: { Length: 4 } } } } ? 1000 : 0;
+		total += middle is { Counted: { Label: null } } ? 2000 : 0;
+		total += root is { Counted: { Rank: > 0 } } ? 4000 : 0;
+		var none = root.Parent;
+		total += none is { Parent: { Rank: 1 } } ? 8000 : 0;
+		return total + (leaf.Reads * 10000) + (middle.Reads * 20000) + (root.Reads * 40000);
+	}
+}
+
+/// <summary>A link of a chain, as STM's MockupNode: its parent may be null, and so may its label.</summary>
+internal sealed class PatternLink
+{
+	public PatternLink? Parent { get; set; }
+
+	public string? Label { get; set; }
+
+	public int Rank { get; set; }
+
+	public int Reads { get; private set; }
+
+	public PatternLink? Counted
+	{
+		get
+		{
+			Reads++;
+			return Parent;
+		}
+	}
 }

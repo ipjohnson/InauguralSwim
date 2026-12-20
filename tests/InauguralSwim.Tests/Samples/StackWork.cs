@@ -5,6 +5,21 @@ namespace InauguralSwim.Tests.Samples;
 /// <summary>A glyph with its attributes, which a record compares by its arrays' references, as C# compares ImmutableArrays.</summary>
 internal sealed record Glyph(string Name, ImmutableArray<string> Attributes);
 
+/// <summary>A node of a tree with a weight, as STM's TreemapNode is.</summary>
+internal sealed class Branch(int weight)
+{
+	public int Weight { get; } = weight;
+
+	public List<Branch> Children { get; } = [];
+
+	public Branch Add(int weight)
+	{
+		var child = new Branch(weight);
+		Children.Add(child);
+		return child;
+	}
+}
+
 /// <summary>
 /// Stack&lt;T&gt;, the class of the feature stack in every target, ImmutableArray&lt;T&gt;, each target's list, and an
 /// assignment to an entry of a dictionary whose value is returned.
@@ -16,6 +31,46 @@ internal sealed class StackWork
 
 	private readonly Stack<List<int>> _spare = new();
 	private readonly Dictionary<int, bool> _seen = [];
+
+	/// <summary>
+	/// TryPop, TryPeek and TryDequeue of a stack and a queue of a class: a walk of a tree with a stack, as STM's Treemap
+	/// sums its nodes, and of an empty stack and queue, which write null.
+	/// </summary>
+	public static int ProbeClassStacks()
+	{
+		var root = new Branch(1);
+		var left = root.Add(2);
+		left.Add(3);
+		left.Add(4);
+		root.Add(5).Add(6);
+		var stack = new Stack<Branch>();
+		stack.Push(root);
+		var sum = 0;
+		while (stack.TryPop(out var node))
+		{
+			sum = Mix(sum, node.Weight);
+			foreach (var child in node.Children)
+				stack.Push(child);
+		}
+
+		sum = Mix(sum, stack.TryPop(out var none) ? 1 : 2);
+		sum = Mix(sum, none is null ? 3 : 4);
+		sum = Mix(sum, stack.TryPeek(out var unseen) ? 1 : 2);
+		sum = Mix(sum, unseen is null ? 3 : 4);
+		stack.Push(left);
+		sum = Mix(sum, stack.TryPeek(out var top) ? top.Weight : -1);
+		var queue = new Queue<Branch>();
+		queue.Enqueue(root);
+		while (queue.TryDequeue(out var next))
+		{
+			sum = Mix(sum, next.Weight * 10);
+			foreach (var child in next.Children)
+				queue.Enqueue(child);
+		}
+
+		sum = Mix(sum, queue.TryDequeue(out var empty) ? 1 : 2);
+		return Mix(sum, empty is null ? 3 : 4);
+	}
 
 	/// <summary>
 	/// Push, Pop, Peek, Count, foreach from the top, TryPop and TryPeek of a stack that holds elements and of an empty one,

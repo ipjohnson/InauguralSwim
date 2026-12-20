@@ -27,14 +27,15 @@ internal sealed record Profile
 
 	/// <summary>
 	/// An interface is a type when the program runs, so an object can be tested for one, as Dart's and Java's are. Without
-	/// it, as in TypeScript, which erases an interface, a type test and <c>as</c> of an interface are refused.
+	/// it, as in TypeScript, which erases an interface, a type test and <c>as</c> of an interface read a getter that each
+	/// class that implements the interface has.
 	/// </summary>
 	public required bool InterfaceTypes { get; init; }
 
 	/// <summary>
 	/// A class's base is defined before the class whatever the order its files load in, as in a Dart library and on the
-	/// JVM. Without it, as in TypeScript, whose modules run their imports first, a base class does not name a class that
-	/// extends it, directly or through the types it names.
+	/// JVM. Without it, as in TypeScript, whose modules run their imports first, a class whose base names it, directly or
+	/// through the types it names, is written in its base's file.
 	/// </summary>
 	public required bool BaseImportCycles { get; init; }
 

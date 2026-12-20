@@ -156,6 +156,9 @@ internal abstract class Emitter
 	/// <summary><c>: base(...)</c> as the first statement of a constructor.</summary>
 	protected virtual string BaseCallText(BaseCall call) => $"super({List(call.Arguments)})";
 
+	/// <summary>The statements of <c>: base(...)</c>, which a target that names the base's constructor writes otherwise.</summary>
+	protected virtual void BaseCallStatement(BaseCall call) => Line(BaseCallText(call) + ";");
+
 	/// <summary><c>x is T</c>, which is false for null.</summary>
 	protected abstract string TypeTestText(TypeTest test);
 
@@ -325,7 +328,7 @@ internal abstract class Emitter
 				Line(ThisCallText(call) + ";");
 				break;
 			case BaseCall call:
-				Line(BaseCallText(call) + ";");
+				BaseCallStatement(call);
 				break;
 		}
 	}

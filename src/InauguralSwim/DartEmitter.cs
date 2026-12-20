@@ -272,7 +272,13 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			if (body is [BaseCall call, ..])
 			{
 				body = body.Skip(1).ToList();
-				initializer = call.Arguments.Count > 0 ? $" : super({List(call.Arguments)})" : "";
+				initializer = call.Constructor is { } named ? $" : super.{named}({List(call.Arguments)})" : call.Arguments.Count > 0 ? $" : super({List(call.Arguments)})" : "";
+			}
+			else if (body is [ThisCall redirected, ..])
+			{
+				// A constructor that only calls another, which calls its base's, redirects to it.
+				Line($"{declaration.Identifier}{(constructor.Name is null ? "" : "." + constructor.Name)}({Parameters(constructor.Parameters)}) : this.{redirected.Constructor}({List(redirected.Arguments)});");
+				continue;
 			}
 			else if (body is [ExceptionCall exception, ..])
 			{

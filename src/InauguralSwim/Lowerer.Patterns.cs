@@ -628,9 +628,9 @@ internal sealed partial class Lowerer
 			receiverType = underlying;
 		foreach (var subpattern in pattern.PropertyPatternClause?.Subpatterns ?? [])
 		{
-			if (subpattern.ExpressionColon is not NameColonSyntax { Name: var member } || subpattern.Pattern is RecursivePatternSyntax)
+			if (subpattern.ExpressionColon is not NameColonSyntax { Name: var member })
 			{
-				Report(subpattern, "expression", "A property pattern is of one level: each member is named, and its pattern has no members of its own.");
+				Report(subpattern, "expression", "A property pattern names each member, as { A: 1 }, and not a member of a member, as { A.B: 1 }.");
 				continue;
 			}
 

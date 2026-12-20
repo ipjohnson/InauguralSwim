@@ -1738,7 +1738,7 @@ public sealed partial class TranspileTests
 	[Row(
 		"internal static class Box\n{\n\tpublic static int Next() => 0;\n\n\tpublic static void Grow(List<int> values) => values[Next()] += 1;\n}\n",
 		"java", 5, "list",
-		"Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields or constants.")]
+		"Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields, constants or elements of arrays at those.")]
 	[Row(
 		"internal static class Box\n{\n\tpublic static void Grow(List<char> values) => values[0]++;\n}\n",
 		"java", 3, "list",

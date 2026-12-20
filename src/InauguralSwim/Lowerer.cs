@@ -346,11 +346,12 @@ internal sealed partial class Lowerer(
 	/// The kind of a type's values. An <c>sbyte</c>, a <c>byte</c>, a <c>short</c> and a <c>ushort</c> are ints, which
 	/// every conversion to them wraps to 8 or 16 bits.
 	/// </summary>
-	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : type?.SpecialType switch
+	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : IsBigInteger(type) ? Kind.BigInteger : type?.SpecialType switch
 	{
 		SpecialType.System_Int32 or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 => Kind.Int,
 		SpecialType.System_Int64 => Kind.Long,
 		SpecialType.System_UInt32 => Kind.UInt,
+		SpecialType.System_UInt64 => Kind.ULong,
 		SpecialType.System_Double => Kind.Double,
 		SpecialType.System_Boolean => Kind.Bool,
 		SpecialType.System_Char => Kind.Char,
@@ -358,6 +359,10 @@ internal sealed partial class Lowerer(
 		SpecialType.System_Void => Kind.Void,
 		_ => Kind.Object,
 	};
+
+	/// <summary>Whether a type is <c>System.Numerics.BigInteger</c>.</summary>
+	private static bool IsBigInteger(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "BigInteger", ContainingNamespace: { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>The type of an <c>int?</c>, a <c>uint?</c>, a <c>char?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
 	private static Kind? NullableValue(ITypeSymbol? type) =>
@@ -502,7 +507,7 @@ internal sealed partial class Lowerer(
 	/// of a class, an interface or a struct of the sources that is not generic.
 	/// </summary>
 	private static bool HasArray(ITypeSymbol element) =>
-		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
+		Primitive(element) is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool or Kind.String
 		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named))
 		|| IsReplacedStruct(element);
 
@@ -946,6 +951,7 @@ internal sealed partial class Lowerer(
 			SpecialType.System_Int32 => "Int",
 			SpecialType.System_Int64 => "Long",
 			SpecialType.System_UInt32 => "UInt",
+			SpecialType.System_UInt64 => "ULong",
 			SpecialType.System_Double => "Double",
 			SpecialType.System_Char => "Char",
 			SpecialType.System_Boolean => "Bool",
@@ -1531,9 +1537,9 @@ internal sealed partial class Lowerer(
 			return IrType.ArrayOf(Kind.Int);
 		}
 
-		// A uint has no array of its own, so its value is in an array of its type, as Java's Integer[].
-		if (kind == Kind.UInt)
-			return IrType.BoxOf(IrType.UInt);
+		// A uint, a ulong and a BigInteger are each held in an array of their type, as Java's Integer[].
+		if (kind is Kind.UInt or Kind.ULong or Kind.BigInteger)
+			return IrType.BoxOf(new IrType(kind));
 
 		if (kind is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
 			return generic ? IrType.BoxOf(new IrType(kind)) : IrType.ArrayOf(kind);

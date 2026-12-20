@@ -112,5 +112,10 @@ public sealed partial class TranspileTests
 		("\tpublic static string Of(Twice twice) => twice.ToString();", "call"),
 		("\tpublic static int Of(Wide wide) => wide.GetHashCode();", "call"),
 		("\tpublic static string Of(Set set) => set.ToString(\"G\");", "call"),
+		("\tpublic static System.Numerics.BigInteger Of(System.Numerics.BigInteger value) => ++value;", "expression"),
+		("\tpublic static System.Numerics.BigInteger Of(System.Numerics.BigInteger a) => System.Numerics.BigInteger.DivRem(a, 3).Quotient;", "call"),
+		("\tpublic static System.Numerics.BigInteger[] Of() => new System.Numerics.BigInteger[2];", "type"),
+		("\tpublic static ulong[] Of() => new ulong[2];", "type"),
+		("\tpublic static string Of(System.Numerics.BigInteger value) => value.ToString(\"X\");", "culture"),
 	];
 }

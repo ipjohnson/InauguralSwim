@@ -115,7 +115,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.Chars => Feature.StringChars,
 		IntrinsicKind.StringOf => Feature.StringFromChars,
-		IntrinsicKind.EmptyArray => Feature.ArrayEmpty,
+		IntrinsicKind.EmptyArray when intrinsic.Type.Element != Kind.UInt => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DictionaryGetValueOrDefault => Feature.DictionaryGetValueOrDefault,
@@ -141,7 +141,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.CopyValues => "copyValues",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
-		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : "emptyList",
+		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : intrinsic.Type.Element == Kind.UInt ? null : "emptyList",
 		_ => null,
 	};
 
@@ -203,7 +203,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Void => "void",
 			Kind.Bool => "boolean",
 			Kind.String => "string",
-			Kind.Long => "bigint",
+			Kind.Long or Kind.ULong or Kind.BigInteger => "bigint",
 			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
 			Kind.Any => "unknown",
 			Kind.Array => ArrayName(type),
@@ -246,6 +246,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		Kind.Char => "Uint16Array",
 		Kind.Int => "Int32Array",
+		Kind.UInt => "Uint32Array",
 		Kind.Double => "Float64Array",
 		Kind.Long => "BigInt64Array",
 		Kind.String => "(string | null)[]",
@@ -403,7 +404,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	private static string? Default(IrType type) => type switch
 	{
 		{ Nullable: true } => "null",
-		{ Kind: Kind.Long } => "0n",
+		{ Kind: Kind.Long or Kind.ULong or Kind.BigInteger } => "0n",
 		{ Kind: Kind.Int or Kind.UInt or Kind.Double or Kind.Char or Kind.Packed } => "0",
 		{ Kind: Kind.Bool } => "false",
 		_ => null,
@@ -474,6 +475,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string LongText(long value) => base.LongText(value) + "n";
 
+	protected override string ULongText(ulong value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "n";
+
 	protected override string BinaryText(Binary binary)
 	{
 		var left = Operand(binary.Left);
@@ -490,6 +493,22 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				_ => base.BinaryText(binary),
 			};
 		}
+
+		// A ulong is a bigint from 0 to 2^64, so a result that C# wraps is wrapped to 64 bits unsigned.
+		if (binary.Type.Kind == Kind.ULong)
+		{
+			return binary.Op switch
+			{
+				BinaryOp.ShiftLeft => $"BigInt.asUintN(64, {left} << {Count(binary.Right)})",
+				BinaryOp.ShiftRight => $"{left} >> {Count(binary.Right)}",
+				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asUintN(64, {left} {Symbol(binary.Op)} {right})",
+				_ => base.BinaryText(binary),
+			};
+		}
+
+		// A BigInteger is a bigint, whose division truncates as .NET's does. Its shift's count is not masked.
+		if (binary.Type.Kind == Kind.BigInteger && binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight)
+			return $"{left} {Symbol(binary.Op)} {(binary.Right is Literal ? right + "n" : $"BigInt({Expression(binary.Right)})")}";
 
 		// A uint is a number from 0 to 2^32, and the bitwise operators give an int, which >>> 0 reads as unsigned.
 		if (binary.Type.Kind == Kind.UInt)
@@ -524,6 +543,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{ Op: UnaryOp.Negate, Wrap: true, Type.Kind: Kind.Long } => $"BigInt.asIntN(64, -{Operand(unary.Operand)})",
 		{ Op: UnaryOp.Negate, Wrap: true } => $"(-{Operand(unary.Operand)}) | 0",
 		{ Op: UnaryOp.BitNot, Type.Kind: Kind.UInt } => $"~{Operand(unary.Operand)} >>> 0",
+		{ Op: UnaryOp.BitNot, Type.Kind: Kind.ULong } => $"BigInt.asUintN(64, ~{Operand(unary.Operand)})",
 		_ => base.UnaryText(unary),
 	};
 
@@ -543,7 +563,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// <summary>The zero of an int, a long, a double, a char or a bool, which a box of one holds until it is written.</summary>
 	private static string ZeroText(Kind kind) => kind switch
 	{
-		Kind.Long => "0n",
+		Kind.Long or Kind.ULong or Kind.BigInteger => "0n",
 		Kind.Bool => "false",
 		_ => "0",
 	};
@@ -647,6 +667,15 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		Conversion.DoubleToLong => $"BigInt(Math.trunc({Expression(conversion.Operand)}))",
 		Conversion.IntToUInt => $"{Operand(conversion.Operand)} >>> 0",
 		Conversion.UIntToInt => $"{Operand(conversion.Operand)} | 0",
+		Conversion.IntToULong => $"BigInt.asUintN(64, BigInt({Expression(conversion.Operand)}))",
+		Conversion.LongToULong => $"BigInt.asUintN(64, {Expression(conversion.Operand)})",
+		Conversion.ULongToLong => $"BigInt.asIntN(64, {Expression(conversion.Operand)})",
+		Conversion.ULongToInt or Conversion.BigIntegerToInt => $"Number(BigInt.asIntN(32, {Expression(conversion.Operand)}))",
+		Conversion.ULongToUInt => $"Number(BigInt.asUintN(32, {Expression(conversion.Operand)}))",
+		Conversion.ULongToDouble => $"Number({Expression(conversion.Operand)})",
+		Conversion.UIntToULong or Conversion.IntToBigInteger or Conversion.UIntToBigInteger => conversion.Operand is Literal { Value: int or uint } literal && !Expression(literal).StartsWith('-')
+			? Expression(literal) + "n"
+			: $"BigInt({Expression(conversion.Operand)})",
 		_ => Expression(conversion.Operand),
 	};
 
@@ -664,6 +693,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.Copy or IntrinsicKind.CopyValue or IntrinsicKind.CopyValues or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.UInt => "new Uint32Array(0)",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.slice()",
 			IntrinsicKind.CopyOfRange => $"{Operand(intrinsic.Arguments[0])}.slice({RangeOf(intrinsic)})",

@@ -651,6 +651,7 @@ internal sealed partial class Lowerer
 			{ HasValue: true, Value: ushort value } => new Literal((int)value, IrType.Int),
 			{ HasValue: true, Value: long value } => new Literal(value, IrType.Long),
 			{ HasValue: true, Value: uint value } => new Literal(value, IrType.UInt),
+			{ HasValue: true, Value: ulong value } => new Literal(value, IrType.ULong),
 			{ HasValue: true, Value: double value } => new Literal(value, IrType.Double),
 			{ HasValue: true, Value: bool value } => new Literal(value, IrType.Bool),
 			{ HasValue: true, Value: char value } => new Literal(value, IrType.Char),
@@ -2120,6 +2121,14 @@ internal sealed partial class Lowerer
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		var type = TypeOf(binary);
+
+		// BigInteger's operators of a long or a ulong, as its compares are, take the number as a BigInteger.
+		if (op is not (BinaryOp.ShiftLeft or BinaryOp.ShiftRight) && (left.Type.Kind == Kind.BigInteger) != (right.Type.Kind == Kind.BigInteger))
+		{
+			left = AsBigInteger(left);
+			right = AsBigInteger(right);
+		}
+
 		if ((left.Type.IsNullableValue && right is not NullLiteral) || (right.Type.IsNullableValue && left is not NullLiteral))
 			Report(binary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
@@ -2131,9 +2140,18 @@ internal sealed partial class Lowerer
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 
+	private static Expr AsBigInteger(Expr value) => value.Type.Kind switch
+	{
+		Kind.Int or Kind.Char => new Convert(Conversion.IntToBigInteger, value, IrType.BigInteger),
+		Kind.Long => new Convert(Conversion.LongToBigInteger, value, IrType.BigInteger),
+		Kind.UInt => new Convert(Conversion.UIntToBigInteger, value, IrType.BigInteger),
+		Kind.ULong => new Convert(Conversion.ULongToBigInteger, value, IrType.BigInteger),
+		_ => value,
+	};
+
 	private bool Wraps(BinaryOp op, IrType type) =>
-		(type.Kind is Kind.Long or Kind.UInt && op == BinaryOp.ShiftLeft)
-		|| (_unchecked > 0 && type.Kind is Kind.Int or Kind.Long or Kind.UInt && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft);
+		(type.Kind is Kind.Long or Kind.UInt or Kind.ULong && op == BinaryOp.ShiftLeft)
+		|| (_unchecked > 0 && type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.ULong && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft);
 
 	private Expr LowerUnary(ExpressionSyntax unary, ExpressionSyntax operand, bool isPrefix)
 	{
@@ -2160,6 +2178,12 @@ internal sealed partial class Lowerer
 					return Narrowed(unary, operand, LowerTarget(operand), increment ? BinaryOp.Add : BinaryOp.Subtract, new Literal(1, IrType.Int), isPrefix);
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
+				if (type.Kind == Kind.BigInteger)
+				{
+					Report(unary, "expression", "++ and -- of a BigInteger have no lowering, because Java's BigInteger has no operators. Write x += 1.");
+					return Zero;
+				}
+
 				var stepped = LowerTarget(operand);
 				if (stepped is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
 					return LowerEntryStep(unary, operand, entry, increment);
@@ -2260,7 +2284,9 @@ internal sealed partial class Lowerer
 		if (target.Type.Kind == Kind.Bool)
 			place = PlaceOf(assignment);
 		var wraps = Wraps(op, target.Type);
-		var plain = target.Type.Kind is Kind.Long or Kind.UInt
+		// Java's BigInteger has no operators, so a compound assignment of one is written in full.
+		var plain = target.Type.Kind == Kind.BigInteger ? false
+			: target.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
 			? op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply
 			: op != BinaryOp.Remainder && !(op == BinaryOp.Divide && target.Type.Kind == Kind.Int);
 		if (!wraps && plain)

@@ -219,12 +219,12 @@ public sealed partial class TranspileTests
 		var path = Path.Combine(HelpersFolder(), "Wide.cs");
 		var wide = new SourceFile(
 			path,
-			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static ulong Twice(ulong value) => value * 2;\n}\n");
+			"namespace InauguralSwim.Tests.Helpers;\n\ninternal static class Wide\n{\n\tpublic static float Twice(float value) => value * 2;\n}\n");
 
 		var result = Transpiler.Run(Units(wide), Target.All, SwimJson().ReadBindings());
 
 		result.Files.Should().BeEmpty();
-		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type ulong has no lowering."));
+		result.Problems.Should().Contain(new Problem(path, 5, "type", "The type float has no lowering."));
 		result.Problems.Where(problem => problem.File != path).Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
@@ -470,7 +470,7 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Member, string Rule, int Line)[] RefusedMembers =
 	[
-		("public static ulong Twice(ulong value) => value * 2;", "type", 3),
+		("public static float Twice(float value) => value * 2;", "type", 3),
 		("public static long? Maybe() => null;", "type", 3),
 		("public static int Bump((int A, int B) pair)\n\t{\n\t\tpair.A = 2;\n\t\treturn pair.A;\n\t}", "tuple", 5),
 		("public static void Fill(string?[] names, int i) => names[i++] ??= \"a\";", "expression", 3),
@@ -699,7 +699,7 @@ public sealed partial class TranspileTests
 		("public static bool Same(ReadOnlySpan<char> text) => text.Equals(\"a\", StringComparison.CurrentCulture);", "culture", 3),
 		("public static bool Same(ReadOnlySpan<char> text) => text.SequenceEqual(\"a\", EqualityComparer<char>.Default);", "call", 3),
 		("public static void Skip(ReadOnlySpan<char> text, int at, bool given)\n\t{\n\t\twhile (given && text.Slice(at++).Length > 0)\n\t\t\tgiven = false;\n\t}", "span", 5),
-		("public static int Sum(ReadOnlySpan<uint> values) => values.Length;", "span", 3),
+		("public static int Sum(ReadOnlySpan<ulong> values) => values.Length;", "span", 3),
 		("public static int Count(ReadOnlySpan<int?> values) => values.Length;", "span", 3),
 		("""
 			public static int Count(ReadOnlySpan<int> values) => values.Length;
@@ -2262,7 +2262,7 @@ public sealed partial class TranspileTests
 
 	/// <summary>The members of a native type that other types call are written by hand in each target, so they take and give types of the subset.</summary>
 	[VerifyTest]
-	[Row("public ulong Now() => 1;", 6)]
+	[Row("public float Now() => 1;", 6)]
 	[Row("public int Now() => 1;\n\tpublic int Now(int at) => at;", 7)]
 	[Row("public Clock()\n\t{\n\t}\n\n\tpublic Clock(int at)\n\t{\n\t}", 10)]
 	[Row("public ReadOnlySpan<char> Text() => default;", 6)]

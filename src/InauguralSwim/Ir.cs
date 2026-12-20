@@ -15,6 +15,12 @@ internal enum Kind
 
 	/// <summary>An unsigned 32-bit integer, C#'s <c>uint</c>.</summary>
 	UInt,
+
+	/// <summary>An unsigned 64-bit integer, C#'s <c>ulong</c>.</summary>
+	ULong,
+
+	/// <summary>An integer of any size, .NET's <c>System.Numerics.BigInteger</c>.</summary>
+	BigInteger,
 	Double,
 	Char,
 	String,
@@ -114,6 +120,8 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static readonly IrType Int = new(Kind.Int);
 	public static readonly IrType Long = new(Kind.Long);
 	public static readonly IrType UInt = new(Kind.UInt);
+	public static readonly IrType ULong = new(Kind.ULong);
+	public static readonly IrType BigInteger = new(Kind.BigInteger);
 	public static readonly IrType Double = new(Kind.Double);
 	public static readonly IrType Char = new(Kind.Char);
 	public static readonly IrType String = new(Kind.String);
@@ -153,7 +161,7 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	/// Whether the type is a number, a char or a bool that each target holds unboxed and that cannot be null, which Java
 	/// boxes as a type argument.
 	/// </summary>
-	public bool IsPrimitive => !Nullable && Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool;
+	public bool IsPrimitive => !Nullable && Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.ULong or Kind.Double or Kind.Char or Kind.Bool;
 
 	/// <summary>
 	/// What an element of an array or a list holds. An array of objects, of strings or of arrays holds null until it is
@@ -237,6 +245,20 @@ internal enum Conversion
 	LongToUInt,
 	UIntToDouble,
 	DoubleToUInt,
+
+	IntToULong,
+	LongToULong,
+	UIntToULong,
+	ULongToInt,
+	ULongToUInt,
+	ULongToLong,
+	ULongToDouble,
+	IntToBigInteger,
+	LongToBigInteger,
+	UIntToBigInteger,
+	ULongToBigInteger,
+	BigIntegerToInt,
+	BigIntegerToLong,
 
 	/// <summary>An int to C#'s <c>sbyte</c>, which keeps its low 8 bits as a signed number, held as an int.</summary>
 	IntToSByte,

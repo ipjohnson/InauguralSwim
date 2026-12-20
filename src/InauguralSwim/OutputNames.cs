@@ -60,7 +60,8 @@ internal sealed class OutputNames : Rewriter
 
 	public override FieldDecl Rewrite(FieldDecl declaration) => base.Rewrite(declaration) with { Identifier = Field(_unit, _declaring, declaration.Identifier) };
 
-	public override MethodDecl Rewrite(MethodDecl declaration) => base.Rewrite(declaration) with { Identifier = Method(_unit, _declaring, declaration.Identifier) };
+	public override MethodDecl Rewrite(MethodDecl declaration) =>
+		base.Rewrite(declaration) with { Identifier = declaration.IsField ? Field(_unit, _declaring, declaration.Identifier) : Method(_unit, _declaring, declaration.Identifier) };
 
 	// The member is looked up by its owner's name in C#, before the owner is renamed.
 	public override Expr Rewrite(FieldRef node) => base.Rewrite(node with { Field = Field(node.Owner.Unit, node.Owner.Name, node.Field) });

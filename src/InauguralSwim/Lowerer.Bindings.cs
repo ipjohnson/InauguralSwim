@@ -350,7 +350,8 @@ internal sealed partial class Lowerer
 		RefuseUnit(member.ContainingType, syntax);
 		var name = member is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new " + member.ContainingType.Name : member.Name;
 		List<Expr> values = receiver is null ? arguments : [receiver, .. arguments];
-		var inPlace = bound.Values.All(binding => binding.WritesInOrder(receiver is not null, arguments.Count));
+		// A value that a binding leaves out may be left out when it is a name or a constant, which does nothing when read.
+		var inPlace = bound.Values.All(binding => binding.WritesInOrder(receiver is not null, arguments.Count, slot => IsName(values[receiver is null ? slot : slot - Binding.This])));
 		if (!inPlace && values.Any(value => !IsName(value)))
 		{
 			if (_before is null || !Hoists(syntax))
@@ -436,6 +437,7 @@ internal sealed partial class Lowerer
 				WithExpressionSyntax with => child == with.Expression || IsQuiet(with.Expression),
 				IsPatternExpressionSyntax test => child == test.Expression,
 				SwitchExpressionSyntax switching => child == switching.GoverningExpression,
+				ConditionalAccessExpressionSyntax conditional => child == conditional.Expression,
 				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax,
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),

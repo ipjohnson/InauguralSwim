@@ -34,6 +34,7 @@
 | `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
 | `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
+| `if (!d.TryGetValue(k, out var f)) return; var (w, h) = Size(f);` | `size(f[0]!)` | the same | `size(f[0])` |
 | `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
 | `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
 | a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
@@ -89,7 +90,8 @@
   skipped does nothing but give its value and cannot throw: a local, a parameter, a constant, a field of `this`, a
   static field, or `!`, a comparison or another operator of those other than `/` and `%`. A compound assignment is
   written in full, so its target is read twice. When `ts` is a target, a target whose object or index is not a local, a
-  parameter, `this`, a field or a constant, such as `Make().Done |= b` or `a[Next()] &= b`, is refused with the rule
+  parameter, `this`, a field, a constant or an element of an array at those, as a local that an `out` argument or a
+  lambda makes an array of one element is, such as `Make().Done |= b` or `a[Next()] &= b`, is refused with the rule
   `expression`. A compound assignment of a property with a setter is refused for Java as
   [Types, members and statements](types-members-and-statements.md) gives it, and an element of a list as
   [Lists](lists.md) gives it.
@@ -165,12 +167,16 @@
   that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so when `java` is a target two
   constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. When
   `ts` or `dart` is a target, a constructor's name is not a method's or a field's, an auto-property's included.
+  [Interfaces and inheritance](interfaces-and-inheritance.md) gives the names in a class that extends another.
 - **A constructor may call another with `: this(...)`**, whose arguments the output evaluates first, as C# does.
   Java writes `this(...)`, and TypeScript calls the other constructor's method. A Dart constructor cannot run another's
   body, so the body of a constructor that another calls is a method, `init` and the constructor's name, such as
   `initOfStringInt`, which both constructors call. That costs Dart one call per object. The object is made once and
   its field initializers run once in every target, as in C#. When `dart` is a target, that method's name is not
-  another member's in the output, a method's or a field's. A static constructor is refused, and
+  another member's in the output, a method's or a field's. A constructor that calls its base's with arguments or by its
+  name, or that gives an exception its message, stays a constructor in Dart, and one that calls it is a redirecting
+  constructor, `Foo.ofInt(int a) : this.ofList([a]);`, which has no statement of its own. When `dart` is a target, such
+  a constructor with statements after `: this(...)` is refused with the rule `overload`. A static constructor is refused, and
   [Interfaces and inheritance](interfaces-and-inheritance.md) gives `: base(...)`.
 - **An auto-property is a field** in every target, named in camel case as a getter is, so `Balance` is `balance`. A
   property with `get` only is `readonly` where a readonly field is. One with `set` or `init` is a field that any code
@@ -209,8 +215,10 @@
   copy where C# copies the struct, as its other members are, unless its getter is readonly. An indexer that gives a span
   has no setter, and returns the span as [a span that a method returns](spans.md#a-span-that-a-method-returns) gives. An
   abstract, virtual or override indexer, one that takes a span or a ref, and one that gives a span and has a setter are
-  refused with the rule `member`, and an element of one with a range, and `??=` of an element, with the rule
-  `expression`.
+  refused with the rule `member`, and an element of one with a range with the rule `expression`. `c[k] ??= v;` as a
+  statement is `if (c.getItem(k) == null)` around `c.setItem(k, v)`, so the object and the index have no side effect
+  and `v` is evaluated only when the element is null, as in C#. `??=` of an element whose value is read is refused
+  with the rule `expression`.
 - **`c[^n]` of an indexer of one int is `c[c.Count - n]`**, of the property `Count` or `Length` of an int of the
   sources, as C# reads it. The object is written twice, so it has no side effect, or the rule `expression` refuses it.
 - **An assignment to an indexer whose value is read**, as `x = c[k] = v`, reads the object, each index and the value
@@ -249,14 +257,21 @@
   `>>>`, `field`, a void `?.` member, StringBuilder and ArgumentException made with a value, and logs the order of the
   objects of `?.` and `as`, an indexer's assignment whose value is read and named arguments out of order. Its probes
   `ExpressionForms.ProbeDefaults`, `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeVoidConditional`, `ProbeMade`,
-  `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target.
+  `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target. `Samples/ElementWrites.cs` writes
+  compound assignments of elements of lists at an `out` local and at a local that a lambda changes, with expressions
+  assigned to `runs[^1]`, `??=` of an indexer of the sources and static readonly arrays made with a spread, and its
+  probes `ElementWrites.ProbeHeldIndexes`, `ProbeWith`, `ProbeIndexerCoalesce` and `ProbeSpreadFields` give .NET's
+  results in every target.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an
   assignment's target before the object, and the output makes the object first, so the target is a place no code can
   move: a local, a parameter, a field or a property of `this` or of a type, or an element of a local or a parameter at
-  a local, a parameter or a constant that the object's creation does not assign, as `items[i]`. Another target, as
-  `items[Next()]` or `box.Inner`, is refused with the rule `initializer`. Inside another expression, the statement
+  a local, a parameter or a constant that the object's creation does not assign, as `items[i]`. An element of a local
+  or a parameter at a constant from its end, as `items[^1]`, is such a place where the object is a with expression
+  that calls nothing, as `items[^1] = last with { Length = text.Length - last.Start }`, because then nothing changes
+  the count that gives the place. Another target, as `items[Next()]` or `box.Inner`, is refused with the rule
+  `initializer`. Inside another expression, the statement
   evaluates the object once and nothing with a side effect before it, as a binding's values held in locals do in
   [escape-hatches.md](../escape-hatches.md#each-value-once-and-in-cs-order). An object on the right of `&&` or `||` is
   made inside the `if` that writes the operator as statements, as that section gives. An object on the right of `??`,
@@ -308,7 +323,10 @@
   parameter, is in an array of its type, as an array of arrays holds its arrays. A uint is in a `number[]`, a
   `List<int>` and an `Integer[]`, because it has no array of its own. Java makes no array of a generic type, so it makes
   such an array with `GenericArray.of` of the feature `generic_array`, whose unchecked cast is inside the runtime. A
-  struct that is not readonly is out only when it has a zero, as an array of it does.
+  struct that is not readonly is out only when it has a zero, as an array of it does. The array of a reference holds
+  null until it is written, so a read of the local is `v[0]!` in TypeScript and Dart where C#'s flow state gives the
+  local not null, as after a `TryGetValue` that found the key. In the right side of a deconstruction, as
+  `var (w, h) = Size(v)`, the flow state is read as [Tuples](tuples.md) gives.
 - **An out nullable value, nullable struct and nullable tuple are in an array of their type**, as a type parameter's
   value is. A nullable value, a nullable enum, a nullable struct and a nullable tuple hold null until they are written:
   `(number | null)[]`, `List<int?>`, and `Integer[]`, `Boolean[]` or `Double[]` in Java, which reads the box as a
@@ -394,7 +412,9 @@
 - **An array with elements is made in any expression**, of `int`, `long`, `double`, `char`, `bool`, `string`, or a
   class or a struct of the sources. A static readonly field's array holds constants of `int`, `long`, `double`, `char`
   or `bool`, and each target makes it once,
-  when the class is loaded. An array that a call takes in the field's value is the call's, and holds any elements. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
+  when the class is loaded. An array that a call takes in the field's value is the call's, and holds any elements, and
+  so does one made with a spread, as `private static readonly string[] Keys = [.. Kinds, "as"];`, which is made as a
+  list and copied where the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
   array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. An array
   made with a spread is made as a list and copied, as [Lists](lists.md) gives.
 - **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.
@@ -523,6 +543,11 @@ of nullable lists, of dictionaries, of a type parameter, of a generic class and 
 `tests/InauguralSwim.Tests/Samples/Discards.cs` discards calls, getters with effects, fields, auto-properties, an
 element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
 `Discards.Probe` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/DeconstructedOuts.cs` passes the out locals of `TryGetValue` that found the key to
+parameters that are not null in the right side of a deconstruction, after a `return`, after a `continue` in a loop and
+in the statement of an `if`, and joins an out local that may be null to a string there. The probe
+`DeconstructedOuts.Probe` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/Ranges.cs` takes ranges of arrays, strings, lists and spans, from the start, to the
 end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the

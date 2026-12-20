@@ -4,7 +4,8 @@ namespace InauguralSwim;
 /// Makes each assignment to an element of a list a call of the list's <c>set</c>, for a target that indexes a list with
 /// methods. The assignment is a statement of its own or a part of a for statement's header, because <c>set</c> gives the
 /// element it replaced. A compound assignment and <c>++</c> read the element with <c>get</c> and write it with
-/// <c>set</c>, so the list and the index are written twice and are names. Anything else is refused.
+/// <c>set</c>, so the list and the index are written twice and are names, or elements of arrays at names, as a local
+/// that an array of one element holds is. Anything else is refused.
 /// </summary>
 internal sealed class ListElementsAsCalls : Pass
 {
@@ -62,7 +63,7 @@ internal sealed class ListElementsAsCalls : Pass
 
 		/// <summary>
 		/// Whether a compound assignment or a step can read its element with get and write it with set: the list and the
-		/// index are names, which give the same value read twice, and the element is a number or a bool, which Java's
+		/// index are names or elements of arrays at names, which give the same value read twice, and the element is a number or a bool, which Java's
 		/// arithmetic gives back as the list's element type. Refuses it otherwise.
 		/// </summary>
 		private bool Rereads(Element element, Place? place)
@@ -77,7 +78,7 @@ internal sealed class ListElementsAsCalls : Pass
 
 			if (IsName(element.Array) && IsName(element.Index))
 				return true;
-			problems.Add(Refuse(place, "list", "Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields or constants."));
+			problems.Add(Refuse(place, "list", "Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields, constants or elements of arrays at those."));
 			return false;
 		}
 
@@ -87,6 +88,7 @@ internal sealed class ListElementsAsCalls : Pass
 			NonNull nonNull => IsName(nonNull.Operand),
 			FieldRef { Target: null } => true,
 			FieldRef { Target: { } target } => IsName(target),
+			Element { Array.Type.Kind: Kind.Array } read => IsName(read.Array) && IsName(read.Index),
 			_ => false,
 		};
 

@@ -96,6 +96,11 @@
   or a tuple object without a side effect, and each element is a number, a char, a bool, a string or an enum. Another
   comparison of tuples is refused with the rule `tuple`. `Contains` and `IndexOf` of a list of tuples are refused with
   the rule `call`, because TypeScript compares an array by its reference.
+- **A with expression of a tuple makes a new tuple**, as `spans[i] = spans[i] with { Right = r, Left = l };` does. The
+  tuple is read into a local, then each value of the initializer into a local in its order, as C# evaluates them, and
+  the new tuple holds those values and the other elements of the tuple read. It is where a with expression of a record
+  is, as [Types, members and statements](types-members-and-statements.md) gives an object with an initializer. **The
+  cost** is the new tuple, where .NET writes the elements of a copy on the stack.
 - **A tuple has 2 to 7 elements, none a tuple, a span or a type parameter.** A nullable tuple is one object, as
   [Nullable values](nullable-values.md) gives. A nested tuple or deconstruction is refused with the rule `tuple`. An
   array of tuples is in the subset, as [Types, members and statements](types-members-and-statements.md) gives.
@@ -127,7 +132,9 @@ properties in the expression bodies of void methods, and its probe `ListPatterns
 .NET's result in every target. `Samples/DeconstructedLambdas.cs` reads elements of a `string[]`, a local of an indexer of the sources and
 strings that a test makes not null or that are null in the right sides of deconstructions, in lambdas there and in the
 expression body of a void method, and its probe `DeconstructedLambdas.ProbeDeconstructedLambdas` gives .NET's result
-in every target. `Samples/StructElementTuples.cs` reads elements of an array and of a list of a readonly
+in every target. `Samples/ElementWrites.cs` copies tuples of a list and a tuple local with a with
+expression whose values are not in the tuple's order, and its probe `ElementWrites.ProbeWith` gives .NET's result in
+every target. `Samples/StructElementTuples.cs` reads elements of an array and of a list of a readonly
 record struct into locals, deconstructs them from tuple literals into new locals and into locals it has, and passes them
 on. Its probes `StructElementTuples.ProbeStructElementTuples` and `ProbeFilledStructElements` give .NET's results in
 every target.

@@ -134,7 +134,6 @@ public sealed partial class TranspileTests
 	[Row("internal class Box<T>\n{\n}\n\ninternal sealed class IntBox : Box<int>\n{\n}\n", "type", 5)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.TargetName(\"other\")]\n\tpublic virtual int Size() => 1;\n}\n", "target-name", 3)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.DotNetOnly]\n\tpublic virtual int Size() => 1;\n}\n", "dotnet-only", 3)]
-	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: { } };\n}\n", "expression", 5)]
 	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Count(Box[] boxes)\n\t{\n\t\tvar at = 0;\n\t\twhile ((boxes[at++] as Tin) != null)\n\t\t{\n\t\t}\n\n\t\treturn at;\n\t}\n}\n", "expression", 14)]
 	public void AConstructOfInheritanceOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
@@ -148,14 +147,181 @@ public sealed partial class TranspileTests
 	/// <summary>A construct of inheritance that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
 	[Row(
-		"internal interface IShape\n{\n\tint Area();\n}\n\ninternal class Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static bool IsShape(Box box) => box is IShape;\n}\n",
-		"ts", 12, "expression", "IShape is an interface, which TypeScript erases, so an object is not tested for it. Test for a class.")]
-	[Row(
-		"internal abstract class Shape\n{\n\tpublic static Shape Unit() => new Dot();\n}\n\ninternal sealed class Dot : Shape\n{\n}\n",
-		"ts", 6, "load", "Shape names Dot, directly or through the types it names, and TypeScript would run Dot, which extends Shape, before Shape is defined.")]
-	[Row(
-		"internal class Base\n{\n\tpublic Base()\n\t{\n\t}\n\n\tpublic Base(int size)\n\t{\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n}\n",
-		"ts", 3, "overload", "Base has several constructors and a class extends it. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call.")]
+		"internal class Base\n{\n\tpublic int OfInt() => 1;\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic Derived(int size)\n\t{\n\t}\n\n\tpublic Derived(string name)\n\t{\n\t}\n}\n",
+		"ts", 8, "overload", "The constructor ofInt has the name of a method of Base.")]
 	public void AConstructOfInheritanceOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text) =>
 		AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(source, target, line, rule, text);
+
+	/// <summary>
+	/// TypeScript writes a class whose base names it in its base's file, after the base and after the class it extends, and
+	/// every file imports it from there. Dart and Java write it in a file of its own.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptWritesAClassThatItsBaseNamesInTheFileOfItsBase()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal sealed class Speck : Dot
+			{
+			}
+
+			internal abstract class Shape
+			{
+				public static Shape Unit() => new Dot();
+			}
+
+			internal class Dot : Shape
+			{
+				public Dot Smaller() => new Speck();
+			}
+
+			internal sealed class Line : Shape
+			{
+			}
+
+			internal static class Sample
+			{
+				public static Shape Pick(bool dot) => dot ? new Dot().Smaller() : new Line();
+			}
+
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts.Keys.Should().NotContain("code/Dot.ts");
+		ts.Keys.Should().NotContain("code/Speck.ts");
+		var shape = ts["code/Shape.ts"];
+		shape.Should().Contain("export abstract class Shape {");
+		(shape.IndexOf("class Shape ", StringComparison.Ordinal) < shape.IndexOf("class Dot extends Shape", StringComparison.Ordinal)).Should().BeTrue();
+		(shape.IndexOf("class Dot extends Shape", StringComparison.Ordinal) < shape.IndexOf("class Speck extends Dot", StringComparison.Ordinal)).Should().BeTrue();
+		shape.Should().NotContain("import");
+		ts["code.ts"].Should().Contain("export { Shape, Dot, Speck } from './code/Shape.ts';");
+		ts["code.ts"].Should().Contain("export { Line } from './code/Line.ts';");
+		ts["code/Line.ts"].Should().Contain("import { Shape } from './Shape.ts';");
+		ts["code/Sample.ts"].Should().Contain("import { Dot } from './Shape.ts';");
+		ts["code/Sample.ts"].Should().Contain("import { Line } from './Line.ts';");
+		result.Files["dart"].Keys.Should().Contain("code/dot.dart");
+		result.Files["java"].Keys.Should().Contain("swim/code/Speck.java");
+	}
+
+	/// <summary>
+	/// A class with several constructors extends a class and is extended: TypeScript calls a base's named constructor as
+	/// the base's method, and Dart as the base's named constructor, or redirects to another of the type.
+	/// </summary>
+	[VerifyTest]
+	public void ANamedConstructorCallsItsBasesByName()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal class Tint
+			{
+				public Tint(int ink)
+				{
+					Ink = ink;
+				}
+
+				public int Ink { get; }
+			}
+
+			internal class Named : Tint
+			{
+				public Named(string name)
+					: this(name, name.Length)
+				{
+				}
+
+				public Named(string name, int ink)
+					: base(ink)
+				{
+					Name = name;
+				}
+
+				public string Name { get; }
+			}
+
+			internal sealed class Deep : Named
+			{
+				public Deep(string name, int ink)
+					: base(name, ink + 1)
+				{
+				}
+			}
+
+			internal static class Sample
+			{
+				public static int Run() => new Deep("a", 2).Ink + new Named("b").Ink + new Tint(3).Ink;
+			}
+
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts["code/Tint.ts"].Should().Contain("\tofInt(ink: number): Tint {");
+		ts["code/Named.ts"].Should().Contain("\tofStringInt(name: string, ink: number): Named {\n\t\tsuper.ofInt(ink);\n");
+		ts["code/Named.ts"].Should().Contain("\t\tthis.ofStringInt(name, name.length);\n");
+		ts["code/Deep.ts"].Should().Contain("\tconstructor(name: string, ink: number) {\n\t\tsuper();\n\t\tsuper.ofStringInt(name, ink + 1);\n");
+		ts["code/Sample.ts"].Should().Contain("((new Deep(\"a\", 2)).ink + (new Named().ofString(\"b\")).ink) + (new Tint().ofInt(3)).ink");
+		var dart = result.Files["dart"];
+		dart["code/named.dart"].Should().Contain("\tNamed.ofString(String name) : this.ofStringInt(name, name.length);\n");
+		dart["code/named.dart"].Should().Contain("\tNamed.ofStringInt(String name, int ink) : super.ofInt(ink) {");
+		dart["code/deep.dart"].Should().Contain("\tDeep(String name, int ink) : super.ofStringInt(name, ink + 1)");
+		dart["code/sample.dart"].Should().Contain("((Deep(\"a\", 2)).ink + (Named.ofString(\"b\")).ink) + (Tint.ofInt(3)).ink");
+		result.Files["java"]["swim/code/Named.java"].Should().Contain("\t\tsuper(ink);\n");
+	}
+
+	/// <summary>
+	/// TypeScript erases an interface, so a class that implements one that a type test names has a getter, which the test
+	/// reads. A class that extends such a class has it from that class. Dart and Java test the interface.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptTestsAnInterfaceByAGetterOfTheClassesThatImplementIt()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal interface IShape
+			{
+				int Area();
+			}
+
+			internal interface IRound : IShape
+			{
+			}
+
+			internal interface IPlain
+			{
+			}
+
+			internal class Dot : IRound, IPlain
+			{
+				public int Area() => 1;
+			}
+
+			internal sealed class Speck : Dot
+			{
+			}
+
+			internal static class Sample
+			{
+				public static int Area(object thing) => thing is IShape shape ? shape.Area() : 0;
+
+				public static IRound? Round(object thing) => thing as IRound;
+			}
+
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts["code/Dot.ts"].Should().Contain("\tget isIRound(): boolean {\n\t\treturn true;\n\t}");
+		ts["code/Dot.ts"].Should().Contain("\tget isIShape(): boolean {");
+		ts["code/Dot.ts"].Should().NotContain("isIPlain");
+		ts["code/Speck.ts"].Should().NotContain("isIShape");
+		ts["code/Sample.ts"].Should().Contain("(thing as unknown as { readonly isIShape?: boolean } | null)?.isIShape === true");
+		ts["code/Sample.ts"].Should().Contain("(thing as unknown as { readonly isIRound?: boolean } | null)?.isIRound === true ? thing as unknown as IRound : null");
+		result.Files["dart"]["code/dot.dart"].Should().NotContain("isIShape");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("thing is IRound ? thing as IRound : null");
+		result.Files["java"]["swim/code/Dot.java"].Should().NotContain("isIShape");
+	}
 }

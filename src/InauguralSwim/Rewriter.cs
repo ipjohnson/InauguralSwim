@@ -19,6 +19,7 @@ internal abstract class Rewriter
 	public virtual ClassDecl Rewrite(ClassDecl declaration) => declaration with
 	{
 		Base = declaration.Base is null ? null : Rewrite(declaration.Base),
+		Host = declaration.Host is null ? null : Rewrite(declaration.Host),
 		Interfaces = [.. declaration.Interfaces.Select(Rewrite)],
 		TypeParameters = TypeParameters(declaration.TypeParameters),
 		Fields = [.. declaration.Fields.Select(Rewrite)],

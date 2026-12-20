@@ -543,7 +543,6 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Pick(Point point) => point is var (x, y) ? x + y : 0;\n}\n", "expression", 5),
 		("internal abstract class Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static bool Pick<T>(Shape shape)\n\t\twhere T : Shape => shape is T;\n}\n", "expression", 8),
 		("internal static class Sample\n{\n\tpublic static int Pick(int[] values) => values is [_, .. [var second, ..]] ? second : 0;\n}\n", "expression", 3),
-		("internal sealed class Box\n{\n\tpublic string Name { get; set; } = \"\";\n\n\tpublic static bool Pick(Box box) => box is { Name: { Length: > 1 } };\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(string text)\n\t{\n\t\tif (text is var held)\n\t\t\theld = \"x\";\n\t\treturn text.Length;\n\t}\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tif (value is > 0 and var positive)\n\t\t\treturn ++positive;\n\t\treturn 0;\n\t}\n}\n", "expression", 5),
 	];
@@ -569,9 +568,9 @@ public sealed partial class TranspileTests
 	/// <summary>A construct of control flow that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
 	[Row(
-		"internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic Failure(int code)\n\t\t: base(\"code\")\n\t{\n\t}\n}\n",
-		"ts", 3, "overload",
-		"Failure has several constructors and extends Exception. TypeScript and Dart make such a type by a constructor's name, which a base's or a derived type's constructor does not call.")]
+		"internal sealed class Failure : Exception\n{\n\tpublic Failure(string message)\n\t\t: base(message)\n\t{\n\t}\n\n\tpublic Failure(int code)\n\t\t: this(\"code\")\n\t{\n\t\tCode = code;\n\t}\n\n\tpublic int Code { get; }\n}\n",
+		"dart", 8, "overload",
+		"This constructor of Failure calls one that calls its base's with arguments or gives an exception its message, which Dart writes as a redirecting constructor, and such a constructor has no statement of its own. Move its statements into the constructor it calls.")]
 	public void AConstructOfFlowOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text)
 	{
 		var units = new[] { new Unit("code", [], [new SourceFile("Sample.cs", source)]) };

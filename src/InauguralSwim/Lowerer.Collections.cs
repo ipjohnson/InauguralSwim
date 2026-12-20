@@ -108,7 +108,7 @@ internal sealed partial class Lowerer
 
 		if (_arrayData)
 			Report(collection, "expression", "A static readonly field's array with elements holds constants, and a spread is not one.");
-		if (IsCopiedStruct(element))
+		if (IsCopiedElement(element))
 		{
 			Report(collection, "struct-copy", $"A spread of {Display(element)} shares its structs with the collection it reads in the output, where C# copies them. Add the copies in a loop.");
 			return Zero;
@@ -186,7 +186,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (IsCopiedStruct(element))
+		if (IsCopiedElement(element))
 		{
 			Report(invocation, "struct-copy", $"ToArray of a List<{Display(element)}> shares its structs with the list in the output, where C# copies them. Copy the list into an array in a loop.");
 			return Zero;
@@ -262,6 +262,8 @@ internal sealed partial class Lowerer
 		Expr value = new Element(array, Add(offset, index), array.Type.ElementType());
 		if (value.Type.Nullable && !elementType.Nullable)
 			value = new NonNull(value, elementType);
+		if (MayHoldStruct(element))
+			value = new Intrinsic(IntrinsicKind.CopyValue, [value], value.Type);
 		var body = new Evaluate(LowerBound(invocation, add, list, [value], bound, IrType.Void));
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),
@@ -338,7 +340,7 @@ internal sealed partial class Lowerer
 			return true;
 		}
 
-		if (method.Name is "Find" or "FindLast" or "FindAll" or "GetRange" or "InsertRange" or "ConvertAll" && IsCopiedStruct(element))
+		if (method.Name is "Find" or "FindLast" or "FindAll" or "GetRange" or "InsertRange" or "ConvertAll" && IsCopiedElement(element))
 		{
 			Report(invocation, "struct-copy", $"{method.Name} of a List<{Display(element)}> shares its structs with the list in the output, where C# copies them. Copy the elements in a loop.");
 			return true;

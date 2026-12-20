@@ -16,6 +16,9 @@ type parameter is a type parameter in each, and the output writes each type argu
 | `new Box<int>(1)`, `Box<Shape>` | `new Box<number>(1)`, `Box<Shape>` | `Box<int>(1)`, `Box<Shape>` | `new Box<Integer>(1)`, `Box<Shape>` |
 | `Generics.Pick(true, 1, 2)` | `Generics.pick<number>(true, 1, 2)` | `Generics.pick<int>(true, 1, 2)` | `Generics.<Integer>pick(true, 1, 2)` |
 | `default` of a `T : class` | `null` | the same | the same |
+| `_items[i] = item` of a `T` that a struct that is not readonly is the type argument of | `this._items[i] = copyValue(item)` of the feature `struct_value` | `this._items[i] = copyValue(item)` | `this._items[i] = StructValue.copyValue(item)` |
+| `items.CopyTo(_items.AsSpan(n))` of such a `T` | `copyValues(items_a, items_o, this._items, n, items_n)` | the same | `StructValue.copyValues(…)` |
+| `struct Tally`, a type argument of such a `T` | `export class Tally implements StructValue` with `get [StructValue.mark](): true` | `final class Tally implements StructValue` | `public final class Tally implements StructValue, Cloneable` |
 | `Func<R>`, `Func<A, R>`, `Func<A, B, R>` | `() => R`, `(arg0: A) => R`, `(arg0: A, arg1: B) => R` | `R Function()`, `R Function(A)`, `R Function(A, B)` | `java.util.function.Supplier<R>`, `Function<A, R>`, `BiFunction<A, B, R>` |
 | `Action`, `Action<A>`, `Action<A, B>` | `() => void` and so on | `void Function()` and so on | `Runnable`, `java.util.function.Consumer<A>`, `BiConsumer<A, B>` |
 | `Predicate<T>`, `Comparison<T>` | `(arg0: T) => boolean`, `(arg0: T, arg1: T) => number` | `bool Function(T)`, `int Function(T, T)` | `java.util.function.Predicate<T>`, `java.util.Comparator<T>` |
@@ -57,9 +60,19 @@ type parameter is a type parameter in each, and the output writes each type argu
   `Run<TCurve>(TCurve curve) where TCurve : struct, ICurve` takes one. Generic code does not know the struct's type, so
   it has no `copy` to call, and a copy of a value of such a type parameter is refused with the rule `struct-copy`:
   the value of a local, an assignment, an argument passed by value, an element and a member's return. A call of the
-  value's members, a return of a parameter and a pass by `ref` copy nothing. A struct that is not readonly as the type
-  argument of another type parameter of the sources is refused with the rule `struct-copy`, because its generic code
-  would share the object where C# copies it.
+  value's members, a return of a parameter and a pass by `ref` copy nothing.
+- **A struct that is not readonly is the type argument of another type parameter of the sources** too, as
+  SplashTheMusical's `PooledList<Pending>` takes one. The transpiler finds each type parameter of the sources that such
+  a struct is the type argument of in any unit, directly or through another type parameter, and its generic code copies
+  a value of it where C# copies one, at the places above, with `copyValue` of the feature `struct_value`. `copyValue`
+  calls the value's `copy` when it is such a struct and gives any other value as it is, because generic code does not
+  know the type. Each struct that is the type argument of a type parameter of the sources implements the feature's
+  `StructValue`, which TypeScript tells by the getter of its symbol `mark` and Dart and Java by the interface.
+  `CopyTo` of a span of such a type parameter copies each struct with `copyValues`, and `AddRange` of a span of it
+  copies each element it adds. A copy of a whole span or list of it otherwise, as a spread, `ToArray`, `GetRange`, a
+  range, `Fill` and `Array.Copy`, is refused with the rule `struct-copy`, as of the struct itself. A type parameter that
+  no such struct reaches copies nothing. **The cost** is a call and a test for each copy of a value of such a type
+  parameter, which C# compiles to a copy of the struct's bytes, and an allocation for each copy of a struct.
 - **A base class or an interface of the sources may be generic**, with type arguments that are not int, long, uint,
   double, char, bool or an enum. Java would box those, and a member that implements or overrides one would take an `Integer` where C#
   takes an `int`. So `class ShapeBox : Box<Shape>` and `class Reader<T> : IReader<T>` are in the subset, and
@@ -84,3 +97,7 @@ type parameter is a type parameter in each, and the output writes each type argu
   of its type argument or constrained to an interface, as [Types, members and statements](types-members-and-statements.md) gives; and a generic record or
   ref struct. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
+
+`Samples/StructArguments.cs` holds a struct that is not readonly in a pooled list of a type parameter, which adds it,
+adds a span of it, grows, gives a ref to an element, gives an element's value and makes a list of it, and its probe
+`StructArguments.Probe` gives .NET's results in every target.

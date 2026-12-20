@@ -7,7 +7,8 @@ public sealed partial class CSharpFeatureTests
 {
 	/// <summary>
 	/// BinarySearch of the feature gives Array.BinarySearch's index, or its complement, for random sorted arrays with runs
-	/// of equal elements, every start and length, in and outside the array, and values below, among and above the elements.
+	/// of equal elements, every start and length, in and outside the array, and values below, among and above the elements,
+	/// and the span of each run gives MemoryExtensions.BinarySearch's index in it.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureArrayBinarySearchGivesTheIndexOfArrayBinarySearch()
@@ -57,6 +58,15 @@ public sealed partial class CSharpFeatureTests
 							$"ushorts [{shown}] from {s} for {n} for {v}",
 							() => ArrayBinarySearch.BinarySearch(ushortInts, s, n, (v + 5) * 6000), () => Array.BinarySearch(ushorts, s, n, (ushort)((v + 5) * 6000)));
 						Check($"texts [{shown}] from {s} for {n} for {text}", () => ArrayBinarySearch.BinarySearch(texts, s, n, text), () => Array.BinarySearch(texts, s, n, text, StringComparer.Ordinal));
+						if (s >= 0 && n >= 0 && s + n <= ints.Length)
+						{
+							Check(
+								$"span of [{shown}] from {s} for {n} for {v}",
+								() => ArrayBinarySearch.SearchSpan(new ReadOnlySpan<int>(ints, s, n), v), () => ints.AsSpan(s, n).BinarySearch(v));
+							Check(
+								$"span of chars [{shown}] from {s} for {n} for {v}",
+								() => ArrayBinarySearch.SearchSpan(new ReadOnlySpan<char>(chars, s, n), (char)('m' + v)), () => chars.AsSpan(s, n).BinarySearch((char)('m' + v)));
+						}
 					}
 				}
 			}

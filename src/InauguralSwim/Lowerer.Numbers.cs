@@ -10,12 +10,14 @@ internal sealed partial class Lowerer
 	private const string IntParseFeature = "int_parse";
 	private const string NumberFormatFeature = "number_format";
 	private const string MathRoundFeature = "math_round";
+	private const string BigIntegerDivRemFeature = "big_integer_div_rem";
 
 	/// <summary>
 	/// A call of a member of a number or an enum that no binding writes, because it takes a style, a span, a format or a
 	/// mode, or is of a uint: <c>Parse</c> and <c>TryParse</c> of an int or a uint, <c>TryFormat</c> of an int, a uint or a
 	/// long, <c>ToString</c> of an int with a format, <c>Math.Round</c> with a <c>MidpointRounding</c>, and
-	/// <c>ToString</c> and <c>GetHashCode</c> of an enum. Null for any other member.
+	/// <c>ToString</c> and <c>GetHashCode</c> of an enum, and <c>BigInteger.DivRem</c> with an out remainder. Null for any
+	/// other member.
 	/// </summary>
 	private Expr? LowerNumber(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -27,6 +29,7 @@ internal sealed partial class Lowerer
 			"ToString" when owner.SpecialType == SpecialType.System_Int32 && method.Parameters is [{ Type.SpecialType: SpecialType.System_String }, ..] => IntegerText(invocation, method),
 			"Round" when IsSystemType(owner, "Math") && method.Parameters.Any(parameter => IsMidpointRounding(parameter.Type)) => RoundInMode(invocation, method),
 			"ToString" or "GetHashCode" when owner.SpecialType == SpecialType.System_Enum => EnumMember(invocation, method),
+			"DivRem" when IsBigInteger(owner) => BigIntegerDivRem(invocation, method),
 			_ => null,
 		};
 	}
@@ -190,22 +193,30 @@ internal sealed partial class Lowerer
 			CheckFixed(method, provider, given[provider.Ordinal], invocation);
 		var format = given[0];
 		var text = format is null ? "" : _model.GetConstantValue(format) is { HasValue: true, Value: var known } ? known as string ?? "" : null;
-		var digits = 0;
-		if (text is null || (text.Length > 0 && ("DdXx".IndexOf(text[0], StringComparison.Ordinal) < 0 || text.Length > 3
-			|| (text.Length > 1 && !int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out digits)))))
-		{
-			Report(
-				(SyntaxNode?)format ?? invocation, "format",
-				"int.ToString takes a constant format of D or X, in either case, with a count of digits up to 99. Another format has no lowering.");
-			return Zero;
-		}
+		if (text is not null && IntFormatText(Receiver(invocation.Expression), text, invocation) is { } formatted)
+			return formatted;
+		Report(
+			(SyntaxNode?)format ?? invocation, "format",
+			"int.ToString takes a constant format of D or X, in either case, with a count of digits up to 99. Another format has no lowering.");
+		return Zero;
+	}
 
+	/// <summary>
+	/// The text of an int with a format of <c>D</c> or <c>X</c>, either case, and a count of digits up to 99, or an empty
+	/// one, which calls the feature number_format. Null for another format.
+	/// </summary>
+	private Expr? IntFormatText(Expr value, string text, SyntaxNode at)
+	{
+		var digits = 0;
+		if (text.Length > 0 && ("DdXx".IndexOf(text[0], StringComparison.Ordinal) < 0 || text.Length > 3
+			|| (text.Length > 1 && !int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out digits))))
+			return null;
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var value = Receiver(invocation.Expression);
+		var stringType = Compilation.GetSpecialType(SpecialType.System_String);
 		var count = new Literal(digits, IrType.Int);
 		return text is ['X' or 'x', ..]
-			? FeatureMethod(NumberFormatFeature, "int.ToString", "ToHex", method.ReturnType, [intType, intType, Compilation.GetSpecialType(SpecialType.System_Boolean)], [value, count, new Literal(text[0] == 'X', IrType.Bool)], invocation)
-			: FeatureMethod(NumberFormatFeature, "int.ToString", "ToDecimal", method.ReturnType, [intType, intType], [value, count], invocation);
+			? FeatureMethod(NumberFormatFeature, "int.ToString", "ToHex", stringType, [intType, intType, Compilation.GetSpecialType(SpecialType.System_Boolean)], [value, count, new Literal(text[0] == 'X', IrType.Bool)], at)
+			: FeatureMethod(NumberFormatFeature, "int.ToString", "ToDecimal", stringType, [intType, intType], [value, count], at);
 	}
 
 	/// <summary>
@@ -240,12 +251,20 @@ internal sealed partial class Lowerer
 	/// <c>ToString()</c> and <c>GetHashCode()</c> of an enum of the sources whose values are ints, as an enum of int, byte or
 	/// ushort is. Its hash is its value, as .NET's is. Its text is the name of its value, as a conditional of each name,
 	/// and the digits of a value without one. An enum with <c>[Flags]</c>, whose text joins the names of its set flags,
-	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>.
+	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>. In
+	/// <c>e?.ToString()</c> of a nullable enum, the value is the one that <c>?.</c> read, which is read again for each name.
 	/// </summary>
 	private Expr EnumMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
-		if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var target } || method.Parameters.Length != 0
-			|| _model.GetTypeInfo(target).Type is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
+		var (target, enumType) = invocation.Expression switch
+		{
+			MemberAccessExpressionSyntax { Expression: var operand } => (operand, _model.GetTypeInfo(operand).Type),
+			MemberBindingExpressionSyntax when _conditional is not null =>
+				(null, _conditionalType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var inner] } ? inner : _conditionalType),
+			_ => (null, null),
+		};
+		if (enumType is null || method.Parameters.Length != 0
+			|| enumType is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
 		{
 			Report(invocation, "call", $"Enum.{method.Name} of these parameters has no lowering. ToString() and GetHashCode() of an enum of the sources are.");
 			return Zero;
@@ -257,7 +276,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var value = LowerValue(target);
+		var value = target is null ? _conditional! : LowerValue(target);
 		if (method.Name == "GetHashCode")
 			return value;
 		if (type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "FlagsAttribute" } flags && IsSystemType(flags, "FlagsAttribute")))
@@ -273,7 +292,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (!IsName(value))
+		// The object of ?. has no side effect, because the output writes it twice already.
+		if (target is not null && !IsName(value))
 		{
 			if (_before is null || !Hoists(invocation))
 			{
@@ -289,5 +309,24 @@ internal sealed partial class Lowerer
 		for (var i = names.Count - 1; i >= 0; i--)
 			text = new Conditional(new Binary(BinaryOp.Equal, value, new Literal(names[i].Value, IrType.Int), false, IrType.Bool), new Literal(names[i].Name, IrType.String), text, IrType.String);
 		return text;
+	}
+
+	/// <summary>
+	/// <c>BigInteger.DivRem(dividend, divisor, out remainder)</c>, which calls the feature big_integer_div_rem. Its out
+	/// value is an array of one element. The overload that returns a tuple has no lowering.
+	/// </summary>
+	private Expr BigIntegerDivRem(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.Parameters is not [_, _, { RefKind: RefKind.Out }] || GivenArguments(invocation, method, "BigInteger.DivRem") is not { } given)
+		{
+			if (method.Parameters.Length != 3)
+				Report(invocation, "call", "BigInteger.DivRem gives its remainder in an out parameter. The overload that returns a tuple has no lowering.");
+			return Zero;
+		}
+
+		var parameters = method.Parameters;
+		return FeatureMethod(
+			BigIntegerDivRemFeature, "BigInteger.DivRem", "DivRem", method.ReturnType, [.. parameters.Select(parameter => parameter.Type)],
+			[LowerValue(given[0]!), LowerValue(given[1]!), OutArgument(given[2]!, parameters[2])], invocation);
 	}
 }

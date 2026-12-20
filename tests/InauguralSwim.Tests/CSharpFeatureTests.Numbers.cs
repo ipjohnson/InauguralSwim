@@ -159,6 +159,43 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The feature big_integer_div_rem gives BigInteger.DivRem's quotient and remainder for each sign of the dividend and
+	/// the divisor, past 2^64, and throws DivideByZeroException as it does for a divisor of 0.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureBigIntegerDivRemGivesTheQuotientAndRemainderOfDivRem()
+	{
+		var differ = new List<string>();
+		BigInteger[] values = [0, 1, -1, 7, -7, 1000, -1000, BigInteger.Pow(2, 64) + 3, -BigInteger.Pow(3, 50), BigInteger.Pow(10, 30) - 1];
+		foreach (var dividend in values)
+		{
+			foreach (var divisor in values)
+			{
+				if (divisor.IsZero)
+				{
+					try
+					{
+						BigIntegerDivRem.DivRem(dividend, divisor, out _);
+						differ.Add($"DivRem({dividend}, 0) does not throw.");
+					}
+					catch (DivideByZeroException)
+					{
+					}
+
+					continue;
+				}
+
+				var quotient = BigIntegerDivRem.DivRem(dividend, divisor, out var remainder);
+				var expected = BigInteger.DivRem(dividend, divisor, out var expectedRemainder);
+				if (quotient != expected || remainder != expectedRemainder)
+					differ.Add($"DivRem({dividend}, {divisor}) is {quotient} and {remainder}, and BigInteger.DivRem gives {expected} and {expectedRemainder}.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
 	/// The features bit_count, math_min_max and double_tests give BitOperations.PopCount, Math.Min and Math.Max of longs
 	/// and uints, double.IsInteger and double.Equals.
 	/// </summary>

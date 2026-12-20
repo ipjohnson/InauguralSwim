@@ -14,7 +14,8 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature char_span gives MemoryExtensions' results of a span of chars and each value, ordinal and ignoring case,
-	/// and the same runs of the span for each Trim.
+	/// and the same runs of the span for each Trim. IsText gives SequenceEqual of the string, as a constant pattern tests
+	/// a span, and invariant_case writes the case of the span into a destination of each length as .NET does.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureCharSpanGivesTheResultsOfMemoryExtensions()
@@ -39,6 +40,7 @@ public sealed partial class CSharpFeatureTests
 				Check("EndsWith", text, other, CharSpan.EndsWith(s, v), s.EndsWith(v));
 				Check("EndsWithIgnoreCase", text, other, CharSpan.EndsWithIgnoreCase(s, v), s.EndsWith(v, Ignore));
 				Check("SequenceEqual", text, other, CharSpan.SequenceEqual(s, v), s.SequenceEqual(v));
+				Check("IsText", text, other, CharSpan.IsText(s, other), s.SequenceEqual(other));
 				Check("SequenceEqualIgnoreCase", text, other, CharSpan.SequenceEqualIgnoreCase(s, v), s.Equals(v, Ignore));
 				Check("IndexOf", text, other, CharSpan.IndexOf(s, v), s.IndexOf(v));
 				Check("IndexOfIgnoreCase", text, other, CharSpan.IndexOfIgnoreCase(s, v), s.IndexOf(v, Ignore));
@@ -59,6 +61,14 @@ public sealed partial class CSharpFeatureTests
 			Check("Trim", text, "", CharSpan.Trim(s).ToString(), s.Trim().ToString());
 			Check("TrimStart", text, "", CharSpan.TrimStart(s).ToString(), s.TrimStart().ToString());
 			Check("TrimEnd", text, "", CharSpan.TrimEnd(s).ToString(), s.TrimEnd().ToString());
+			foreach (var room in new[] { text.Length - 1, text.Length, text.Length + 2 }.Where(room => room >= 0))
+			{
+				var (want, got) = (new char[room], new char[room]);
+				Check("ToLowerInvariant", text, $"{room}", $"{InvariantCase.ToLowerInvariant(s, got)} {new string(got)}", $"{s.ToLowerInvariant(want)} {new string(want)}");
+				(want, got) = (new char[room], new char[room]);
+				Check("ToUpperInvariant", text, $"{room}", $"{InvariantCase.ToUpperInvariant(s, got)} {new string(got)}", $"{s.ToUpperInvariant(want)} {new string(want)}");
+			}
+
 			foreach (var c in "a-xA \uD801")
 			{
 				var value = c.ToString();

@@ -1,5 +1,5 @@
-// The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with NumberStyles.Float, or with
-// AllowThousands too, and the invariant culture.
+// The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with a NumberStyles of the white
+// space, the leading sign, the decimal point, the thousands and the exponent, and the invariant culture.
 import { ArgumentException, FormatException } from './exceptions.ts';
 import { stringFromChars } from './string_from_chars.ts';
 
@@ -9,12 +9,20 @@ import { stringFromChars } from './string_from_chars.ts';
  */
 const MaxDigits = 800;
 
+// The bits of NumberStyles that the feature reads.
+const AllowLeadingWhite = 0x1;
+const AllowTrailingWhite = 0x2;
+const AllowLeadingSign = 0x4;
+const AllowDecimalPoint = 0x20;
+const AllowThousands = 0x40;
+const AllowExponent = 0x80;
+
 /** double.Parse of a string, which throws ArgumentNullException as ArgumentException, and FormatException, as .NET's does. */
-export function doubleParse(s: string | null, thousands: boolean): number {
+export function doubleParse(s: string | null, styles: number): number {
 	if (s === null) {
 		throw new ArgumentException('ArgumentNullException: s');
 	}
-	const value = scan(s, thousands);
+	const value = scan(s, styles);
 	if (value === null) {
 		throw new FormatException('The input string was not in a correct format.');
 	}
@@ -22,35 +30,36 @@ export function doubleParse(s: string | null, thousands: boolean): number {
 }
 
 /** double.Parse of a run of UTF-16 units. */
-export function doubleParseSpan(units: Uint16Array, offset: number, count: number, thousands: boolean): number {
-	return doubleParse(stringFromChars(units, offset, count), thousands);
+export function doubleParseSpan(units: Uint16Array, offset: number, count: number, styles: number): number {
+	return doubleParse(stringFromChars(units, offset, count), styles);
 }
 
 /** double.TryParse of a string, which writes the value, or 0, to the out argument's array. */
-export function doubleTryParse(s: string | null, thousands: boolean, result: Float64Array): boolean {
-	const value = s === null ? null : scan(s, thousands);
+export function doubleTryParse(s: string | null, styles: number, result: Float64Array): boolean {
+	const value = s === null ? null : scan(s, styles);
 	result[0] = value ?? 0;
 	return value !== null;
 }
 
 /** double.TryParse of a run of UTF-16 units. */
-export function doubleTryParseSpan(units: Uint16Array, offset: number, count: number, thousands: boolean, result: Float64Array): boolean {
-	return doubleTryParse(stringFromChars(units, offset, count), thousands, result);
+export function doubleTryParseSpan(units: Uint16Array, offset: number, count: number, styles: number, result: Float64Array): boolean {
+	return doubleTryParse(stringFromChars(units, offset, count), styles, result);
 }
 
 /**
- * The value of a text as .NET reads it, or null when .NET's grammar does not take it: white space, one sign, digits with
- * one decimal point, an exponent, white space and then only '\0', or else Infinity, -Infinity or NaN. With `thousands`, a
- * ',' after a digit and before the point is skipped. The digits go to Number in a form it reads, which rounds them once.
+ * The value of a text as .NET reads it with a style, or null when .NET's grammar does not take it: white space, one sign,
+ * digits with one decimal point, an exponent, white space and then only '\0', each where the style allows it, or else
+ * Infinity, -Infinity or NaN with any style. With AllowThousands, a ',' after a digit and before the point is skipped.
+ * The digits go to Number in a form it reads, which rounds them once.
  */
-function scan(text: string, thousands: boolean): number | null {
+function scan(text: string, styles: number): number | null {
 	const end = text.length;
 	let at = 0;
-	while (at < end && isWhite(text.charCodeAt(at))) {
+	while ((styles & AllowLeadingWhite) !== 0 && at < end && isWhite(text.charCodeAt(at))) {
 		at++;
 	}
 	let negative = false;
-	if (at < end && (text.charCodeAt(at) === 0x2d || text.charCodeAt(at) === 0x2b)) {
+	if ((styles & AllowLeadingSign) !== 0 && at < end && (text.charCodeAt(at) === 0x2d || text.charCodeAt(at) === 0x2b)) {
 		negative = text.charCodeAt(at) === 0x2d;
 		at++;
 	}
@@ -80,9 +89,9 @@ function scan(text: string, thousands: boolean): number | null {
 			} else if (c !== 0x30) {
 				sticky = true;
 			}
-		} else if (c === 0x2e && !point) {
+		} else if (c === 0x2e && !point && (styles & AllowDecimalPoint) !== 0) {
 			point = true;
-		} else if (!(c === 0x2c && thousands && any && !point)) {
+		} else if (!(c === 0x2c && (styles & AllowThousands) !== 0 && any && !point)) {
 			break;
 		}
 	}
@@ -90,7 +99,7 @@ function scan(text: string, thousands: boolean): number | null {
 		return symbol(text);
 	}
 	let exponent = 0;
-	if (at < end && (text.charCodeAt(at) === 0x65 || text.charCodeAt(at) === 0x45)) {
+	if ((styles & AllowExponent) !== 0 && at < end && (text.charCodeAt(at) === 0x65 || text.charCodeAt(at) === 0x45)) {
 		let next = at + 1;
 		const sign = next < end ? text.charCodeAt(next) : 0;
 		if (sign === 0x2b || sign === 0x2d) {
@@ -109,7 +118,7 @@ function scan(text: string, thousands: boolean): number | null {
 			at = next;
 		}
 	}
-	while (at < end && isWhite(text.charCodeAt(at))) {
+	while ((styles & AllowTrailingWhite) !== 0 && at < end && isWhite(text.charCodeAt(at))) {
 		at++;
 	}
 	while (at < end && text.charCodeAt(at) === 0) {

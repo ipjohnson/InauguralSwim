@@ -37,9 +37,11 @@ internal sealed partial class Lowerer(
 	private readonly Dictionary<ILocalSymbol, bool> _nullableLocals = new(SymbolEqualityComparer.Default);
 	private readonly List<OutputName> _names = [];
 
-	/// <summary>Whether the method being lowered overrides <c>Equals(object)</c>, whose parameter is the one <c>object</c> of the subset.</summary>
-	private bool _inEqualsOverride;
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<IParameterSymbol, bool> _boxedValueSpans = new(SymbolEqualityComparer.Default);
+
+	// The span parameters passed by value that the method's body copies into their boxes before its first statement.
+	private readonly List<(string Name, ITypeSymbol Type, SyntaxNode At)> _spanParameterBoxes = [];
 	private readonly Dictionary<ILocalSymbol, bool> _genericOutLocals = new(SymbolEqualityComparer.Default);
 
 	// The names of the locals that the output names apart from another local of their name.
@@ -348,11 +350,12 @@ internal sealed partial class Lowerer(
 	/// The kind of a type's values. An <c>sbyte</c>, a <c>byte</c>, a <c>short</c> and a <c>ushort</c> are ints, which
 	/// every conversion to them wraps to 8 or 16 bits.
 	/// </summary>
-	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : type?.SpecialType switch
+	private static Kind Primitive(ITypeSymbol? type) => type is INamedTypeSymbol { TypeKind: TypeKind.Enum } ? Kind.Int : IsBigInteger(type) ? Kind.BigInteger : type?.SpecialType switch
 	{
 		SpecialType.System_Int32 or SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 => Kind.Int,
 		SpecialType.System_Int64 => Kind.Long,
 		SpecialType.System_UInt32 => Kind.UInt,
+		SpecialType.System_UInt64 => Kind.ULong,
 		SpecialType.System_Double => Kind.Double,
 		SpecialType.System_Boolean => Kind.Bool,
 		SpecialType.System_Char => Kind.Char,
@@ -361,10 +364,14 @@ internal sealed partial class Lowerer(
 		_ => Kind.Object,
 	};
 
-	/// <summary>The type of an <c>int?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
+	/// <summary>Whether a type is <c>System.Numerics.BigInteger</c>.</summary>
+	private static bool IsBigInteger(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "BigInteger", ContainingNamespace: { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
+
+	/// <summary>The type of an <c>int?</c>, a <c>uint?</c>, a <c>char?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
 	private static Kind? NullableValue(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] }
-		&& Primitive(value) is var kind && kind is Kind.Int or Kind.Double or Kind.Bool
+		&& Primitive(value) is var kind && kind is Kind.Int or Kind.UInt or Kind.Char or Kind.Double or Kind.Bool
 			? kind
 			: null;
 
@@ -397,7 +404,7 @@ internal sealed partial class Lowerer(
 
 	private IrType Map(ITypeSymbol? type, SyntaxNode at)
 	{
-		if (type?.SpecialType == SpecialType.System_Object && _inEqualsOverride)
+		if (type is { SpecialType: SpecialType.System_Object })
 			return new IrType(Kind.Any, Nullable: type.NullableAnnotation == NullableAnnotation.Annotated);
 		if (NullableValue(type) is { } value)
 			return new IrType(value, Nullable: true);
@@ -420,6 +427,8 @@ internal sealed partial class Lowerer(
 			return new IrType(primitive);
 		if (type is ITypeParameterSymbol parameter)
 			return MapParameter(parameter, nullable);
+		if (type is IArrayTypeSymbol { Rank: > 1 } matrix)
+			return MapMatrix(matrix, nullable, at);
 		if (type is IArrayTypeSymbol { Rank: 1 } array && HasArray(array.ElementType))
 			return ArrayType(array.ElementType, at) with { Nullable = nullable };
 		if (type is IArrayTypeSymbol { Rank: 1 } held && (held.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(held.ElementType)))
@@ -460,6 +469,7 @@ internal sealed partial class Lowerer(
 	/// <summary>Whether <see cref="Map"/> lowers the type without a problem.</summary>
 	private bool Lowers(ITypeSymbol? type) =>
 		Primitive(type) != Kind.Object
+		|| IsObject(type)
 		|| type is ITypeParameterSymbol
 		|| NullableValue(type) is not null
 		|| NullableStruct(type) is not null
@@ -474,6 +484,7 @@ internal sealed partial class Lowerer(
 		|| (IsAlternateLookup(type) && IsTextLookup((INamedTypeSymbol)type!) && Lowers(type!.ContainingType))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| StructFeature(type) is not null
+		|| MatrixFeature(type) is not null
 		|| (IsSearchValues(type) && ((INamedTypeSymbol)type!).TypeArguments[0].SpecialType == SpecialType.System_Char && SearchValuesFeature() is not null)
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
 		|| FunctionName(type) is not null
@@ -500,7 +511,7 @@ internal sealed partial class Lowerer(
 	/// of a class, an interface or a struct of the sources that is not generic.
 	/// </summary>
 	private static bool HasArray(ITypeSymbol element) =>
-		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
+		Primitive(element) is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool or Kind.String
 		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named))
 		|| IsReplacedStruct(element);
 
@@ -546,6 +557,7 @@ internal sealed partial class Lowerer(
 		var constructors = new List<ConstructorDecl>();
 		var parts = symbol.DeclaringSyntaxReferences.Select(reference => (TypeDeclarationSyntax)reference.GetSyntax()).ToList();
 		var isInterface = symbol.TypeKind == TypeKind.Interface;
+		var cloned = IsCloned(symbol);
 		_primary = PrimaryConstructor(symbol);
 		_primaryBody = _primary is null ? null : [];
 		_structInitializers = HasConstructors(symbol) ? [] : null;
@@ -593,6 +605,8 @@ internal sealed partial class Lowerer(
 
 				if (IsValueType(symbol) || IsCopiedStruct(symbol))
 					RefuseValueMember(member);
+				else if (cloned)
+					RefuseClonedMember(member);
 				if (IsValueType(symbol) && member is MethodDeclarationSyntax && _model.GetDeclaredSymbol(member) is IMethodSymbol objectEquals && IsForwardingObjectEquals(objectEquals))
 					continue;
 				if (isInterface && IsDefaultMember(member))
@@ -685,11 +699,12 @@ internal sealed partial class Lowerer(
 			IsException = isException,
 			Kind = KindOf(symbol),
 			Base = extended,
-			Interfaces = interfaces,
+			Interfaces = IsStructArgument(symbol) ? [.. interfaces, StructValueMark] : interfaces,
 			Place = PlaceOf(parts[0]),
 			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
 			IsValue = IsValueType(symbol),
 			IsStruct = IsCopiedStruct(symbol),
+			IsCloned = cloned,
 		};
 	}
 
@@ -940,6 +955,7 @@ internal sealed partial class Lowerer(
 			SpecialType.System_Int32 => "Int",
 			SpecialType.System_Int64 => "Long",
 			SpecialType.System_UInt32 => "UInt",
+			SpecialType.System_UInt64 => "ULong",
 			SpecialType.System_Double => "Double",
 			SpecialType.System_Char => "Char",
 			SpecialType.System_Boolean => "Bool",
@@ -1140,10 +1156,8 @@ internal sealed partial class Lowerer(
 		_tupleReturn = IsTuple(method.ReturnType) ? ((INamedTypeSymbol)method.ReturnType, TupleType((INamedTypeSymbol)method.ReturnType, _unit.Name, declaration.ReturnType)) : null;
 		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
 		var overrides = ObjectOverride(method, declaration);
-		_inEqualsOverride = overrides == ObjectMember.Equals;
 		var parameters = Parameters(method, declaration);
 		var body = isAbstract ? [] : Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
-		_inEqualsOverride = false;
 		return new MethodDecl(method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, body, Signature: Signature(method), Place: PlaceOf(declaration))
 		{
 			IsAbstract = method.IsAbstract || isAbstract,
@@ -1342,12 +1356,13 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Whether an indexer of the sources is one that <see cref="LowerIndexer"/> writes as methods. One that returns a ref
-	/// is read only, as the value of its element, so its element is not a struct that is not readonly, which C# would
-	/// change in place through the ref. One that returns a span is read only, and returns it as a method does.
+	/// is read only, as the value of its element. Of a struct that is not readonly the value is the element's object, which
+	/// C# changes in place through the ref, and which a copy of the value copies, so it does not return a ref readonly,
+	/// whose struct C# copies before it calls a member. One that returns a span is read only, and returns it as a method does.
 	/// </summary>
 	private static bool IsLoweredIndexer(IPropertySymbol indexer) =>
 		indexer is { IsAbstract: false, IsVirtual: false, IsOverride: false, GetMethod: not null }
-		&& (indexer is { ReturnsByRef: false, ReturnsByRefReadonly: false } || (indexer.SetMethod is null && !IsCopiedStruct(indexer.Type)))
+		&& (indexer is { ReturnsByRef: false, ReturnsByRefReadonly: false } || (indexer.SetMethod is null && (indexer.ReturnsByRef || !IsCopiedStruct(indexer.Type))))
 		&& !IsNative(indexer.ContainingType) && (!IsSpan(indexer.Type) || indexer is { SetMethod: null, ReturnsByRef: false, ReturnsByRefReadonly: false })
 		&& indexer.Parameters.All(parameter => parameter.RefKind == RefKind.None && !IsSpan(parameter.Type));
 
@@ -1457,10 +1472,20 @@ internal sealed partial class Lowerer(
 			var name = Rename(parameter.Name);
 			if (parameter.IsParams && !IsParamsCollection(parameter.Type))
 				Report(at, "member", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
-			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			if (IsBoxedSpan(parameter))
 			{
 				var boxes = SpanBoxes(name, parameter.Type, at);
 				parameters.AddRange(new[] { boxes.Array, boxes.Offset, boxes.Count }.Cast<Name>().Select(box => new Parameter(box.Identifier, box.Type)));
+				continue;
+			}
+
+			if (IsBoxedValueSpan(parameter))
+			{
+				var array = SpanArray(parameter.Type, at);
+				parameters.Add(new Parameter(name + "_v_a", array));
+				parameters.Add(new Parameter(name + "_v_o", IrType.Int));
+				parameters.Add(new Parameter(name + "_v_n", IrType.Int));
+				_spanParameterBoxes.Add((name, parameter.Type, at));
 				continue;
 			}
 
@@ -1468,8 +1493,6 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.HasExplicitDefaultValue)
 					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
-				if (parameter.RefKind == RefKind.Ref)
-					Report(at, "span", $"The span parameter {parameter.Name} is ref, which has no lowering. A span parameter is passed by value, by in or by ref readonly.");
 				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
@@ -1502,7 +1525,49 @@ internal sealed partial class Lowerer(
 	/// declared. An <c>in</c> and a <c>ref readonly</c> parameter, which the callee does not write, are values.
 	/// </summary>
 	private static bool IsBoxedParameter(IParameterSymbol parameter) =>
-		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type) && !IsSpan(parameter.Type));
+		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type));
+
+	/// <summary>Whether a parameter is an <c>out</c> or <c>ref</c> span, which is the three arrays of <see cref="SpanBoxes"/>.</summary>
+	private static bool IsBoxedSpan(IParameterSymbol parameter) => IsSpan(parameter.Type) && parameter.RefKind is RefKind.Out or RefKind.Ref;
+
+	/// <summary>
+	/// Whether a span parameter of a method, passed by value, is one the method passes on by <c>ref</c> or as <c>out</c>.
+	/// Its three parts come in under the names of <c>_v</c>, and the body copies them into the three arrays of
+	/// <see cref="SpanBoxes"/> before its first statement, which the parameter is for the rest of the method.
+	/// </summary>
+	private bool IsBoxedValueSpan(IParameterSymbol parameter)
+	{
+		if (!IsSpan(parameter.Type) || parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method)
+			return false;
+		if (_boxedValueSpans.TryGetValue(parameter, out var boxed))
+			return boxed;
+		boxed = method.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).Any(declaration =>
+		{
+			var model = Model(declaration.SyntaxTree);
+			return declaration.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.RawKind is (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword
+				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, parameter));
+		});
+		_boxedValueSpans[parameter] = boxed;
+		return boxed;
+	}
+
+	/// <summary>The statements that copy each span parameter passed by value that <see cref="IsBoxedValueSpan"/> into its boxes.</summary>
+	private List<Stmt> SpanParameterBoxes()
+	{
+		var into = new List<Stmt>();
+		foreach (var (name, type, at) in _spanParameterBoxes)
+		{
+			DeclareSpanBoxes(name, type, at, into);
+			var boxes = SpanBoxes(name, type, at);
+			var array = SpanArray(type, at);
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Array), new Name(name + "_v_a", array), array)));
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Offset), new Name(name + "_v_o", IrType.Int), IrType.Int)));
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Count), new Name(name + "_v_n", IrType.Int), IrType.Int)));
+		}
+
+		_spanParameterBoxes.Clear();
+		return into;
+	}
 
 	/// <summary>
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a
@@ -1526,9 +1591,9 @@ internal sealed partial class Lowerer(
 			return IrType.ArrayOf(Kind.Int);
 		}
 
-		// A uint has no array of its own, so its value is in an array of its type, as Java's Integer[].
-		if (kind == Kind.UInt)
-			return IrType.BoxOf(IrType.UInt);
+		// A uint, a ulong and a BigInteger are each held in an array of their type, as Java's Integer[].
+		if (kind is Kind.UInt or Kind.ULong or Kind.BigInteger)
+			return IrType.BoxOf(new IrType(kind));
 
 		if (kind is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool)
 			return generic ? IrType.BoxOf(new IrType(kind)) : IrType.ArrayOf(kind);
@@ -1556,8 +1621,8 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// The arrays of one element that hold the array, the offset and the length of an out span parameter or of a span local
-	/// passed as one, named as the three parts of a span are.
+	/// The arrays of one element that hold the array, the offset and the length of an out or ref span parameter or of a span
+	/// local passed as one, named as the three parts of a span are. A ref span's caller writes them before the call.
 	/// </summary>
 	private Triple SpanBoxes(string name, ITypeSymbol type, SyntaxNode at) =>
 		new(new Name(name + "_a", IrType.BoxOf(SpanArray(type, at))), new Name(name + "_o", IrType.ArrayOf(Kind.Int)), new Name(name + "_n", IrType.ArrayOf(Kind.Int)));
@@ -1628,9 +1693,13 @@ internal sealed partial class Lowerer(
 		_before = null;
 		_catches.Clear();
 		RefuseRepeatedLocalFunctions(block);
+		var statements = SpanParameterBoxes();
 		if (block is not null)
-			return LowerBlock(block.Statements, 0);
-		var statements = new List<Stmt>();
+		{
+			statements.AddRange(LowerBlock(block.Statements, 0));
+			return statements;
+		}
+
 		if (arrow is null)
 			return statements;
 		Hoist(arrow, statements);
@@ -2160,7 +2229,7 @@ internal sealed partial class Lowerer(
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var single in designations)
 		{
-			if (_model.GetDeclaredSymbol(single) is not ILocalSymbol { Type.IsReferenceType: true } local || !IsRead(local))
+			if (_model.GetDeclaredSymbol(single) is not ILocalSymbol { Type.IsReferenceType: true } local || !IsRead(local) || IsObjectPatternLocal(single))
 				continue;
 			var name = Rename(local.Name);
 			for (var i = 2; !names.Add(name); i++)
@@ -2427,11 +2496,12 @@ internal sealed partial class Lowerer(
 	private void LowerSwitch(SwitchStatementSyntax statement, List<Stmt> into)
 	{
 		var input = _model.GetTypeInfo(statement.Expression).Type;
-		var value = LowerValue(statement.Expression);
+		var span = SpanInput(statement.Expression, input);
+		var value = span is null ? LowerValue(statement.Expression) : Zero;
 
 		// A pattern's local of a value reads the value, so the value is held where no statement changes it.
 		var declares = statement.Sections.SelectMany(section => section.Labels).Any(label => label.DescendantNodes().OfType<SingleVariableDesignationSyntax>().Any());
-		if (value is not (Name or Literal) || (declares && value is not Literal))
+		if (span is null && (value is not (Name or Literal) || (declares && value is not Literal)))
 		{
 			var held = new Name(Fresh("s"), value.Type);
 			into.Add(new Declare(held.Identifier, value.Type, value));
@@ -2455,6 +2525,9 @@ internal sealed partial class Lowerer(
 					case CaseSwitchLabelSyntax { Value: TypeSyntax type } when _model.GetSymbolInfo(type).Symbol is ITypeSymbol:
 						test = Or(test, TypeOnly(value, input, type, label));
 						break;
+					case CaseSwitchLabelSyntax { Value: var constant } when span is { } chars:
+						test = Or(test, SpanConstantTest(chars, constant));
+						break;
 					case CaseSwitchLabelSyntax { Value: var constant } when constant.IsKind(SyntaxKind.NullLiteralExpression):
 						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
 						break;
@@ -2462,7 +2535,7 @@ internal sealed partial class Lowerer(
 						test = Or(test, ConstantTest(value, input, constant));
 						break;
 					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
-						var matched = PatternTest(value, input, pattern, null);
+						var matched = ArmTest(value, span, input, pattern, null);
 						test = Or(test, when is null ? matched : And(matched, LowerValue(when.Condition)));
 						break;
 				}
@@ -2525,6 +2598,7 @@ internal sealed partial class Lowerer(
 	{
 		var type = TypeOf(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
+		var isSpan = input is not null && IsCharSpan(input);
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
 			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
@@ -2533,14 +2607,17 @@ internal sealed partial class Lowerer(
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var branching = _before is not null && Hoists(switching);
-		var value = SwitchValue(switching, out var source, out var first);
+		var span = isSpan ? SpanOf(switching.GoverningExpression) : (Triple?)null;
+		ExpressionSyntax? source = null;
+		Assign? first = null;
+		var value = span is null ? SwitchValue(switching, out source, out first) : Zero;
 		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
 		foreach (var arm in switching.Arms)
 		{
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, source);
+				test = ArmTest(value, span, input, arm.Pattern, source);
 			}
 
 			if (arms.Count == 0)

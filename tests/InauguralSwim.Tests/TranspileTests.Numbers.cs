@@ -126,5 +126,11 @@ public sealed partial class TranspileTests
 		("\tpublic static decimal Of(decimal value) => ++value;", "expression"),
 		("\tpublic static bool Of(decimal? value) => value < 1m;", "nullable"),
 		("\tpublic static string Of(decimal value) => \"x\" + value;", "format"),
+		("\tpublic static decimal Of(ulong value) => value;", "expression"),
+		("\tpublic static System.Numerics.BigInteger Of(System.Numerics.BigInteger value) => ++value;", "expression"),
+		("\tpublic static System.Numerics.BigInteger Of(System.Numerics.BigInteger a) => System.Numerics.BigInteger.DivRem(a, 3).Quotient;", "call"),
+		("\tpublic static System.Numerics.BigInteger[] Of() => new System.Numerics.BigInteger[2];", "type"),
+		("\tpublic static ulong[] Of() => new ulong[2];", "type"),
+		("\tpublic static string Of(System.Numerics.BigInteger value) => value.ToString(\"X\");", "culture"),
 	];
 }

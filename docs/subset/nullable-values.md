@@ -3,6 +3,8 @@
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `int?`, `double?`, `bool?` | `number \| null`, `boolean \| null` | `int?`, `double?`, `bool?` | `Integer`, `Double`, `Boolean` |
+| `char?`, `uint?` | `number \| null` | `int?` | `Character`, `Integer` |
+| `c.Value` of a `char?` | `c!` | `c!` | `c.charValue()` |
 | `x.HasValue`, `x is null` | `x !== null`, `x === null` | `x != null`, `x == null` | `x != null`, `x == null` |
 | `x.Value`, `(int)x` | `x!` | `x!` | `x.intValue()` |
 | `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
@@ -24,7 +26,7 @@
   computes with the values, so arithmetic over lifted arithmetic, as `(x * w + y) / n`, tests `x` and `y` once in one
   conditional. Each such operand is read twice, so one with a side effect is refused with the rule `nullable`, and so are
   `==` and `!=` of a nullable value and another value, a unary operator, and a compound assignment of one. **The cost**
-  is a test against null for each operand that may be null, as .NET's lifted operator does. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
+  is a test against null for each operand that may be null, as .NET's lifted operator does. A `char?` and a `uint?` are tested against null and read as an `int?` is, and Java holds them as a `Character` and an `Integer`, of the uint's bits. Their operators are refused with the rule `nullable`. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
   nullable int, as its enum is an int, and a switch over a nullable value tests null before it reads the value.
 - **A nullable struct is the struct's object or null**, in every target, as a reference that may be null is. The struct
   is one of the sources: a struct, a record struct or a readonly struct that is not a ref struct. `HasValue`, `Value`,

@@ -80,12 +80,18 @@ internal sealed partial class Lowerer
 			return SplitPart(SpanOf(partOf.Expression), asSpanPart);
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
 			return HoldHoisted(syntax, hoisted, Slice(SpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true));
+		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var byRange }] } rangedBy && IsSystemRange(_model.GetTypeInfo(byRange).Type))
+			return HoldHoisted(syntax, hoisted, SliceByRange(SpanOf(rangedBy.Expression), byRange));
+		if (syntax is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } coalesce)
+			return CoalesceSpan(coalesce, arrayType);
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
 		switch (symbol)
 		{
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(SpanBoxes(Rename(local.Name), type!, syntax));
-			case IParameterSymbol { RefKind: RefKind.Out } parameter:
+			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref } parameter:
+				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
+			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
@@ -149,21 +155,44 @@ internal sealed partial class Lowerer
 	/// assigns from the branch C# takes after that branch's locals. Where neither can be read before the statement, a test
 	/// with a side effect or a branch that reads locals is refused with the rule <c>span</c>.
 	/// </summary>
-	private Triple ConditionalSpan(ConditionalExpressionSyntax conditional, IrType arrayType)
+	private Triple ConditionalSpan(ConditionalExpressionSyntax conditional, IrType arrayType) =>
+		ChosenSpan(conditional, LowerValue(conditional.Condition), conditional.Condition, conditional.WhenTrue, conditional.WhenFalse, arrayType);
+
+	/// <summary>
+	/// A span of <c>text ?? span</c>, whose left is a string or an array that may be null: the span of the left when it is
+	/// not null, and the right's otherwise, as a conditional of that test. The left is written in the test and in the
+	/// span, so one with a side effect is refused with the rule <c>span</c>.
+	/// </summary>
+	private Triple CoalesceSpan(BinaryExpressionSyntax coalesce, IrType arrayType)
 	{
-		var branching = _before is not null && Hoists(conditional);
-		var test = LowerValue(conditional.Condition);
+		if (!IsPure(coalesce.Left))
+		{
+			Report(coalesce.Left, "span", "The left of ?? of a span is written in its test and in the span, so it is a name, a field or another value without a side effect.");
+			return Empty(arrayType);
+		}
+
+		var test = new Binary(BinaryOp.NotEqual, LowerValue(coalesce.Left), new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
+		return ChosenSpan(coalesce, test, null, coalesce.Left, coalesce.Right, arrayType);
+	}
+
+	/// <summary>
+	/// The span of one of two expressions by a test, which <paramref name="condition"/> is the syntax of when it may have a
+	/// side effect, as <see cref="ConditionalSpan"/> gives.
+	/// </summary>
+	private Triple ChosenSpan(ExpressionSyntax chosen, Expr test, ExpressionSyntax? condition, ExpressionSyntax trueSpan, ExpressionSyntax falseSpan, IrType arrayType)
+	{
+		var branching = _before is not null && Hoists(chosen);
 		var whenTrue = new List<Stmt>();
 		var whenFalse = new List<Stmt>();
-		var first = branching ? Branch(conditional.WhenTrue, whenTrue, SpanOf) : SpanOf(conditional.WhenTrue);
-		var second = branching ? Branch(conditional.WhenFalse, whenFalse, SpanOf) : SpanOf(conditional.WhenFalse);
+		var first = branching ? Branch(trueSpan, whenTrue, SpanOf) : SpanOf(trueSpan);
+		var second = branching ? Branch(falseSpan, whenFalse, SpanOf) : SpanOf(falseSpan);
 		if (whenTrue.Count == 0 && whenFalse.Count == 0)
 		{
-			if (!IsPure(conditional.Condition))
+			if (condition is not null && !IsPure(condition))
 			{
 				if (!branching)
 				{
-					Report(conditional.Condition, "span", "The test of a conditional span with a side effect is read into a local before its statement, and here that would change what runs first.");
+					Report(condition, "span", "The test of a conditional span with a side effect is read into a local before its statement, and here that would change what runs first.");
 				}
 				else
 				{
@@ -190,7 +219,7 @@ internal sealed partial class Lowerer
 		_before.Add(new Declare(offset.Identifier, IrType.Int, null));
 		_before.Add(new Declare(count.Identifier, IrType.Int, null));
 		_before.Add(new IfElse(test, new Block(whenTrue), new Block(whenFalse)));
-		return Hold(conditional, new Triple(array, offset, count));
+		return Hold(chosen, new Triple(array, offset, count));
 	}
 
 	/// <summary>
@@ -202,7 +231,9 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Triple SwitchSpan(SwitchExpressionSyntax switching, IrType arrayType)
 	{
-		if (!IsPure(switching.GoverningExpression))
+		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
+		var isSpan = input is not null && IsCharSpan(input);
+		if (!isSpan && !IsPure(switching.GoverningExpression))
 			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
@@ -211,8 +242,8 @@ internal sealed partial class Lowerer
 		}
 
 		var branching = _before is not null && Hoists(switching);
-		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
-		var value = LowerValue(switching.GoverningExpression);
+		var tested = isSpan ? SpanOf(switching.GoverningExpression) : (Triple?)null;
+		var value = tested is null ? LowerValue(switching.GoverningExpression) : Zero;
 		var arms = new List<(Expr Test, List<Stmt> Before, Triple Span)>();
 		var quiet = true;
 		foreach (var arm in switching.Arms)
@@ -220,7 +251,7 @@ internal sealed partial class Lowerer
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
+				test = ArmTest(value, tested, input, arm.Pattern, switching.GoverningExpression);
 				if (arm.WhenClause is { } when)
 				{
 					quiet &= IsPure(when.Condition);
@@ -335,7 +366,8 @@ internal sealed partial class Lowerer
 		if (((INamedTypeSymbol)_model.GetTypeInfo(creation).ConvertedType!).TypeArguments[0] is var element && IsCopiedStruct(element))
 			ZeroOrRefuse(element, creation);
 		var array = new Name(Fresh("a"), arrayType);
-		_before.Add(new Declare(array.Identifier, arrayType, new NewArray(LowerValue(size), arrayType)));
+		var count = LowerValue(size);
+		_before.Add(new Declare(array.Identifier, arrayType, NewReplacedStructArray(element, count, creation, arrayType) ?? new NewArray(count, arrayType)));
 		return Hold(creation, new Triple(array, Zero, new Length(array)));
 	}
 
@@ -568,10 +600,14 @@ internal sealed partial class Lowerer
 			return new Root(RootKind.Any);
 		if (syntax is ConditionalExpressionSyntax conditional)
 			return Merge(RootOfExpression(conditional.WhenTrue, model, member, visiting), RootOfExpression(conditional.WhenFalse, model, member, visiting));
+		if (syntax is SwitchExpressionSyntax switching)
+			return switching.Arms.Aggregate(new Root(RootKind.Any), (root, arm) => Merge(root, RootOfExpression(arm.Expression, model, member, visiting)));
 		var symbol = model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
-			case IParameterSymbol { RefKind: RefKind.Out }:
+			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref }:
+				return new Root(RootKind.Unknown);
+			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
 				return new Root(RootKind.Unknown);
 			case IParameterSymbol parameter when IsSpan(parameter.Type):
 				return IsParameterOf(parameter, model.GetDeclaredSymbol(member)) ? new Root(RootKind.Parameter, parameter.Ordinal) : new Root(RootKind.Unknown);
@@ -601,6 +637,9 @@ internal sealed partial class Lowerer
 				visiting.Remove(local);
 				return root;
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
+				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
+				return RootOfExpression(access.Expression, model, member, visiting);
+			case IMethodSymbol { Name: "Trim" or "TrimStart" or "TrimEnd", ReducedFrom: not null } trim when IsSystemType(trim.ContainingType, "MemoryExtensions")
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }:
 				return RootOfExpression(access.Expression, model, member, visiting);
 			case IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && syntax is InvocationExpressionSyntax call:
@@ -651,6 +690,7 @@ internal sealed partial class Lowerer
 			{ HasValue: true, Value: ushort value } => new Literal((int)value, IrType.Int),
 			{ HasValue: true, Value: long value } => new Literal(value, IrType.Long),
 			{ HasValue: true, Value: uint value } => new Literal(value, IrType.UInt),
+			{ HasValue: true, Value: ulong value } => new Literal(value, IrType.ULong),
 			{ HasValue: true, Value: double value } => new Literal(value, IrType.Double),
 			{ HasValue: true, Value: bool value } => new Literal(value, IrType.Bool),
 			{ HasValue: true, Value: char value } => new Literal(value, IrType.Char),
@@ -679,6 +719,8 @@ internal sealed partial class Lowerer
 			result = new Unbox(result, result.Type);
 		RefuseVariance(info, syntax);
 		RefuseErasedArray(info, syntax);
+		RefuseBoxing(info, syntax);
+		result = ConvertToIndex(result, info, syntax);
 		result = ConvertToList(result, info, syntax);
 		RefuseSetConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
@@ -755,6 +797,8 @@ internal sealed partial class Lowerer
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
 				return LowerNew(creation, constructor);
+			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var rows, var columns] }] } creation:
+				return LowerNewMatrix(creation, rows, columns);
 			case ArrayCreationExpressionSyntax { Type.RankSpecifiers: [{ Sizes: [var count] }] } creation when NewReplacedStructs(creation) is { } element:
 				return LowerNewReplacedStructs(creation, element, count);
 			// An array of arrays gives its own length, and its elements are null until they are written.
@@ -798,6 +842,8 @@ internal sealed partial class Lowerer
 				return LowerTypeAs(test.Left, type, test);
 			case BinaryExpressionSyntax binary:
 				return LowerBinary(binary);
+			case PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd:
+				return LowerFromEnd(fromEnd);
 			case PrefixUnaryExpressionSyntax unary:
 				return LowerUnary(unary, unary.Operand, isPrefix: true);
 			case PostfixUnaryExpressionSyntax unary:
@@ -819,6 +865,8 @@ internal sealed partial class Lowerer
 			case StackAllocArrayCreationExpressionSyntax:
 				Report(syntax, "span", "stackalloc is the initializer of a span local.");
 				return Zero;
+			case RangeExpressionSyntax range:
+				return LowerRangeValue(range);
 			case QueryExpressionSyntax:
 				Report(syntax, "linq", "A query expression is LINQ, which is not in the subset. Write a loop.");
 				return Zero;
@@ -1028,6 +1076,12 @@ internal sealed partial class Lowerer
 				return SpanOf(access.Expression).Count;
 			if (IsSpan(receiver) && member == "IsEmpty")
 				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
+			if (receiver is IArrayTypeSymbol { Rank: > 1 } && member is "Length" or "Rank")
+				return LowerMatrixProperty(access, member);
+
+			// The size of a pointer of the 64-bit hosts that .NET and the targets run on.
+			if (member == "Size" && receiver?.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr)
+				return new Literal(8, IrType.Int);
 			if ((receiver is IArrayTypeSymbol || receiver?.SpecialType == SpecialType.System_String) && member == "Length")
 				return new Length(LowerValue(access.Expression));
 			if (IsNullable(receiver) && member is "HasValue" or "Value")
@@ -1065,6 +1119,11 @@ internal sealed partial class Lowerer
 				if (DelegateOf(syntax, function, arguments => new LocalCall(LocalFunctionName(function), arguments, Map(function.ReturnType, syntax))) is { } wrapped)
 					return wrapped;
 				Report(syntax, "local-function", "A local function of a generic parameter or a ref, out, span or tuple value is called, and a delegate of one has no lowering. Write a lambda.");
+				return Zero;
+			case IPropertySymbol { Name: "ProcessorCount" } count when IsSystemType(count.ContainingType, "Environment") && bindings.Of(count) is null:
+				Report(
+					syntax, "member",
+					"Environment.ProcessorCount is the count of processors of the host, which .NET and each target's host count differently, so no target gives .NET's value. Pass the count in, or use a constant.");
 				return Zero;
 			case IPropertySymbol property when bindings.Of(property) is { } bound:
 				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
@@ -1139,12 +1198,18 @@ internal sealed partial class Lowerer
 			return new Intrinsic(IntrinsicKind.Substring, [LowerValue(element.Expression), part.Start, Subtract(part.End, part.Start)], IrType.String);
 		if (IsRangeCopy(element))
 			return LowerRangeCopy(element, (RangeExpressionSyntax)element.ArgumentList.Arguments[0].Expression, receiver!);
+		if (receiver?.SpecialType == SpecialType.System_String && element.ArgumentList.Arguments is [{ Expression: not RangeExpressionSyntax and var ranged }]
+			&& IsSystemRange(_model.GetTypeInfo(ranged).Type))
+			return RangeOfString(element.Expression, ranged, "SliceOf", element);
 		if (element.ArgumentList.Arguments is not [{ Expression: { } index }])
 		{
-			Report(element, "expression", "An element access of more than one index has no lowering.");
+			if (!RefuseTypeOf(element.Expression, element))
+				Report(element, "expression", "An element access of more than one index has no lowering.");
 			return Zero;
 		}
 
+		if (index is not RangeExpressionSyntax && IsSystemRange(_model.GetTypeInfo(index).Type) && receiver is IArrayTypeSymbol)
+			return LowerRangeValueCopy(element, index, receiver);
 		if (index is RangeExpressionSyntax)
 		{
 			if (IsSpan(receiver))
@@ -1216,7 +1281,7 @@ internal sealed partial class Lowerer
 	/// indexer of .NET, when it is written as methods and the access gives no index from the end and no range, or null.
 	/// </summary>
 	private IPropertySymbol? SourceIndexer(ElementAccessExpressionSyntax element) =>
-		FeatureSymbol(_model.GetSymbolInfo(element).Symbol) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
+		(FeatureSymbol(_model.GetSymbolInfo(element).Symbol) ?? MatrixIndexer(element)) is IPropertySymbol { IsIndexer: true } indexer && IsSource(indexer) && IsLoweredIndexer(indexer)
 		&& element.ArgumentList.Arguments.All(argument => argument.Expression is not (RangeExpressionSyntax or PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression }))
 			? indexer
 			: null;
@@ -1295,9 +1360,9 @@ internal sealed partial class Lowerer
 	{
 		var list = receiver as INamedTypeSymbol is { Name: "List" } named ? named : null;
 		var item = receiver is IArrayTypeSymbol array ? array.ElementType : list?.TypeArguments[0];
-		if (item is not null && IsCopiedStruct(item))
+		if (item is not null && IsCopiedElement(item))
 		{
-			Report(element, "struct-copy", $"A range of a collection of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			Report(element, "struct-copy", $"A range of a collection of {StructText(item)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
 			return Zero;
 		}
 
@@ -1331,6 +1396,27 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>text[range]</c> of a string or an array by a <c>Range</c> value, a new string or array of the run that
+	/// <see cref="SliceByRange"/> gives. The collection is written for its length too, so one with a side effect is refused.
+	/// An array of structs that are not readonly is refused, as a range of one is.
+	/// </summary>
+	private Expr LowerRangeValueCopy(ElementAccessExpressionSyntax element, ExpressionSyntax range, ITypeSymbol receiver)
+	{
+		if (receiver is IArrayTypeSymbol { ElementType: var item } && IsCopiedStruct(item))
+		{
+			Report(element, "struct-copy", $"A range of an array of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			return Zero;
+		}
+
+		if (!IsPure(element.Expression))
+			Report(element.Expression, "expression", "The collection of a range is written twice in the output, so it has no side effect.");
+		var collection = LowerValue(element.Expression);
+		var run = SliceByRange(new Triple(collection, Zero, new Length(collection)), range);
+		var isText = receiver.SpecialType == SpecialType.System_String;
+		return new Intrinsic(isText ? IntrinsicKind.Substring : IntrinsicKind.CopyOfRange, [run.Array, run.Offset, run.Count], isText ? IrType.String : collection.Type with { Nullable = false });
+	}
+
+	/// <summary>
 	/// The index of an element access: its value, or the length less n of <c>^n</c>, which reads the collection twice, so
 	/// it has no side effect.
 	/// </summary>
@@ -1349,7 +1435,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The position from the start of a <c>System.Index</c> of a collection of <paramref name="length"/>: the length less
-	/// n of <c>^n</c>, an int as it is, and a conditional of the positions of its branches.
+	/// n of <c>^n</c>, an int as it is, a conditional of the positions of its branches, and the <c>GetOffset</c> of an Index
+	/// that is a value.
 	/// </summary>
 	private Expr FromStart(ExpressionSyntax index, Expr length)
 	{
@@ -1358,6 +1445,8 @@ internal sealed partial class Lowerer
 			return Subtract(length, LowerValue(fromEnd.Operand));
 		if (index is ConditionalExpressionSyntax conditional && IsFromEnd(conditional))
 			return new Conditional(LowerValue(conditional.Condition), FromStart(conditional.WhenTrue, length), FromStart(conditional.WhenFalse, length), IrType.Int);
+		if (IsSystemType(_model.GetTypeInfo(index).Type as INamedTypeSymbol, "Index"))
+			return OffsetOfIndex(index, length);
 		return LowerValue(index);
 	}
 
@@ -1476,8 +1565,6 @@ internal sealed partial class Lowerer
 
 	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type)
 	{
-		if (method.IsGenericMethod)
-			RefuseStructArguments(method.TypeParameters, method.TypeArguments, invocation);
 		var receiver = method.IsStatic ? null : Receiving(invocation.Expression, Receiver(invocation.Expression), method);
 		return new(receiver, Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation), false, type, Signature(method))
 		{
@@ -1554,7 +1641,7 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
-			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			if (IsBoxedSpan(parameter))
 			{
 				var boxes = OutSpanArgument(value, parameter);
 				arguments.Add(boxes.Array);
@@ -1802,8 +1889,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The three arrays that an out argument of a span passes: of a local that <c>out var</c> declares or that is passed as
-	/// out, of an out span parameter of the method, or new ones for a discard.
+	/// The three arrays that an out or ref argument of a span passes: of a local that <c>out var</c> declares or that is
+	/// passed as out or ref, of an out or ref span parameter of the method, or new ones for a discard.
 	/// </summary>
 	private Triple OutSpanArgument(ExpressionSyntax value, IParameterSymbol parameter)
 	{
@@ -1825,11 +1912,13 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol local:
 				return SpanBoxes(Rename(local.Name), local.Type, value);
-			case IParameterSymbol { RefKind: RefKind.Out } outer:
+			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref } outer:
+				return SpanBoxes(Rename(outer.Name), outer.Type, value);
+			case IParameterSymbol outer when IsBoxedValueSpan(outer):
 				return SpanBoxes(Rename(outer.Name), outer.Type, value);
 		}
 
-		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		Report(value, "out", "An out or ref argument of a span is a local, a span parameter of a method, or a discard. A span field, an element and a parameter of a lambda or a local function are not.");
 		return SpanBoxes("", parameter.Type, value);
 
 		static Expr NewOf(Expr box) => new NewArray(new Literal(1, IrType.Int), box.Type);
@@ -1851,9 +1940,9 @@ internal sealed partial class Lowerer
 		var receiverType = receiver is null ? null : _model.GetTypeInfo(receiver).Type;
 		var isArrayClass = method.ContainingType is { Name: "Array", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 		if ((isArrayClass || receiverType is IArrayTypeSymbol) && method.Name is "Fill" or "Clear" or "Copy" or "CopyTo"
-			&& (arguments.Count > 0 ? arguments[0] : receiver) is { } first && _model.GetTypeInfo(first).Type is IArrayTypeSymbol { ElementType: var element } && IsCopiedStruct(element))
+			&& (arguments.Count > 0 ? arguments[0] : receiver) is { } first && _model.GetTypeInfo(first).Type is IArrayTypeSymbol { ElementType: var element } && IsCopiedElement(element))
 		{
-			Report(invocation, "struct-copy", $"{method.Name} of an array of the struct {element.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			Report(invocation, "struct-copy", $"{method.Name} of an array of {StructText(element)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
 			return Zero;
 		}
 
@@ -1862,8 +1951,13 @@ internal sealed partial class Lowerer
 		{
 			switch (method.Name, arguments.Count)
 			{
+				case ("Fill", 1) when IsSpan(receiverType) && MayHoldStruct(SpanElement(receiverType)):
+					Report(invocation, "struct-copy", $"Fill of a span of {StructText(SpanElement(receiverType)!)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+					return Zero;
 				case ("Fill", 1) when IsSpan(receiverType):
 					return Fill(SpanOf(receiver), arguments[0]);
+				case ("CopyTo", 1) when MayHoldStruct(SpanElement(receiverType)):
+					return CopyValues(SpanOf(receiver), SpanOf(arguments[0]));
 				case ("Clear", 0) when IsSpan(receiverType):
 					return Fill(SpanOf(receiver), null);
 				case ("CopyTo", 1):
@@ -1930,6 +2024,18 @@ internal sealed partial class Lowerer
 		};
 		return new Intrinsic(IntrinsicKind.Fill, [target.Array, target.Offset, target.Count, written], IrType.Void);
 	}
+
+	/// <summary>The element of a span or an array, or null of another type.</summary>
+	private static ITypeSymbol? SpanElement(ITypeSymbol? type) => type switch
+	{
+		IArrayTypeSymbol array => array.ElementType,
+		INamedTypeSymbol { TypeArguments: [var element] } named when IsSpan(named) => element,
+		_ => null,
+	};
+
+	/// <summary>Copies the whole source to the start of the target, with a copy of each struct that a type parameter holds.</summary>
+	private static Intrinsic CopyValues(Triple source, Triple target) =>
+		new(IntrinsicKind.CopyValues, [source.Array, source.Offset, target.Array, target.Offset, source.Count], IrType.Void);
 
 	/// <summary>Copies the whole source to the start of the target.</summary>
 	private static Intrinsic Copy(Triple source, Triple target) =>
@@ -2029,6 +2135,8 @@ internal sealed partial class Lowerer
 	{
 		if (binary.IsKind(SyntaxKind.CoalesceExpression))
 			return LowerCoalesce(binary);
+		if (binary.Kind() is SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression)
+			RefuseObjectEquality(binary);
 		BinaryOp? found = binary.Kind() switch
 		{
 			SyntaxKind.AddExpression => BinaryOp.Add,
@@ -2083,6 +2191,14 @@ internal sealed partial class Lowerer
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);
 		var type = TypeOf(binary);
+
+		// BigInteger's operators of a long or a ulong, as its compares are, take the number as a BigInteger.
+		if (op is not (BinaryOp.ShiftLeft or BinaryOp.ShiftRight) && (left.Type.Kind == Kind.BigInteger) != (right.Type.Kind == Kind.BigInteger))
+		{
+			left = AsBigInteger(left);
+			right = AsBigInteger(right);
+		}
+
 		if ((left.Type.IsNullableValue && right is not NullLiteral) || (right.Type.IsNullableValue && left is not NullLiteral))
 			Report(binary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
@@ -2094,9 +2210,18 @@ internal sealed partial class Lowerer
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 
+	private static Expr AsBigInteger(Expr value) => value.Type.Kind switch
+	{
+		Kind.Int or Kind.Char => new Convert(Conversion.IntToBigInteger, value, IrType.BigInteger),
+		Kind.Long => new Convert(Conversion.LongToBigInteger, value, IrType.BigInteger),
+		Kind.UInt => new Convert(Conversion.UIntToBigInteger, value, IrType.BigInteger),
+		Kind.ULong => new Convert(Conversion.ULongToBigInteger, value, IrType.BigInteger),
+		_ => value,
+	};
+
 	private bool Wraps(BinaryOp op, IrType type) =>
-		(type.Kind is Kind.Long or Kind.UInt && op == BinaryOp.ShiftLeft)
-		|| (_unchecked > 0 && type.Kind is Kind.Int or Kind.Long or Kind.UInt && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft);
+		(type.Kind is Kind.Long or Kind.UInt or Kind.ULong && op == BinaryOp.ShiftLeft)
+		|| (_unchecked > 0 && type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.ULong && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply or BinaryOp.ShiftLeft);
 
 	private Expr LowerUnary(ExpressionSyntax unary, ExpressionSyntax operand, bool isPrefix)
 	{
@@ -2132,6 +2257,12 @@ internal sealed partial class Lowerer
 					return Narrowed(unary, operand, LowerTarget(operand), increment ? BinaryOp.Add : BinaryOp.Subtract, new Literal(1, IrType.Int), isPrefix);
 				if (_unchecked > 0)
 					Report(unary, "expression", "++ and -- are not wrapped to 32 bits, so they stay outside unchecked.");
+				if (type.Kind == Kind.BigInteger)
+				{
+					Report(unary, "expression", "++ and -- of a BigInteger have no lowering, because Java's BigInteger has no operators. Write x += 1.");
+					return Zero;
+				}
+
 				var stepped = LowerTarget(operand);
 				if (stepped is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
 					return LowerEntryStep(unary, operand, entry, increment);
@@ -2232,7 +2363,9 @@ internal sealed partial class Lowerer
 		if (target.Type.Kind == Kind.Bool)
 			place = PlaceOf(assignment);
 		var wraps = Wraps(op, target.Type);
-		var plain = target.Type.Kind is Kind.Long or Kind.UInt
+		// Java's BigInteger has no operators, so a compound assignment of one is written in full.
+		var plain = target.Type.Kind == Kind.BigInteger ? false
+			: target.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
 			? op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply
 			: op != BinaryOp.Remainder && !(op == BinaryOp.Divide && target.Type.Kind == Kind.Int);
 		if (!wraps && plain)

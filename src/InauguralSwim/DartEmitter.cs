@@ -105,6 +105,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Chars => Feature.StringChars,
+		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
@@ -175,6 +176,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.Set => $"Set<{TypeName(type.ElementType())}>",
 			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
 			Kind.Any => "Object",
+			Kind.BigInteger => "BigInt",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
 			Kind.Function => FunctionName(type.Reference!),
@@ -194,6 +196,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	{
 		Kind.Char => "Uint16List",
 		Kind.Int => "Int32List",
+		Kind.UInt => "Uint32List",
 		Kind.Double => "Float64List",
 		Kind.Long => "List<int>",
 		Kind.String => "List<String?>",
@@ -278,7 +281,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Close();
 		}
 
-		if (declaration.IsValue || declaration.IsStruct)
+		if (declaration.IsValue || declaration.IsStruct || declaration.IsCloned)
 			ValueMembers(declaration);
 
 		foreach (var method in declaration.Methods)
@@ -398,7 +401,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string? Default(IrType type) => type switch
 	{
 		{ Nullable: true } => "null",
-		{ Kind: Kind.Int or Kind.Long or Kind.UInt or Kind.Char or Kind.Packed } => "0",
+		{ Kind: Kind.Int or Kind.Long or Kind.UInt or Kind.ULong or Kind.Char or Kind.Packed } => "0",
+		{ Kind: Kind.BigInteger } => "BigInt.zero",
 		{ Kind: Kind.Double } => "0.0",
 		{ Kind: Kind.Bool } => "false",
 		_ => null,
@@ -452,22 +456,38 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	/// <summary>
 	/// A long is the VM's int, which wraps as C#'s long does, and a uint is an int from 0 to 2^32, which a result that C#
-	/// wraps is cut back to. Dart does not mask a shift's count, so the count is masked as C# masks it.
+	/// wraps is cut back to. A ulong is the VM's int of the same bits, whose order flips the sign bit, and whose division,
+	/// remainder and right shift are unsigned. Dart does not mask a shift's count, so the count is masked as C# masks it.
 	/// </summary>
 	protected override string BinaryText(Binary binary)
 	{
 		var left = Operand(binary.Left);
 		var right = Operand(binary.Right);
-		var mask = binary.Type.Kind == Kind.Long ? 63 : 31;
-		var count = binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt
+		var mask = binary.Type.Kind is Kind.Long or Kind.ULong ? 63 : 31;
+		var count = binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
 			? (binary.Right is Literal ? Masked(binary.Right, mask) : $"({Masked(binary.Right, mask)})")
 			: right;
+		if (binary.Left.Type.Kind == Kind.ULong && binary.Right.Type.Kind == Kind.ULong
+			&& binary.Op is BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual)
+		{
+			var sign = LongText(long.MinValue);
+			return $"({left} ^ {sign}) {Symbol(binary.Op)} ({right} ^ {sign})";
+		}
+
+		if (binary.Type.Kind == Kind.ULong && binary.Op is BinaryOp.Divide or BinaryOp.Remainder)
+		{
+			var operation = binary.Op == BinaryOp.Divide ? " ~/ " : ".remainder(";
+			var closing = binary.Op == BinaryOp.Divide ? "" : ")";
+			return $"(BigInt.from({Expression(binary.Left)}).toUnsigned(64){operation}BigInt.from({Expression(binary.Right)}).toUnsigned(64){closing}).toSigned(64).toInt()";
+		}
+
 		return binary.Op switch
 		{
+			BinaryOp.ShiftRight when binary.Type.Kind == Kind.ULong => $"{left} >>> {count}",
 			_ when binary.Wrap && binary.Type.Kind == Kind.Int => $"({left} {Symbol(binary.Op)} {right}).toSigned(32)",
 			_ when binary.Wrap && binary.Type.Kind == Kind.UInt => $"({left} {Symbol(binary.Op)} {count}).toUnsigned(32)",
-			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt => $"{left} {Symbol(binary.Op)} {count}",
-			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt => $"{left} ~/ {right}",
+			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong => $"{left} {Symbol(binary.Op)} {count}",
+			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.BigInteger => $"{left} ~/ {right}",
 			BinaryOp.Remainder => $"{left}.remainder({Expression(binary.Right)})",
 			_ => base.BinaryText(binary),
 		};
@@ -589,7 +609,12 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Conversion.IntToShort => Operand(conversion.Operand) + ".toSigned(16)",
 		Conversion.IntToUShort => $"{Operand(conversion.Operand)} & 0xFFFF",
 		Conversion.LongToInt or Conversion.UIntToInt => Operand(conversion.Operand) + ".toSigned(32)",
-		Conversion.IntToUInt or Conversion.LongToUInt => Operand(conversion.Operand) + ".toUnsigned(32)",
+		Conversion.IntToUInt or Conversion.LongToUInt or Conversion.ULongToUInt => Operand(conversion.Operand) + ".toUnsigned(32)",
+		Conversion.ULongToInt => Operand(conversion.Operand) + ".toSigned(32)",
+		Conversion.ULongToDouble => $"BigInt.from({Expression(conversion.Operand)}).toUnsigned(64).toDouble()",
+		Conversion.IntToBigInteger or Conversion.LongToBigInteger or Conversion.UIntToBigInteger => $"BigInt.from({Expression(conversion.Operand)})",
+		Conversion.ULongToBigInteger => $"BigInt.from({Expression(conversion.Operand)}).toUnsigned(64)",
+		Conversion.BigIntegerToInt or Conversion.BigIntegerToLong => Operand(conversion.Operand) + ".toInt()",
 		_ => Expression(conversion.Operand),
 	};
 
@@ -609,8 +634,11 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Copy =>
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.Chars => $"chars({arguments})",
+			IntrinsicKind.CopyValue => $"copyValue({arguments})",
+			IntrinsicKind.CopyValues => $"copyValues({arguments})",
 			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => "empty" + Suffix(intrinsic.Type.Element),
+			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.UInt => "Uint32List(0)",
 			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.Array => $"{TypeName(intrinsic.Type with { Nullable = false })}.empty()",
 			IntrinsicKind.EmptyArray => $"const <{ElementText(intrinsic.Type)}>[]",
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.sublist(0)",
@@ -644,6 +672,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.OrderedDictionaryGetAt => $"orderedDictionaryGetAt<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}] = {Expression(intrinsic.Arguments[2])}",
 			IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => $"{DoubleParseFunction(intrinsic)}({arguments})",
+			IntrinsicKind.IsString => $"{Operand(intrinsic.Arguments[0])} is String",
+			IntrinsicKind.IsBool => $"{Operand(intrinsic.Arguments[0])} is bool",
+			IntrinsicKind.IsDouble => $"{Operand(intrinsic.Arguments[0])} is double",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}

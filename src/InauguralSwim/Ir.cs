@@ -15,6 +15,12 @@ internal enum Kind
 
 	/// <summary>An unsigned 32-bit integer, C#'s <c>uint</c>.</summary>
 	UInt,
+
+	/// <summary>An unsigned 64-bit integer, C#'s <c>ulong</c>.</summary>
+	ULong,
+
+	/// <summary>An integer of any size, .NET's <c>System.Numerics.BigInteger</c>.</summary>
+	BigInteger,
 	Double,
 	Char,
 	String,
@@ -114,6 +120,8 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static readonly IrType Int = new(Kind.Int);
 	public static readonly IrType Long = new(Kind.Long);
 	public static readonly IrType UInt = new(Kind.UInt);
+	public static readonly IrType ULong = new(Kind.ULong);
+	public static readonly IrType BigInteger = new(Kind.BigInteger);
 	public static readonly IrType Double = new(Kind.Double);
 	public static readonly IrType Char = new(Kind.Char);
 	public static readonly IrType String = new(Kind.String);
@@ -153,7 +161,7 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	/// Whether the type is a number, a char or a bool that each target holds unboxed and that cannot be null, which Java
 	/// boxes as a type argument.
 	/// </summary>
-	public bool IsPrimitive => !Nullable && Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool;
+	public bool IsPrimitive => !Nullable && Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.ULong or Kind.Double or Kind.Char or Kind.Bool;
 
 	/// <summary>
 	/// What an element of an array or a list holds. An array of objects, of strings or of arrays holds null until it is
@@ -183,8 +191,8 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	/// </summary>
 	public bool IsComparedByValue => Kind == Kind.Tuple || (Kind == Kind.Object && Reference is { IsValue: true } or { IsEquatable: true });
 
-	/// <summary>Whether the type is an int, a double or a bool that may be null, which Java boxes.</summary>
-	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.Double or Kind.Bool;
+	/// <summary>Whether the type is an int, a uint, a char, a double or a bool that may be null, which Java boxes.</summary>
+	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.UInt or Kind.Char or Kind.Double or Kind.Bool;
 
 	public bool Equals(IrType other) =>
 		Kind == other.Kind && Element == other.Element && Reference == other.Reference && Nullable == other.Nullable
@@ -238,6 +246,20 @@ internal enum Conversion
 	UIntToDouble,
 	DoubleToUInt,
 
+	IntToULong,
+	LongToULong,
+	UIntToULong,
+	ULongToInt,
+	ULongToUInt,
+	ULongToLong,
+	ULongToDouble,
+	IntToBigInteger,
+	LongToBigInteger,
+	UIntToBigInteger,
+	ULongToBigInteger,
+	BigIntegerToInt,
+	BigIntegerToLong,
+
 	/// <summary>An int to C#'s <c>sbyte</c>, which keeps its low 8 bits as a signed number, held as an int.</summary>
 	IntToSByte,
 
@@ -258,6 +280,18 @@ internal enum IntrinsicKind
 
 	/// <summary>Copies a run of an array, as memmove does: the source, its offset, the target, its offset and the length.</summary>
 	Copy,
+
+	/// <summary>
+	/// A copy of a value of a type parameter that may hold a struct that is not readonly: the struct's copy, or the value
+	/// itself, which the feature struct_value tells apart. The value.
+	/// </summary>
+	CopyValue,
+
+	/// <summary>
+	/// <see cref="Copy"/> of an array of a type parameter that may hold a struct that is not readonly, which copies each
+	/// struct with <see cref="CopyValue"/>: the source, its offset, the target, its offset and the length.
+	/// </summary>
+	CopyValues,
 
 	/// <summary>The UTF-16 units of a string as an array, which is one copy.</summary>
 	Chars,
@@ -376,7 +410,7 @@ internal enum IntrinsicKind
 
 	/// <summary>
 	/// <c>double.Parse</c> with the invariant culture, which throws as .NET's does: the string, or the array, the offset and
-	/// the length of a span of chars, then whether the style takes <c>AllowThousands</c>.
+	/// the length of a span of chars, then the bits of the <c>NumberStyles</c>.
 	/// </summary>
 	DoubleParse,
 
@@ -385,6 +419,18 @@ internal enum IntrinsicKind
 	/// whether the text is a number: the arguments of <see cref="DoubleParse"/>, then the array.
 	/// </summary>
 	DoubleTryParse,
+
+	/// <summary><c>o is string</c> of an <c>object</c>, which is false for null: the object.</summary>
+	IsString,
+
+	/// <summary><c>o is bool</c> of an <c>object</c>, which is false for null: the object.</summary>
+	IsBool,
+
+	/// <summary>
+	/// <c>o is double</c> of an <c>object</c>, which is false for null: the object. An object holds no other number, so
+	/// TypeScript's one number type is the double's.
+	/// </summary>
+	IsDouble,
 
 	/// <summary>
 	/// <c>RuntimeHelpers.GetHashCode</c>, the hash of an object's identity, which is the same for each call on one object:
@@ -823,6 +869,9 @@ internal sealed record ClassDecl(
 	/// copies it.
 	/// </summary>
 	public bool IsStruct { get; init; }
+
+	/// <summary>A class that calls <c>MemberwiseClone</c>, which each target gives the member <c>copy</c> of a struct.</summary>
+	public bool IsCloned { get; init; }
 
 	/// <summary>
 	/// A class that derives from .NET's <c>Exception</c>: directly when it has no <see cref="Base"/>, or through a class of

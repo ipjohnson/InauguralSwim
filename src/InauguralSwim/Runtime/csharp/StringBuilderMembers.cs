@@ -5,7 +5,7 @@ namespace InauguralSwim.Features;
 /// <summary>
 /// The members of <c>StringBuilder</c> that no target's builder has, as .NET has them: <c>Append</c> of a run of a
 /// string, <c>AppendJoin</c> of a list of strings, <c>ToString</c> of a run, <c>Remove</c> of a run and <c>Replace</c>
-/// of a string or a char. An index or a count out of the text throws <c>ArgumentException</c>, of which .NET's
+/// of a string or a char, and the set of <c>Length</c>, which cuts the text or pads it with '\0'. An index or a count out of the text throws <c>ArgumentException</c>, of which .NET's
 /// <c>ArgumentOutOfRangeException</c> and <c>ArgumentNullException</c> are kinds. Each appends, removes or replaces in the
 /// builder and gives it.
 /// </summary>
@@ -74,6 +74,19 @@ internal static class StringBuilderMembers
 		var text = builder.ToString();
 		builder.Clear();
 		return builder.Append(text.Substring(0, startIndex)).Append(text.Substring(startIndex + length));
+	}
+
+	/// <summary>The set of <c>Length</c>, which gives the length the builder has after it.</summary>
+	public static int SetLength(StringBuilder builder, int value)
+	{
+		if (value < 0)
+			throw new ArgumentException("Length cannot be less than zero.");
+		var length = builder.Length;
+		if (value < length)
+			Remove(builder, value, length - value);
+		for (var i = length; i < value; i++)
+			builder.Append('\0');
+		return value;
 	}
 
 	public static StringBuilder Replace(StringBuilder builder, string oldValue, string? newValue)

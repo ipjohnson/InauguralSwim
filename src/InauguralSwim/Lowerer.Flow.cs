@@ -510,7 +510,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function or a static method with a binding as a delegate: a lambda of fresh parameters that calls it, which
+	/// A local function, a static method with a binding or a search of <see cref="IsSearchDelegate"/> as a delegate: a lambda of fresh parameters that calls it, which
 	/// every target writes as it writes a lambda, so Java's method of a local function takes its captures there. Null for a
 	/// generic method and one of a ref, out, span or tuple value.
 	/// </summary>

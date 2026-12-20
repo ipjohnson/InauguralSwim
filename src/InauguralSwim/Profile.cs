@@ -34,8 +34,8 @@ internal sealed record Profile
 
 	/// <summary>
 	/// A class's base is defined before the class whatever the order its files load in, as in a Dart library and on the
-	/// JVM. Without it, as in TypeScript, whose modules run their imports first, a base class does not name a class that
-	/// extends it, directly or through the types it names.
+	/// JVM. Without it, as in TypeScript, whose modules run their imports first, a class whose base names it, directly or
+	/// through the types it names, is written in its base's file.
 	/// </summary>
 	public required bool BaseImportCycles { get; init; }
 

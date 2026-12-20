@@ -1,7 +1,7 @@
 // The feature exceptions of InauguralSwim's runtime: System.Collections.Generic.KeyNotFoundException,
-// System.Text.DecoderFallbackException, System.Text.EncoderFallbackException and System.IO.InvalidDataException, which
-// Dart's own library has no exception of. ArgumentException, InvalidOperationException, IndexOutOfRangeException and
-// FormatException are Dart's own.
+// System.Text.DecoderFallbackException, System.Text.EncoderFallbackException, System.IO.InvalidDataException and
+// System.Text.Json.JsonException, which Dart's own library has no exception of. ArgumentException,
+// InvalidOperationException, IndexOutOfRangeException and FormatException are Dart's own.
 
 /// The exception of a key a dictionary does not hold, which a catch of KeyNotFoundException catches.
 class KeyNotFoundException implements Exception {
@@ -21,6 +21,16 @@ class InvalidDataException implements Exception {
 
   @override
   String toString() => message == null ? 'InvalidDataException' : 'InvalidDataException: $message';
+}
+
+/// The exception of text that is not JSON, or of JSON past a reader's limits, which a catch of JsonException catches.
+class JsonException implements Exception {
+  JsonException([this.message]);
+
+  final String? message;
+
+  @override
+  String toString() => message == null ? 'JsonException' : 'JsonException: $message';
 }
 
 /// The exception of bytes that are not UTF-8, which a catch of DecoderFallbackException or of ArgumentException catches.

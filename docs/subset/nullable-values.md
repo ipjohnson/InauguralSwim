@@ -34,13 +34,14 @@
   one with the rule `struct`. `a == b` of two nullable records is refused with the rule `record`, as a record compared
   with null is. **The cost** is nothing more than the struct's own object, because the output allocates one for each
   struct already.
-- **A nullable tuple is the tuple's one object or null**: an array in TypeScript, a record in Dart and the unit's class
-  of its shape in Java, as a tuple object is in [Tuples](tuples.md). So it is a local, a parameter, a field or a method's
+- **A nullable tuple is the tuple's one object or null**: an array in TypeScript, a record in Dart and the class of its
+  shape in Java, as a tuple object is in [Tuples](tuples.md). So it is a local, a parameter, a field or a method's
   return, where a tuple local is a local for each element. A tuple literal or a tuple local converted to one, as in `c ? (a, b) : null`,
   is a new tuple, and a call's tuple is the one the call gives. `Value` and a pattern's local read its elements, and a
-  deconstruction of its `Value` holds it in a local first. Java's class is its unit's, so a call of a method of another
-  unit that returns a nullable tuple, and a tuple of a call of another unit converted to one, are refused with the rule
-  `tuple`, as is `GetValueOrDefault()` of a nullable tuple. **The cost** is one allocation for each tuple made, as for a
+  deconstruction of its `Value` holds it in a local first. Where no unit shares the shape, as [Tuples](tuples.md) gives,
+  Java's class is each unit's, so a call of a method of another unit that returns a nullable tuple, and a tuple of a call
+  of another unit converted to one, are refused with the rule `tuple`. `GetValueOrDefault()` of a nullable tuple is
+  refused with the rule `tuple`. **The cost** is one allocation for each tuple made, as for a
   tuple a method returns.
 - **`Value` of null throws in .NET, Dart and Java**, and TypeScript's `x!` gives null. Java's `Value` of a nullable
   struct or tuple is the reference itself, so it throws only where the code reads a member of it. As with an index,

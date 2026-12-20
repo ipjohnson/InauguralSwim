@@ -79,8 +79,16 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **A cast is checked in Dart and Java and not in TypeScript.** `(Circle)x` of an object that is not a `Circle` throws in
   .NET, Dart and Java, and TypeScript goes on with the object. As with an index, .NET's tests hold it. A cast of null
   gives null in every target, because the output casts to a type that may be null where the operand may be.
-- **TypeScript erases an interface**, so when `ts` is a target `x is I`, `x as I` and a pattern of an interface are
-  refused with the rule `expression`. A cast to an interface writes nothing there.
+- **TypeScript erases an interface**, so `x is I`, `x as I` and a pattern of an interface read a getter there.
+  `InterfaceTestsAsMarks` gives each class that lists an interface that a test names, or one that extends it, the
+  getter `is` and the interface's name, `get isIRanked(): boolean { return true; }`, and a class that extends such a
+  class has it from that class. `x is IRanked` is
+  `(x as unknown as { readonly isIRanked?: boolean } | null)?.isIRanked === true`, which is false for null and for an
+  object of a class without the getter. Dart and Java test the interface itself. A native class that implements such an
+  interface declares the getter in its TypeScript file. When `ts` is a target, the rule `expression` refuses a test of
+  a generic interface, whose type arguments TypeScript erases, and a class that has the getter and a member of its
+  name. A cast to an interface writes nothing there. **The cost** is one getter in each such class and a property read
+  for each test.
 - **Java and TypeScript erase a type argument**, so `x is T`, `x as T` and a cast of a class or an interface of the
   sources to a type parameter `T` are refused with the rule `expression`, as SplashTheMusical's
   `(_engine ??= create()) as T` is.
@@ -114,8 +122,10 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 `tests/InauguralSwim.Tests/Samples/Liveries.cs` holds a base class whose static methods make objects of classes that
 extend it, one of them nested and one that extends another, a class with two constructors that extends a class without
 one, a class with two constructors whose base's constructor takes a parameter, a class with one constructor that
-extends it, and an exception with two constructors that an exception extends. The probes
-`Liveries.ProbeBaseNamesDerived` and `Liveries.ProbeConstructorsOfDerived` give .NET's results in every target.
+extends it, an exception with two constructors that an exception extends, and tests and `as` of an interface and of
+one that extends it, over objects of classes that list them, of a class that extends one, of other classes, a string
+and null. The probes `Liveries.ProbeBaseNamesDerived`, `Liveries.ProbeConstructorsOfDerived` and
+`Liveries.ProbeInterfaceTests` give .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/Members.cs` holds overrides of a virtual getter and of a virtual auto-property by
 auto-properties, an override of an override, an interface whose properties a class implements with auto-properties and

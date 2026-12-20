@@ -660,10 +660,19 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	protected override string ExceptionCallText(ExceptionCall call) =>
 		_inNamedConstructor ? $"this.message = {Expression(call.Message)}" : base.ExceptionCallText(call);
 
-	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
+	protected override string TypeTestText(TypeTest test) =>
+		test.Mark is { } mark ? MarkTest(test.Operand, mark) : $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
+
+	/// <summary>
+	/// The test of an interface, which TypeScript erases: the getter that each class that implements it has is true. A
+	/// null, and an object of another class, has no such getter.
+	/// </summary>
+	private string MarkTest(Expr operand, string mark) => $"({Expression(operand)} as unknown as {{ readonly {mark}?: boolean }} | null)?.{mark} === true";
 
 	// TypeScript narrows the operand to the class in the branch that the test takes.
-	protected override string TypeAsText(TypeAs test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
+	protected override string TypeAsText(TypeAs test) => test.Mark is { } mark
+		? $"{MarkTest(test.Operand, mark)} ? {Operand(test.Operand)} as unknown as {TypeName(test.Type with { Nullable = false })} : null"
+		: $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
 
 	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 

@@ -45,8 +45,9 @@ which TypeScript and Java have and Dart does not. `NameSetters` is selected with
 a method, `setValue`. `SplitConstructorCalls` is selected without `ConstructorCalls` and moves the body of a
 constructor that another calls into a method that both call.
 
-`InterfaceTypes` and `BaseImportCycles` are what Dart and Java have and TypeScript does not. `CheckInterfaceTests` is
-selected without `InterfaceTypes`, because TypeScript erases an interface, and refuses a type test and `as` of one.
+`InterfaceTypes` and `BaseImportCycles` are what Dart and Java have and TypeScript does not. `InterfaceTestsAsMarks` is
+selected without `InterfaceTypes`, because TypeScript erases an interface, and gives each class that implements an
+interface that a type test or `as` names a getter that the test reads.
 `DerivedInBaseFiles` is selected without `BaseImportCycles`, because a TypeScript module runs its imports first, and
 gives a class whose base names it, directly or through the types it names, its base's file, where it is written after
 its base.

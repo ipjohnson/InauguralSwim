@@ -473,13 +473,24 @@ internal sealed record BaseRef(IrType Type) : Expr(Type);
 /// <c>x is T</c> of a class or an interface of the sources, which is false for null. <see cref="Place"/> is where it is in
 /// the C#, which a pass that refuses it reports.
 /// </summary>
-internal sealed record TypeTest(Expr Operand, TypeReference Tested, Place Place) : Expr(IrType.Bool);
+internal sealed record TypeTest(Expr Operand, TypeReference Tested, Place Place) : Expr(IrType.Bool)
+{
+	/// <summary>
+	/// The getter that each class that implements <see cref="Tested"/> has, in a target that erases an interface, which
+	/// the test reads. Null in every other test.
+	/// </summary>
+	public string? Mark { get; init; }
+}
 
 /// <summary>
 /// <c>x as T</c> of a class or an interface of the sources: <see cref="Operand"/> when it is a <c>T</c>, and null
 /// otherwise. The operand has no side effect, because a target may write it twice.
 /// </summary>
-internal sealed record TypeAs(Expr Operand, TypeReference Tested, IrType Type, Place Place) : Expr(Type);
+internal sealed record TypeAs(Expr Operand, TypeReference Tested, IrType Type, Place Place) : Expr(Type)
+{
+	/// <summary>The getter that the test reads, as a <see cref="TypeTest.Mark"/>.</summary>
+	public string? Mark { get; init; }
+}
 
 /// <summary><c>(T)x</c> from a class or an interface of the sources to one that derives from it.</summary>
 internal sealed record Cast(Expr Operand, IrType Type) : Expr(Type);

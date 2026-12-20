@@ -27,7 +27,8 @@ internal sealed record Profile
 
 	/// <summary>
 	/// An interface is a type when the program runs, so an object can be tested for one, as Dart's and Java's are. Without
-	/// it, as in TypeScript, which erases an interface, a type test and <c>as</c> of an interface are refused.
+	/// it, as in TypeScript, which erases an interface, a type test and <c>as</c> of an interface read a getter that each
+	/// class that implements the interface has.
 	/// </summary>
 	public required bool InterfaceTypes { get; init; }
 

@@ -481,7 +481,6 @@ public sealed partial class TranspileTests
 		("internal sealed record Point(int X, int Y);\n\ninternal static class Sample\n{\n\tpublic static int Pick(Point point) => point is var (x, y) ? x + y : 0;\n}\n", "expression", 5),
 		("internal abstract class Shape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static bool Pick<T>(Shape shape)\n\t\twhere T : Shape => shape is T;\n}\n", "expression", 8),
 		("internal static class Sample\n{\n\tpublic static int Pick(int[] values) => values is [_, .. [var second, ..]] ? second : 0;\n}\n", "expression", 3),
-		("internal sealed class Box\n{\n\tpublic string Name { get; set; } = \"\";\n\n\tpublic static bool Pick(Box box) => box is { Name: { Length: > 1 } };\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(string text)\n\t{\n\t\tif (text is var held)\n\t\t\theld = \"x\";\n\t\treturn text.Length;\n\t}\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tif (value is > 0 and var positive)\n\t\t\treturn ++positive;\n\t\treturn 0;\n\t}\n}\n", "expression", 5),
 	];

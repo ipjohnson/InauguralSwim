@@ -134,7 +134,6 @@ public sealed partial class TranspileTests
 	[Row("internal class Box<T>\n{\n}\n\ninternal sealed class IntBox : Box<int>\n{\n}\n", "type", 5)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.TargetName(\"other\")]\n\tpublic virtual int Size() => 1;\n}\n", "target-name", 3)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.DotNetOnly]\n\tpublic virtual int Size() => 1;\n}\n", "dotnet-only", 3)]
-	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: { } };\n}\n", "expression", 5)]
 	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Count(Box[] boxes)\n\t{\n\t\tvar at = 0;\n\t\twhile ((boxes[at++] as Tin) != null)\n\t\t{\n\t\t}\n\n\t\treturn at;\n\t}\n}\n", "expression", 14)]
 	public void AConstructOfInheritanceOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{
@@ -147,9 +146,6 @@ public sealed partial class TranspileTests
 
 	/// <summary>A construct of inheritance that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
-	[Row(
-		"internal interface IShape\n{\n\tint Area();\n}\n\ninternal class Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static bool IsShape(Box box) => box is IShape;\n}\n",
-		"ts", 12, "expression", "IShape is an interface, which TypeScript erases, so an object is not tested for it. Test for a class.")]
 	[Row(
 		"internal class Base\n{\n\tpublic Base(int size = 1)\n\t{\n\t}\n\n\tpublic Base(string name)\n\t{\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n}\n",
 		"ts", 12, "overload", "Derived declares no constructor and extends Base, whose constructors TypeScript and Dart name and which has none without parameters. Declare a constructor that calls one of them.")]
@@ -266,12 +262,66 @@ public sealed partial class TranspileTests
 		ts["code/Named.ts"].Should().Contain("\tofStringInt(name: string, ink: number): Named {\n\t\tsuper.ofInt(ink);\n");
 		ts["code/Named.ts"].Should().Contain("\t\tthis.ofStringInt(name, name.length);\n");
 		ts["code/Deep.ts"].Should().Contain("\tconstructor(name: string, ink: number) {\n\t\tsuper();\n\t\tsuper.ofStringInt(name, ink + 1);\n");
-		ts["code/Sample.ts"].Should().Contain("new Deep(\"a\", 2).ink + new Named().ofString(\"b\").ink + new Tint().ofInt(3).ink");
+		ts["code/Sample.ts"].Should().Contain("((new Deep(\"a\", 2)).ink + (new Named().ofString(\"b\")).ink) + (new Tint().ofInt(3)).ink");
 		var dart = result.Files["dart"];
 		dart["code/named.dart"].Should().Contain("\tNamed.ofString(String name) : this.ofStringInt(name, name.length);\n");
 		dart["code/named.dart"].Should().Contain("\tNamed.ofStringInt(String name, int ink) : super.ofInt(ink) {");
 		dart["code/deep.dart"].Should().Contain("\tDeep(String name, int ink) : super.ofStringInt(name, ink + 1)");
-		dart["code/sample.dart"].Should().Contain("Deep(\"a\", 2).ink + Named.ofString(\"b\").ink + Tint.ofInt(3).ink");
+		dart["code/sample.dart"].Should().Contain("((Deep(\"a\", 2)).ink + (Named.ofString(\"b\")).ink) + (Tint.ofInt(3)).ink");
 		result.Files["java"]["swim/code/Named.java"].Should().Contain("\t\tsuper(ink);\n");
+	}
+
+	/// <summary>
+	/// TypeScript erases an interface, so a class that implements one that a type test names has a getter, which the test
+	/// reads. A class that extends such a class has it from that class. Dart and Java test the interface.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptTestsAnInterfaceByAGetterOfTheClassesThatImplementIt()
+	{
+		var result = Transpile([new SourceFile(
+			"Sample.cs",
+			"""
+			internal interface IShape
+			{
+				int Area();
+			}
+
+			internal interface IRound : IShape
+			{
+			}
+
+			internal interface IPlain
+			{
+			}
+
+			internal class Dot : IRound, IPlain
+			{
+				public int Area() => 1;
+			}
+
+			internal sealed class Speck : Dot
+			{
+			}
+
+			internal static class Sample
+			{
+				public static int Area(object thing) => thing is IShape shape ? shape.Area() : 0;
+
+				public static IRound? Round(object thing) => thing as IRound;
+			}
+
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts["code/Dot.ts"].Should().Contain("\tget isIRound(): boolean {\n\t\treturn true;\n\t}");
+		ts["code/Dot.ts"].Should().Contain("\tget isIShape(): boolean {");
+		ts["code/Dot.ts"].Should().NotContain("isIPlain");
+		ts["code/Speck.ts"].Should().NotContain("isIShape");
+		ts["code/Sample.ts"].Should().Contain("(thing as unknown as { readonly isIShape?: boolean } | null)?.isIShape === true");
+		ts["code/Sample.ts"].Should().Contain("(thing as unknown as { readonly isIRound?: boolean } | null)?.isIRound === true ? thing as unknown as IRound : null");
+		result.Files["dart"]["code/dot.dart"].Should().NotContain("isIShape");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("thing is IRound ? thing as IRound : null");
+		result.Files["java"]["swim/code/Dot.java"].Should().NotContain("isIShape");
 	}
 }

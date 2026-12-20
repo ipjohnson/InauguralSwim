@@ -142,8 +142,61 @@ internal sealed class LiveryLimitException : LiveryException
 	public int Limit { get; }
 }
 
+/// <summary>An interface that a type test names, as STM's ILookRules.</summary>
+internal interface IGlossed
+{
+	int Gloss();
+}
+
+/// <summary>An interface that extends one a type test names, so its classes pass that test too.</summary>
+internal interface IVarnished : IGlossed
+{
+	int Coats();
+}
+
+internal class Lacquer : IVarnished
+{
+	public int Gloss() => 4;
+
+	public int Coats() => 2;
+}
+
+/// <summary>A class that implements the interfaces through the class it extends.</summary>
+internal sealed class ThickLacquer : Lacquer
+{
+}
+
+internal sealed class Sheen : IGlossed
+{
+	public int Gloss() => 9;
+}
+
+internal sealed class Matte
+{
+}
+
 internal static class Liveries
 {
+	public static int ProbeInterfaceTests()
+	{
+		var things = new List<object?> { new Lacquer(), new ThickLacquer(), new Matte(), new Sheen(), null, "text" };
+		var total = 0;
+		foreach (var thing in things)
+		{
+			total *= 3;
+			if (thing is IGlossed glossed)
+				total += glossed.Gloss();
+			var varnished = thing as IVarnished;
+			if (varnished is not null)
+				total += varnished.Coats();
+			if (thing is not IVarnished)
+				total++;
+		}
+
+		return total;
+	}
+
+
 	public static int ProbeBaseNamesDerived()
 	{
 		var total = 0;

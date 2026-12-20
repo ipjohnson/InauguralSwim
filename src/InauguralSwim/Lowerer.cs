@@ -74,6 +74,9 @@ internal sealed partial class Lowerer(
 	private INamedTypeSymbol _type = null!;
 	private bool _returnsSpan;
 
+	/// <summary>The tuple that the member being lowered returns its span as, when it carries its array, as <see cref="Carries"/> gives.</summary>
+	private IrType? _carried;
+
 	// The value of the method SetItem of an indexer that gives a ref, which each return ref of its getter's body assigns,
 	// or null outside it.
 	private Name? _refSetter;
@@ -114,6 +117,9 @@ internal sealed partial class Lowerer(
 	// The span of an array or of a call that a statement reads into locals, by its expression, with the statements they are
 	// declared in, so a span that is lowered twice is read once.
 	private readonly Dictionary<ExpressionSyntax, (List<Stmt> Before, Triple Span)> _heldSpans = [];
+
+	/// <summary>The arguments that <see cref="CallArguments"/> read into locals before their statement, so a later argument may read its own there.</summary>
+	private readonly HashSet<ExpressionSyntax> _heldArguments = [];
 
 	private enum RootKind
 	{
@@ -475,7 +481,7 @@ internal sealed partial class Lowerer(
 		if (bindings.TypeOf(type) is { } bound)
 			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
 		if (IsSpan(type))
-			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value.");
+			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value. Hold it in a span local, or copy it with ToArray where an object holds it.");
 		else if (type is INamedTypeSymbol { Name: "Type", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
 			Report(
 				at, "type",
@@ -1194,10 +1200,8 @@ internal sealed partial class Lowerer(
 		if (method.IsAbstract && method.IsOverride)
 			Report(declaration, "member", "An abstract override has no lowering. Leave the member to the base, or override it with a body.");
 		_returnsSpan = IsSpan(method.ReturnType);
-		if (_returnsSpan)
-			RootOf(method);
 		_tupleReturn = IsTuple(method.ReturnType) ? ((INamedTypeSymbol)method.ReturnType, TupleType((INamedTypeSymbol)method.ReturnType, _unit.Name, declaration.ReturnType)) : null;
-		var returnType = _returnsSpan ? IrType.Packed : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
+		var returnType = _returnsSpan ? SpanReturnType(method.ReturnType, method, declaration.ReturnType) : _tupleReturn?.Type ?? Map(method.ReturnType, declaration.ReturnType);
 		var overrides = ObjectOverride(method, declaration);
 		var parameters = Parameters(method, declaration);
 		var body = isAbstract ? [] : Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
@@ -1270,11 +1274,9 @@ internal sealed partial class Lowerer(
 
 		_returnsSpan = IsSpan(property.Type);
 		_tupleReturn = null;
-		if (_returnsSpan)
-			RootOf(property);
 		if (_returnsSpan && setter is not null)
 			Report(setter, "span", "A property of a span has no setter.");
-		var type = _returnsSpan ? IrType.Packed : Map(property.Type, declaration.Type);
+		var type = _returnsSpan ? SpanReturnType(property.Type, property, declaration.Type) : Map(property.Type, declaration.Type);
 		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false), Place: PlaceOf(declaration))
 		{
 			IsOverride = OverridesSource(property),
@@ -1386,9 +1388,7 @@ internal sealed partial class Lowerer(
 			Report(declaration, "member", $"The indexer of {indexer.ContainingType.Name} is the methods getItem and setItem in the output, which another member of it names.");
 		_returnsSpan = IsSpan(indexer.Type);
 		_tupleReturn = null;
-		if (_returnsSpan)
-			RootOf(indexer);
-		var type = _returnsSpan ? IrType.Packed : Map(indexer.Type, declaration.Type);
+		var type = _returnsSpan ? SpanReturnType(indexer.Type, indexer, declaration.Type) : Map(indexer.Type, declaration.Type);
 		var get = indexer.GetMethod!;
 		methods.Add(new MethodDecl(GetItem, Parameters(get, declaration), type, false, IsPrivate(indexer), false, Body(getter?.Body, arrow, isVoid: false), Signature: Signature(get), Place: PlaceOf(declaration)));
 		if (setter is null && indexer.ReturnsByRef)
@@ -1556,8 +1556,6 @@ internal sealed partial class Lowerer(
 
 			if (IsSpan(parameter.Type))
 			{
-				if (parameter.HasExplicitDefaultValue)
-					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
 				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
@@ -2008,11 +2006,7 @@ internal sealed partial class Lowerer(
 
 		if (SpanCall(value) is { } call)
 		{
-			var packed = new Name(name + "_p", IrType.Packed);
-			into.Add(new Declare(packed.Identifier, IrType.Packed, call.Packed));
-			into.Add(new Declare(name + "_a", arrayType, call.Array));
-			into.Add(new Declare(name + "_o", IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
-			into.Add(new Declare(name + "_n", IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
+			HoldSpanCall(call, arrayType, into, name);
 			return;
 		}
 
@@ -2427,7 +2421,7 @@ internal sealed partial class Lowerer(
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
-			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax);
+			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax or ListPatternSyntax);
 		// Two arms or sections may each declare a local of one name, which the output declares before the statement once each.
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var single in designations)
@@ -2463,11 +2457,10 @@ internal sealed partial class Lowerer(
 			target = target with { Array = box };
 		if (SpanCall(value) is { } call)
 		{
-			var packed = new Name(Fresh("p"), IrType.Packed);
-			into.Add(new Declare(packed.Identifier, IrType.Packed, call.Packed));
-			into.Add(new Evaluate(new Assign(target.Array, call.Array, target.Array.Type)));
-			into.Add(new Evaluate(new Assign(target.Offset, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int), IrType.Int)));
-			into.Add(new Evaluate(new Assign(target.Count, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int), IrType.Int)));
+			var held = HoldSpanCall(call, target.Array.Type, into);
+			into.Add(new Evaluate(new Assign(target.Array, held.Array, target.Array.Type)));
+			into.Add(new Evaluate(new Assign(target.Offset, held.Offset, IrType.Int)));
+			into.Add(new Evaluate(new Assign(target.Count, held.Count, IrType.Int)));
 			return;
 		}
 
@@ -2484,8 +2477,14 @@ internal sealed partial class Lowerer(
 
 	private Stmt SpanReturn(ExpressionSyntax value)
 	{
-		if (SpanCall(value) is { } call)
-			return new ReturnValue(call.Packed);
+		if (_carried is { } carried)
+		{
+			var whole = SpanOf(value);
+			return new ReturnValue(new TupleNew([whole.Array, whole.Offset, whole.Count], carried));
+		}
+
+		if (SpanCall(value) is { Array: not null } call)
+			return new ReturnValue(call.Value);
 		var span = SpanOf(value);
 		if (span is { Offset: Literal { Value: 0 }, Count: Literal { Value: 0 } })
 			return new ReturnValue(new Literal(0, IrType.Packed));
@@ -2645,10 +2644,39 @@ internal sealed partial class Lowerer(
 		var enumerator = new Name(Fresh("e"), enumeratorType);
 		var made = new Call(LowerValue(loop.Expression), Owner(getEnumerator.ContainingType, loop), getEnumerator.Name, [], false, enumeratorType, Signature(getEnumerator));
 		into.Add(new Declare(enumerator.Identifier, enumeratorType, made));
-		var body = new List<Stmt> { new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)) };
+		var body = new List<Stmt>();
+		if (IsSpan(current.Type))
+			EnumeratorSpan(enumerator, current, loop, Rename(item.Name), body);
+		else
+			body.Add(new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)));
 		LowerStatement(loop.Statement, body);
 		var next = new Call(enumerator, Owner(moveNext.ContainingType, loop), moveNext.Name, [], false, IrType.Bool, Signature(moveNext));
 		into.Add(new WhileLoop(next, new Block(body)));
+	}
+
+	/// <summary>
+	/// The span local of a <c>foreach</c> over an enumerator whose <c>Current</c> is a span: its three locals, of the
+	/// fields of an auto-property, or of what the getter returns.
+	/// </summary>
+	private void EnumeratorSpan(Name enumerator, IPropertySymbol current, SyntaxNode at, string name, List<Stmt> into)
+	{
+		var arrayType = SpanArray(current.Type, at);
+		if (IsAuto(current))
+		{
+			var fields = AutoSpan(FieldTarget(enumerator), current, at);
+			into.Add(new Declare(name + "_a", arrayType, fields.Array));
+			into.Add(new Declare(name + "_o", IrType.Int, fields.Offset));
+			into.Add(new Declare(name + "_n", IrType.Int, fields.Count));
+			return;
+		}
+
+		var owner = Owner(current.ContainingType, at);
+		var root = RootOf(current);
+		(Expr, Expr?) call = Carries(current)
+			? (new Call(enumerator, owner, current.Name, [], true, CarriedType(current.Type, current, at)), null)
+			: (new Call(enumerator, owner, current.Name, [], true, IrType.Packed),
+				root.Kind is RootKind.Field or RootKind.ArrayField ? RootArray(enumerator, owner, root, arrayType) : Empty(arrayType).Array);
+		HoldSpanCall(call, arrayType, into, name);
 	}
 
 	/// <summary>

@@ -7,8 +7,8 @@ namespace InauguralSwim;
 /// effect and cannot throw. Otherwise <c>a | b</c> is <c>a ? (b || true) : b</c> and <c>a &amp; b</c> is
 /// <c>a ? b : (b &amp;&amp; false)</c>, which evaluate <c>b</c> once on either branch. A compound assignment is written
 /// in full, <c>a = a | b</c>, so its target is read twice. That target is a local, a parameter, or a field, a property
-/// or an element whose object and index are locals, parameters, fields, <c>this</c> or constants. Any other is refused
-/// with the rule <c>expression</c>.
+/// or an element whose object and index are locals, parameters, fields, <c>this</c>, constants or elements of arrays at
+/// those, as a local that an array of one element holds is. Any other is refused with the rule <c>expression</c>.
 /// </summary>
 internal sealed class BoolOperatorsAsLogical : Pass
 {
@@ -58,6 +58,7 @@ internal sealed class BoolOperatorsAsLogical : Pass
 		Literal or InauguralSwim.Name or ThisRef => true,
 		NonNull nonNull => IsName(nonNull.Operand),
 		FieldRef field => field.Target is null || IsName(field.Target),
+		Element { Array.Type.Kind: Kind.Array } read => IsName(read.Array) && IsName(read.Index),
 		_ => false,
 	};
 
@@ -78,7 +79,7 @@ internal sealed class BoolOperatorsAsLogical : Pass
 				return node with { Target = target, Value = value };
 			if (!Rereads(target))
 			{
-				problems.Add(Refuse(node.Place!, "expression", "TypeScript writes a compound assignment of a bool in full, so its target is read twice. The target is a local, a parameter, or a field, a property or an element whose object and index are locals, parameters, fields or constants."));
+				problems.Add(Refuse(node.Place!, "expression", "TypeScript writes a compound assignment of a bool in full, so its target is read twice. The target is a local, a parameter, or a field, a property or an element whose object and index are locals, parameters, fields, constants or elements of arrays at those."));
 				return node with { Target = target, Value = value };
 			}
 

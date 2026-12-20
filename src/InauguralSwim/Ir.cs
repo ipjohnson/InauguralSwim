@@ -864,6 +864,12 @@ internal sealed record ClassDecl(
 	/// <summary>The interfaces of the sources it implements, or that an interface extends.</summary>
 	public IReadOnlyList<TypeReference> Interfaces { get; init; } = [];
 
+	/// <summary>
+	/// The class of its unit whose file holds this class after it, in a target that writes a class whose base names it in
+	/// its base's file. Null when its file is its own.
+	/// </summary>
+	public TypeReference? Host { get; init; }
+
 	/// <summary>Where it is declared in the C#, which a pass that refuses it reports.</summary>
 	public Place? Place { get; init; }
 
@@ -941,10 +947,37 @@ internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes
 	/// </summary>
 	public IReadOnlySet<(string Unit, string Name)> Qualified { get; init; } = new HashSet<(string Unit, string Name)>();
 
-	/// <summary>Each type as the one declaration of a file, delegates first.</summary>
-	public IEnumerable<Module> Files() =>
-		Delegates.Select(declaration => new Module(Unit, [], [declaration]) { Qualified = Qualified })
-			.Concat(Classes.Select(declaration => new Module(Unit, [declaration], []) { Qualified = Qualified }));
+	/// <summary>
+	/// The file of each class of the run's units that has a <see cref="ClassDecl.Host"/>, by its unit and its name in the
+	/// output: the name of its host. <see cref="Qualify"/> gives them.
+	/// </summary>
+	public IReadOnlyDictionary<(string Unit, string Name), string> Hosts { get; init; } = new Dictionary<(string Unit, string Name), string>();
+
+	/// <summary>
+	/// Each type as the one declaration of a file, delegates first. A class with a <see cref="ClassDecl.Host"/> is in its
+	/// host's file, after the host and after its own base.
+	/// </summary>
+	public IEnumerable<Module> Files()
+	{
+		var hosted = Classes.Where(declaration => declaration.Host is not null).ToLookup(declaration => declaration.Host!.Name, StringComparer.Ordinal);
+		return Delegates.Select(declaration => new Module(Unit, [], [declaration]) { Qualified = Qualified, Hosts = Hosts })
+			.Concat(Classes.Where(declaration => declaration.Host is null)
+				.Select(declaration => new Module(Unit, [declaration, .. BasesFirst([.. hosted[declaration.Identifier]])], []) { Qualified = Qualified, Hosts = Hosts }));
+	}
+
+	/// <summary>The classes of one host, each after the class among them that it extends.</summary>
+	private static List<ClassDecl> BasesFirst(List<ClassDecl> hosted)
+	{
+		var ordered = new List<ClassDecl>();
+		while (hosted.Count > 0)
+		{
+			var next = hosted.Find(declaration => !hosted.Exists(other => other != declaration && other.Identifier == declaration.Base?.Name)) ?? hosted[0];
+			hosted.Remove(next);
+			ordered.Add(next);
+		}
+
+		return ordered;
+	}
 
 	/// <summary>
 	/// The units with the types of other units that each writes qualified. A type's name is its own within its unit only,
@@ -953,10 +986,13 @@ internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes
 	public static IReadOnlyList<LoweredUnit> Qualify(IReadOnlyList<LoweredUnit> units)
 	{
 		var names = units.ToDictionary(unit => unit.Unit, unit => unit.TypeNames().ToHashSet(StringComparer.Ordinal), StringComparer.Ordinal);
+		var hosts = units.SelectMany(unit => unit.Classes.Where(declaration => declaration.Host is not null).Select(declaration => (Key: (unit.Unit, declaration.Identifier), declaration.Host!.Name)))
+			.ToDictionary(pair => pair.Key, pair => pair.Name);
 		return
 		[
 			.. units.Select(unit => unit with
 			{
+				Hosts = hosts,
 				Qualified = unit.Uses.Where(names.ContainsKey)
 					.SelectMany(used => names[used].Where(name => names[unit.Unit].Contains(name) || unit.Uses.Any(other => other != used && names.GetValueOrDefault(other)?.Contains(name) == true))
 						.Select(name => (used, name)))
@@ -970,9 +1006,19 @@ internal sealed record LoweredUnit(string Unit, IReadOnlyList<ClassDecl> Classes
 		Classes.Select(declaration => declaration.Identifier).Concat(Delegates.Select(declaration => declaration.Identifier)).Concat(Natives.Select(native => native.Identifier));
 }
 
-/// <summary>What one file holds: one type of a unit.</summary>
+/// <summary>What one file holds: one type of a unit, and after a class the classes it is the <see cref="ClassDecl.Host"/> of.</summary>
 internal sealed record Module(string Unit, IReadOnlyList<ClassDecl> Classes, IReadOnlyList<DelegateDecl> Delegates)
 {
+	/// <summary>The file of each class of the run's units that is in its host's file, as <see cref="LoweredUnit.Hosts"/> gives them.</summary>
+	public IReadOnlyDictionary<(string Unit, string Name), string> Hosts { get; init; } = new Dictionary<(string Unit, string Name), string>();
+
+	/// <summary>The name of the file that declares a type of the sources: its host's, or its own.</summary>
+	public string FileOf(TypeReference reference) => Hosts.GetValueOrDefault((reference.Unit, reference.Name), reference.Name);
+
+	/// <summary>Whether the file declares the type.</summary>
+	public bool Declares(TypeReference reference) =>
+		reference.Unit == Unit && (Classes.Any(declaration => declaration.Identifier == reference.Name) || Delegates.Any(declaration => declaration.Identifier == reference.Name));
+
 	/// <summary>The types of other units that the file writes qualified, as <see cref="LoweredUnit.Qualified"/> gives them.</summary>
 	public IReadOnlySet<(string Unit, string Name)> Qualified { get; init; } = new HashSet<(string Unit, string Name)>();
 

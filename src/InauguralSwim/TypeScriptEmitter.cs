@@ -28,22 +28,26 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	/// <summary>
 	/// A unit's module, <c>ts/&lt;unit&gt;.ts</c>, which exports each type from its file <c>ts/&lt;unit&gt;/&lt;type&gt;.ts</c>,
-	/// its native types included.
+	/// its native types included. A file that holds a class and the classes that extend it exports each of them.
 	/// </summary>
 	public static string Index(LoweredUnit unit) => string.Join('\n', [
 		Written,
-		.. unit.Files().Select(file => $"export {(IsTypeOnly(file) ? "type " : "")}{{ {file.Identifier} }} from './{unit.Unit}/{file.Identifier}.ts';"),
+		.. unit.Files().Select(file => $"export {(IsTypeOnly(file) ? "type " : "")}{{ {string.Join(", ", Declared(file))} }} from './{unit.Unit}/{file.Identifier}.ts';"),
 		.. unit.Natives.Select(native => $"export {{ {native.Identifier} }} from './{unit.Unit}/{native.Identifier}.ts';"),
 		""]);
 
 	/// <summary>Whether a file declares only a type, a delegate or an interface, which TypeScript erases.</summary>
 	private static bool IsTypeOnly(Module file) => file.Delegates.Count > 0 || file.Classes is [{ Kind: ClassKind.Interface }];
 
+	/// <summary>The names of the types a file declares.</summary>
+	private static IEnumerable<string> Declared(Module file) =>
+		file.Delegates.Select(declaration => declaration.Identifier).Concat(file.Classes.Select(declaration => declaration.Identifier));
+
 	protected override string TargetName => TargetKey;
 
 	/// <summary>
 	/// The file imports what the bindings it calls import, the names it uses of each feature of the runtime, and each type
-	/// it names from the type's file.
+	/// it names from the type's file, which is its base's when its base names it.
 	/// </summary>
 	protected override void Header(Module module)
 	{
@@ -53,11 +57,11 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Line(import);
 		foreach (var (used, names) in RuntimeNames(references).Where(pair => !feature || pair.Key != module.Unit))
 			Line(FeatureImport(used, names));
-		foreach (var type in references.Types.Where(type => type.Unit != module.Unit || type.Name != module.Identifier))
+		foreach (var type in references.Types.Where(type => !module.Declares(type)))
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
 			var alias = module.IsQualified(type) ? " as " + QualifiedName(type) : "";
-			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{type.Name}.ts';");
+			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{module.FileOf(type)}.ts';");
 		}
 	}
 

@@ -2241,9 +2241,14 @@ internal sealed partial class Lowerer(
 		}
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
-			if (!IsFixed(assignment.Left) && !IsFixedElement(assignment.Left, creation))
-				Report(assignment.Left, "initializer", "C# evaluates this target before the object and its initializer, and the output makes the object first. The target is a local, a parameter, a field or a property of this or of a type, or an element of a local or a parameter at a local, a parameter or a constant that the object's creation does not assign.");
+			if (!IsFixed(assignment.Left) && !IsFixedElement(assignment.Left, creation) && !(IsEndElement(assignment.Left) && CallsNothing(creation)))
+				Report(assignment.Left, "initializer", "C# evaluates this target before the object and its initializer, and the output makes the object first. The target is a local, a parameter, a field or a property of this or of a type, an element of a local or a parameter at a local, a parameter or a constant that the object's creation does not assign, or an element of one from its end, as items[^1], where the creation calls nothing.");
 			into.Add(new Evaluate(LowerAssignment(assignment, Made(creation, into))));
+		}
+		else if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceAssignmentExpression } indexed
+			&& Unwrap(indexed.Left) is ElementAccessExpressionSyntax element && SourceIndexer(element) is { GetMethod: not null, SetMethod: not null } indexer && IsPure(element))
+		{
+			LowerIndexerCoalesce(indexed, element, indexer, into);
 		}
 		else if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceAssignmentExpression } coalesced)
 		{
@@ -2274,6 +2279,23 @@ internal sealed partial class Lowerer(
 
 		then.Add(new Evaluate(value));
 		into.Add(new IfElse(new Binary(BinaryOp.Equal, target, new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool), new Block(then), null));
+	}
+
+	/// <summary>
+	/// <c>x[i] ??= y;</c> of an indexer of the sources as a statement: <c>if (x[i] == null)</c> around the call of the
+	/// setter's method. The object and the indexes are written twice and have no side effect, and <c>y</c> is evaluated
+	/// only when the element is null, as in C#.
+	/// </summary>
+	private void LowerIndexerCoalesce(AssignmentExpressionSyntax coalesced, ElementAccessExpressionSyntax element, IPropertySymbol indexer, List<Stmt> into)
+	{
+		var receiver = LowerValue(element.Expression);
+		var owner = Owner(indexer.ContainingType, element);
+		var type = Map(indexer.Type, element);
+		var read = new Call(receiver, owner, GetItem, IndexerArguments(element, indexer, receiver), false, type, Signature(indexer.GetMethod!));
+		var then = new List<Stmt>();
+		var value = Branch(coalesced.Right, then, LowerCopy);
+		then.Add(new Evaluate(new Call(receiver, owner, SetItem, [.. IndexerArguments(element, indexer, receiver), value], false, IrType.Void, SetterSignature(indexer))));
+		into.Add(new IfElse(new Binary(BinaryOp.Equal, read, new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool), new Block(then), null));
 	}
 
 	private bool IsDiscard(ExpressionSyntax target) => _model.GetSymbolInfo(target).Symbol is IDiscardSymbol;
@@ -2356,6 +2378,23 @@ internal sealed partial class Lowerer(
 		});
 	}
 
+	/// <summary>
+	/// Whether an assignment's target is an element of a local or a parameter at a constant from its end, as
+	/// <c>items[^1]</c>, whose place the count of the collection gives.
+	/// </summary>
+	private bool IsEndElement(ExpressionSyntax target) =>
+		Unwrap(target) is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression, Operand: LiteralExpressionSyntax } }] } element
+		&& Unwrap(element.Expression) is IdentifierNameSyntax name
+		&& _model.GetSymbolInfo(name).Symbol is ILocalSymbol or IParameterSymbol { RefKind: RefKind.None };
+
+	/// <summary>
+	/// Whether the creation of an object and its initializer call nothing and assign nothing, so they change no count that
+	/// a target reads: the object is a copy that a with expression makes, and each value reads names, members and elements.
+	/// </summary>
+	private static bool CallsNothing(ExpressionSyntax creation) =>
+		creation is WithExpressionSyntax with && IsPure(with.Expression)
+		&& with.Initializer.Expressions.All(expression => expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && IsPure(assignment.Right));
+
 	private bool Names(ExpressionSyntax syntax, List<ISymbol> symbols) =>
 		_model.GetSymbolInfo(Unwrap(syntax)).Symbol is { } symbol && symbols.Contains(symbol, SymbolEqualityComparer.Default);
 
@@ -2388,10 +2427,43 @@ internal sealed partial class Lowerer(
 	/// <summary>An object with an initializer or a with expression, made into a local of its own before the statement that uses it.</summary>
 	private Name Made(ExpressionSyntax creation, List<Stmt> into)
 	{
+		if (creation is WithExpressionSyntax with && IsTuple(_model.GetTypeInfo(with).Type))
+			return MadeTuple(with, into);
 		var made = MadeValue(creation);
 		var holder = new Name(Fresh("new"), made.Type with { Nullable = false });
 		into.Add(new Declare(holder.Identifier, holder.Type, made));
 		Initialize(holder, creation, into);
+		return holder;
+	}
+
+	/// <summary>
+	/// The tuple that a with expression makes of a tuple: the tuple is read into a local, then each value of the
+	/// initializer into a local in its order, as C# evaluates them, and the new tuple holds those values and the other
+	/// elements of the tuple read.
+	/// </summary>
+	private Name MadeTuple(WithExpressionSyntax with, List<Stmt> into)
+	{
+		var type = Map(_model.GetTypeInfo(with).Type, with) with { Nullable = false };
+		var source = new Name(Fresh("new"), type);
+		into.Add(new Declare(source.Identifier, type, LowerValue(with.Expression)));
+		var elements = type.Elements!.Select((element, index) => (Expr)new TupleItem(source, index, element)).ToList();
+		foreach (var expression in with.Initializer.Expressions)
+		{
+			if (expression is not AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax member } assignment
+				|| _model.GetSymbolInfo(member).Symbol is not IFieldSymbol element)
+			{
+				Report(expression, "initializer", "A with expression of a tuple assigns each element one value with =.");
+				continue;
+			}
+
+			var index = TupleIndex(element);
+			var value = new Name(Fresh("new"), type.Elements![index]);
+			into.Add(new Declare(value.Identifier, value.Type, LowerCopy(assignment.Right)));
+			elements[index] = value;
+		}
+
+		var holder = new Name(Fresh("new"), type);
+		into.Add(new Declare(holder.Identifier, type, new TupleNew(elements, type)));
 		return holder;
 	}
 

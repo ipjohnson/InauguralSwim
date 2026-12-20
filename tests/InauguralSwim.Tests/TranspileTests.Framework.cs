@@ -195,6 +195,27 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A compound assignment of the Length of a StringBuilder with a side effect, a span of a list that is passed or is not a local's, a type test or as of a type
+	/// parameter, Contains made a delegate of a field or of doubles, and var of the parts of what is not a tuple are refused
+	/// at their line with their rule.
+	/// </summary>
+	[VerifyTest]
+	[Row("\tpublic static void Cut(System.Text.StringBuilder[] all, int i) => all[i++].Length -= 1;", "binding", 7)]
+	[Row("\tpublic static int Sum(List<int> list)\n\t{\n\t\tvar span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);\n\t\treturn Total(span);\n\t}\n\n\tprivate static int Total(Span<int> span) => span.Length;", "span", 10)]
+	[Row("\tpublic static int First(List<int> list) => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list)[0];", "span", 7)]
+	[Row("\tpublic static T? Pick<T>(Node node)\n\t\twhere T : class => node as T;", "expression", 8)]
+	[Row("\tprivate static readonly HashSet<int> Seen = [];\n\n\tpublic static bool Any(List<int> list) => list.Exists(Seen.Contains);", "binding", 9)]
+	[Row("\tpublic static bool Any(List<double> list, List<double> other) => list.Exists(other.Contains);", "binding", 7)]
+	[Row("\tpublic static int Of(KeyValuePair<int, int> pair) => pair is var (a, b) ? a + b : 0;", "expression", 7)]
+	public void AWriteOfALengthASpanOfAListAndAPatternOutsideTheSubsetAreRefused(string member, string rule, int line)
+	{
+		var result = Transpile([new SourceFile("Sample.cs", $"internal sealed class Node\n{{\n}}\n\ninternal static class Sample\n{{\n{member}\n}}\n")]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Where(problem => problem.File == "Sample.cs" && problem.Rule == rule && problem.Line == line).Should().NotBeEmpty($"{string.Join('\n', result.Problems)}");
+	}
+
+	/// <summary>
 	/// double.Parse and double.TryParse call the feature double_parse with the bits of the style: of a string,
 	/// of a span of chars as its array, offset and length, and of AsSpan of a string as its Substring. TryParse's out value
 	/// is its array.
@@ -337,7 +358,10 @@ public sealed partial class TranspileTests
 		("\tpublic static void Sort(int[] keys, int[] items) => Array.Sort(keys, items);", 7),
 		("\tpublic static void Sort(int[] values) => Array.Sort(values, Comparer<int>.Default);", 7),
 		("\tpublic static void Sort(string[] values) => Array.Sort(values);", 7),
-		("\tpublic static int Find(Node[] nodes, Node node) => Array.IndexOf(nodes, node, 1);", 7),
+		("\tpublic static int Find(object[] items, Node node) => Array.IndexOf(items, node);", 7),
+		("\tprivate static Node Make() => new();\n\n\tpublic static int Find(Node[] nodes)\n\t{\n\t\tvar found = 0;\n\t\tfor (var i = 0; i < 1; found = Array.IndexOf(nodes, Make()))\n\t\t\ti++;\n\t\treturn found;\n\t}", 12),
+		("\tprivate sealed class ByLength : IComparer<string>\n\t{\n\t\tpublic int Compare(string? x, string? y) => (x?.Length ?? 0) - (y?.Length ?? 0);\n\t}\n\n\tprivate static string[] Make() => [];\n\n\tpublic static void Sort() => Array.Sort(Make(), new ByLength());", 14),
+		("\tprivate sealed class ByLength : IComparer<string>\n\t{\n\t\tint IComparer<string>.Compare(string? x, string? y) => 0;\n\t}\n\n\tpublic static void Sort(string[] values) => Array.Sort(values, new ByLength());", 12),
 		("\tpublic static int Find(long[] values) => Array.LastIndexOf(values, 2L);", 7),
 		("\tpublic static bool Any(int[] values) => Array.Exists(match: v => v > 0, array: values);", 7),
 		("\tpublic static bool Same(string a, string b) => ReferenceEquals(a, b);", 7),

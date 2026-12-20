@@ -230,7 +230,9 @@ internal static class ListLookups
 		sum = Mix(sum, Array.LastIndexOf(texts, "a") * 10 + Array.LastIndexOf(texts, null));
 		var shared = new Pennant("x");
 		Pennant[] pennants = [new("x"), shared, new("x")];
-		return Mix(Mix(sum, Array.IndexOf(pennants, shared)), Array.IndexOf(pennants, new Pennant("x")));
+		sum = Mix(sum, Array.IndexOf(pennants, shared));
+		var other = new Pennant("x");
+		return Mix(sum, Array.IndexOf(pennants, other));
 	}
 
 	/// <summary>Arrays of chars, bools and longs made with a spread or by ToArray of a list.</summary>

@@ -5,6 +5,8 @@ namespace InauguralSwim.Features;
 /// or <c>bool</c> as .NET has them: each element compared by the type's <c>Equals</c>, so NaN finds NaN and -0.0 finds
 /// 0.0, and strings compare ordinally. A start or a count outside the array throws <c>ArgumentOutOfRangeException</c>.
 /// <c>LastIndexOf</c> searches back from its start, and of an empty array takes the start -1 or 0 and the count 0.
+/// <c>FindIndex</c> is the search of an array of objects, as <c>Array.FindIndex</c> has it, which the lowerer calls with
+/// the test of each element for <c>IndexOf</c>.
 /// </summary>
 internal static class ArrayIndexOf
 {
@@ -102,6 +104,33 @@ internal static class ArrayIndexOf
 		{
 			var a = array[i];
 			if (a == value)
+				return i;
+		}
+
+		return -1;
+	}
+
+	public static int FindIndex<T>(T?[] array, Predicate<T?> match)
+		where T : class => FindIndex(array, 0, array.Length, match);
+
+	public static int FindIndex<T>(T?[] array, int startIndex, Predicate<T?> match)
+		where T : class
+	{
+		if (startIndex < 0 || startIndex > array.Length)
+			throw new ArgumentOutOfRangeException(nameof(startIndex));
+		return FindIndex(array, startIndex, array.Length - startIndex, match);
+	}
+
+	public static int FindIndex<T>(T?[] array, int startIndex, int count, Predicate<T?> match)
+		where T : class
+	{
+		if (startIndex < 0 || startIndex > array.Length)
+			throw new ArgumentOutOfRangeException(nameof(startIndex));
+		if (count < 0 || count > array.Length - startIndex)
+			throw new ArgumentOutOfRangeException(nameof(count));
+		for (var i = startIndex; i < startIndex + count; i++)
+		{
+			if (match(array[i]))
 				return i;
 		}
 

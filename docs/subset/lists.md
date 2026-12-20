@@ -62,7 +62,6 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `(List<string>)members` of an `IReadOnlyList<string>` | `members` | `members` | `members` |
 | `new List<string>(map.Keys)`, `new HashSet<string>(map.Values, StringComparer.Ordinal)`, `new List<int>(set)`, `l.AddRange(set)` | `Array.from([...map.keys()])` and so on, the copy of a spread | the same, with `List.of` | `new java.util.ArrayList<>(new ListSpread<String>().addAll(...).toList())` and so on |
 | `Array.Exists(a, p)`, `Array.TrueForAll(a, p)`, `Array.Reverse(a)`, `Array.Reverse(a, i, n)` | `(a as unknown as number[]).some(p)` and so on, of the array as a list | `a.any(p)` and so on | `ListViews.of(a).stream().anyMatch(p)`, `java.util.Collections.reverse(ListViews.of(a))` and so on |
-| `Array.IndexOf(nodes, node)` of a class of the sources compared by reference | `(nodes as unknown as Node[]).indexOf(node)` | `nodes.cast<Node>().indexOf(node)` | `ListViews.<Node>of(nodes).indexOf(node)` |
 | `l.AsReadOnly()`, `new ReadOnlyCollection<Racer>(l)`, `r.Count`, `r.Contains(x)`, `r.IndexOf(x)` of a `ReadOnlyCollection<Racer>` | `l`, `r.length`, `r.includes(x)`, `r.indexOf(x)` | `l`, `r.length`, `r.contains(x)`, `r.indexOf(x)` | `l`, `r.size()`, `r.contains(x)`, `r.indexOf(x)` |
 | `l.Find(p)`, `l.RemoveAll(p)`, `l.GetRange(i, n)`, `l.RemoveRange(i, n)`, `l.InsertRange(i, m)`, `l.Reverse(i, n)` | `ListMembers.find<Racer>(l, p)` and so on | the same | `ListMembers.<Racer>find(l, p)` and so on |
 | `l.ToArray()` of ints, doubles | `Int32Array.from(l)`, `Float64Array.from(l)` | `Int32List.fromList(l)`, `Float64List.fromList(l)` | `l.stream().mapToInt(Integer::intValue).toArray()`, `mapToDouble` |
@@ -182,15 +181,17 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   do not move as .NET does. A string is refused, because .NET's default comparer of strings is the current culture's, so
   no string's order is known before it runs. `Sort(StringComparer.Ordinal)` of strings is `Sort` with the comparison of
   `CompareOrdinal`, which orders by UTF-16 units and finds two strings equal only when they are the same. A list of
-  strings that may be null and another comparer are refused with the rule `call`.
+  strings that may be null and another comparer are refused with the rule `call`, an `IComparer<T>` of the sources too,
+  because it may find two elements equal that the target's own sort orders otherwise than .NET's. `Array.Sort` takes
+  one, as [Spans](spans.md#sort-indexof-resize-clone-and-empty) gives.
 - **`Find` and `FindLast` of a list of values give .NET's default where nothing matches**, as `FindOr` and
   `FindLastOr` of the feature `list_members`, which take the default: 0, false, `'\0'`, the zero of a struct, or a tuple
   or a KeyValuePair of each element's default. Of a list of objects the default is null, as `Find` gives it. A tuple or a
   KeyValuePair with an element of a reference that is not null, as `(IReadOnlyList<string> Sets, List<Lane> Lanes)` or
   `KeyValuePair<string, object?>`, holds null there in .NET's default, which Dart's tuple type does not hold, so it is
   refused with the rule `call`: search with `FindIndex` or `FindLastIndex`, and read the element where the index is
-  not -1. `FindLastIndex` calls its predicate on each element from the last until one matches. `Find`, `FindLast`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
-  readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
+  not -1. `FindLastIndex` calls its predicate on each element from the last until one matches. `Find`, `FindLast`,
+  `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
   would share them.
 - **`Count` is read in a property pattern**, as `points is not { Count: >= 2 } pts`, by its binding. A property pattern
   reads any property with a binding so, and the `Count` of a dictionary or a set as its size.
@@ -215,10 +216,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   it is read. **The cost** is the list of the spread, which the call copies again, which was not measured.
 - **`Array.Exists`, `Array.TrueForAll` and `Array.Reverse` are the list's members on the array's view as a list**, which
   `Array.AsReadOnly` gives, so `Reverse` reverses the array, `Reverse(a, i, n)` throws as `List<T>.Reverse(i, n)` and
-  .NET's `Array.Reverse` do, and each predicate is called as the list's is. `Array.IndexOf` of an array of a class of the
-  sources that is not a record and does not override `Equals` is the list's `IndexOf` on the view, which compares by
-  reference in every target. Another form, a named argument, and `Array.LastIndexOf` of such an array are refused with
-  the rule `call`. **The cost** in Java is the view, and a box of each element of a primitive type that is read.
+  .NET's `Array.Reverse` do, and each predicate is called as the list's is. A named argument is refused with the rule `call`.
+  `Array.IndexOf` and `Array.LastIndexOf` are features of C#, as [Spans](spans.md#sort-indexof-resize-clone-and-empty)
+  gives. **The cost** in Java is the view, and a box of each element of a primitive type that is read.
 - **`foreach` deconstructs the elements of a list or an array** of positional records, each local read from the
   property of its parameter, as `foreach (var (name, length) in legs)`, and of tuples, as a set's are. A deconstruction is not nested, and
   a record's own `Deconstruct` that C# did not write is refused with the rule `statement`.

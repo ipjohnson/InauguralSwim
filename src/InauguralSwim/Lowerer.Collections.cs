@@ -569,7 +569,14 @@ internal sealed partial class Lowerer
 				return Zero;
 			}
 
-			compare = ComparerComparison(comparer, element, comparison);
+			// The target's own sort orders the elements that a comparer of the sources finds equal otherwise than .NET's.
+			if (SourceCompare(_model.GetTypeInfo(comparer).Type, element) is not null)
+			{
+				Report(comparer, "call", $"Sort of a List<{Display(element)}> by a comparer of the sources has no lowering, because the target's own sort orders the elements it finds equal otherwise than .NET's. Sort an array of them with Array.Sort.");
+				return Zero;
+			}
+
+			compare = ComparerComparison(comparer, element, comparison, invocation, [((MemberAccessExpressionSyntax)invocation.Expression).Expression]);
 			if (compare is null)
 				return Zero;
 		}
@@ -707,9 +714,8 @@ internal sealed partial class Lowerer
 		};
 
 	/// <summary>
-	/// <c>Array.Exists</c>, <c>Array.TrueForAll</c> and <c>Array.Reverse</c> of a whole array or of a run of it, and
-	/// <c>Array.IndexOf</c> of an array of a class of the sources compared by its reference: the binding of the list's member
-	/// of that name on the array's view as a list, which <see cref="ArrayAsReadOnly"/> gives. The view reads and writes the
+	/// <c>Array.Exists</c>, <c>Array.TrueForAll</c> and <c>Array.Reverse</c> of a whole array or of a run of it: the binding
+	/// of the list's member of that name on the array's view as a list, which <see cref="ArrayAsReadOnly"/> gives. The view reads and writes the
 	/// array, so Reverse reverses the array, and each member calls its predicate as the list's does.
 	/// </summary>
 	private Expr ArrayAsListCall(InvocationExpressionSyntax invocation, IMethodSymbol method)
@@ -722,7 +728,7 @@ internal sealed partial class Lowerer
 				invocation, "call",
 				method.Name == "Reverse"
 					? "Array.Reverse reverses an array of one dimension, whole or a run of it, of its array, index and length in order, without names."
-					: $"Array.{method.Name} takes the array and the {(method.Name == "IndexOf" ? "value" : "predicate")} in order, without names.");
+					: $"Array.{method.Name} takes the array and the predicate in order, without names.");
 			return Zero;
 		}
 

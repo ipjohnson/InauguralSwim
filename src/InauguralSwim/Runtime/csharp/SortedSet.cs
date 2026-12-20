@@ -40,6 +40,9 @@ internal sealed class SortedSet<T>
 	/// <summary>The element at an index in the order of the comparison, which <c>foreach</c> reads.</summary>
 	public T At(int index) => _items[index];
 
+	/// <summary>The elements in the order of the comparison, which a spread copies.</summary>
+	public IReadOnlyList<T> Items => _items;
+
 	/// <summary>The index of an element, or the complement of the index it goes at.</summary>
 	private int Find(T item)
 	{

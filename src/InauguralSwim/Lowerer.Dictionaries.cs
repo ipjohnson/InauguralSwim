@@ -500,8 +500,7 @@ internal sealed partial class Lowerer
 		var first = arguments[0].Expression;
 		if (constructor.Parameters[0].Type.SpecialType == SpecialType.System_Int32)
 		{
-			if (!IsPure(first))
-				Report(first, "expression", "The targets make a dictionary or a set without its capacity, so the capacity has no side effect.");
+			Capacity(first, IsDictionaryClass(constructor.ContainingType) ? "dictionary" : "set");
 			return LowerNewCollection(creation);
 		}
 
@@ -901,7 +900,7 @@ internal sealed partial class Lowerer
 			&& _model.GetSymbolInfo(access).Symbol is IPropertySymbol { Name: "Keys" or "Values" } part && IsDictionary(part.ContainingType))
 		{
 			var keys = part.Name == "Keys";
-			if (!IsSameInOutput(((INamedTypeSymbol)part.ContainingType).TypeArguments[keys ? 0 : 1], element))
+			if (!KeepsElements(((INamedTypeSymbol)part.ContainingType).TypeArguments[keys ? 0 : 1], element))
 				return null;
 			var map = Present(LowerValue(owner));
 			return new Intrinsic(keys ? IntrinsicKind.DictionaryKeys : IntrinsicKind.DictionaryValues, [map], IrType.ListOf(keys ? KeyOf(map) : ValueOf(map)));

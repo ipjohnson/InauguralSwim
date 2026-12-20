@@ -17,8 +17,8 @@ internal sealed partial class Lowerer
 	private static bool IsSortedDictionary(ITypeSymbol? type) => ReplacingFeature(type) == "sorted_dictionary";
 
 	/// <summary>
-	/// Whether the comparison the transpiler writes orders a key as .NET's default comparer does: a number of the subset but
-	/// a double, which the comparison orders with NaN first as <c>double.CompareTo</c> does, a char, a bool, or a tuple of
+	/// Whether the comparison the transpiler writes orders a key as .NET's default comparer does: a number of the subset, a
+	/// double ordered with NaN first as <c>double.CompareTo</c> does, a char, a bool, a TimeSpan by its ticks, or a tuple of
 	/// those, in the order of its elements. A string is refused, because .NET's default comparer of strings is the current
 	/// culture's.
 	/// </summary>
@@ -28,8 +28,21 @@ internal sealed partial class Lowerer
 
 	private static bool IsSortedScalar(ITypeSymbol type) =>
 		type.NullableAnnotation != NullableAnnotation.Annotated
-		&& type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Byte
-			or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_Char or SpecialType.System_Double or SpecialType.System_Boolean;
+		&& (type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Byte
+			or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_Char or SpecialType.System_Double or SpecialType.System_Boolean
+			|| IsTimeSpan(type));
+
+	private static bool IsTimeSpan(ITypeSymbol type) => ReplacingStructFeature(type) == "time_span";
+
+	/// <summary>
+	/// Whether <c>List&lt;T&gt;.Sort()</c> of an element is the target's sort with the comparison of
+	/// <see cref="SortedComparison"/>: a sorted key without a double, which that comparison finds equal to another only when
+	/// both are the same value. So the order of elements that compare equal, which .NET's sort does not keep, cannot be seen.
+	/// A double is refused, because -0.0 equals 0.0 and the targets do not move them as .NET's introsort does.
+	/// </summary>
+	private static bool IsListSortKey(ITypeSymbol element) =>
+		IsSortedKey(element) && (element is INamedTypeSymbol { IsTupleType: true } tuple ? tuple.TupleElements.Select(item => item.Type) : [element])
+			.All(type => type.SpecialType != SpecialType.System_Double);
 
 	/// <summary>Refuses a key of a sorted set or a sorted dictionary that the comparison does not order, once for each type.</summary>
 	private void RefuseSortedKey(INamedTypeSymbol collection, SyntaxNode at)
@@ -68,7 +81,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The comparison of .NET's default comparer of a key: a lambda of two keys, which gives the order of the first element of
-	/// a tuple that differs. A key that is not a tuple is unboxed, because Java's comparator takes boxes.
+	/// a tuple that differs. A number, a char or a bool that is not in a tuple is unboxed, because Java's comparator takes boxes.
 	/// </summary>
 	private Lambda SortedComparison(ITypeSymbol key, ITypeSymbol comparison, SyntaxNode at)
 	{
@@ -81,16 +94,16 @@ internal sealed partial class Lowerer
 			for (var i = 0; i < elements.Count - 1; i++)
 			{
 				var order = new Name(Fresh("c"), IrType.Int);
-				body.Add(new Declare(order.Identifier, IrType.Int, Order(tuple.TupleElements[i].Type, new TupleItem(left, i, elements[i]), new TupleItem(right, i, elements[i]))));
+				body.Add(new Declare(order.Identifier, IrType.Int, Order(tuple.TupleElements[i].Type, new TupleItem(left, i, elements[i]), new TupleItem(right, i, elements[i]), at)));
 				body.Add(new IfElse(new Binary(BinaryOp.NotEqual, order, Zero, false, IrType.Bool), new ReturnValue(order), null));
 			}
 
 			var last = elements.Count - 1;
-			body.Add(new ReturnValue(Order(tuple.TupleElements[last].Type, new TupleItem(left, last, elements[last]), new TupleItem(right, last, elements[last]))));
+			body.Add(new ReturnValue(Order(tuple.TupleElements[last].Type, new TupleItem(left, last, elements[last]), new TupleItem(right, last, elements[last]), at)));
 		}
 		else
 		{
-			body.Add(new ReturnValue(Order(key, new Unbox(left, type), new Unbox(right, type))));
+			body.Add(new ReturnValue(type.IsPrimitive ? Order(key, new Unbox(left, type), new Unbox(right, type), at) : Order(key, left, right, at)));
 		}
 
 		return new Lambda([new Parameter(left.Identifier, type), new Parameter(right.Identifier, type)], IrType.Int, body, Map(comparison, at));
@@ -99,10 +112,16 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// The order of two values of a type as its <c>CompareTo</c> gives it: -1, 0 or 1. A double is ordered as
 	/// <c>double.CompareTo</c> orders it, with NaN equal to NaN and before every other value, and -0.0 equal to 0.0. A bool
-	/// is ordered false first.
+	/// is ordered false first, and a TimeSpan by the <c>CompareTo</c> of the feature time_span, of its ticks.
 	/// </summary>
-	private static Expr Order(ITypeSymbol type, Expr left, Expr right)
+	private Expr Order(ITypeSymbol type, Expr left, Expr right, SyntaxNode at)
 	{
+		if (IsTimeSpan(type) && StructFeature(type) is { } feature)
+		{
+			var compareTo = feature.GetMembers("CompareTo").OfType<IMethodSymbol>().First(method => method.Parameters.Length == 1);
+			return new Call(left, Owner(feature, at), compareTo.Name, [right], false, IrType.Int, Signature(compareTo));
+		}
+
 		var less = new Literal(-1, IrType.Int);
 		var more = new Literal(1, IrType.Int);
 		Expr Test(BinaryOp op, Expr a, Expr b) => new Binary(op, a, b, false, IrType.Bool);

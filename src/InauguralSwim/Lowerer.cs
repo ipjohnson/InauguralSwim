@@ -1548,11 +1548,6 @@ internal sealed partial class Lowerer(
 		return bare > 0 || accessors.Any(ReadsField);
 	}
 
-	/// <summary>
-	/// The type of the field of a property <see cref="IsBacked"/> gives: the property's, or the property's that may be
-	/// null when it is of a reference type without an initializer whose accessor tests its field with <c>??</c> or
-	/// <c>??=</c>, which C# then holds as null until it is assigned.
-	/// </summary>
 	/// <summary>Whether an initializer is <c>null!</c>.</summary>
 	private static bool IsForgivenNull(ExpressionSyntax? initializer)
 	{
@@ -1566,6 +1561,12 @@ internal sealed partial class Lowerer(
 		return operand.IsKind(SyntaxKind.NullLiteralExpression);
 	}
 
+	/// <summary>
+	/// The type of the field of a property <see cref="IsBacked"/> gives: the property's, or the property's that may be
+	/// null when it is of a reference type without an initializer whose accessor tests its field with <c>??</c> or
+	/// <c>??=</c>, which C# then holds as null until it is assigned. An instance property initialized with <c>null!</c>
+	/// is one without an initializer.
+	/// </summary>
 	private static ITypeSymbol BackingType(IPropertySymbol property)
 	{
 		if (property.Type.IsValueType || property.Type.NullableAnnotation == NullableAnnotation.Annotated

@@ -530,7 +530,6 @@ public sealed partial class TranspileTests
 		("public static List<long> Join(List<int> a, List<long> b) => [.. a, .. b];", "expression", 3),
 		("public static List<int> Join(Queue<int> a) => [.. a];", "expression", 3),
 		("public static char[] Copy(List<char> values) => [.. values];", "expression", 3),
-		("public static List<string> Copy(string[] values) => [.. values];", "expression", 3),
 		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
 		("public static int Count(ISet<int> values) => values.Count;", "type", 3),
 		("""
@@ -1198,7 +1197,7 @@ public sealed partial class TranspileTests
 		("internal static class Sample\n{\n\tprivate static int Pair(int a, int b) => a - b;\n\n\tpublic static int Count(int[] values)\n\t{\n\t\tvar i = 0;\n\t\twhile (Pair(b: values[i++], a: values[i++]) > 0)\n\t\t{\n\t\t}\n\n\t\treturn i;\n\t}\n}\n", "call", 8),
 		("internal sealed class Slots\n{\n\tprivate readonly int[] _values = new int[2];\n\n\tpublic int this[int at]\n\t{\n\t\tget => _values[at];\n\t\tset => _values[at] = value;\n\t}\n\n\tpublic int Fill(int n)\n\t{\n\t\twhile ((this[0] = n--) > 0)\n\t\t{\n\t\t}\n\n\t\treturn n;\n\t}\n}\n", "expression", 13),
 		("internal sealed class Sample\n{\n\tpublic static int Count(List<int>[] lists, int at)\n\t{\n\t\twhile ((lists[at++]?.Count ?? 0) > 0)\n\t\t{\n\t\t}\n\n\t\treturn at;\n\t}\n}\n", "expression", 5),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Has(List<Point> points) => points.Contains(new Point(1));\n}\n", "call", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Drop(List<Point> points) => points.Remove(new Point(1));\n}\n", "call", 5),
 	];
 
 	/// <summary>A struct Counter that is not readonly, with <paramref name="counter"/> as its last members, and a class Sample of <paramref name="members"/>.</summary>

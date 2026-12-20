@@ -392,6 +392,10 @@ internal sealed partial class Lowerer(
 
 	private static bool IsTuple(ITypeSymbol? type) => type is INamedTypeSymbol { IsTupleType: true };
 
+	/// <summary>The pair of a nullable <c>KeyValuePair</c>, which the output holds as the tuple of its key and value or null.</summary>
+	private static INamedTypeSymbol? NullablePair(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [INamedTypeSymbol inner] } && IsKeyValuePair(inner) ? inner : null;
+
 	/// <summary>The type of a tuple held outside a local, which the output holds as one object.</summary>
 	private IrType TupleObjectType(INamedTypeSymbol tuple, SyntaxNode at)
 	{
@@ -415,6 +419,8 @@ internal sealed partial class Lowerer(
 			return TupleObjectType((INamedTypeSymbol)type!, at);
 		if (IsKeyValuePair(type))
 			return TupleObjectType(PairTuple(type!), at);
+		if (NullablePair(type) is { } pair)
+			return TupleObjectType(PairTuple(pair), at) with { Nullable = true };
 
 		var primitive = Primitive(type);
 		var nullable = type is { IsReferenceType: true, NullableAnnotation: NullableAnnotation.Annotated };
@@ -475,6 +481,7 @@ internal sealed partial class Lowerer(
 		|| (IsTuple(type) && ((INamedTypeSymbol)type!).TupleElements is { Length: <= 7 } elements
 			&& elements.All(element => !IsTuple(element.Type) && !IsSpan(element.Type) && element.Type is not ITypeParameterSymbol && Lowers(element.Type)))
 		|| (IsKeyValuePair(type) && Lowers(PairTuple(type!)))
+		|| (NullablePair(type) is { } nullablePair && Lowers(PairTuple(nullablePair)))
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
 		|| (type is IArrayTypeSymbol { Rank: 2 } rectangular && IsRectangular(rectangular))
@@ -542,10 +549,12 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Whether an array of the element is an <see cref="IrType.ArrayOfType"/>: a list, a dictionary, a set, a type parameter,
-	/// a generic class or interface of the sources, or a tuple, which may be nullable.
+	/// a generic class or interface of the sources, a tuple or a <c>KeyValuePair</c>, which may be nullable, or a nullable
+	/// struct of the sources, whose elements are null until they are written.
 	/// </summary>
 	private static bool IsHeldInArray(ITypeSymbol element) =>
 		IsList(element) || IsDictionary(element) || IsSet(element) || element is ITypeParameterSymbol || IsTuple(element) || NullableTuple(element) is not null
+		|| IsKeyValuePair(element) || NullablePair(element) is not null || NullableStruct(element) is not null
 		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: true } named && IsSource(named));
 
 	/// <summary>The array of an element that <see cref="HasArray"/> gives.</summary>
@@ -2426,6 +2435,8 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (LowerSplitForEach(loop, item, into) || LowerRuneForEach(loop, item, into))
+			return;
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
 			if (_model.GetForEachStatementInfo(loop) is { GetEnumeratorMethod: { } getEnumerator } info && IsSource(getEnumerator))

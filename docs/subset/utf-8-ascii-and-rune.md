@@ -44,11 +44,16 @@ more than one of the name. The encoder is C# and not each target's own, because 
   for a surrogate or a value past U+10FFFF, which is thrown as `ArgumentException`. A readonly struct of the subset
   declares no `ToString`, so .NET's `ToString` is the struct's `ToUtf16String`. Its zero is U+0000, which `default`, a
   field without a value and each element of `new Rune[n]` hold. **The cost** is an allocation for each Rune made.
+- **`foreach` over `EnumerateRunes` of a string is a `while` over its indexes**, as
+  `let t1_t: string = text; let t2_i: number = 0; while (t2_i < t1_t.length) { let r: Rune = Rune.enumeratedAt(t1_t, t2_i); t2_i = t2_i + r.utf16SequenceLength; ... }`.
+  `EnumeratedAt` of the feature `rune` gives the rune of a surrogate pair, `Rune.ReplacementChar` for a surrogate that
+  is not in a pair and the rune of any other char, as .NET's enumerator does, and the index moves past the rune before
+  the body, so a `continue` moves on. **The cost** is an allocation for each rune, as above.
 - **What stays refused.** With the rule `member` or `call`: a member the features do not declare, as `Encoding.ASCII`,
   `Encoding.Unicode`, `GetString(byte[], int, int)`, whose parameters in the output are those of `GetString` of a span,
   so it is written `GetString(bytes.AsSpan(i, n))`, `GetChars`, `GetDecoder`, `Rune.DecodeFromUtf16` and the overloads
-  of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`,
-  whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
+  of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`
+  outside a `foreach`, whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
   `expression`: a conversion to a Rune, as `(Rune)c`, and a Rune in a string, as `$"{rune}"`, which is written
   `rune.ToString()`.
 
@@ -56,4 +61,6 @@ more than one of the name. The encoder is C# and not each target's own, because 
 `Encoding.UTF8` into arrays and spans, decodes it and invalid sequences again, with a UTF8Encoding that throws and a
 catch of each exception and of `ArgumentException`, copies ASCII into bytes with `Ascii.FromUtf16`, compares keywords
 with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. Its probes `Utf8Text.ProbeEncodes`,
-`ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target.
+`ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target. `Samples/Enumerables.cs` loops over
+`EnumerateRunes` of a string with a surrogate pair and a lone surrogate, and its probe `Enumerables.ProbeEnumerables`
+gives .NET's result in every target. `CSharpFeatureTests` holds `EnumeratedAt` to `EnumerateRunes`.

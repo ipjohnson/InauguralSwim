@@ -1281,10 +1281,10 @@ public sealed partial class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var ts = result.Files["ts"]["code/Sample.ts"];
-		ts.Should().Contain("\tprivate static First_v!: Leaf;\n\tprivate static First_m: boolean = false;\n");
+		ts.Should().Contain("\tprivate static First_v: Leaf | null = null;\n\tprivate static First_m: boolean = false;\n");
 		ts.Should().Contain("\tstatic readonly Plain: number = 6;\n");
 		ts.Should().Contain(
-			"\tprivate static get First(): Leaf {\n\t\tif (!Sample.First_m) {\n\t\t\tSample.First_m = true;\n\t\t\tSample.First_v = new Leaf(1);\n\t\t}\n\t\treturn Sample.First_v;\n\t}\n");
+			"\tprivate static get First(): Leaf {\n\t\tif (!Sample.First_m) {\n\t\t\tSample.First_m = true;\n\t\t\tSample.First_v = new Leaf(1);\n\t\t}\n\t\treturn Sample.First_v!;\n\t}\n");
 		ts.Should().Contain("\tstatic get Size(): number {\n");
 		result.Files["dart"]["code/sample.dart"].Should().Contain("\tstatic final Leaf First = Leaf(1);\n");
 		result.Files["java"]["swim/code/Sample.java"].Should().Contain("\tprivate static final Leaf First = new Leaf(1);\n");

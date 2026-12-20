@@ -5,9 +5,10 @@ namespace InauguralSwim;
 /// read, for a target without lazy static fields. TypeScript makes a class's static fields when the class's module runs,
 /// and a module of the unit that it imports may not have run yet, as when two modules import each other. A static field
 /// whose value reads such a field of its own class is a getter too. The value is in the private static field
-/// <c>&lt;name&gt;_v</c>, and <c>&lt;name&gt;_m</c> says whether it is made. The getter sets <c>&lt;name&gt;_m</c>
-/// before it makes the value, so a value that reads its own field reads it unmade, as .NET reads a static field that is
-/// not yet made as its zero. A type of another unit, which runs before the unit, makes no field a getter.
+/// <c>&lt;name&gt;_v</c>, which holds null until it is made where its type has no zero, and <c>&lt;name&gt;_m</c> says
+/// whether it is made. The getter sets <c>&lt;name&gt;_m</c> before it makes the value, so a value that reads its own
+/// field reads it unmade, as .NET reads a static field that is not yet made as its zero. A type of another unit, which
+/// runs before the unit, makes no field a getter.
 /// </summary>
 internal sealed class StaticFieldsAsGetters : Pass
 {
@@ -59,9 +60,11 @@ internal sealed class StaticFieldsAsGetters : Pass
 				continue;
 			}
 
-			var valueRef = new FieldRef(null, owner, value, field.Type);
+			// The value holds null until it is made, where its type has no zero, because tsc takes no ! on a static field.
+			var held = field.Type.IsPrimitive || field.Type.Nullable ? field.Type : field.Type with { Nullable = true };
+			var valueRef = new FieldRef(null, owner, value, held);
 			var madeRef = new FieldRef(null, owner, made, IrType.Bool);
-			fields.Add(new FieldDecl(value, field.Type, true, false, true, null, field.Place));
+			fields.Add(new FieldDecl(value, held, true, false, true, null, field.Place));
 			fields.Add(new FieldDecl(made, IrType.Bool, true, false, true, new Literal(false, IrType.Bool), field.Place));
 			getters.Add(new MethodDecl(
 				field.Identifier, [], field.Type, true, field.IsPrivate, true,
@@ -70,7 +73,7 @@ internal sealed class StaticFieldsAsGetters : Pass
 						new Unary(UnaryOp.Not, madeRef, false, IrType.Bool),
 						new Block([new Evaluate(new Assign(madeRef, new Literal(true, IrType.Bool), IrType.Bool)), new Evaluate(new Assign(valueRef, field.Initializer!, field.Type))]),
 						null),
-					new ReturnValue(valueRef),
+					new ReturnValue(held == field.Type ? valueRef : new NonNull(valueRef, field.Type)),
 				],
 				Place: field.Place)
 			{

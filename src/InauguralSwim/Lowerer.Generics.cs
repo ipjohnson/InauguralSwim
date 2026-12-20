@@ -108,8 +108,9 @@ internal sealed partial class Lowerer
 		IPropertySymbol property => property.OriginalDefinition.Type is ITypeParameterSymbol,
 		IFieldSymbol { ContainingType.IsTupleType: true } => false,
 		IFieldSymbol field => field.OriginalDefinition.Type is ITypeParameterSymbol,
+		// A held parameter is read from its holder, an array of its own type.
 		IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } lambda } parameter =>
-			lambda.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } function
+			!IsHeld(parameter) && lambda.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } function
 			&& Model(function.SyntaxTree).GetTypeInfo(function).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: { } invoke }
 			&& invoke.OriginalDefinition.Parameters.ElementAtOrDefault(parameter.Ordinal)?.Type is ITypeParameterSymbol,
 		_ => false,

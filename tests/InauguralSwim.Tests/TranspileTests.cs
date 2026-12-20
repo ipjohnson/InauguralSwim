@@ -994,18 +994,6 @@ public sealed partial class TranspileTests
 		("""
 			internal delegate int Step(int value);
 
-			internal static class Sample
-			{
-				public static Step Add(int by)
-				{
-					by++;
-					return value => value + by;
-				}
-			}
-			""", "lambda", 8),
-		("""
-			internal delegate int Step(int value);
-
 			internal sealed class Counter
 			{
 				public int Next(int value) => value + 1;
@@ -1145,16 +1133,6 @@ public sealed partial class TranspileTests
 			}
 			""", "expression", 8),
 		("""
-			internal sealed class Other
-			{
-			}
-
-			internal static class Sample
-			{
-				private static readonly Other Shared = new Other();
-			}
-			""", "load", 7),
-		("""
 			internal static partial class Sample
 			{
 				static partial void Hook();
@@ -1261,32 +1239,47 @@ public sealed partial class TranspileTests
 		result.Problems.Where(problem => problem.Rule != "type").Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
-	/// <summary>A static field's value is refused once for each type of its unit that it names, at the first mention.</summary>
+	/// <summary>
+	/// TypeScript makes a static field whose value names another type of its unit, and one that reads such a field of its
+	/// own type, a getter that makes the value on its first read. Dart and Java, whose static fields are made after the
+	/// types they name, keep the fields.
+	/// </summary>
 	[VerifyTest]
-	public void AStaticFieldsValueIsRefusedOnceForEachTypeOfItsUnitItNames()
+	public void TypeScriptMakesAStaticFieldThatNamesAnotherTypeOfItsUnitOnItsFirstRead()
 	{
 		var source = """
 			internal sealed record Leaf(int Size);
 
-			internal sealed record Branch(params Leaf[] Leaves);
-
 			internal static class Sample
 			{
-				private static readonly Branch[] Tree =
-				[
-					new Branch(new Leaf(1), new Leaf(2)),
-					new Branch(new Leaf(3)),
-				];
+				private static readonly Leaf First = new Leaf(1);
+
+				public static readonly int Size = First.Size;
+
+				public static readonly int Plain = 2 * 3;
 			}
 			""";
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
-		result.Problems.Where(problem => problem.Rule == "load").Select(problem => (problem.Line, problem.Text)).Should().Equal(
-		[
-			(8, "A static field's value names Branch, which TypeScript may not have loaded yet."),
-			(9, "A static field's value names Leaf, which TypeScript may not have loaded yet."),
-		]);
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		ts.Should().Contain("\tprivate static First_v: Leaf | null = null;\n\tprivate static First_m: boolean = false;\n");
+		ts.Should().Contain("\tstatic readonly Plain: number = 6;\n");
+		ts.Should().Contain(
+			"\tprivate static get First(): Leaf {\n\t\tif (!Sample.First_m) {\n\t\t\tSample.First_m = true;\n\t\t\tSample.First_v = new Leaf(1);\n\t\t}\n\t\treturn Sample.First_v!;\n\t}\n");
+		ts.Should().Contain("\tstatic get Size(): number {\n");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("\tstatic final Leaf First = Leaf(1);\n");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("\tprivate static final Leaf First = new Leaf(1);\n");
+	}
+
+	[VerifyTest]
+	public void StaticFieldsAreGettersOnlyForATargetWithoutLazyStaticFields()
+	{
+		var getters = Pass.All.OfType<StaticFieldsAsGetters>().Single();
+
+		foreach (var target in Target.All)
+			getters.Selects(target.Profile).Should().Be(target.Name == "ts", target.Name);
 	}
 
 	/// <summary>

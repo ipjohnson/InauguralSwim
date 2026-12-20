@@ -999,6 +999,11 @@
     "dart": { "type": "KeyNotFoundException", "feature": "exceptions" },
     "java": { "type": "java.util.NoSuchElementException" }
   },
+  "T:System.Exception": {
+    "ts": { "type": "unknown" },
+    "dart": { "type": "Object" },
+    "java": { "type": "RuntimeException" }
+  },
   "T:System.FormatException": {
     "ts": { "type": "FormatException", "feature": "exceptions" },
     "dart": { "type": "FormatException" },

@@ -65,10 +65,6 @@ internal sealed partial class Lowerer(
 	private SemanticModel Model(SyntaxTree tree) => compilations.Model(tree);
 
 	private string _declaring = null!;
-	private bool _staticInitializer;
-
-	/// <summary>The types of its unit that the static field's value being lowered names, each refused once with the rule <c>load</c>.</summary>
-	private readonly HashSet<string> _loadNamed = [];
 
 	// The dictionary whose collection initializer runs after it is made, while it is made.
 	private BaseObjectCreationExpressionSyntax? _madeBeforeInitializer;
@@ -222,7 +218,7 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// A type of the sources that the type being lowered names. The rule <c>unit</c> refuses a type of a unit that the
-	/// unit being lowered does not use, and the rule <c>load</c> a static field's value that names another type of its unit.
+	/// unit being lowered does not use.
 	/// The class of a feature of C# that replaces a type of .NET, as <c>Queue&lt;T&gt;</c>, has its feature, and any unit
 	/// may name it.
 	/// </summary>
@@ -243,8 +239,6 @@ internal sealed partial class Lowerer(
 		RefuseUnit(type, at);
 		if (reference.Unit != _unit.Name)
 			RefuseForeignTuples(at);
-		if (_staticInitializer && reference.Unit == _unit.Name && _loadNamed.Add(reference.Name))
-			Report(at, "load", $"A static field's value names {reference.Name}, which TypeScript may not have loaded yet.");
 		return reference;
 	}
 
@@ -491,7 +485,7 @@ internal sealed partial class Lowerer(
 		|| StructFeature(type) is not null
 		|| (IsSearchValues(type) && ((INamedTypeSymbol)type!).TypeArguments[0].SpecialType == SpecialType.System_Char && SearchValuesFeature() is not null)
 		|| (type is INamedTypeSymbol { TypeKind: TypeKind.Delegate or TypeKind.Class or TypeKind.Struct or TypeKind.Interface } named && IsSource(named))
-		|| (FunctionName(type) is not null && IsWritableFunction((INamedTypeSymbol)type!))
+		|| FunctionName(type) is not null
 		|| bindings.TypeOf(type) is not null;
 
 	/// <summary>
@@ -610,9 +604,10 @@ internal sealed partial class Lowerer(
 
 			foreach (var member in type.Members)
 			{
-				// A member for .NET only and a bound member are not lowered, and so may use anything. A nested type is lowered
-				// as a type of its own. One for .NET only that a call through another type of its hierarchy reaches is refused.
-				if (member is BaseTypeDeclarationSyntax)
+				// A member for .NET only and a bound member are not lowered, and so may use anything. A nested type or delegate is
+				// lowered as a type of its own. One for .NET only that a call through another type of its hierarchy reaches is
+				// refused.
+				if (member is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax)
 					continue;
 				var isBound = member is MethodDeclarationSyntax or PropertyDeclarationSyntax && bindings.Of(_model.GetDeclaredSymbol(member)!) is not null;
 				if (IsDotNetOnly(member) || isBound)
@@ -716,7 +711,7 @@ internal sealed partial class Lowerer(
 		{
 			RefuseExceptionMembers(symbol);
 			if (IsSystemException(symbol.BaseType) && symbol.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared))
-				Report(parts[0], "exception", $"{symbol.Name} extends Exception and declares no constructor, whose base() .NET gives the text of the exception's type. Declare one that calls base(message).");
+				constructors.Add(new ConstructorDecl([], [], [DefaultExceptionCall(symbol)], PlaceOf(parts[0])));
 		}
 
 		return new ClassDecl(Joined(symbol), symbol.IsStatic, fields, constructors, methods)
@@ -788,7 +783,7 @@ internal sealed partial class Lowerer(
 		var called = baseType is null ? null : _model.GetSymbolInfo(baseType).Symbol as IMethodSymbol;
 		if (IsSystemException(symbol.BaseType))
 		{
-			if (ExceptionCallOf(called, baseType?.ArgumentList, baseType, type) is { } call)
+			if (ExceptionCallOf(symbol, called, baseType?.ArgumentList, baseType, type) is { } call)
 				body.Add(call);
 		}
 		else if (called is not null && IsSource(called.ContainingType))
@@ -942,7 +937,7 @@ internal sealed partial class Lowerer(
 		if (IsSystemException(_type.BaseType) && declaration.Initializer is not { RawKind: (int)SyntaxKind.ThisConstructorInitializer })
 		{
 			var called = declaration.Initializer is null ? null : _model.GetSymbolInfo(declaration.Initializer).Symbol as IMethodSymbol;
-			if (ExceptionCallOf(called, declaration.Initializer?.ArgumentList, declaration.Initializer, declaration) is { } call)
+			if (ExceptionCallOf(_type, called, declaration.Initializer?.ArgumentList, declaration.Initializer, declaration) is { } call)
 				body.Add(call);
 		}
 		else if (declaration.Initializer is { } initializer)
@@ -1090,8 +1085,6 @@ internal sealed partial class Lowerer(
 		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType) && !IsReadOnlyCollection(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType))
 			|| (IsReplaced(fieldType) && ReplacingFeature(fieldType) is not ("lock" or "time_provider"))))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
-		_staticInitializer = isStatic;
-		_loadNamed.Clear();
 		var initializers = isStatic || initializer is null
 			? null
 			: _structInitializers ?? (_primaryBody is not null && ReadsPrimary(initializer) ? _primaryBody : null);
@@ -1099,7 +1092,6 @@ internal sealed partial class Lowerer(
 		_before = initializers;
 		var value = initializer is null ? null : LowerCopy(initializer);
 		_before = previousBefore;
-		_staticInitializer = false;
 
 		// An initializer of a struct with constructors is an assignment in each constructor that calls no other, because
 		// its zero, which the output makes by a constructor of its own, does not run it. One of another type that reads a
@@ -1553,7 +1545,10 @@ internal sealed partial class Lowerer(
 
 			// A parameter of T? without class takes .NET's default of T, which is null for a type argument of a reference type.
 			var type = Map(parameter.Type, at);
-			parameters.Add(new Parameter(name, parameter.Type is ITypeParameterSymbol { NullableAnnotation: NullableAnnotation.Annotated } ? type with { Nullable = true } : type));
+			parameters.Add(new Parameter(name, parameter.Type is ITypeParameterSymbol { NullableAnnotation: NullableAnnotation.Annotated } ? type with { Nullable = true } : type)
+			{
+				Held = IsHeld(parameter) ? new HeldParameter(Fresh("p"), PlaceOf(parameter.DeclaringSyntaxReferences[0].GetSyntax())) : null,
+			});
 		}
 
 		return parameters;

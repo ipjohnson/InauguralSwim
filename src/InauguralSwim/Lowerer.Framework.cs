@@ -305,8 +305,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>Array.IndexOf</c> and <c>Array.LastIndexOf</c> of an array of int, double, char, string or bool, which call the
-	/// feature array_index_of, and <c>Array.IndexOf</c> of a class of the sources that is not a record and does not override
+	/// <c>Array.IndexOf</c> and <c>Array.LastIndexOf</c> of an array of int, double, char, string, bool or an enum, which
+	/// call the feature array_index_of, an enum's as an array of ints, and <c>Array.IndexOf</c> of a class of the sources that is not a record and does not override
 	/// <c>Equals</c>, which .NET compares by reference: <c>FindIndex</c> of the feature with a lambda of whether each element
 	/// is the value.
 	/// </summary>
@@ -314,12 +314,20 @@ internal sealed partial class Lowerer
 	{
 		if (method is { Name: "IndexOf", IsGenericMethod: true, TypeArguments: [INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } held] } && IsSource(held) && !OverridesEquals(held))
 			return ObjectIndexOf(invocation, method, held);
+		// An enum is its int in the output, so an array of enums is searched as an array of ints.
+		if (method is { IsGenericMethod: true, TypeArguments: [INamedTypeSymbol { TypeKind: TypeKind.Enum } named] })
+		{
+			var whole = Compilation.GetSpecialType(SpecialType.System_Int32);
+			List<ITypeSymbol> types = [Compilation.CreateArrayTypeSymbol(whole), whole, .. method.Parameters.Skip(2).Select(parameter => parameter.Type)];
+			return FeatureMethod(ArrayIndexOfFeature, method, types, Arguments(invocation.ArgumentList, method, invocation), invocation);
+		}
+
 		if (method is not { IsGenericMethod: true, TypeArguments: [var element] }
 			|| element.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Double or SpecialType.System_Char or SpecialType.System_String or SpecialType.System_Boolean))
 		{
 			Report(
 				invocation, "call",
-				$"Array.{method.Name} takes an array of int, double, char, string or bool, whose Equals every target has, and IndexOf an array of a class of the sources that is not a record and does not override Equals, which .NET compares by reference. "
+				$"Array.{method.Name} takes an array of int, double, char, string, bool or an enum, whose Equals every target has, and IndexOf an array of a class of the sources that is not a record and does not override Equals, which .NET compares by reference. "
 				+ "Search another array with == in a loop.");
 			return Zero;
 		}

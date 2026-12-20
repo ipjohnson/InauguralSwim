@@ -219,4 +219,22 @@ internal static class TokenKinds
 		}
 		return sum;
 	}
+
+	private static readonly LexemeKind[] Operators = BuildOperators();
+
+	private static LexemeKind[] BuildOperators() => [LexemeKind.Arrow, LexemeKind.Number, LexemeKind.Arrow];
+
+	/// <summary>Array.IndexOf and Array.LastIndexOf of an array of enums, as STM's <c>Array.IndexOf(ScreenActions, kind)</c>.</summary>
+	public static int ProbeEnumIndexOf()
+	{
+		var sum = 0;
+		foreach (var kind in new[] { LexemeKind.Id, LexemeKind.Arrow, LexemeKind.Number })
+		{
+			sum = Mix(sum, Array.IndexOf(Operators, kind));
+			sum = Mix(sum, Array.IndexOf(Operators, kind, 1));
+			sum = Mix(sum, Array.LastIndexOf(Operators, kind));
+		}
+
+		return sum;
+	}
 }

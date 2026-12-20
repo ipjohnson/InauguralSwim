@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 namespace InauguralSwim.Tests.Samples;
 
 /// <summary>A struct that is not readonly, an element of a list that gives a ref.</summary>
-internal struct Tally
+internal struct HitTally
 {
 	public int Hits;
 	public int Misses;
@@ -35,13 +35,13 @@ internal sealed class RefInts
 /// <summary>Tallies whose indexer gives a ref to an element, which a change of a member changes in place.</summary>
 internal sealed class RefTallies
 {
-	private readonly Tally[] _items = new Tally[4];
+	private readonly HitTally[] _items = new HitTally[4];
 
 	public int Length { get; private set; }
 
-	public ref Tally this[int index] => ref _items[index];
+	public ref HitTally this[int index] => ref _items[index];
 
-	public void Add(Tally item) => _items[Length++] = item;
+	public void Add(HitTally item) => _items[Length++] = item;
 }
 
 /// <summary>A log of the steps of an expression, a digit each, in the order they run.</summary>
@@ -117,7 +117,7 @@ internal static class RefElements
 	public static int ProbeStructElements()
 	{
 		var tallies = new RefTallies();
-		tallies.Add(new Tally { Hits = 1 });
+		tallies.Add(new HitTally { Hits = 1 });
 		tallies.Add(default);
 		tallies[0].Hits += 2;
 		tallies[^1].Misses = 4;

@@ -23,7 +23,7 @@
 | `ref int this[int i] { get { ...; return ref _items[i]; } }` | `getItem(i: number): number`, and `setItem(i: number, value: number): void`, the getter's body with `this._items[i] = value; return;` for each `return ref` | the same | the same |
 | `c[^1]` of a type with `Count` or `Length` | `c.getItem(c.count - 1)` | the same | the same |
 | `x = c[k] = v;` | `let t1_v = c; let t2_v = k; let t3_v = v; t1_v.setItem(t2_v, t3_v); x = t3_v;` | the same | the same |
-| `ref var t = ref c[i];` of a struct that is not readonly, `t.Hits++` | `let t: Tally = c.getItem(i);`, `t.Hits++` | the same | the same |
+| `ref var t = ref c[i];` of a struct that is not readonly, `t.Hits++` | `let t: HitTally = c.getItem(i);`, `t.Hits++` | the same | the same |
 | `ref var n = ref a[i];` of an int, `n++` | `let n_a = a; let n_i = i;`, `n_a[n_i]++` | the same | the same |
 | `M(b: F(), a: G())` | `let t1_arg = f(); let t2_arg = g(); m(t2_arg, t1_arg);` | the same | the same |
 | `List<int> Sizes => field ??= Make();` | `private _sizes: number[] \| null = null;`, `get sizes() { return this._sizes = this._sizes ?? this.make(); }` | `List<int>? _sizes = null;`, the same | `private java.util.List<Integer> _sizes;`, `sizes() { return this._sizes = (this._sizes != null) ? this._sizes : this.make(); }` |

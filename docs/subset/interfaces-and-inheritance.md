@@ -74,10 +74,14 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   their one method with a public method of its own, `Compare`, `CompareTo` or `Dispose`, which a call reaches as a
   method of the type. A value of the interface's type has no lowering. An object of such a class or struct is the
   comparer of `Array.Sort`, as [Spans](spans.md#sort-indexof-resize-clone-and-empty) gives.
+- **`IEqualityComparer<T>` is the interface of the feature `key_comparer`**, which a class of the sources
+  implements with its `Equals(T, T)` and `GetHashCode(T)`, and which a value may be, as
+  [Dictionaries and sets](dictionaries-and-sets.md) gives.
 - **What stays refused**, with the rule `member`: a static member of an interface, `static abstract` included; an
   explicit interface implementation that does not forward, because a type has one member of a name in the output; and
   an `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
-  `IList<T>`, other than `IEquatable<T>` of the type itself, as [Dictionaries and sets](dictionaries-and-sets.md)
+  `IList<T>`, other than `IEquatable<T>` of the type itself, `IEqualityComparer<T>`, and `ReadOnlyCollection<T>` and
+  `ReadOnlyDictionary<TKey, TValue>` as [Lists](lists.md) and [Dictionaries and sets](dictionaries-and-sets.md) give them, as [Dictionaries and sets](dictionaries-and-sets.md)
   gives it, and the interfaces of the item before, a native one, and a generic one of a type argument that Java boxes,
   as [Generics](generics.md) gives. A struct implements interfaces of the sources as a class does. `Exception` as a
   base and `using` are as [Exceptions](exceptions.md) gives them. A member that a call through its base or its

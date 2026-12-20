@@ -45,18 +45,21 @@ internal sealed partial class Lowerer
 
 	/// <summary>Whether a type is a delegate of .NET that the targets write as their own function type.</summary>
 	private static string? FunctionName(ITypeSymbol? type) =>
-		type is INamedTypeSymbol { TypeKind: TypeKind.Delegate, Name: "Func" or "Action" or "Predicate" or "Comparison" or "Converter" } named
+		IsCreateValueCallback(type) ? "Func"
+		: type is INamedTypeSymbol { TypeKind: TypeKind.Delegate, Name: "Func" or "Action" or "Predicate" or "Comparison" or "Converter" } named
 		&& named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
 			? named.Name
 			: null;
 
 	/// <summary>
 	/// <c>Func</c>, <c>Action</c>, <c>Predicate</c> or <c>Comparison</c>, with its type arguments, or <c>Converter</c>, which
-	/// is the <c>Func</c> of the same type arguments.
+	/// is the <c>Func</c> of the same type arguments, or a ConditionalWeakTable's <c>CreateValueCallback</c>, which is the
+	/// <c>Func</c> of the table's type arguments.
 	/// </summary>
 	private IrType MapFunction(INamedTypeSymbol function, bool nullable, SyntaxNode at)
 	{
-		var reference = new TypeReference(function.Name == "Converter" ? "Func" : function.Name, "", true) { Arguments = [.. function.TypeArguments.Select(argument => Map(argument, at))] };
+		var arguments = IsCreateValueCallback(function) ? function.ContainingType.TypeArguments : function.TypeArguments;
+		var reference = new TypeReference(FunctionName(function) is "Converter" ? "Func" : FunctionName(function)!, "", true) { Arguments = [.. arguments.Select(argument => Map(argument, at))] };
 		return new IrType(Kind.Function, Reference: reference, Nullable: nullable);
 	}
 

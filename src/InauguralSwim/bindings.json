@@ -409,6 +409,21 @@
     "dart": { "template": "dictionaryTryAdd({this}, {0}, {1})", "feature": "dictionary_add" },
     "java": { "template": "DictionaryAdd.tryAdd({this}, {0}, {1})", "feature": "dictionary_add" }
   },
+  "M:System.Collections.Immutable.ImmutableArray`1.Builder.Add(`0)": {
+    "ts": { "template": "{this}.push({0})" },
+    "dart": { "template": "{this}.add({0})" },
+    "java": { "template": "{this}.add({0})" }
+  },
+  "M:System.Collections.Immutable.ImmutableArray`1.Builder.Clear": {
+    "ts": { "template": "{this}.length = 0" },
+    "dart": { "template": "{this}.clear()" },
+    "java": { "template": "{this}.clear()" }
+  },
+  "M:System.Collections.Immutable.ImmutableArray`1.Builder.ToImmutable": {
+    "ts": { "template": "Array.from({this})" },
+    "dart": { "template": "List.of({this})" },
+    "java": { "template": "new java.util.ArrayList<>({this})" }
+  },
   "M:System.Collections.Immutable.ImmutableArray`1.Contains(`0)": {
     "ts": { "template": "{this}.includes({0})" },
     "dart": { "template": "{this}.contains({0})" },
@@ -428,6 +443,11 @@
     "ts": { "template": "{this}.indexOf({0})" },
     "dart": { "template": "{this}.indexOf({0})" },
     "java": { "template": "{this}.indexOf({0})" }
+  },
+  "M:System.Collections.ObjectModel.ReadOnlyDictionary`2.ContainsKey(`0)": {
+    "ts": { "template": "{this}.has({0})" },
+    "dart": { "template": "{this}.containsKey({0})" },
+    "java": { "template": "{this}.containsKey({0})" }
   },
   "M:System.Convert.FromBase64String(System.String)": {
     "ts": { "feature": "base64" },
@@ -1084,6 +1104,11 @@
     "dart": { "template": "{this}.length" },
     "java": { "template": "{this}.size()" }
   },
+  "P:System.Collections.Immutable.ImmutableArray`1.Builder.Count": {
+    "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
   "P:System.Collections.Immutable.ImmutableArray`1.IsEmpty": {
     "ts": { "template": "{this}.length === 0" },
     "dart": { "template": "{this}.isEmpty" },
@@ -1096,6 +1121,11 @@
   },
   "P:System.Collections.ObjectModel.ReadOnlyCollection`1.Count": {
     "ts": { "template": "{this}.length" },
+    "dart": { "template": "{this}.length" },
+    "java": { "template": "{this}.size()" }
+  },
+  "P:System.Collections.ObjectModel.ReadOnlyDictionary`2.Count": {
+    "ts": { "template": "{this}.size" },
     "dart": { "template": "{this}.length" },
     "java": { "template": "{this}.size()" }
   },

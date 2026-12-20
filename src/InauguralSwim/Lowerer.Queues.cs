@@ -9,7 +9,9 @@ namespace InauguralSwim;
 /// <c>Ascii</c>, <c>JsonDocument</c>, <c>StringInfo</c> and <c>TextElementEnumerator</c>. Their runtime classes replace
 /// these types, their constructors and their members in every target. This part also lowers <c>foreach</c> over a queue,
 /// a stack or a linked list.
-/// Streams, text readers and writers, <c>Utf8JsonWriter</c> and <c>JavaScriptEncoder</c> use the same replacement.
+/// Streams, text readers and writers, <c>Utf8JsonWriter</c> and <c>JavaScriptEncoder</c> use the same replacement, and so
+/// do <c>ConcurrentDictionary&lt;TKey, TValue&gt;</c>, <c>ConditionalWeakTable&lt;TKey, TValue&gt;</c> and
+/// <c>IEqualityComparer&lt;T&gt;</c>, whose creation and members the part for them gives.
 /// </summary>
 internal sealed partial class Lowerer
 {
@@ -31,9 +33,12 @@ internal sealed partial class Lowerer
 			"SortedSet" when IsCollectionsGeneric(named) => "sorted_set",
 			"LinkedList" when IsCollectionsGeneric(named) => "linked_list",
 			"LinkedListNode" when IsCollectionsGeneric(named) => "linked_list_node",
+			"IEqualityComparer" when IsCollectionsGeneric(named) => "key_comparer",
 			_ => null,
 		},
 		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
+		INamedTypeSymbol { Name: "ConcurrentDictionary", Arity: 2 } concurrent when InNamespace(concurrent, "System.Collections.Concurrent") => "concurrent_dictionary",
+		INamedTypeSymbol { Name: "ConditionalWeakTable", Arity: 2 } table when InNamespace(table, "System.Runtime.CompilerServices") => "conditional_weak_table",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
 		INamedTypeSymbol { Name: "CancellationTokenSource", Arity: 0, ContainingType: null } source when IsSystemThreading(source) => "cancellation_token_source",
@@ -98,6 +103,8 @@ internal sealed partial class Lowerer
 			return null;
 		if (ReplacingFeature(member.ContainingType) is "linked_list" or "linked_list_node" && member is IMethodSymbol linked)
 			return LinkedListMember(linked, feature);
+		if (IsKeyedReplaced(member.ContainingType) && member is IMethodSymbol keyed)
+			return keyed.MethodKind == MethodKind.Constructor ? null : KeyedMember(keyed, feature);
 		return member switch
 		{
 			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.Where(made => made.DeclaredAccessibility == Accessibility.Public && made.Parameters.Length == constructor.Parameters.Length).ToList() is [var made]
@@ -213,6 +220,12 @@ internal sealed partial class Lowerer
 		if (IsSortedDictionary(collection))
 		{
 			LowerSortedPairForEach(loop, item, collection, feature, into);
+			return;
+		}
+
+		if (IsKeyedReplaced(collection))
+		{
+			LowerConcurrentPairForEach(loop, item, collection, feature, into);
 			return;
 		}
 

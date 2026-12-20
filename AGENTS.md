@@ -80,6 +80,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.Flow.cs` | The front end's part for control flow: exceptions, `using`, local functions, and what lambdas and local functions capture. |
 | `src/InauguralSwim/Lowerer.Queues.cs` | The front end's part for the types of .NET that a class of a feature of C# replaces, such as `Queue<T>` and `Stack<T>`. |
 | `src/InauguralSwim/Lowerer.Sorted.cs` | The front end's part for `SortedSet<T>` and `SortedDictionary<TKey, TValue>`, which classes of features of C# replace. |
+| `src/InauguralSwim/Lowerer.Concurrent.cs` | The front end's part for `ConcurrentDictionary<TKey, TValue>`, `ConditionalWeakTable<TKey, TValue>` and `IEqualityComparer<T>`, which classes and an interface of features of C# replace. |
 | `src/InauguralSwim/Lowerer.Writers.cs` | The front end's part for the creation of `Utf8JsonWriter`, the object initializer of `JsonWriterOptions` and `ArrayPool<T>.Shared`. |
 | `src/InauguralSwim/Lowerer.ReplacedStructs.cs` | The front end's part for the structs of .NET that a struct of a feature of C# replaces. |
 | `src/InauguralSwim/Lowerer.Patterns.cs` | The front end's part for patterns. |

@@ -207,10 +207,11 @@ public abstract partial class Target
 	/// <summary>
 	/// The units as the target's emitter prints them: each call that a binding for the target makes a call of a member of
 	/// a feature of C#, then taken through each pass that its profile selects, in order. What a pass refuses is added to
-	/// <paramref name="problems"/>.
+	/// <paramref name="problems"/>. A collision of type names that the front end refused, as <paramref name="refused"/>
+	/// gives them, is not refused again.
 	/// </summary>
-	internal IReadOnlyList<LoweredUnit> Rewrite(IReadOnlyList<LoweredUnit> units, List<Problem> problems) =>
-		OutputNames.Run(Name, Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(FeatureCalls.Run(Name, units), (rewritten, pass) => pass.Run(rewritten, problems)), problems);
+	internal IReadOnlyList<LoweredUnit> Rewrite(IReadOnlyList<LoweredUnit> units, List<Problem> problems, IReadOnlySet<(string Unit, string Type)>? refused = null) =>
+		OutputNames.Run(Name, Pass.All.Where(pass => pass.Selects(Profile)).Aggregate(FeatureCalls.Run(Name, units), (rewritten, pass) => pass.Run(rewritten, problems)), problems, refused);
 
 	/// <summary>
 	/// The files that make the target's output a package of its language, such as its manifest, by their path under the

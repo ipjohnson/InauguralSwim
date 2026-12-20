@@ -97,11 +97,11 @@ public static class Transpiler
 		var lowerer = new Lowerer(compilations, units, features, entries, bindings, problems);
 		var lowered = lowerer.Lower();
 		var csharp = LowerFeatures(lowerer, lowered, targets.Count > 0 ? targets : Target.All, features);
-		CheckTypeNames(lowered, csharp, null, problems);
+		var refused = CheckTypeNames(lowered, csharp, null, problems);
 
 		// The passes take the tree when the front end refused a construct, which it lowers as an int, so a run reports the
 		// refusals of both. Two targets may take one pass, and its refusal is reported once.
-		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite([.. lowered, .. csharp], problems));
+		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite([.. lowered, .. csharp], problems, refused));
 		bindings.Check([.. targets.Select(target => target.Name)], problems);
 		if (problems.Count > 0)
 			return new TranspileResult([.. problems.Distinct()], files);
@@ -202,19 +202,41 @@ public static class Transpiler
 	/// A type's name in the output is its own within its unit, and each unit is a module, a library and a package of its
 	/// own. The rule type refuses two types of one name in a unit, and a type of a unit named as the class of a feature of
 	/// C#, which the unit's files import by its name. The names are those of the C#, or of the output of
-	/// <paramref name="target"/>.
+	/// <paramref name="target"/>. It gives the names it refused, each with its unit.
 	/// </summary>
-	internal static void CheckTypeNames(IReadOnlyList<LoweredUnit> units, IEnumerable<LoweredUnit> features, string? target, List<Problem> problems)
+	/// <param name="named">The units of a target's check before the target's names, in the order of <paramref name="units"/>.</param>
+	/// <param name="refused">The names the check of the C# refused, which a target's check does not refuse again.</param>
+	internal static HashSet<(string Unit, string Type)> CheckTypeNames(
+		IReadOnlyList<LoweredUnit> units, IEnumerable<LoweredUnit> features, string? target, List<Problem> problems, IReadOnlyList<LoweredUnit>? named = null, IReadOnlySet<(string Unit, string Type)>? refused = null)
 	{
 		var featureNames = features.SelectMany(unit => unit.TypeNames()).ToHashSet(StringComparer.Ordinal);
 		var where = target is null ? "" : $" in the target {target}";
-		foreach (var unit in units.Where(unit => !unit.IsFeature))
+		var refusing = new HashSet<(string Unit, string Type)>();
+		for (var at = 0; at < units.Count; at++)
 		{
-			foreach (var repeated in unit.TypeNames().GroupBy(name => name).Where(group => group.Count() > 1))
+			var unit = units[at];
+			if (unit.IsFeature)
+				continue;
+
+			// A rewrite keeps the order of a unit's types, so each type's name before the target's names is at its place.
+			var names = unit.TypeNames().ToList();
+			var before = named?[at].TypeNames().ToList() ?? names;
+			var types = names.Select((name, place) => (Name: name, Before: before[place])).ToList();
+			bool Refused(string type) => refused?.Contains((unit.Unit, type)) == true;
+			foreach (var repeated in types.GroupBy(type => type.Name).Where(group => group.Count() > 1 && !group.All(type => Refused(type.Before))))
+			{
+				refusing.Add((unit.Unit, repeated.Key));
 				problems.Add(new Problem(repeated.Key, 0, "type", $"The type {repeated.Key} is named {repeated.Count()} times in the unit {unit.Unit}{where}. A type's name is its own within its unit."));
-			foreach (var name in unit.TypeNames().Distinct().Where(featureNames.Contains))
+			}
+
+			foreach (var name in types.Where(type => featureNames.Contains(type.Name) && !Refused(type.Before)).Select(type => type.Name).Distinct())
+			{
+				refusing.Add((unit.Unit, name));
 				problems.Add(new Problem(name, 0, "type", $"The type {name} of the unit {unit.Unit} has the name of the class of a feature of the runtime{where}, which the unit's files import by that name."));
+			}
 		}
+
+		return refusing;
 	}
 
 	/// <summary>

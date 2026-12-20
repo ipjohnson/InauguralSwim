@@ -2377,6 +2377,24 @@ public sealed partial class TranspileTests
 		result.Problems.Should().Equal([new Problem("Other", 0, "type", "The type Other is named 2 times in the unit code in the target dart. A type's name is its own within its unit.")]);
 	}
 
+	[VerifyTest]
+	public void ATypeNameTheFrontEndRefusesIsNotRefusedAgainForEachTarget()
+	{
+		var first = new SourceFile("First.cs", "namespace One;\n\ninternal static class Twice\n{\n}\n");
+		var second = new SourceFile(
+			"Second.cs",
+			"using InauguralSwim;\n\nnamespace Two;\n\ninternal static class Twice\n{\n}\n\n[TargetName(\"Other\", Target = \"dart\")]\ninternal static class Sample\n{\n}\n\ninternal static class Other\n{\n}\n");
+
+		var result = Transpile([first, second]);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal(
+		[
+			new Problem("Twice", 0, "type", "The type Twice is named 2 times in the unit code. A type's name is its own within its unit."),
+			new Problem("Other", 0, "type", "The type Other is named 2 times in the unit code in the target dart. A type's name is its own within its unit."),
+		]);
+	}
+
 	/// <summary>
 	/// A bound member's body is not lowered, so it may call a member for .NET only, and a type renamed by TargetName
 	/// writes the binding's expression and imports its library.

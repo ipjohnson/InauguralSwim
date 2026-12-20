@@ -413,6 +413,7 @@ every target.
 | `Array.Sort(names, StringComparer.Ordinal)`, `names.AsSpan().Sort(StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
 | `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.LastIndexOf(a, v)`, `Array.LastIndexOf(a, v, i)`, `Array.LastIndexOf(a, v, i, n)` | `ArrayIndexOf.lastIndexOfCharArrayChar(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.lastIndexOf(a, v)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.BinarySearch(v)` of a span of int, byte, sbyte, short, ushort or char | `ArrayBinarySearch.searchSpanIntSpanInt(a, o, n, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.searchSpan(a, o, n, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
@@ -438,7 +439,9 @@ every target.
   call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
   `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and
   keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
-- **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+- **`IndexOf` and `LastIndexOf` find an int, a double, a char, a string or a bool** by its type's `Equals`, so NaN finds
+  NaN and 0.0 finds -0.0. `LastIndexOf` searches back from its start, and of an empty array takes the start -1 or 0
+  and the count 0, as .NET's does.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,
   sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. A span of chars to find in

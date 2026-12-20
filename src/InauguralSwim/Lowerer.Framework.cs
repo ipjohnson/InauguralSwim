@@ -101,10 +101,11 @@ internal sealed partial class Lowerer
 	/// <c>Array.BinarySearch</c>, <c>MemoryExtensions.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
 	/// <c>double.TryParse</c> and the reads of <c>BinaryPrimitives</c>, which take a span, and the members of numbers and
-	/// enums of <see cref="LowerNumber"/>. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c> and
-	/// <c>Array.Clone</c> and <c>CollectionExtensions.AddRange</c> of a span are refused here, where they are not a statement
-	/// of their own or the operand of a cast. <c>Array.AsReadOnly</c> is a view of the array as a list. Null for any other
-	/// member.
+	/// enums of <see cref="LowerNumber"/>. <c>Array.Resize</c>, <c>ArgumentNullException.ThrowIfNull</c>,
+	/// <c>Array.Clone</c>, and <c>CollectionExtensions.AddRange</c> and <c>CopyTo</c> of a span are refused here, where they
+	/// are not a statement of their own or the operand of a cast. <c>Array.AsReadOnly</c> is a view of the array as a list,
+	/// and <c>Array.Exists</c>, <c>TrueForAll</c>, <c>Reverse</c> and <c>IndexOf</c> of objects are the list's members on
+	/// it. Null for any other member.
 	/// </summary>
 	private Expr? LowerFramework(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -125,8 +126,12 @@ internal sealed partial class Lowerer
 			case "Empty" when isArray && method.IsGenericMethod:
 				var type = Map(method.ReturnType, invocation);
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
-			case "IndexOf" when isArray:
+			case "IndexOf" when isArray && method is { Parameters.Length: 2, TypeArguments: [var compared] } && IsComparedByReference(compared):
+				return ArrayAsListCall(invocation, method);
+			case "IndexOf" or "LastIndexOf" when isArray:
 				return IndexOf(invocation, method);
+			case "Exists" or "TrueForAll" or "Reverse" when isArray:
+				return ArrayAsListCall(invocation, method);
 			case "BinarySearch" when isArray:
 				return BinarySearch(invocation, method);
 			case "IsReferenceOrContainsReferences" when IsRuntimeHelpers(owner) && method is { IsGenericMethod: true, TypeArguments: [var held] }:
@@ -178,8 +183,8 @@ internal sealed partial class Lowerer
 				return Zero;
 			case "AsReadOnly" when isArray && invocation.ArgumentList.Arguments is [{ Expression: var array }]:
 				return ArrayAsReadOnly(array, method, invocation);
-			case "AddRange" when IsSpanAddRange(method):
-				Report(invocation, "call", "AddRange of a span is a statement of its own.");
+			case "AddRange" or "CopyTo" when IsSpanListCall(method):
+				Report(invocation, "call", $"{method.Name} of a span is a statement of its own.");
 				return Zero;
 			case var name when ThrowIfTest(method) is not null:
 				Report(invocation, "call", $"{owner.Name}.{name} is a statement of its own.");
@@ -211,9 +216,9 @@ internal sealed partial class Lowerer
 			return true;
 		}
 
-		if (IsSpanAddRange(method))
+		if (IsSpanListCall(method))
 		{
-			LowerSpanAddRange(invocation, method, into);
+			LowerSpanListCall(invocation, method, into);
 			return true;
 		}
 
@@ -292,17 +297,31 @@ internal sealed partial class Lowerer
 		return new Intrinsic(IntrinsicKind.Same, operands, IrType.Bool);
 	}
 
-	/// <summary><c>Array.IndexOf</c> of an array of int, double, char or string, which calls the feature array_index_of.</summary>
+	/// <summary>
+	/// <c>Array.IndexOf</c> and <c>Array.LastIndexOf</c> of an array of int, double, char, string or bool, which call the
+	/// feature array_index_of.
+	/// </summary>
 	private Expr IndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
-		if (method is not { IsGenericMethod: true, TypeArguments: [var element] } || !(Primitive(element) is Kind.Int or Kind.Double or Kind.Char || element.SpecialType == SpecialType.System_String))
+		if (method is not { IsGenericMethod: true, TypeArguments: [var element] }
+			|| element.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Double or SpecialType.System_Char or SpecialType.System_String or SpecialType.System_Boolean))
 		{
-			Report(invocation, "call", "Array.IndexOf takes an array of int, double, char or string, whose Equals every target has.");
+			Report(
+				invocation, "call",
+				$"Array.{method.Name} takes an array of int, double, char, string or bool, whose Equals every target has, and IndexOf an array of a class of the sources that does not override Equals, whole. "
+				+ "Search another array with == in a loop.");
 			return Zero;
 		}
 
 		return FeatureMethod(ArrayIndexOfFeature, method, [.. method.Parameters.Select(parameter => parameter.Type)], Arguments(invocation.ArgumentList, method, invocation), invocation);
 	}
+
+	/// <summary>
+	/// Whether .NET compares elements of a type by their references, as every target's list does: a class of the sources
+	/// that is not a record and does not override <c>Equals</c>.
+	/// </summary>
+	private bool IsComparedByReference(ITypeSymbol type) =>
+		type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named && IsSource(named) && !OverridesEquals(named);
 
 	/// <summary>
 	/// <c>Array.BinarySearch</c> of a whole array or of a run of it, of int, short, ushort, uint or char by their order, or

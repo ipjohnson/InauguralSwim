@@ -73,14 +73,60 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
-	[Row("internal interface IShape\n{\n\tint Area() => 1;\n}\n", "member", 3)]
+	public void MembersOfHierarchiesAndRecordsAreWrittenAsTheSubsetGivesThem()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		var dart = result.Files["dart"];
+		var java = result.Files["java"];
+		var javaSamples = "src/main/java/example/swim/samples";
+
+		// An override of a virtual getter by an auto-property is a getter over a private field, which the constructor assigns.
+		ts["src/samples/Brick.ts"].Should().Contain("\tprivate _size: number = 0;\n");
+		ts["src/samples/Brick.ts"].Should().Contain("\t\tthis._size = size;\n");
+		ts["src/samples/Brick.ts"].Should().Contain("\toverride get size(): number {\n\t\treturn this._size;\n\t}");
+		java[$"{javaSamples}/Brick.java"].Should().Contain("\t@Override\n\tpublic int size() {\n\t\treturn this._size;\n\t}");
+
+		// The field of an override of an auto-property is numbered, so it is not its base's.
+		ts["src/samples/Stone.ts"].Should().Contain("\tprivate _kind1: string = \"stone\";\n");
+
+		// A member with a default body is abstract in the interface and the class's own where it takes the body.
+		dart["lib/src/samples/i_tally.dart"].Should().Contain("\tint get weight;\n");
+		ts["src/samples/Counted.ts"].Should().Contain("\tget weight(): number {\n\t\treturn (this.title.length * 10) + this.count;\n\t}");
+		java[$"{javaSamples}/HeavyTally.java"].Should().Contain("\tpublic int twice(int by) {");
+
+		// An explicit implementation that forwards to a method of its name is not written.
+		ts["src/samples/Piece.ts"].Should().Contain("export abstract class Piece implements IRanked {");
+		ts["src/samples/Piece.ts"].Should().Contain("\trank(seed: number): number {\n\t\treturn seed + this.size;\n\t}");
+
+		// field is the property's field, which may be null until ??= assigns it.
+		ts["src/samples/LazyText.ts"].Should().Contain("\tprivate _text: string | null = null;\n");
+		dart["lib/src/samples/lazy_text.dart"].Should().Contain("\t\treturn this._text = this._text ?? this.make();\n");
+
+		// A record's and a readonly struct's own Equals and GetHashCode are their equality.
+		dart["lib/src/samples/badge.dart"].Should().Contain("\tbool operator ==(Object other) => other is Badge && equals(other);");
+		dart["lib/src/samples/badge.dart"].Should().Contain("\tint get hashCode => getHashCode();");
+		java[$"{javaSamples}/Stamp.java"].Should().Contain("\t\treturn other instanceof Stamp that && this.equals(that);");
+		ts["src/samples/Stamp.ts"].Should().Contain("\thashCode(): number {");
+
+		// IDisposable, IComparer<T> and IComparable<T> are not written, and a nested type's joined name is kept apart.
+		ts["src/samples/Ticket.ts"].Should().Contain("export class Ticket {");
+		java[$"{javaSamples}/Grade.java"].Should().Contain("public final class Grade {");
+		ts.Should().ContainKey("src/samples/Crate_Lid.ts");
+	}
+
+	[VerifyTest]
+	[Row("internal interface IShape\n{\n\tstatic int Make() => 1;\n}\n", "member", 3)]
 	[Row("internal interface IShape\n{\n\tstatic abstract int Make();\n}\n", "member", 3)]
 	[Row("internal interface IShape\n{\n\tint Area();\n}\n\ninternal sealed class Dot : IShape\n{\n\tint IShape.Area() => 0;\n}\n", "member", 8)]
-	[Row("internal interface IShape\n{\n\tint Size { get; }\n}\n\ninternal sealed class Dot : IShape\n{\n\tpublic int Size { get; } = 1;\n}\n", "member", 6)]
+	[Row("internal interface IShape\n{\n\tint Size { get; }\n}\n\ninternal sealed record Dot(int Size) : IShape;\n", "member", 6)]
 	[Row("internal class Base\n{\n\tpublic int Size() => 1;\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic new int Size() => 2;\n}\n", "member", 8)]
 	[Row("internal class Base\n{\n\tprivate readonly int _count = 1;\n\n\tpublic int Count() => _count;\n}\n\ninternal sealed class Derived : Base\n{\n\tprivate readonly int _count = 2;\n\n\tpublic int More() => _count;\n}\n", "member", 10)]
 	[Row("internal class Base\n{\n\tpublic int Size() => 1;\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic int size;\n}\n", "member", 8)]
-	[Row("internal class Base\n{\n\tpublic virtual int Size { get; set; }\n}\n", "member", 3)]
+	[Row("internal class Base\n{\n\tprivate int _size;\n\n\tpublic virtual int Size { get; set; }\n\n\tpublic int Read() => _size;\n}\n", "member", 5)]
+	[Row("internal class Base\n{\n\tpublic virtual int Size { get; set; }\n}\n\ninternal sealed class Derived : Base\n{\n\tprivate int _size;\n\n\tpublic int Read() => _size;\n}\n", "member", 8)]
 	[Row("internal class Base\n{\n\tprivate int _size;\n\n\tpublic virtual int Size\n\t{\n\t\tget => _size;\n\t\tset => _size = value;\n\t}\n}\n\ninternal sealed class Derived : Base\n{\n\tpublic override int Size => 2;\n}\n", "member", 14)]
 	[Row("internal abstract class Base\n{\n\tprotected Base()\n\t{\n\t\tSize = Area();\n\t}\n\n\tpublic int Size { get; }\n\n\tpublic abstract int Area();\n}\n", "member", 5)]
 	[Row("internal abstract class Base\n{\n\tpublic abstract int Area();\n}\n\ninternal abstract class Middle : Base\n{\n\tpublic abstract override int Area();\n}\n", "member", 8)]

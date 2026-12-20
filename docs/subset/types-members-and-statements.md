@@ -57,6 +57,7 @@
 | a switch expression | conditionals | conditionals | conditionals |
 | `_ = Take(x);`, `_ = box.Size;` of an auto-property, `_ = f ? A() : B();` | `take(x);`, `box.size;`, `if (f) { a(); } else { b(); }` | the same | `take(x);`, `int t1_discard = box.size;`, the same `if` |
 | a getter with a body | `get name()` | `get name` | `name()` |
+| `virtual int Size { get; }`, `string Text { get => field ??= Make(); private set; }` | `private _size: number = 0;`, `get size()`; `private _text: string \| null = null;`, `get text()`, `set text(value)` | `int _size = 0;`, `int get size`; `String? _text = null;`, `String get text`, `set text(String value)` | `private int _size;`, `size()`; `private String _text;`, `text()`, `setText(String value)` |
 | a method `Name` | `name` | `name` | `name` |
 | a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
@@ -112,7 +113,20 @@
   may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
   refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
   beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
-- **A property with a setter has a body in both accessors.** TypeScript and Dart write an accessor pair, and an
+- **A property is a private field with a getter and a setter over it** when a call through its base or its interface
+  reaches it, or when it is not an auto-property and one of its accessors reads `field` or has no body. So a virtual or
+  overriding auto-property, one that implements an interface's property, `{ get => field ??= Make(); private set; }`
+  and `{ get; init => field = Check(value); }` are each a getter, and a setter when the property has `set` or `init`,
+  which Java calls as the interface's or the base's methods. An accessor without a body reads or writes the field,
+  `field` is the field, and the property's initializer is the field's. The field is the property's name in camel case
+  after an underscore, `_size`, and the number of the overridden properties that have such fields, `_size1`, so an
+  override's is not its base's. It is not another member's name in the output, of the type or of a base, and a derived
+  type's field does not take it, which the rule `member` refuses. A constructor's assignment to such a property
+  without a setter writes the field, as C# writes it. The field of a property of a reference type without an
+  initializer whose accessor tests `field` with `??` or `??=` may be null, as C# holds it. **The cost** is a call of the
+  getter or the setter where .NET's JIT inlines an auto-property's, and a JIT may inline it too. It was not measured.
+- **A property with a setter has a body in both accessors**, or is a field with a getter and a setter as the item
+  before says. TypeScript and Dart write an accessor pair, and an
   assignment, a compound assignment and `++` of the property are written as C# has them. Java has no properties, so
   the setter is the method `set` and the property's name. An assignment to the property is then a statement of its own
   or a part of a `for` statement's header, because the method gives no value. When `java` is a target, a compound
@@ -239,7 +253,8 @@
   element in every target each time such a local is declared and for each discard, where .NET passes a reference. A
   JIT may remove the array when it inlines the call, and that was not measured.
 - **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
-  `AccountEntry` for `Account.Entry`, in a file of its own. It reads the private members of the types around it, so a
+  `AccountEntry` for `Account.Entry`, in a file of its own. When a type of the unit that is not nested has that name,
+  the names are joined with an underscore, `Account_Entry`. It reads the private members of the types around it, so a
   type with nested types writes its private members as public. Its name is its own within its unit, as every type's
   is.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,

@@ -239,7 +239,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "") + (method.IsAbstract ? "abstract " : "")
 				+ (method.TypeParameters.Count > 0 ? TypeParameters(method.TypeParameters) + " " : "");
 			Line();
-			if (method.IsOverride || method.Overrides != ObjectMember.None)
+			if (method.IsOverride || method.Overrides is ObjectMember.Equals or ObjectMember.GetHashCode)
 				Line("@Override");
 			if (method.IsAbstract)
 			{
@@ -295,8 +295,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");
-		Line($"return other instanceof {name} that{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+		Line(declaration.Methods.FirstOrDefault(method => method.Overrides == ObjectMember.EqualsOfType) is { } own
+			? $"return other instanceof {name} that && this.{own.Identifier}(that);"
+			: $"return other instanceof {name} that{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
 		Close();
+		if (declaration.Methods.Any(method => method.Overrides == ObjectMember.GetHashCode))
+			return;
 		Line();
 		Line("@Override");
 		Open("public int hashCode()");

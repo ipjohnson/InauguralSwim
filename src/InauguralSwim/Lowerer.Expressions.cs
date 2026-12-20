@@ -374,7 +374,7 @@ internal sealed partial class Lowerer
 
 	private static bool IsPure(ExpressionSyntax syntax) => syntax switch
 	{
-		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax => true,
+		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax or FieldExpressionSyntax => true,
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
 		MemberBindingExpressionSyntax => true,
@@ -705,7 +705,7 @@ internal sealed partial class Lowerer
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
 				return new BaseRef(TypeOf(syntax));
-			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax:
+			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or FieldExpressionSyntax:
 				return LowerName(syntax);
 			case ConditionalAccessExpressionSyntax access:
 				return LowerConditionalAccess(access, null);
@@ -980,6 +980,8 @@ internal sealed partial class Lowerer
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{
+		if (syntax is FieldExpressionSyntax && _model.GetSymbolInfo(syntax).Symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol backed })
+			return new FieldRef(backed.IsStatic ? null : This(), Owner(backed.ContainingType, syntax), BackingName(backed), Map(BackingType(backed), syntax));
 		if (syntax is MemberAccessExpressionSyntax { Name.Identifier.Text: var member } access)
 		{
 			var receiver = _model.GetTypeInfo(access.Expression).Type;
@@ -2043,6 +2045,10 @@ internal sealed partial class Lowerer
 	{
 		syntax = Unwrap(syntax);
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
+
+		// A property without a setter is written only where C# writes its field, in its type's constructors.
+		if (target is Call { IsGetter: true } getter && _model.GetSymbolInfo(syntax).Symbol is IPropertySymbol { SetMethod: null } property && IsSource(property) && IsBacked(property))
+			target = new FieldRef(FieldTarget(getter.Target), getter.Owner, BackingName(property), getter.Type);
 		if (target is BoundCall)
 			Report(syntax, "binding", "A property with a binding is read, and an assignment to it has no lowering.");
 		else if (target is TupleItem)

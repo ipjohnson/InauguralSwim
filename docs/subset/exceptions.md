@@ -82,9 +82,10 @@
   `RangeError` and `IndexOutOfBoundsException`, which a catch of `IndexOutOfRangeException` catches, and does not throw
   in TypeScript. As with an index, .NET's tests hold it.
 - **`using` is a try whose finally calls `Dispose`**, of each resource in turn, the last innermost, as C# does, and of
-  the rest of the block for a using declaration. A resource is an object of a class of the sources that implements
-  `IDisposable` with a public `Dispose`, which is a method of the class in the targets. A resource that may be null is
-  tested first. A struct, an interface and `await using` are refused with the rule `statement`. It costs nothing.
+  the rest of the block for a using declaration. A resource is an object of a class or a struct of the sources that
+  implements `IDisposable` with a public `Dispose`, which is a method of the type in the targets. A resource that may be
+  null is tested first. An interface, a type of .NET and `await using` are refused with the rule `statement`. It costs
+  nothing.
 
 `Flow.cs` holds an exception of the sources and one derived from it, caught in order, its message and property read,
 `finally`, `throw;` and `throw e;` to a try around them, the three exceptions of .NET, `ArgumentNullException` and

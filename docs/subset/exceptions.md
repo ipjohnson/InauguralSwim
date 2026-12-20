@@ -28,7 +28,8 @@
   that declares no constructor are refused with the rule `exception`. When `ts` or `dart` is a target, it has one
   constructor, which the rule `overload` holds, as for a class that extends another. A member whose name in the
   output is one of the target's exception, as `message`, `name`, `stack` or `getMessage`, is refused with the rule
-  `exception`. Java writes `serialVersionUID`, because `Throwable` is serializable. It costs nothing.
+  `exception`. Java writes `serialVersionUID`, because `Throwable` is serializable, and each instance field `transient`,
+  because a type of the sources is not. It costs nothing.
 - **`ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException` and `KeyNotFoundException` are each
   target's own**, bound in the built-in binding file, which writes their type and their constructor of a message.
   TypeScript has none of its own, so the feature `exceptions` declares a class of each that extends `Error`. Dart has no

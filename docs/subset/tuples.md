@@ -108,4 +108,6 @@ readonly struct with tuple fields that hold NaN, converts tuples element by elem
 of a call's object and an element at a call's index, and with values that change an index, and calls local functions
 that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutParts`, `ProbeOutElements`,
 `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
-`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target.
+`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/ListPatterns.cs` moves and swaps two
+properties in the expression bodies of void methods, and its probe `ListPatterns.ProbeDeconstructionBodies` gives
+.NET's result in every target.

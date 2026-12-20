@@ -409,7 +409,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>a ?? b</c>. A target without <c>??</c> writes <c>a</c> twice, as <see cref="CoalesceAsConditional"/> gives it. A
+	/// <c>a ?? b</c>. A target without <c>??</c> writes it as <see cref="CoalesceAsConditional"/> gives it. A
 	/// <c>?.</c> on its left whose member gives a struct or a reference C# knows is not null is one conditional, as
 	/// <c>text == null ? 0 : text.length</c>, which reads the member once.
 	/// </summary>

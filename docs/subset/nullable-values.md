@@ -8,6 +8,8 @@
 | `x.HasValue`, `x is null` | `x !== null`, `x === null` | `x != null`, `x == null` | `x != null`, `x == null` |
 | `x.Value`, `(int)x` | `x!` | `x!` | `x.intValue()` |
 | `x ?? y`, `x.GetValueOrDefault(y)` | `x ?? y` | `x ?? y` | `(x != null) ? x.intValue() : y` |
+| `F() ?? G()` in a statement | `F() ?? G()` | the same | `Integer t1_coalesce;` before the statement, `((t1_coalesce = F()) != null) ? t1_coalesce.intValue() : G()` |
+| `F() ?? G()` in a field's initializer or the arguments of `: this(...)` | `F() ?? G()` | the same | `java.util.Optional.ofNullable(F()).orElseGet(() -> G())` |
 | `x ??= y`, `(list ??= []).Add(v)` | `x = x ?? y`, `(list = list ?? []).push(v)` | the same | `x = (x != null) ? x : y` and so on |
 | `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
 | `x * w + 1` of a `double? x` | `(x === null) ? null : ((x! * w) + 1)` | the same, with `==` | `(x == null) ? null : Double.valueOf((x.doubleValue() * w) + 1)` |
@@ -64,10 +66,16 @@
 - **`??` evaluates its right only when its left is null**, of a nullable value and of a reference alike. TypeScript
   and Dart write `??`, which reads the left once. Java has no `??`, so `CoalesceAsConditional` writes a conditional that
   reads the left twice, `(x != null) ? x : y`, where `x` is a local, a parameter, `this`, a constant, a field, a property,
-  a length or an element of those, or a `?.` of those. Another left is written once, as
-  `java.util.Objects.requireNonNullElse(x, y)`, which evaluates `y` first, so `y` is such a value and is not null, as in
-  `Next() ?? 0`. Anything else is refused with the rule `coalesce` when `java` is a target. A `?.` on the left of `??`
-  is one conditional with it, as [Strings](strings.md) gives.
+  a length or an element of those, or a `?.` of those. Another left is written once. With a right that is such a value
+  and is not null, as in `Next() ?? 0`, it is `java.util.Objects.requireNonNullElse(x, y)`. Any other `??` in a
+  statement is `((t1_coalesce = x) != null) ? t1_coalesce : y`, with the local `t1_coalesce` declared before the
+  statement, inside a lambda's body for a `??` of the lambda. The local is named by a count of the run, so it shadows no
+  other local. A `??` outside a statement, in a field's initializer or in the arguments of `: this(...)` or
+  `: base(...)`, is `java.util.Optional.ofNullable(x).orElseGet(() -> y)`, whose lambda gives `y` only when `x` is
+  null, and may give null. A Java lambda neither assigns a local nor reads one that changes, so such a `y` that assigns
+  a local or a parameter, or reads one that the constructor assigns, is refused with the rule `coalesce` when `java` is
+  a target. A `?.` on the left of `??` is one conditional with it, as [Strings](strings.md) gives. **The cost** in Java
+  is a local for each such `??` in a statement, and a lambda and an `Optional` for each outside one.
 - **`x ??= y` is `x = x ?? y`**, whose value is the value assigned, as C#'s is. It writes `x` again when `x` is not null,
   with the value it holds. So `x` is a local, a parameter, a field, an auto-property or an element of an array or a
   list, and it has no side effect, or the rule `expression` refuses it. A dictionary's entry is refused with the rule
@@ -82,3 +90,7 @@ deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileP
 `tests/InauguralSwim.Tests/Samples/TokenKinds.cs` compares a nullable enum of an out value, null and set, with a value
 on either side, two `int?` of each of null and values with `==` and `!=`, and a `bool?` with `true` and `false`, and the
 probe `TokenKinds.ProbeNumberMembers` gives .NET's results in every target.
+`tests/InauguralSwim.Tests/Samples/Coalescing.cs` evaluates `??` whose left and right are calls that count their calls
+and log their order, in a declaration, an assignment, a discard, a return, a loop's test, a branch without a block, a
+lambda, a chain of `??`, a property's initializer, the call of another constructor and a static field's initializer, and
+the probe `Coalescing.ProbeCoalescing` gives .NET's results in every target.

@@ -686,10 +686,16 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override bool ConcatIsTerm => false;
 
-	/// <summary>A <c>??</c> that <see cref="CoalesceAsConditional"/> leaves, whose right has no side effect and is not null.</summary>
-	protected override string CoalesceText(Coalesce coalesce) => coalesce.Right is ThrowExpr thrown
-		? $"java.util.Objects.requireNonNullElseGet({Expression(coalesce.Left)}, () -> {ThrowExprText(thrown)})"
-		: $"java.util.Objects.requireNonNullElse({Expression(coalesce.Left)}, {Expression(coalesce.Right)})";
+	/// <summary>
+	/// A <c>??</c> that <see cref="CoalesceAsConditional"/> leaves: one whose right has no side effect and is not null, one
+	/// whose right throws, and a lazy one, whose right a lambda gives when the left is null, which may be null.
+	/// </summary>
+	protected override string CoalesceText(Coalesce coalesce) => coalesce switch
+	{
+		{ Lazy: true } => $"java.util.Optional.ofNullable({Expression(coalesce.Left)}).orElseGet(() -> {Expression(coalesce.Right)})",
+		{ Right: ThrowExpr thrown } => $"java.util.Objects.requireNonNullElseGet({Expression(coalesce.Left)}, () -> {ThrowExprText(thrown)})",
+		_ => $"java.util.Objects.requireNonNullElse({Expression(coalesce.Left)}, {Expression(coalesce.Right)})",
+	};
 
 	/// <summary>
 	/// Strings joined with +, which starts from a string, so a char is appended as its unit and not added as a number. A

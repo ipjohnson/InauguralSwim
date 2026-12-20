@@ -129,5 +129,17 @@ internal readonly struct Rune
 		return made;
 	}
 
+	/// <summary>
+	/// The rune at <paramref name="index"/> of a string as <c>string.EnumerateRunes</c> gives it: the scalar of a surrogate
+	/// pair, <see cref="ReplacementChar"/> for a surrogate that is not in a pair, or the char.
+	/// </summary>
+	public static Rune EnumeratedAt(string text, int index)
+	{
+		var first = text[index];
+		if (first >= 0xD800 && first <= 0xDBFF && index + 1 < text.Length && text[index + 1] >= 0xDC00 && text[index + 1] <= 0xDFFF)
+			return new Rune(first, text[index + 1]);
+		return IsSurrogate(first) ? ReplacementChar : new Rune(first);
+	}
+
 	private static bool IsSurrogate(char c) => c >= 0xD800 && c <= 0xDFFF;
 }

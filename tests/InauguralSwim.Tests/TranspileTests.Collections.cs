@@ -376,7 +376,6 @@ public sealed partial class TranspileTests
 		("public static bool Any(SortedSet<int> values) => values.Any();", "linq", 1),
 		("public static System.Collections.Immutable.ImmutableArray<int> More(System.Collections.Immutable.ImmutableArray<int> values) => values.Add(1);", "call", 1),
 		("public static Dictionary<string, int> Make() => new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);", "call", 1),
-		("public static int Size(KeyValuePair<string, int>? pair) => pair?.Value ?? 0;", "type", 1),
 		("public static bool Same(KeyValuePair<string, int> pair, KeyValuePair<string, int> other) => pair.Equals(other);", "call", 1),
 		("public static int Size(KeyValuePair<(int, int), int> pair) => pair.Value;", "tuple", 1),
 		("public static bool Has(List<KeyValuePair<string, int>> pairs) => pairs.Contains(new(\"a\", 1));", "call", 1),

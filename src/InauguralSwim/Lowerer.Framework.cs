@@ -32,6 +32,69 @@ internal sealed partial class Lowerer
 		type is { ContainingType: null } && type.Name == name && type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true };
 
 	/// <summary>
+	/// <c>RuntimeHelpers.GetHashCode</c> of an object of a class, an interface, a delegate, an array or a list, whose
+	/// identity every target keeps. The hash is the target's, as .NET's differs from run to run. A string, a value and a
+	/// value type, whose boxes have no identity the targets keep, are refused with the rule <c>call</c>.
+	/// </summary>
+	private Expr IdentityHash(InvocationExpressionSyntax invocation)
+	{
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var argument }]
+			|| _model.GetTypeInfo(argument).Type is not { IsReferenceType: true, SpecialType: not (SpecialType.System_String or SpecialType.System_Object) } type
+			|| type.TypeKind is TypeKind.TypeParameter)
+		{
+			Report(invocation, "call", "RuntimeHelpers.GetHashCode hashes an object of a class, an interface, a delegate, an array or a list, whose identity every target keeps.");
+			return Zero;
+		}
+
+		return new Intrinsic(IntrinsicKind.IdentityHash, [LowerValue(argument)], IrType.Int);
+	}
+
+	/// <summary>
+	/// <c>Enum.GetValues&lt;T&gt;()</c> of an enum of the sources: a new array of the value of each of its names, in the
+	/// order of the values as unsigned numbers, as .NET gives them.
+	/// </summary>
+	private Expr EnumValues(INamedTypeSymbol type, InvocationExpressionSyntax invocation)
+	{
+		var values = type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue)
+			.Select(field => System.Convert.ToInt64(field.ConstantValue, System.Globalization.CultureInfo.InvariantCulture))
+			.OrderBy(value => unchecked((ulong)value))
+			.Select(value => (Expr)new Literal(unchecked((int)value), IrType.Int));
+		return new ArrayLiteral([.. values], Map(_model.GetTypeInfo(invocation).Type, invocation));
+	}
+
+	/// <summary>
+	/// <c>LazyInitializer.EnsureInitialized(ref x, factory)</c>, which is <c>x ??= factory()</c> and gives <c>x</c>. A
+	/// lambda without parameters whose body is an expression is that expression, which runs only when <c>x</c> is null. The
+	/// subset has no threads, so the factory runs once, as .NET's does when one thread reads <c>x</c>.
+	/// </summary>
+	private Expr EnsureInitialized(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var target }, { NameColon: null, Expression: var factory }])
+		{
+			Report(invocation, "call", "LazyInitializer.EnsureInitialized takes its target and its factory in order, without names.");
+			return Zero;
+		}
+
+		if (!IsPure(target) || (_model.GetSymbolInfo(target).Symbol is IPropertySymbol { IsIndexer: false } property && IsSource(property) && !IsAuto(property)))
+			Report(target, "call", "The target of LazyInitializer.EnsureInitialized is read and written in the output, so it has no side effect and is a local, a parameter, a field, an auto-property or an element.");
+		var type = Map(method.ReturnType, invocation);
+		var place = LowerTarget(target);
+		var made = Unwrap(factory) switch
+		{
+			ParenthesizedLambdaExpressionSyntax { ParameterList.Parameters: [], ExpressionBody: { } body } => LowerCopy(body),
+			LambdaExpressionSyntax => null,
+			var other => new Invoke(LowerValue(other), [], type),
+		};
+		if (made is null)
+		{
+			Report(factory, "call", "The factory of LazyInitializer.EnsureInitialized is a lambda without parameters whose body is an expression, or a delegate.");
+			return Zero;
+		}
+
+		return new Assign(place, new Coalesce(place, made, type, PlaceOf(invocation)), type, HasPlace(place) ? PlaceOf(invocation) : null);
+	}
+
+	/// <summary>
 	/// A call of a member of .NET that the lowerer writes itself, because a binding cannot: <c>object.ReferenceEquals</c>,
 	/// <c>Array.Empty</c>, and <c>Array.IndexOf</c>, <c>Array.BinarySearch</c>, <c>Array.Sort</c>, <c>MemoryExtensions.Sort</c> and
 	/// <c>HashCode.Combine</c>, which are generic and call a method of a feature of C#, and <c>double.Parse</c>,
@@ -51,6 +114,12 @@ internal sealed partial class Lowerer
 		{
 			case "ReferenceEquals" when owner.SpecialType == SpecialType.System_Object:
 				return ReferenceEquality(invocation);
+			case "Equals" when owner.SpecialType == SpecialType.System_Object && method is { IsStatic: true, Parameters.Length: 2 }:
+				return LowerObjectEquals(invocation);
+			case "MemberwiseClone" when owner.SpecialType == SpecialType.System_Object:
+				return LowerMemberwiseClone(invocation);
+			case "GetLength" when isArray && LowerMatrixGetLength(invocation) is { } length:
+				return length;
 			case "Empty" when isArray && method.IsGenericMethod:
 				var type = Map(method.ReturnType, invocation);
 				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
@@ -58,10 +127,20 @@ internal sealed partial class Lowerer
 				return IndexOf(invocation, method);
 			case "BinarySearch" when isArray:
 				return BinarySearch(invocation, method);
+			case "GetHashCode" when owner is { Name: "RuntimeHelpers", ContainingNamespace.Name: "CompilerServices" } && method.Parameters is [{ Type.SpecialType: SpecialType.System_Object }]:
+				return IdentityHash(invocation);
+			case "GetValues" when IsSystemType(owner, "Enum") && method is { IsGenericMethod: true, Parameters: [], TypeArguments: [INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType] }
+				&& IsSource(enumType):
+				return EnumValues(enumType, invocation);
+			case "EnsureInitialized" when owner is { Name: "LazyInitializer", ContainingNamespace: { Name: "Threading", ContainingNamespace.Name: "System" } }
+				&& method.Parameters is [{ RefKind: RefKind.Ref }, { Type: INamedTypeSymbol { Name: "Func" } }]:
+				return EnsureInitialized(invocation, method);
 			case "Concat" when owner.SpecialType == SpecialType.System_String:
 				return StringConcat(invocation, method);
 			case "Create" when owner is { Name: "SearchValues", Arity: 0, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }:
 				return LowerSearchValuesCreate(invocation, method);
+			case "ToLowerInvariant" or "ToUpperInvariant" when IsSystemType(owner, "MemoryExtensions"):
+				return SpanCase(invocation, method);
 			case var _ when IsSystemType(owner, "MemoryExtensions") && CharSpanMember(method) is { } member:
 				return CharSpanCall(invocation, method, member, null, null);
 			case "IndexOf" or "Contains" when IsSystemType(owner, "MemoryExtensions"):
@@ -260,35 +339,61 @@ internal sealed partial class Lowerer
 		_model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
 	/// <summary>
-	/// <c>string.Concat</c> of two to four strings or spans of chars, which is the <c>+</c> of their texts: a span's text
-	/// is <c>new string(span)</c>, and a string that is null is empty, as in .NET.
+	/// <c>string.Concat</c> of strings, spans of chars or objects, given one by one, which is the <c>+</c> of their texts: a
+	/// span's text is <c>new string(span)</c>, an object's is the text of its value as a part of a string is, and a string
+	/// that is null is empty, as in .NET. <c>Concat</c> of an array or a list of strings is <c>string.Join</c> of them with
+	/// an empty separator, of the feature string_join.
 	/// </summary>
 	private Expr StringConcat(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
+		const string Refused = "string.Concat joins strings, spans of chars and the values a string holds, given one by one without names, or an array or a list of strings.";
 		var arguments = invocation.ArgumentList.Arguments;
-		if (method.Parameters.Length is < 2 or > 4 || arguments.Count != method.Parameters.Length
-			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_String || (IsSpan(parameter.Type) && ((INamedTypeSymbol)parameter.Type).TypeArguments[0].SpecialType == SpecialType.System_Char)))
+		var parameters = method.Parameters;
+		if (arguments.Any(argument => argument.NameColon is not null))
 		{
-			Report(invocation, "call", "string.Concat joins two to four strings or spans of chars. Join more with +, or with string.Join of an array.");
+			Report(invocation, "call", Refused);
+			return new Literal("", IrType.String);
+		}
+
+		var isWhole = parameters is [var only] && arguments is [var whole] && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(whole.Expression).ConvertedType, only.Type);
+		if (isWhole && (parameters[0].Type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_String }
+			|| parameters[0].Type is INamedTypeSymbol { Name: "IEnumerable", TypeArguments: [{ SpecialType: SpecialType.System_String }] }))
+		{
+			var stringType = Compilation.GetSpecialType(SpecialType.System_String);
+			return FeatureMethod(StringJoinFeature, "string.Concat", "Join", stringType, [stringType, parameters[0].Type], [new Literal("", IrType.String), LowerValue(arguments[0].Expression)], invocation);
+		}
+
+		List<(ExpressionSyntax Value, ITypeSymbol Type)> given = [];
+		if (parameters is [{ IsParams: true, Type: var collection }] && !isWhole)
+		{
+			var element = collection switch
+			{
+				IArrayTypeSymbol array => array.ElementType,
+				INamedTypeSymbol { TypeArguments: [var argument] } when IsSpan(collection) => argument,
+				_ => collection,
+			};
+			given.AddRange(arguments.Select(argument => (argument.Expression, element)));
+		}
+		else if (arguments.Count == parameters.Length && !parameters.Any(parameter => parameter.IsParams))
+		{
+			given.AddRange(arguments.Zip(parameters, (argument, parameter) => (argument.Expression, parameter.Type)));
+		}
+
+		if (given.Count == 0 || given.Any(part => !(part.Type.SpecialType is SpecialType.System_String or SpecialType.System_Object || IsCharSpan(part.Type))))
+		{
+			Report(invocation, "call", Refused);
 			return new Literal("", IrType.String);
 		}
 
 		var parts = new List<Expr>();
-		foreach (var (argument, parameter) in arguments.Zip(method.Parameters))
+		foreach (var (value, type) in given)
 		{
-			if (IsSpan(parameter.Type) && SpanText(argument.Expression) is { } text)
-			{
-				parts.Add(text);
-			}
-			else if (IsSpan(parameter.Type))
-			{
-				var run = SpanOf(argument.Expression);
-				parts.Add(new Intrinsic(IntrinsicKind.StringOf, [run.Array, run.Offset, run.Count], IrType.String));
-			}
+			if (IsCharSpan(type))
+				parts.Add(SpanText(value) ?? StringOfSpan(value));
+			else if (type.SpecialType == SpecialType.System_String)
+				parts.Add(LowerValue(value));
 			else
-			{
-				parts.Add(LowerValue(argument.Expression));
-			}
+				parts.Add(Part(value));
 		}
 
 		return new Concat(parts);
@@ -386,8 +491,9 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>Array.Sort</c> of an array of int or double, whole or a run of it, and <c>Sort</c> of a span of int or double,
-	/// which call the feature array_sort with a span.
+	/// <c>Array.Sort</c> and <c>Sort</c> of a span, which call the feature array_sort as .NET sorts: an array or a span of
+	/// int, long or double, whole or a run of an array, by the order of its elements; any of them by a comparison or by
+	/// <c>StringComparer.Ordinal</c>; and long or double keys with int items.
 	/// </summary>
 	private Expr Sort(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -396,16 +502,117 @@ internal sealed partial class Lowerer
 		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
 		if (reduced && invocation.Expression is MemberAccessExpressionSyntax access)
 			arguments.Insert(0, access.Expression);
-		if (plain is not { IsGenericMethod: true, TypeArguments: [var element] } || Primitive(element) is not (Kind.Int or Kind.Double)
-			|| !(plain.Parameters.Length == 1 || (plain.Parameters.Length == 3 && plain.Parameters[0].Type is IArrayTypeSymbol && plain.Parameters[1].Type.SpecialType == SpecialType.System_Int32)))
+		var span = Compilation.GetTypeByMetadataName("System.Span`1")!;
+		if (plain is not { IsGenericMethod: true, TypeArguments: [var element, ..] } || arguments.Count != plain.Parameters.Length)
+			return RefusedSort(invocation);
+		var isRun = plain.Parameters.Length >= 3 && plain.Parameters[0].Type is IArrayTypeSymbol && plain.Parameters[1].Type.SpecialType == SpecialType.System_Int32;
+		var keys = isRun ? Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false) : SpanOf(arguments[0]);
+		var last = plain.Parameters[^1].Type;
+		var takesComparer = plain.OriginalDefinition.Parameters is [_, { Type: ITypeParameterSymbol }];
+		if (plain.TypeArguments.Length == 1 && (plain.Parameters.Length == 1 || (plain.Parameters.Length == 3 && isRun)))
 		{
-			Report(invocation, "call", "Sort sorts an array or a span of int or double, or a run of an array, by the order of its elements. A comparer and a second array have no lowering.");
+			if (Primitive(element) is not (Kind.Int or Kind.Long or Kind.Double))
+				return RefusedSort(invocation);
+			return FeatureMethod(ArraySortFeature, plain, [span.Construct(element)], [keys.Array, keys.Offset, keys.Count], invocation);
+		}
+
+		if (plain.TypeArguments is [var key, var item] && plain.Parameters.Length == 2 && !takesComparer)
+		{
+			if (Primitive(key) is not (Kind.Long or Kind.Double) || Primitive(item) is not Kind.Int)
+			{
+				Report(invocation, "call", $"Sort of keys with items sorts long or double keys with int items. Keys of {Display(key)} with items of {Display(item)} have no lowering.");
+				return Zero;
+			}
+
+			var items = SpanOf(arguments[1]);
+			var sameLength = new Literal(plain.Parameters[1].Type is not IArrayTypeSymbol, IrType.Bool);
+			return FeatureMethod(
+				ArraySortFeature, "Sort", "Sort", plain.ReturnType, [span.Construct(key), span.Construct(item), Compilation.GetSpecialType(SpecialType.System_Boolean)],
+				[keys.Array, keys.Offset, keys.Count, items.Array, items.Offset, items.Count, sameLength], invocation);
+		}
+
+		// Sort<T>(..., Comparison<T>) and Sort<T>(..., IComparer<T>) take one type argument, and Sort<T, TComparer>(Span<T>,
+		// TComparer) two. Any other, as keys with items and a comparer or a run, also moves its items.
+		if (plain.TypeArguments.Length != 1 && !takesComparer)
+		{
+			Report(invocation, "call", "Sort of keys with items sorts long or double keys with int items, whole, by their order. Keys with items by a comparer or of a run have no lowering.");
 			return Zero;
 		}
 
-		var keys = plain.Parameters.Length == 3 ? Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false) : SpanOf(arguments[0]);
-		var span = Compilation.GetTypeByMetadataName("System.Span`1")!.Construct(element);
-		return FeatureMethod(ArraySortFeature, plain, [span], [keys.Array, keys.Offset, keys.Count], invocation);
+		var comparison = Compilation.GetTypeByMetadataName("System.Comparison`1")!.Construct(element);
+		Expr? compare = last is INamedTypeSymbol { Name: "Comparison", Arity: 1 } && IsSystemType(((INamedTypeSymbol)last).ConstructedFrom, "Comparison")
+			? LowerValue(arguments[^1])
+			: ComparerComparison(arguments[^1], element, comparison);
+		if (compare is null)
+			return Zero;
+		if (Primitive(element) == Kind.Int)
+			return FeatureMethod(ArraySortFeature, "Sort", "Sort", plain.ReturnType, [span.Construct(element), comparison], [keys.Array, keys.Offset, keys.Count, compare], invocation);
+		if (Primitive(element) != Kind.Object && Primitive(element) != Kind.String)
+		{
+			Report(invocation, "call", $"Sort by a comparison sorts ints, strings, and classes, records and structs of the sources. An element of {Display(element)} has no lowering.");
+			return Zero;
+		}
+
+		if (IsCopiedStruct(element))
+			Report(invocation, "struct-copy", $"Sort of {Display(element)}, a struct that is not readonly, moves its structs in generic code, which does not copy them where C# does.");
+		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName(ArraySortFeature), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
+		var sort = feature.GetMembers("Sort").OfType<IMethodSymbol>().First(candidate => candidate is { IsGenericMethod: true, Parameters.Length: 2 });
+		return new Call(null, new TypeReference(Joined(feature), ArraySortFeature, false, Feature: ArraySortFeature), sort.Name, [keys.Array, keys.Offset, keys.Count, compare], false, IrType.Void, Signature(sort))
+		{
+			TypeArguments = [Map(element, invocation) with { Nullable = false }],
+		};
+	}
+
+	private Expr RefusedSort(InvocationExpressionSyntax invocation)
+	{
+		Report(invocation, "call", "Sort sorts an array or a span of int, long or double, or a run of an array, by the order of its elements, any of them by a comparison or StringComparer.Ordinal, or long or double keys with int items.");
+		return Zero;
+	}
+
+	/// <summary>
+	/// The comparison of <c>StringComparer.Ordinal</c>: a lambda of <c>CompareOrdinal</c> of the feature
+	/// string_compare_ordinal. Null, with a problem, for another comparer.
+	/// </summary>
+	private Lambda? ComparerComparison(ExpressionSyntax comparer, ITypeSymbol element, INamedTypeSymbol comparison)
+	{
+		var type = Map(element, comparer) with { Nullable = false };
+		var left = new Name(Fresh("a"), type);
+		var right = new Name(Fresh("b"), type);
+		Expr compared;
+		if (_model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: var ordinal } && IsSystemType(ordinal, "StringComparer"))
+		{
+			var text = Compilation.GetSpecialType(SpecialType.System_String);
+			compared = FeatureMethod("string_compare_ordinal", "StringComparer.Ordinal", "CompareOrdinal", Compilation.GetSpecialType(SpecialType.System_Int32), [text, text], [left, right], comparer);
+		}
+		else
+		{
+			Report(comparer, "call", "Sort takes a comparison or StringComparer.Ordinal. Another comparer has no lowering. Pass its Compare as a comparison, as (a, b) => comparer.Compare(a, b).");
+			return null;
+		}
+
+		return new Lambda([new Parameter(left.Identifier, type), new Parameter(right.Identifier, type)], IrType.Int, [new ReturnValue(compared)], Map(comparison, comparer));
+	}
+
+	/// <summary>
+	/// <c>MemoryExtensions.ToLowerInvariant</c> and <c>ToUpperInvariant</c> of a span of chars into another, which call the
+	/// method of the feature invariant_case of their name with both spans.
+	/// </summary>
+	private Expr SpanCase(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		var plain = method.ReducedFrom ?? method;
+		var arguments = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
+			arguments.Insert(0, access.Expression);
+		if (arguments.Count != 2 || invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+		{
+			Report(invocation, "call", $"MemoryExtensions.{method.Name} takes its source and its destination in order, without names.");
+			return Zero;
+		}
+
+		var from = SpanOf(arguments[0]);
+		var to = SpanOf(arguments[1]);
+		return FeatureMethod(
+			"invariant_case", plain, [plain.Parameters[0].Type, plain.Parameters[1].Type], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count], invocation);
 	}
 
 	/// <summary>
@@ -434,10 +641,10 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>double.Parse</c> and <c>double.TryParse</c> of a string or a span of chars, with <c>NumberStyles.Float</c>, or
-	/// with <c>AllowThousands</c> too as an overload without a style takes it, and <c>CultureInfo.InvariantCulture</c>. They
-	/// call the feature double_parse with whether the style takes thousands, and TryParse's out value is an array of one
-	/// element. A span that is a string, or <c>AsSpan</c> of a string, is passed as that string or its <c>Substring</c>, as
+	/// <c>double.Parse</c> and <c>double.TryParse</c> of a string or a span of chars, with a constant style of the white
+	/// space, the leading sign, the decimal point, the thousands and the exponent, as <c>NumberStyles.Float</c> is, or
+	/// <c>Float | AllowThousands</c> as an overload without a style takes, and <c>CultureInfo.InvariantCulture</c>. They
+	/// call the feature double_parse with the bits of the style, and TryParse's out value is an array of one element. A span that is a string, or <c>AsSpan</c> of a string, is passed as that string or its <c>Substring</c>, as
 	/// <see cref="SpanText"/> gives it. An overload without a culture reads the current one and is refused with the rule
 	/// <c>culture</c>.
 	/// </summary>
@@ -468,24 +675,23 @@ internal sealed partial class Lowerer
 		}
 
 		CheckFixed(method, provider, Given(provider), invocation);
-		var thousands = true;
-		if (parameters.FirstOrDefault(parameter => parameter.Type is { Name: "NumberStyles", ContainingNamespace: { Name: "Globalization", ContainingNamespace.Name: "System" } }) is { } style)
+		var styles = (int)(NumberStyles.Float | NumberStyles.AllowThousands);
+		if (parameters.FirstOrDefault(parameter => IsNumberStyles(parameter.Type)) is { } style)
 		{
+			const int Taken = (int)(NumberStyles.Float | NumberStyles.AllowThousands);
 			var value = Given(style);
 			var constant = value is null
 				? style.HasExplicitDefaultValue ? style.ExplicitDefaultValue : null
 				: _model.GetConstantValue(value) is { HasValue: true } given ? given.Value : null;
-			if (constant is (int)NumberStyles.Float)
-			{
-				thousands = false;
-			}
-			else if (constant is not (int)(NumberStyles.Float | NumberStyles.AllowThousands))
+			if (constant is not int bits || (bits & ~Taken) != 0)
 			{
 				Report(
 					(SyntaxNode?)value ?? invocation, "call",
-					$"{name} parses with NumberStyles.Float, or with NumberStyles.Float | NumberStyles.AllowThousands as an overload without a style does. Another style has no lowering.");
+					$"{name} parses with a constant NumberStyles of AllowLeadingWhite, AllowTrailingWhite, AllowLeadingSign, AllowDecimalPoint, AllowThousands and AllowExponent, as None and Float are. Another style has no lowering.");
 				return Zero;
 			}
+
+			styles = bits;
 		}
 
 		List<Expr> lowered = [];
@@ -503,7 +709,7 @@ internal sealed partial class Lowerer
 			lowered.Add(LowerValue(arguments[0].Expression));
 		}
 
-		lowered.Add(new Literal(thousands, IrType.Bool));
+		lowered.Add(new Literal(styles, IrType.Int));
 		if (method.Name == "Parse")
 			return new Intrinsic(IntrinsicKind.DoubleParse, lowered, IrType.Double);
 		lowered.Add(OutArgument(arguments[^1].Expression, parameters[^1]));

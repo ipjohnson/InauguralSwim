@@ -9,9 +9,11 @@ namespace InauguralSwim;
 /// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
 /// which the readonly struct of the feature <c>rune</c> replaces, <c>System.HashCode</c>, which the struct of the
 /// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it,
-/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces, and the
-/// structs of <c>System.Text.Json</c>, including <c>Utf8JsonReader</c>, reader and writer options, and a document's
-/// options, elements, properties and enumerators. It gives their type, their
+/// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces,
+/// <c>System.Index</c> and <c>System.Range</c>, which those of the features <c>index</c> and <c>range</c> replace, with
+/// <c>a..b</c> as a value, a string's run of a range and <c>AsMemory</c> of one, and the structs of
+/// <c>System.Text.Json</c>, including <c>Utf8JsonReader</c>, reader and writer options, and a document's options,
+/// elements, properties and enumerators. It gives their type, their
 /// zero, <c>new T[n]</c>, their members, which are the struct's members of the same names and parameters, <c>Add</c> of a
 /// HashCode, their object initializers, <c>foreach</c> over an enumerator, and their operators, which are the struct's static
 /// methods named after them. <c>==</c> and <c>!=</c> compare
@@ -26,6 +28,10 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
+		INamedTypeSymbol { Name: "Index" } index when IsSystemType(index, "Index") => "index",
+		INamedTypeSymbol { Name: "Range" } range when IsSystemType(range, "Range") => "range",
+		INamedTypeSymbol { Name: "CancellationToken", Arity: 0, ContainingType: null } token when IsSystemThreading(token) => "cancellation_token",
+		INamedTypeSymbol { Name: "DateTimeOffset" } offset when IsSystemType(offset, "DateTimeOffset") => "date_time_offset",
 		INamedTypeSymbol { Arity: 0, ContainingType: null } json when IsSystemTextJson(json) => json.Name switch
 		{
 			"Utf8JsonReader" => "utf8_json_reader",
@@ -38,54 +44,16 @@ internal sealed partial class Lowerer
 		},
 		INamedTypeSymbol { Name: "ObjectEnumerator" or "ArrayEnumerator", Arity: 0, ContainingType: { Name: "JsonElement", ContainingType: null } element } when IsSystemTextJson(element) =>
 			type.Name == "ObjectEnumerator" ? "json_object_enumerator" : "json_array_enumerator",
-		INamedTypeSymbol { Name: "Range" } range when IsSystemType(range, "Range") => "index_range",
 		_ => null,
 	};
 
 	private static bool IsSystemTextJson(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Json", ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
-	/// <summary>Whether a type is <c>System.Range</c>, which the readonly struct of the feature <c>index_range</c> replaces.</summary>
-	private static bool IsRange(ITypeSymbol? type) => type is INamedTypeSymbol named && IsSystemType(named, "Range");
-
 	/// <summary>
-	/// A range as a value, as <c>start..at</c>, the feature's struct of its two bounds, each an int and whether it counts
-	/// from the end: <c>^n</c> counts from the end, a start left out is 0, and an end left out is <c>^0</c>. A bound that
-	/// is a <c>System.Index</c> of another expression is refused, because the subset has no Index of its own.
-	/// </summary>
-	private Expr LowerRangeValue(RangeExpressionSyntax range)
-	{
-		var type = _model.GetTypeInfo(range).Type!;
-		if (StructFeature(type) is not { } feature)
-		{
-			MapReplacedStruct(type, range);
-			return Zero;
-		}
-
-		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == 4);
-		return new New(Owner(feature, range), Signature(constructor), [.. Bound(range.LeftOperand, fromEndWhenAbsent: false), .. Bound(range.RightOperand, fromEndWhenAbsent: true)],
-			MapReplacedStruct(type, range));
-
-		Expr[] Bound(ExpressionSyntax? bound, bool fromEndWhenAbsent)
-		{
-			if (bound is null)
-				return [Zero, new Literal(fromEndWhenAbsent, IrType.Bool)];
-			if (Unwrap(bound) is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd)
-				return [LowerValue(fromEnd.Operand), new Literal(true, IrType.Bool)];
-			if (IsFromEnd(bound))
-			{
-				Report(bound, "type", "A bound of a range is an int or ^ of an int. The type System.Index has no lowering.");
-				return [Zero, new Literal(false, IrType.Bool)];
-			}
-
-			return [LowerValue(bound), new Literal(false, IrType.Bool)];
-		}
-	}
-
-	/// <summary>
-	/// The run of a span, a string or an array that a <c>Range</c> value gives, as <c>text[parts[i]]</c>: its offset is
-	/// the range's <c>Offset</c> of the span's length, and its length is the range's <c>Count</c> of it, which throws for a
-	/// range outside the span, as .NET's does. A range with a side effect is read into a local before the statement,
+	/// The run of a span or an array that a <c>Range</c> value gives, as <c>text[parts[i]]</c>: its offset is the range's
+	/// <c>OffsetIn</c> of the span's length, and its length is the range's <c>LengthIn</c> of it, which throw for a range
+	/// outside the span, as .NET's <c>GetOffsetAndLength</c> does. A range with a side effect is read into a local before the statement,
 	/// because the output writes it twice, and elsewhere it is refused with the rule <c>span</c>.
 	/// </summary>
 	private Triple SliceByRange(Triple span, ExpressionSyntax range)
@@ -112,8 +80,8 @@ internal sealed partial class Lowerer
 			}
 		}
 
-		var offset = feature.GetMembers("Offset").OfType<IMethodSymbol>().First();
-		var count = feature.GetMembers("Count").OfType<IMethodSymbol>().First();
+		var offset = feature.GetMembers("OffsetIn").OfType<IMethodSymbol>().First();
+		var count = feature.GetMembers("LengthIn").OfType<IMethodSymbol>().First();
 		return new Triple(
 			span.Array,
 			Add(span.Offset, new Call(value, Owner(feature, range), offset.Name, [span.Count], false, IrType.Int, Signature(offset))),
@@ -186,9 +154,13 @@ internal sealed partial class Lowerer
 				? SymbolEqualityComparer.Default.Equals(pair.First.Type, feature)
 				: SymbolEqualityComparer.Default.Equals(pair.First.Type, pair.Second.Type) || IsFeatureOf(pair.First.Type, pair.Second.Type) || IsByteMemory(pair.Second.Type, pair.First.Type)));
 
-	/// <summary>Whether a type is the struct of the feature that replaces a struct of .NET, by its name in the namespace of the features.</summary>
+	/// <summary>
+	/// Whether a type is the class or the struct of the feature that replaces a type of .NET that is not generic, by its name
+	/// in the namespace of the features, as CancellationToken.
+	/// </summary>
 	private static bool IsFeatureOf(ITypeSymbol candidate, ITypeSymbol replaced) =>
-		ReplacingStructFeature(replaced) is { } name && candidate is INamedTypeSymbol { ContainingType: null } named && named.Name == Feature.ClassName(name)
+		replaced is INamedTypeSymbol { Arity: 0 } && (ReplacingFeature(replaced) ?? ReplacingStructFeature(replaced)) is { } name
+		&& candidate is INamedTypeSymbol { ContainingType: null } named && named.Name == Feature.ClassName(name)
 		&& named.ContainingNamespace is { Name: "Features", ContainingNamespace: { Name: "InauguralSwim", ContainingNamespace.IsGlobalNamespace: true } };
 
 	/// <summary>Whether a parameter of .NET is a <c>ReadOnlyMemory&lt;byte&gt;</c> that the feature takes as an array of bytes.</summary>
@@ -301,10 +273,13 @@ internal sealed partial class Lowerer
 		}
 
 		var arguments = invocation.ArgumentList.Arguments;
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax { Expression: var ranged } && arguments is [{ NameColon: null, Expression: var range }]
+			&& IsSystemRange(method.Parameters[0].Type))
+			return RangeOfString(ranged, range, "MemoryOf", invocation);
 		if (method.ReducedFrom is null || invocation.Expression is not MemberAccessExpressionSyntax { Expression: var text } || arguments.Any(argument => argument.NameColon is not null)
 			|| !method.Parameters.All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32))
 		{
-			Report(invocation, "call", "AsMemory is called on its string, with an int start and length in order and without names. An Index or a Range has no lowering.");
+			Report(invocation, "call", "AsMemory is called on its string, with an int start and length, or a Range, in order and without names. An Index has no lowering.");
 			return Zero;
 		}
 
@@ -342,4 +317,105 @@ internal sealed partial class Lowerer
 		&& _model.GetTypeInfo(creation).Type is IArrayTypeSymbol { ElementType: var element } && IsReplacedStruct(element)
 			? element
 			: null;
+
+	// Index and Range
+
+	private static bool IsSystemRange(ITypeSymbol? type) => type is INamedTypeSymbol named && IsSystemType(named, "Range");
+
+	/// <summary>
+	/// <c>a..b</c> as a value, which is not the index of an element access: the feature's Range of the Index of each
+	/// operand. An operand left out is the start or the end, <c>^x</c> is the index <c>x</c> from the end, an int is the
+	/// index from the start, and an Index is itself.
+	/// </summary>
+	private Expr LowerRangeValue(RangeExpressionSyntax range)
+	{
+		var type = _model.GetTypeInfo(range).Type;
+		if (StructFeature(type) is not { } feature || StructFeature(Compilation.GetTypeByMetadataName("System.Index")) is not { } index)
+		{
+			MapReplacedStruct(type!, range);
+			return Zero;
+		}
+
+		var constructor = feature.InstanceConstructors.First(made => made.Parameters.Length == 2);
+		return new New(Owner(feature, range), Signature(constructor), [IndexValue(range.LeftOperand, false, index, range), IndexValue(range.RightOperand, true, index, range)], MapReplacedStruct(type!, range));
+	}
+
+	/// <summary><c>^x</c> as a value, which is not the index of an element access: the feature's Index of x from the end.</summary>
+	private Expr LowerFromEnd(PrefixUnaryExpressionSyntax fromEnd)
+	{
+		var type = _model.GetTypeInfo(fromEnd).Type;
+		if (StructFeature(type) is not { } index)
+		{
+			MapReplacedStruct(type!, fromEnd);
+			return Zero;
+		}
+
+		return NewIndex(LowerValue(fromEnd.Operand), true, index, fromEnd);
+	}
+
+	/// <summary>An operand of a range as the feature's Index, as <see cref="LowerRangeValue"/> gives it.</summary>
+	private Expr IndexValue(ExpressionSyntax? operand, bool isEnd, INamedTypeSymbol index, SyntaxNode at) => (operand is null ? null : Unwrap(operand)) switch
+	{
+		null => NewIndex(new Literal(0, IrType.Int), isEnd, index, at),
+		PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.IndexExpression } fromEnd => NewIndex(LowerValue(fromEnd.Operand), true, index, at),
+		var value when _model.GetTypeInfo(value).Type?.SpecialType == SpecialType.System_Int32 => NewIndex(LowerValue(value), false, index, at),
+		var value => LowerValue(value),
+	};
+
+	private New NewIndex(Expr value, bool fromEnd, INamedTypeSymbol index, SyntaxNode at)
+	{
+		var constructor = index.InstanceConstructors.First(made => made.Parameters.Length == 2);
+		return new New(Owner(index, at), Signature(constructor), [value, new Literal(fromEnd, IrType.Bool)], new IrType(Kind.Object, Reference: Owner(index, at)));
+	}
+
+	/// <summary>
+	/// An int that C# converts to an Index where it is not an operand of a range or an index of an element access, as the
+	/// feature's Index of it from the start, or the value as it is. An index of an element access, and a branch of a
+	/// conditional that is one, is a position, as <see cref="FromStart"/> gives it.
+	/// </summary>
+	private Expr ConvertToIndex(Expr value, TypeInfo info, ExpressionSyntax syntax)
+	{
+		if (info.Type?.SpecialType != SpecialType.System_Int32 || info.ConvertedType is not INamedTypeSymbol converted || !IsSystemType(converted, "Index"))
+			return value;
+		SyntaxNode node = syntax;
+		while (node.Parent is ParenthesizedExpressionSyntax || (node.Parent is ConditionalExpressionSyntax conditional && node != conditional.Condition))
+			node = node.Parent;
+		if (node.Parent is RangeExpressionSyntax or ArgumentSyntax { Parent: BracketedArgumentListSyntax } || StructFeature(converted) is not { } index)
+			return value;
+		return NewIndex(value, false, index, syntax);
+	}
+
+	/// <summary>The position in a collection of <paramref name="length"/> of an Index that is a value, as its <c>GetOffset</c> gives it.</summary>
+	private Expr OffsetOfIndex(ExpressionSyntax index, Expr length)
+	{
+		var type = _model.GetTypeInfo(index).Type!;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type, index);
+			return Zero;
+		}
+
+		var offset = feature.GetMembers("GetOffset").OfType<IMethodSymbol>().First();
+		return new Call(LowerValue(index), Owner(feature, index), offset.Name, [length], false, IrType.Int, Signature(offset));
+	}
+
+	/// <summary>
+	/// <c>text[range]</c> or <c>text.AsMemory(range)</c> of a Range that is a value, as the feature's <c>SliceOf</c> or
+	/// <c>MemoryOf</c> of the string. The output evaluates the range first, so the string and the range do not both have a
+	/// side effect.
+	/// </summary>
+	private Expr RangeOfString(ExpressionSyntax text, ExpressionSyntax range, string member, SyntaxNode at)
+	{
+		var type = _model.GetTypeInfo(range).Type;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type!, at);
+			return Zero;
+		}
+
+		if (!IsPure(text) && !IsPure(range))
+			Report(at, "expression", "The output reads the range before the string, so the string and the range do not both have a side effect.");
+		var method = feature.GetMembers(member).OfType<IMethodSymbol>().First();
+		return new Call(LowerValue(range), Owner(feature, at), method.Name, [LowerValue(text)], false, Map(method.ReturnType, at), Signature(method));
+	}
 }

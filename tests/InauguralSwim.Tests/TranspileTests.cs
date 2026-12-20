@@ -530,7 +530,6 @@ public sealed partial class TranspileTests
 		("public static List<long> Join(List<int> a, List<long> b) => [.. a, .. b];", "expression", 3),
 		("public static List<int> Join(Queue<int> a) => [.. a];", "expression", 3),
 		("public static char[] Copy(List<char> values) => [.. values];", "expression", 3),
-		("public static List<string> Copy(string[] values) => [.. values];", "expression", 3),
 		("public static List<int>[,] Rows() => new List<int>[2, 2];", "type", 3),
 		("public static int Count(ISet<int> values) => values.Count;", "type", 3),
 		("""
@@ -594,11 +593,13 @@ public sealed partial class TranspileTests
 			""", "member", 3),
 		("private static int _calls;", "static-state", 3),
 		("public static string Show(float value) => \"x\" + value;", "format", 3),
-		("public static string Show(double value) => value.ToString(\"F2\");", "format", 3),
-		("public static string Show(double value) => value.ToString(\"0.##\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
-		("public static string Show(double value) => $\"{value:R}\";", "format", 3),
+		("public static string Show(double value) => value.ToString(\"N2\");", "format", 3),
+		("public static string Show(double value) => value.ToString(\"0.00\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
+		("public static string Show(double value, string format) => value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
+		("public static string Show(double value) => value.ToString(\"G0\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
+		("public static string Show(double value) => $\"{value:F2}\";", "format", 3),
 		("public static string Show(double value) => value.ToString(System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
-		("public static string Show(int value) => $\"{value:D2}\";", "format", 3),
+		("public static string Show(int value) => $\"{value:N0}\";", "format", 3),
 		("public static string Show(int value) => $\"{value,5}\";", "format", 3),
 		("public static string Show(object value) => \"x\" + value;", "expression", 3),
 		("public static bool Starts(string text) => text.StartsWith(\"a\");", "culture", 3),
@@ -615,7 +616,10 @@ public sealed partial class TranspileTests
 		("public static int Capacity(System.Text.StringBuilder text) => text.Capacity;", "member", 3),
 		("public static int Read(string text) => int.Parse(text, System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
 		("public static string Upper(string text) => text.ToUpper();", "call", 3),
-		("public static string Joined(string a, string b) => string.Join(\",\", a, b);", "call", 3),
+		("public static string Joined(int a, int b) => string.Join(\",\", a, b);", "call", 3),
+		("public static string Joined(object[] parts) => string.Concat(parts);", "call", 3),
+		("public static string Joined(string[] parts) => new System.Text.StringBuilder().AppendJoin(',', parts).ToString();", "call", 3),
+		("public static string Shown(int value) => $\"{value:x2} {(short)value:X}\";", "format", 3),
 		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
 		("""
 			public static void Size(string? text)
@@ -762,7 +766,7 @@ public sealed partial class TranspileTests
 			""", "span", 5),
 		("public static int Size(int[] values) => values.AsMemory().Length;", "type", 3),
 		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
-		("public static int Size(string text) => text.AsMemory(1..).Length;", "call", 3),
+		("public static int Size(string text) => text.AsMemory(^1).Length;", "call", 3),
 		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
 		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
@@ -1026,18 +1030,6 @@ public sealed partial class TranspileTests
 		("""
 			internal delegate int Step(int value);
 
-			internal static class Sample
-			{
-				public static Step Add(int by)
-				{
-					by++;
-					return value => value + by;
-				}
-			}
-			""", "lambda", 8),
-		("""
-			internal delegate int Step(int value);
-
 			internal sealed class Counter
 			{
 				public int Next(int value) => value + 1;
@@ -1177,16 +1169,6 @@ public sealed partial class TranspileTests
 			}
 			""", "expression", 8),
 		("""
-			internal sealed class Other
-			{
-			}
-
-			internal static class Sample
-			{
-				private static readonly Other Shared = new Other();
-			}
-			""", "load", 7),
-		("""
 			internal static partial class Sample
 			{
 				static partial void Hook();
@@ -1221,23 +1203,36 @@ public sealed partial class TranspileTests
 		(StructSample("public static int Count() => 1;", "\n\n\tpublic Counter Copy() => this;"), "member", 5),
 		("internal readonly struct Pair\n{\n\tpublic Pair()\n\t{\n\t\tA = 1;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read()\n\t{\n\t\tPair pair;\n\t\tpair = new Pair();\n\t\treturn pair.A;\n\t}\n}\n", "struct", 15),
 		("internal readonly struct Pair\n{\n\tpublic Pair()\n\t{\n\t\tA = 1;\n\t}\n\n\tpublic int A { get; }\n}\n\ninternal static class Sample\n{\n\tpublic static int Read() => default(Pair).A;\n}\n", "struct", 13),
-		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n\n\tpublic override int GetHashCode() => X;\n}\n", "record", 3),
+		("internal sealed record Point(int X)\n{\n\tpublic bool Equals(Point? other) => other is not null && X == other.X;\n}\n", "record", 3),
+		("internal readonly struct Pair\n{\n\tpublic int A { get; }\n\n\tpublic override bool Equals(object? obj) => obj is Pair;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "record", 5),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static int Length(Point p) => p.ToString().Length;\n}\n", "record", 5),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 3),
 		("internal sealed class Tile : IEquatable<Tile>\n{\n\tpublic bool Equals(Tile? other) => other is not null;\n\n\tpublic bool Equals(int other) => other > 0;\n\n\tpublic override bool Equals(object? obj) => obj is Tile;\n\n\tpublic override int GetHashCode() => 1;\n}\n", "member", 7),
 		("internal sealed class Tile : IEquatable<string>\n{\n\tpublic bool Equals(string? other) => other is not null;\n}\n", "type", 1),
-		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is string;\n}\n", "type", 3),
+		("internal static class Sample\n{\n\tpublic static bool Same(object a) => a is int;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static object Box(int a) => a;\n}\n", "object", 3),
+		("internal struct Cell\n{\n\tpublic int A;\n}\n\ninternal static class Sample\n{\n\tpublic static object Box(Cell c) => c;\n}\n", "object", 8),
+		("internal static class Sample\n{\n\tpublic static object Box<T>(T value) => value;\n}\n", "object", 3),
+		("internal static class Sample\n{\n\tpublic static object Box<T>(T value)\n\t\twhere T : IComparable<T> => (object)value;\n}\n", "object", 4),
+		("internal static class Sample\n{\n\tpublic static bool Has(object a) => a is List<int>;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static bool Same(object a, object b) => a == b;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static bool Same(string a, string b) => Equals(a, b);\n}\n", "call", 3),
+		("internal class Open\n{\n}\n\ninternal sealed class Sub : Open\n{\n\tpublic Sub Twin() => (Sub)MemberwiseClone();\n}\n", "call", 7),
+		("internal sealed class Fixed\n{\n\tprivate readonly List<int> _items = new();\n\n\tpublic Fixed Twin() => (Fixed)MemberwiseClone();\n}\n", "member", 3),
+		("internal static class Sample\n{\n\tpublic static long Get(long[,] grid) => grid[0, 0];\n}\n", "type", 3),
+		("internal static class Sample\n{\n\tpublic static int Get()\n\t{\n\t\tvar g = new int[,] { { 1 } };\n\t\treturn g[0, 0];\n\t}\n}\n", "expression", 5),
+		("internal static class Sample\n{\n\tpublic static int Hash(string a) => a.GetHashCode(StringComparison.Ordinal);\n}\n", "call", 3),
 		("internal sealed class Tile\n{\n\tpublic override bool Equals(object? obj) => ReferenceEquals(obj, this);\n\n\tpublic override int GetHashCode() => 1;\n}\n", "call", 3),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Moved(Point p, bool given)\n\t{\n\t\twhile (given && (p with { X = 1 }).X > 0)\n\t\t\tgiven = false;\n\t}\n}\n", "initializer", 7),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Moved(Point p, bool given, bool far)\n\t{\n\t\twhile (given && (far ? p with { X = 9 } : p).X > 0)\n\t\t\tgiven = false;\n\t}\n}\n", "initializer", 7),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static void Fill(Point?[] points, int i) => points[i] = new Point(i++) { X = 1 };\n}\n", "initializer", 5),
 		("internal sealed record Point(int X)\n{\n\tpublic int X { get; init; } = 2;\n}\n", "record", 1),
 		("internal sealed class Point\n{\n\tpublic int X;\n\n\tpublic void Deconstruct(out int x, out int y)\n\t{\n\t\tx = X;\n\t\ty = X;\n\t}\n}\n\ninternal static class Sample\n{\n\tpublic static int Sum(Point p)\n\t{\n\t\tvar (x, y) = p;\n\t\treturn x + y;\n\t}\n}\n", "tuple", 16),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point? a, Point b) => a == b;\n}\n", "record", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Same(Point?[] a, int i, Point b) => a[i++] == b;\n}\n", "record", 5),
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
 		("internal static class Sample\n{\n\tpublic static int Count(IEnumerable<IReadOnlyList<int>> rows) => 0;\n\n\tpublic static int Rows(List<int[]> rows) => Count(rows);\n}\n", "type", 5),
-		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Has(List<Point> points) => points.Contains(new Point(1));\n}\n", "call", 5),
+		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Drop(List<Point> points) => points.Remove(new Point(1));\n}\n", "call", 5),
 	];
 
 	/// <summary>A struct Counter that is not readonly, with <paramref name="counter"/> as its last members, and a class Sample of <paramref name="members"/>.</summary>
@@ -1278,32 +1273,47 @@ public sealed partial class TranspileTests
 		result.Problems.Where(problem => problem.Rule != "type").Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 	}
 
-	/// <summary>A static field's value is refused once for each type of its unit that it names, at the first mention.</summary>
+	/// <summary>
+	/// TypeScript makes a static field whose value names another type of its unit, and one that reads such a field of its
+	/// own type, a getter that makes the value on its first read. Dart and Java, whose static fields are made after the
+	/// types they name, keep the fields.
+	/// </summary>
 	[VerifyTest]
-	public void AStaticFieldsValueIsRefusedOnceForEachTypeOfItsUnitItNames()
+	public void TypeScriptMakesAStaticFieldThatNamesAnotherTypeOfItsUnitOnItsFirstRead()
 	{
 		var source = """
 			internal sealed record Leaf(int Size);
 
-			internal sealed record Branch(params Leaf[] Leaves);
-
 			internal static class Sample
 			{
-				private static readonly Branch[] Tree =
-				[
-					new Branch(new Leaf(1), new Leaf(2)),
-					new Branch(new Leaf(3)),
-				];
+				private static readonly Leaf First = new Leaf(1);
+
+				public static readonly int Size = First.Size;
+
+				public static readonly int Plain = 2 * 3;
 			}
 			""";
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
-		result.Problems.Where(problem => problem.Rule == "load").Select(problem => (problem.Line, problem.Text)).Should().Equal(
-		[
-			(8, "A static field's value names Branch, which TypeScript may not have loaded yet."),
-			(9, "A static field's value names Leaf, which TypeScript may not have loaded yet."),
-		]);
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		ts.Should().Contain("\tprivate static First_v: Leaf | null = null;\n\tprivate static First_m: boolean = false;\n");
+		ts.Should().Contain("\tstatic readonly Plain: number = 6;\n");
+		ts.Should().Contain(
+			"\tprivate static get First(): Leaf {\n\t\tif (!Sample.First_m) {\n\t\t\tSample.First_m = true;\n\t\t\tSample.First_v = new Leaf(1);\n\t\t}\n\t\treturn Sample.First_v!;\n\t}\n");
+		ts.Should().Contain("\tstatic get Size(): number {\n");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("\tstatic final Leaf First = Leaf(1);\n");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("\tprivate static final Leaf First = new Leaf(1);\n");
+	}
+
+	[VerifyTest]
+	public void StaticFieldsAreGettersOnlyForATargetWithoutLazyStaticFields()
+	{
+		var getters = Pass.All.OfType<StaticFieldsAsGetters>().Single();
+
+		foreach (var target in Target.All)
+			getters.Selects(target.Profile).Should().Be(target.Name == "ts", target.Name);
 	}
 
 	/// <summary>

@@ -33,9 +33,9 @@ internal sealed partial class Lowerer
 		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType } && !IsSystemException(baseType))
 			extended = Inherited(baseType, at, "class");
 		// A type that implements IEquatable of itself has its Equals as a method of its own, which a call reaches without the
-		// interface, and C# writes it for a record. IDisposable is what using calls Dispose of, which is a method of the class
-		// in the targets.
-		var declared = symbol.Interfaces.Where(implemented => !IsSelfEquatable(implemented, symbol) && !(symbol.TypeKind == TypeKind.Class && IsDisposable(implemented))).ToList();
+		// interface, and C# writes it for a record. IDisposable is what using calls Dispose of, and IComparer<T> and
+		// IComparable<T> give Compare and CompareTo, each a method of the class or the struct in the targets.
+		var declared = symbol.Interfaces.Where(implemented => !IsSelfEquatable(implemented, symbol) && !IsMethodInterface(implemented, symbol)).ToList();
 		var interfaces = declared.Select(implemented => Inherited(implemented, at, "interface")).OfType<TypeReference>().ToList();
 		if (symbol.TypeKind is not (TypeKind.Class or TypeKind.Struct))
 			return (extended, interfaces);
@@ -44,10 +44,10 @@ internal sealed partial class Lowerer
 		{
 			foreach (var member in implemented.GetMembers().Where(member => member is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol))
 			{
-				var implementation = symbol.FindImplementationForInterfaceMember(member);
+				var implementation = ImplementationOf(symbol, member);
 				if (implementation is IPropertySymbol property && IsAuto(property))
 				{
-					Report(at, "member", $"The auto-property {property.Name} implements {implemented.Name}.{member.Name}. An auto-property is a field, which Java does not call as the interface's getter. Write a getter over a field.");
+					Report(at, "member", $"The positional property {property.Name} implements {implemented.Name}.{member.Name}. A positional property is a field in the output, which Java does not call as the interface's getter.");
 				}
 				else if (implementation is not null && DotNetOnly(implementation) is not null)
 				{
@@ -61,6 +61,21 @@ internal sealed partial class Lowerer
 		}
 
 		return (extended, interfaces);
+	}
+
+	/// <summary>
+	/// Whether an interface of .NET is <c>IDisposable</c>, <c>IComparer&lt;T&gt;</c> or <c>IComparable&lt;T&gt;</c> of a class
+	/// or a struct that implements its one method with a public method of its own, which the output keeps without the
+	/// interface. A value of the interface's type has no lowering.
+	/// </summary>
+	private static bool IsMethodInterface(INamedTypeSymbol implemented, INamedTypeSymbol type)
+	{
+		if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
+			|| !(IsDisposable(implemented) || IsSystemType(implemented.OriginalDefinition, "IComparable") || (implemented.Name == "IComparer" && implemented.ContainingNamespace.ToDisplayString() == "System.Collections.Generic"))
+			|| implemented.TypeArguments.Length > 1 || implemented.GetMembers() is not [IMethodSymbol member])
+			return false;
+		return type.FindImplementationForInterfaceMember(member) is IMethodSymbol { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Public } implementation
+			&& IsSource(implementation.ContainingType);
 	}
 
 	/// <summary>Whether an interface is <c>System.IEquatable&lt;T&gt;</c> of the type that implements it.</summary>
@@ -108,7 +123,62 @@ internal sealed partial class Lowerer
 
 	private static bool Implements(ISymbol member) =>
 		member.ContainingType is { } type
-		&& type.AllInterfaces.SelectMany(implemented => implemented.GetMembers()).Any(other => Overrides(member, type.FindImplementationForInterfaceMember(other)));
+		&& type.AllInterfaces.SelectMany(implemented => implemented.GetMembers()).Any(other => Overrides(member, ImplementationOf(type, other)));
+
+	/// <summary>
+	/// The member of a type that implements an interface's member in the output: the one C# finds, or the member that an
+	/// explicit implementation forwards to, as <see cref="Forwarded"/> gives it.
+	/// </summary>
+	private static ISymbol? ImplementationOf(INamedTypeSymbol type, ISymbol member)
+	{
+		var found = type.FindImplementationForInterfaceMember(member);
+		return found is not null && Forwarded(found) is { } forwarded ? forwarded : found;
+	}
+
+	/// <summary>
+	/// The member that an explicit interface implementation forwards to, or null for another member. It forwards when its
+	/// body calls a method of this with its own parameters in their order, or reads a property of this, of the interface
+	/// member's name, parameters and type, and not private. That member implements the interface's in the output, where a
+	/// type has one member of a name.
+	/// </summary>
+	private static ISymbol? Forwarded(ISymbol implementation)
+	{
+		if (implementation.DeclaringSyntaxReferences is not [var reference] || implementation.ContainingAssembly is not ISourceAssemblySymbol assembly)
+			return null;
+		var (implemented, value) = (implementation, reference.GetSyntax()) switch
+		{
+			(IMethodSymbol { MethodKind: MethodKind.ExplicitInterfaceImplementation, ExplicitInterfaceImplementations: [var method] }, MethodDeclarationSyntax declaration) =>
+				((ISymbol)method, declaration.ExpressionBody?.Expression ?? declaration.Body?.Statements switch
+				{
+					[ReturnStatementSyntax { Expression: { } returned }] => returned,
+					[ExpressionStatementSyntax { Expression: var called }] => called,
+					_ => null,
+				}),
+			(IPropertySymbol { ExplicitInterfaceImplementations: [{ SetMethod: null } property] }, PropertyDeclarationSyntax declaration) =>
+				(property, declaration.ExpressionBody?.Expression),
+			_ => (null, null),
+		};
+		if (implemented is null || value is null)
+			return null;
+		var callee = value is InvocationExpressionSyntax invocation ? invocation.Expression : value;
+		if (!(callee is IdentifierNameSyntax || callee is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax }))
+			return null;
+		var model = assembly.Compilation.GetSemanticModel(reference.SyntaxTree);
+		var target = model.GetSymbolInfo(callee).Symbol;
+		if (target is null || target.IsStatic || target.Name != implemented.Name || target.DeclaredAccessibility == Accessibility.Private)
+			return null;
+		return (implementation, target, value) switch
+		{
+			(IMethodSymbol method, IMethodSymbol { MethodKind: MethodKind.Ordinary, IsGenericMethod: false } called, InvocationExpressionSyntax { ArgumentList.Arguments: var arguments })
+				when SymbolEqualityComparer.Default.Equals(method.ReturnType, called.ReturnType) && method.Parameters.Length == called.Parameters.Length && arguments.Count == method.Parameters.Length
+				&& method.Parameters.Zip(called.Parameters, arguments).All(each => each.Second.RefKind == RefKind.None && each.Third is { NameColon: null, RefKindKeyword.RawKind: 0 }
+					&& SymbolEqualityComparer.Default.Equals(each.First.Type, each.Second.Type)
+					&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(each.Third.Expression).Symbol, each.First)) => called,
+			(IPropertySymbol property, IPropertySymbol { IsIndexer: false, ExplicitInterfaceImplementations: [] } read, not InvocationExpressionSyntax)
+				when SymbolEqualityComparer.Default.Equals(property.Type, read.Type) => read,
+			_ => null,
+		};
+	}
 
 	/// <summary>Whether <paramref name="member"/> is <paramref name="other"/> or overrides it, directly or through others.</summary>
 	private static bool Overrides(ISymbol member, ISymbol? other)
@@ -149,7 +219,7 @@ internal sealed partial class Lowerer
 				if (member is IMethodSymbol method && other is IMethodSymbol overload && !Signature(method).SequenceEqual(Signature(overload)))
 					continue;
 				var isKept = ancestor.TypeKind == TypeKind.Interface
-					? type.TypeKind != TypeKind.Interface && Overrides(member, type.FindImplementationForInterfaceMember(other))
+					? type.TypeKind != TypeKind.Interface && Overrides(member, ImplementationOf(type, other))
 					: Overrides(member, other);
 				if (isKept)
 					continue;
@@ -157,6 +227,10 @@ internal sealed partial class Lowerer
 				return;
 			}
 		}
+
+		if (member is IFieldSymbol && ancestors.Where(ancestor => ancestor.TypeKind != TypeKind.Interface).SelectMany(ancestor => ancestor.GetMembers().OfType<IPropertySymbol>())
+			.FirstOrDefault(property => IsBacked(property) && BackingName(property) == name) is { } held)
+			Report(at, "member", $"{member.Name} is the field of {held.ContainingType.Name}.{held.Name} in the output. Every target looks a field up by its name, so a derived type's would be its base's.");
 	}
 
 	/// <summary>An interface's member is abstract: a default body and a static member have no lowering.</summary>
@@ -194,6 +268,11 @@ internal sealed partial class Lowerer
 			if (_model.GetSymbolInfo(name).Symbol is not { IsStatic: false, Kind: SymbolKind.Method or SymbolKind.Property } member
 				|| !(member.IsVirtual || member.IsAbstract || (OverridesSource(member) && !member.IsSealed)))
 				continue;
+
+			// A property without a setter that the constructor assigns is its field, which no override reaches.
+			var written = name.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } self && self.Name == name ? self : (ExpressionSyntax)name;
+			if (member is IPropertySymbol { SetMethod: null } property && IsBacked(property) && written.Parent is AssignmentExpressionSyntax assignment && assignment.Left == written)
+				continue;
 			var isOnThis = name.Parent is not MemberAccessExpressionSyntax access || access.Name != name || access.Expression is ThisExpressionSyntax;
 			if (isOnThis)
 				Report(name, "member", $"The constructor calls {member.Name}, which a derived type may override. C# runs a derived type's field initializers before its base's constructor, and TypeScript and Java run them after it.");
@@ -203,21 +282,18 @@ internal sealed partial class Lowerer
 	// Type tests and casts
 
 	/// <summary>
-	/// The type a type test, <c>as</c> or a cast names, when it and the operand's type are each a class or an interface
-	/// of the sources, or null after a refusal.
+	/// The type a type test, <c>as</c> or a cast names, when it is a class or an interface of the sources and the
+	/// operand's type is one too or <c>object</c>, or null after a refusal.
 	/// </summary>
 	private TypeReference? Tested(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)
 	{
 		var tested = _model.GetTypeInfo(type).Type;
 		var operand = _model.GetTypeInfo(value).Type;
-		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsEqualsParameter(operand)))
+		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		Report(at, "expression", "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from the object an override of Equals takes.");
+		Report(at, "expression", IsObject(operand) ? ObjectTestRule : "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from an object.");
 		return null;
 	}
-
-	/// <summary>Whether a value is an <c>object</c> in an override of <c>Equals(object)</c>, which is tested for the class it compares.</summary>
-	private bool IsEqualsParameter(ITypeSymbol? type) => _inEqualsOverride && type?.SpecialType == SpecialType.System_Object;
 
 	private static bool IsHierarchyType(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsStatic: false, IsGenericType: false } named && IsSource(named) && !IsNative(named);
@@ -228,6 +304,15 @@ internal sealed partial class Lowerer
 	/// <summary><c>x as T</c>, whose operand each target writes twice, so it has no side effect.</summary>
 	private Expr LowerTypeAs(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)
 	{
+		if (IsObject(_model.GetTypeInfo(value).Type) && _model.GetTypeInfo(type).Type is { SpecialType: SpecialType.System_String } text)
+		{
+			if (!IsPure(value))
+				Report(value, "expression", "The object of as is written twice in the output, so it has no side effect.");
+			var operand = LowerValue(value);
+			var result = IrType.String with { Nullable = true };
+			return new Conditional(new Intrinsic(IntrinsicKind.IsString, [operand], IrType.Bool), new Cast(operand, result), new NullLiteral(result), result);
+		}
+
 		if (Tested(value, type, at) is not { } tested)
 			return new NullLiteral(new IrType(Kind.Object, Nullable: true));
 		if (!IsPure(value))
@@ -246,12 +331,26 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A cast between classes and interfaces of the sources: none for a cast to a type the operand's converts to, and
-	/// otherwise a cast to a type that derives from it, which may be null when the operand may.
+	/// otherwise a cast to a type that derives from it, which may be null when the operand may. A cast to <c>object</c> is
+	/// none, and one from <c>object</c> to a string, a bool or a double is the output's cast.
 	/// </summary>
 	private Expr? LowerObjectCast(CastExpressionSyntax cast, Expr operand)
 	{
 		var target = _model.GetTypeInfo(cast).Type;
 		var from = _model.GetTypeInfo(cast.Expression).Type;
+		if (IsObject(target) && from is not null)
+		{
+			if (!IsHeldByObject(from))
+				Report(cast, "object", $"An object holds a reference, a string, a double or a bool, and not a {Display(from)}.");
+			return operand;
+		}
+
+		if (IsObject(from) && ObjectCast(operand, target, cast) is { } unboxed)
+			return unboxed;
+
+		// The copy of MemberwiseClone is of its class already, and Java's -Xlint refuses a cast to it.
+		if (IsObject(from) && IsHierarchyType(target) && operand.Type is { Kind: Kind.Object, Reference: { } made } && made == Owner((INamedTypeSymbol)target!, cast))
+			return operand;
 		if (!IsHierarchyType(target) && !IsHierarchyType(from))
 			return null;
 		if (from is not null && target is not null && Compilation.ClassifyConversion(from, target).IsImplicit && IsHierarchyType(target))

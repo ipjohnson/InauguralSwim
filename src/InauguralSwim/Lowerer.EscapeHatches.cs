@@ -165,7 +165,7 @@ internal sealed partial class Lowerer
 
 			// The map and the set of Java and of the feature value_keys call hashCode. Dart's hashCode is a getter of every
 			// object, so its override there is getHashCode, which the getter hashCode calls.
-			if (member is IMethodSymbol { Name: "GetHashCode", IsOverride: true, Parameters.Length: 0 } && type is { TypeKind: TypeKind.Class, IsRecord: false })
+			if (member is IMethodSymbol { Name: "GetHashCode", IsOverride: true, Parameters.Length: 0 } && (type is { TypeKind: TypeKind.Class, IsRecord: false } || IsValueType(type)))
 			{
 				_names.Add(new OutputName(Joined(type), member.Name, "ts", "hashCode"));
 				_names.Add(new OutputName(Joined(type), member.Name, "java", "hashCode"));

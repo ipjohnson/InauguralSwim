@@ -759,6 +759,11 @@
     "dart": { "template": "{this}.indexOf({0})" },
     "java": { "template": "{this}.indexOf({0})" }
   },
+  "M:System.String.IndexOfAny(System.Char[])": {
+    "ts": { "feature": "string_search" },
+    "dart": { "feature": "string_search" },
+    "java": { "feature": "string_search" }
+  },
   "M:System.String.IsNullOrEmpty(System.String)": {
     "ts": { "template": "!{0}" },
     "dart": { "template": "({0} ?? \"\").isEmpty" },
@@ -778,6 +783,26 @@
     "ts": { "feature": "string_join" },
     "dart": { "feature": "string_join" },
     "java": { "feature": "string_join" }
+  },
+  "M:System.String.LastIndexOf(System.Char)": {
+    "ts": { "template": "{this}.lastIndexOf(String.fromCharCode({0}))" },
+    "dart": { "template": "{this}.lastIndexOf(String.fromCharCode({0}))" },
+    "java": { "template": "{this}.lastIndexOf({0})" }
+  },
+  "M:System.String.LastIndexOf(System.Char,System.Int32)": {
+    "ts": { "template": "{this}.lastIndexOf(String.fromCharCode({0}), {1})" },
+    "dart": { "template": "{this}.lastIndexOf(String.fromCharCode({0}), {1})" },
+    "java": { "template": "{this}.lastIndexOf({0}, {1})" }
+  },
+  "M:System.String.Remove(System.Int32)": {
+    "ts": { "feature": "string_remove" },
+    "dart": { "feature": "string_remove" },
+    "java": { "feature": "string_remove" }
+  },
+  "M:System.String.Remove(System.Int32,System.Int32)": {
+    "ts": { "feature": "string_remove" },
+    "dart": { "feature": "string_remove" },
+    "java": { "feature": "string_remove" }
   },
   "M:System.String.Replace(System.Char,System.Char)": {
     "ts": { "feature": "string_replace" },
@@ -889,6 +914,11 @@
     "dart": { "template": "StringBuffer()" },
     "java": { "template": "new StringBuilder()" }
   },
+  "M:System.Text.StringBuilder.#ctor(System.String)": {
+    "ts": { "template": "new StringBuilder().append({0})", "feature": "string_builder" },
+    "dart": { "template": "StringBuffer({0} ?? \"\")" },
+    "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }
+  },
   "M:System.Text.StringBuilder.Append(System.Char)": {
     "ts": { "template": "{this}.append(String.fromCharCode({0}))" },
     "dart": { "template": "({this}..writeCharCode({0}))" },
@@ -909,6 +939,11 @@
     "dart": { "template": "({this}..write({0} ?? \"\"))" },
     "java": { "template": "{this}.append(java.util.Objects.toString({0}, \"\"))" }
   },
+  "M:System.Text.StringBuilder.Append(System.String,System.Int32,System.Int32)": {
+    "ts": { "feature": "string_builder_members" },
+    "dart": { "feature": "string_builder_members" },
+    "java": { "feature": "string_builder_members" }
+  },
   "M:System.Text.StringBuilder.Append(System.Text.StringBuilder)": {
     "ts": { "template": "{this}.append({0}?.toString() ?? null)" },
     "dart": { "template": "({this}..write({0} ?? \"\"))" },
@@ -918,6 +953,21 @@
     "ts": { "template": "{this}.clear()" },
     "dart": { "template": "({this}..clear())" },
     "java": { "template": "{this}.delete(0, Integer.MAX_VALUE)" }
+  },
+  "M:System.Text.StringBuilder.Remove(System.Int32,System.Int32)": {
+    "ts": { "feature": "string_builder_members" },
+    "dart": { "feature": "string_builder_members" },
+    "java": { "feature": "string_builder_members" }
+  },
+  "M:System.Text.StringBuilder.Replace(System.Char,System.Char)": {
+    "ts": { "feature": "string_builder_members" },
+    "dart": { "feature": "string_builder_members" },
+    "java": { "feature": "string_builder_members" }
+  },
+  "M:System.Text.StringBuilder.Replace(System.String,System.String)": {
+    "ts": { "feature": "string_builder_members" },
+    "dart": { "feature": "string_builder_members" },
+    "java": { "feature": "string_builder_members" }
   },
   "M:System.Text.StringBuilder.ToString": {
     "ts": { "template": "{this}.toString()" },
@@ -988,6 +1038,11 @@
     "ts": { "type": "KeyNotFoundException", "feature": "exceptions" },
     "dart": { "type": "KeyNotFoundException", "feature": "exceptions" },
     "java": { "type": "java.util.NoSuchElementException" }
+  },
+  "T:System.Exception": {
+    "ts": { "type": "unknown" },
+    "dart": { "type": "Object" },
+    "java": { "type": "RuntimeException" }
   },
   "T:System.FormatException": {
     "ts": { "type": "FormatException", "feature": "exceptions" },

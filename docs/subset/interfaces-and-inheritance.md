@@ -13,6 +13,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 | `class Rect : Shape` | `export class Rect extends Shape` | `base class Rect extends Shape` | `public class Rect extends Shape` |
 | `sealed class Square : Rect` | `export class Square extends Rect` | `final class Square extends Rect` | `public final class Square extends Rect` |
 | `virtual`, `override` | a method, `override` | a method, `@override` | a method, `@Override` |
+| `int Weight => Count * 10;`, `int Twice(int by) => by * 2;` of an interface | `readonly weight: number;`, `twice(by: number): number;`, and the members with their bodies in each class that takes them | `int get weight;`, `int twice(int by);`, the same | `int weight();`, `int twice(int by);`, the same |
+| `int IRanked.Rank(int seed) => Rank(seed);` beside `virtual int Rank(int seed)` | `rank(seed: number)` only | the same | the same |
 | `: base(a, b)` | `super(a, b);`, the first statement | `: super(a, b)`, the initializer list | `super(a, b);`, the first statement |
 | `base.Area()`, `base.Label`, `base.Label = v` | `super.area()`, `super.label`, `super.label = v` | the same | `super.area()`, `super.label()`, `super.setLabel(v)` |
 | `x is Circle`, `x is not Circle` | `x instanceof Circle`, `!(x instanceof Circle)` | `x is Circle`, `!(x is Circle)` | `x instanceof Circle`, `!(x instanceof Circle)` |
@@ -34,10 +36,20 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **An overload in a hierarchy is named for the hierarchy** in TypeScript and Dart: when the classes and interfaces
   joined by extending and implementing declare a method's name with more than one list of parameters, each of them names
   it by its parameters, so an override of `Fit(int)` is `fitInt` as the method it overrides is.
-- **A property that overrides or implements another has bodies**, a getter over a field. An auto-property is a field,
-  which Java's interface or base class does not call as its getter, so the rule `member` refuses a virtual or
-  overriding auto-property and one that implements an interface's property. An override declares the accessors of the
-  property it overrides, because a TypeScript class that declares one accessor of a pair has no other.
+- **A property that overrides or implements another is a getter**, and a setter when it has one. An auto-property that
+  is virtual, an override or an interface's implementation is a private field with a getter and a setter over it, as
+  [Types, members and statements](types-members-and-statements.md) gives, because Java's interface or base class calls
+  the getter. A record's positional property is a field, so the rule `member` refuses one that implements an
+  interface's property. An override declares the accessors of the property it overrides, because a TypeScript class
+  that declares one accessor of a pair has no other.
+- **A member of an interface with a default body**, a method or a property that is not static, is abstract in the
+  interface in every target. Each class or struct that takes the body, because neither it nor a base of the sources
+  that implements the interface declares the member, has the member with the body as its own. A call through the
+  interface reaches it as C#'s does. **The cost** is the body's code once in each class that takes it.
+- **An explicit interface implementation that forwards** to a member of the type or of a base of its name is not
+  written: its body calls a method of `this` with its own parameters in their order, or reads a property of `this`, of
+  the interface member's parameters and type, which is not private. That member implements the interface's in the
+  output, and an override of it overrides it there, as a call through the interface reaches it in C#.
 - **A type with several constructors neither extends a class of the sources nor is extended by one** when `ts` or
   `dart` is a target. They make such an object by one constructor and call another by name, which a base's or a derived
   type's constructor does not call, and the rule `overload` refuses it.
@@ -54,13 +66,24 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   because TypeScript runs a module's imports before the module: the derived class's module would run while its base is
   not defined. The rule `load` refuses it. A type named in an interface or a delegate only is imported as a type and
   counts for nothing.
-- **What stays refused**, with the rule `member`: a default body or a static member of an interface, `static abstract`
-  included; an explicit interface implementation, because a type has one member of a name in the output; and an
-  `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
-  `IComparable<T>`, other than `IEquatable<T>` of the type itself, as [Dictionaries and sets](dictionaries-and-sets.md)
-  gives it, a native one, and a generic one of a type argument that Java boxes, as [Generics](generics.md)
-  gives. A struct implements interfaces of the sources as a class does. `Exception` as a base and `IDisposable` of a class are as [Exceptions](exceptions.md)
-  gives them. A member that a call through its
-  base or its interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
+- **`IComparer<T>`, `IComparable<T>` and `IDisposable` of a class or a struct are not written**, when it implements
+  their one method with a public method of its own, `Compare`, `CompareTo` or `Dispose`, which a call reaches as a
+  method of the type. A value of the interface's type has no lowering.
+- **What stays refused**, with the rule `member`: a static member of an interface, `static abstract` included; an
+  explicit interface implementation that does not forward, because a type has one member of a name in the output; and
+  an `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or
+  `IList<T>`, other than `IEquatable<T>` of the type itself, as [Dictionaries and sets](dictionaries-and-sets.md)
+  gives it, and the interfaces of the item before, a native one, and a generic one of a type argument that Java boxes,
+  as [Generics](generics.md) gives. A struct implements interfaces of the sources as a class does. `Exception` as a
+  base and `using` are as [Exceptions](exceptions.md) gives them. A member that a call through its base or its
+  interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
   rule `dotnet-only`, and has no binding, with the rule `binding`. [Patterns](patterns.md) gives the patterns of
   `is` and of a switch.
+
+`tests/InauguralSwim.Tests/Samples/Members.cs` holds overrides of a virtual getter and of a virtual auto-property by
+auto-properties, an override of an override, an interface whose properties a class implements with auto-properties and
+whose members have default bodies, an explicit implementation that forwards to a virtual method, properties that read
+`field`, a record and a readonly struct with an `Equals`, a `GetHashCode` and a `ToString` of their own, compared where
+they may be null and by `object.Equals`, a class and a struct that `using` disposes of, a comparer and a comparable of
+the sources, and a nested type whose joined name is another type's, and the probe `Members.ProbeMembers` gives .NET's
+results in every target.

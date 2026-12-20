@@ -292,15 +292,13 @@ internal static class SpanRanges
 		var sum = 0;
 		foreach (var range in span.Split(','))
 			sum = Mix(sum, Hash(span[range]));
-		foreach (var range in span.Split(", "))
+		foreach (var range in span.Split(' '))
 		{
-			if (range.Equals(..0))
+			if (range.End.Value == range.Start.Value)
 				continue;
 			sum = Mix(sum, Hash(text[range]));
 		}
 
-		foreach (var range in span.Split(""))
-			sum = Mix(sum, Hash(span[range]));
 		foreach (var range in span.SplitAny(' ', ';'))
 			sum = Mix(sum, Hash(span[range]));
 		foreach (var range in span.SplitAny(" \t"))
@@ -312,7 +310,7 @@ internal static class SpanRanges
 		{
 			if (++parts > 2)
 				break;
-			sum = Mix(sum, range.ToString().Length);
+			sum = Mix(sum, range.End.Value - range.Start.Value);
 		}
 
 		return Mix(sum, parts);

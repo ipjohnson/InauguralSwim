@@ -209,9 +209,9 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.TryWrite(CultureInfo.InvariantCulture, $"L_{x}", out var w)`, `s.TryWrite($"L_{x}", out var w)` | `CharSpan.tryWrite(a, o, n, `` `L_${x}` ``, w)` | `CharSpan.tryWrite(a, o, n, "L_${x}", w)` | `CharSpan.tryWrite(a, o, n, "L_" + x, w)` |
 | `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
 | `s.Split(parts, ',')`, `s.Split(parts, ", ", StringSplitOptions.TrimEntries)`, `s.SplitAny(parts, ",;", options)` into a `Span<Range>` | `CharSpan.splitCharSpanRangeSpanCharBoolBool(a, o, n, p_a, p_o, p_n, 44, false, false)`, `splitCharSpanRangeSpanCharSpanBoolBool`, `CharSpan.splitAny(...)` | the same | `CharSpan.split(a, o, n, p_a, p_o, p_n, (char) 44, false, false)`, `CharSpan.splitAny(...)` |
-| `foreach (var range in s.Split(','))`, `s.Split(", ")`, `s.SplitAny(' ', ';')`, `s.SplitAny(" \t")` | `let t1_e = 0; for (let t2_s = 0; t2_s <= s_n; t2_s = t1_e + 1) { t1_e = CharSpan.splitEndCharSpanIntChar(s_a, s_o, s_n, t2_s, 44); let range = new IndexRange().ofIntBoolIntBool(t2_s, false, t1_e, false); ... }` | the same | the same, with `CharSpan.splitEnd(...)` and `new IndexRange(...)` |
-| `s.ToLowerInvariant(destination)`, `s.ToUpperInvariant(destination)` | `InvariantCase.toLowerInvariantCharSpanCharSpan(a, o, n, b, p, m)` of the feature `invariant_case` | the same | `InvariantCase.toLowerInvariant(a, o, n, b, p, m)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
+| `foreach (var r in s.Split(','))`, `s.SplitAny(' ', '\t')`, `s.SplitAny(" ;")` | `let t1_s = 0; let t2_e = CharSpan.splitEnd(a, o, n, t1_s, 44); for (; t1_s <= n; t1_s = t2_e + 1, t2_e = CharSpan.splitEnd(...))`, `CharSpan.splitAnyEnd(a, o, n, t1_s, b, p, m)` | the same | the same |
+| `s[r]`, `text.AsSpan(r)`, `text[r]` of a string, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, the substring of `text` from `t1_s` of length `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
   `SequenceEqual`. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
@@ -243,19 +243,19 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   separators of empty parts. `Split` of an empty run splits nothing, and `SplitAny` of no chars splits at white space.
   Their `StringSplitOptions` is a constant of `None`, `RemoveEmptyEntries`, `TrimEntries` or both, which the call
   passes as two bools, and another is refused with the rule `call`. `SplitAny` of a span of strings is refused with the
-  rule `call`.
-- **`foreach` over `Split` and `SplitAny` without a span of ranges**, whose enumerator gives the range of each part, is a
-  `for` loop over the parts: each starts where the last ended plus the separator's length, and `SplitEnd` or
-  `SplitAnyEnd` of `char_span` gives where it ends, the next separator or the length. The source and the separators are
-  read into locals before the loop, as C# reads them once. `Split` of an empty run gives the whole source, `SplitAny` of
-  no chars splits at white space, and an empty source gives one empty part, as .NET's enumerator does. `SplitAny(' ',
-  ';')` passes the chars of its `params` span. `SplitAny` of a `SearchValues<char>` is refused with the rule
-  `statement`. `CSharpFeatureTests` holds the ends to .NET's enumerators.
-  `CSharpFeatureTests` holds them to .NET's ranges for every text of five chars of commas, semicolons, spaces and a
-  letter, each separator, each option and each length of the span of ranges.
-- **`ToLowerInvariant` and `ToUpperInvariant` of a span into another write the case of each char**, as the string's of
-  `invariant_case` does, and give the source's length, or -1 and write nothing when the destination is shorter, as .NET
-  does. They do not test whether the spans overlap, where .NET throws `InvalidOperationException`.
+  rule `call`. `CSharpFeatureTests` holds them to .NET's ranges for every text of five chars of commas, semicolons,
+  spaces and a letter, each separator, each option and each length of the span of ranges.
+- **`foreach` over `Split` of a span of chars by a char, or `SplitAny` by chars or a span of chars, is a `for` over the
+  parts.** The span and the separators are read into locals before the loop, as C# reads them once. `SplitEnd` or
+  `SplitAnyEnd` of `char_span` gives the end of the part that starts at an index, the next separator or the span's
+  length, and the next part starts after it. So an empty span gives one empty part, and a separator at the end gives
+  an empty part after it, as in .NET. `SplitAny` of no separators splits at white space, as in .NET. The loop's
+  `Range` is the start and the end of its part, two ints, so it is read only as the index of a span or of a string,
+  whose substring it gives, as the argument of `AsSpan` of a string, or by `GetOffset` or `Value` of its `Start` or `End`, which are the start and the end
+  counted from the span's start. Another use of it is refused with the rule `expression`, as is a `GetOffset` whose
+  length has a side effect, because the output does not read the length. `Split` by a span of chars and `SplitAny` by
+  a `SearchValues<char>` are refused with the rule `statement`. **The cost** is a call of the feature for each part,
+  and no allocation, where .NET's enumerator is a struct too.
 - **`AsMemory` of an array is refused with the rule `type`.** It makes a `Memory<T>`, which a field or a collection
   holds past its statement, and the output's span is the array, offset and length of a local, a parameter or a field of
   a ref struct. The sources hold the array with the offset and the length. `AsMemory` of a string is
@@ -263,40 +263,32 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 
 `Samples/SpanSearch.cs` passes strings as spans and calls each row, and its probe `SpanSearch.Probe` holds every target
 to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexOfAny`, `IsWhiteSpace`, `Reverse`,
-`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `CSharpFeatureTests`
-holds `char_span` to `MemoryExtensions` on .NET.
+`TryWrite` and `Overlaps`, and its probe `SpanReturns.Probe` holds every target to .NET's result. `Samples/Enumerables.cs`
+loops over `Split` and `SplitAny` with empty parts, a `continue` and each use of the part's `Range`, and its probe
+`Enumerables.ProbeEnumerables` holds every target to .NET's result. `CSharpFeatureTests` holds `char_span` to
+`MemoryExtensions` on .NET, `SplitEnd` and `SplitAnyEnd` to `Split` and `SplitAny`.
 
-## Ranges
+## A span sliced by a Range
 
-`System.Range` is the readonly struct `IndexRange` of the feature `index_range`, C# of the subset, which every target
-transpiles. It holds each bound as its value from the start, or as the complement of its value from the end, as
-`System.Index` holds it.
+`System.Range` is the readonly struct of the feature `range`, as [Index and Range](index-and-range.md) gives. A span of
+ranges and a range value in a span slice are written here.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `start..at`, `..colon`, `(colon + 1)..`, `^2..`, `1..^1` as a value | `new IndexRange().ofIntBoolIntBool(start, false, at, false)`, `(0, false, colon, false)`, `(colon + 1, false, 0, true)`, `(2, true, 0, true)` | `IndexRange.ofIntBoolIntBool(...)` | `new IndexRange(start, false, at, false)` |
-| `default` of a `Range` | `new IndexRange().of()`, `0..0` | `IndexRange.of()` | `new IndexRange()` |
-| `Span<Range> parts = stackalloc Range[5];`, `new Range[n]` | `let t1_a = IndexRange.newArray(5);`, then `t1_a`, `0`, `t1_a.length` | the same | the same |
-| `s[r]` of a span and a `Range` value | `s_a`, `s_o + r.offset(s_n)`, `r.count(s_n)` | the same | the same |
-| `text[r]`, `a[r]` of a string or an array | `text.substring(r.offset(n), r.offset(n) + r.count(n))`, a copy of the run of an array | the same, with `substring` and `sublist` | `text.substring(...)`, `java.util.Arrays.copyOfRange(...)` |
-| `r.ToString()` | `r.toUtf16String()` | the same | the same |
+| `Span<Range> parts = stackalloc Range[5];` | `let t1_a = Range.newArray(5);`, then `t1_a`, `0`, `t1_a.length` | the same | the same |
+| `s[r]` of a span and a `Range` value | `s_a`, `s_o + r.offsetIn(s_n)`, `r.lengthIn(s_n)` | the same | the same |
+| `a[r]` of an array and a `Range` value | a copy of the run from `r.offsetIn(a.length)` of `r.lengthIn(a.length)` elements | the same, with `sublist` | `java.util.Arrays.copyOfRange(...)` |
 
-- **A range value is a range expression anywhere a value is**, and its bounds are ints or `^` of ints. A bound that is a
-  `System.Index` of another expression, as a local of `Index` or `c ? 0 : ^1`, is refused with the rule `type`, as
-  `System.Index` is. `Start`, `End`, `GetOffsetAndLength`, `Range.All` and the other members of `Range` are refused as
-  members of .NET without a lowering. A bound below 0 throws `ArgumentOutOfRangeException`, as .NET's `Index` throws,
-  which is thrown as `ArgumentException`.
-- **`s[r]` of a `Range` value is a slice by the range's `Offset` and `Count`** of the span's, the string's or the
-  array's length. `Count` throws `ArgumentOutOfRangeException` for a range outside the length, as .NET's
-  `GetOffsetAndLength` throws, which is thrown as `ArgumentException`. A range with a side effect is read into a local
-  before the statement, because the output writes it twice, and elsewhere it is refused with the rule `span`. A range
-  expression in brackets, as `s[1..^1]`, is a slice as above, without a `Range`.
-- **A span of ranges is an array of the feature's struct**, whose zero is `0..0`, so `stackalloc Range[n]` and
-  `new Range[n]` are `NewArray` of zeros. A range is equal to another of the same bounds, by `Equals`.
-- **The cost:** a range value is an object in each target, where .NET's is two ints. That was not measured.
+- **`s[r]` of a `Range` value is a slice by the range's `OffsetIn` and `LengthIn`** of the span's or the array's length,
+  which throw `ArgumentOutOfRangeException` for a range outside the length, as .NET's `GetOffsetAndLength` throws, which
+  is thrown as `ArgumentException`. A range with a side effect is read into a local before the statement, because the
+  output writes it twice, and elsewhere it is refused with the rule `span`. A range expression in brackets, as
+  `s[1..^1]`, is a slice as above, without a `Range`, and the range of a loop over `Split` is its two ints.
+- **A span of ranges is an array of the feature's struct**, whose zero is `0..0`, so `stackalloc Range[n]` is
+  `NewArray` of zeros, as `new Range[n]` is.
 
-`CSharpFeatureTests` holds `index_range` to `System.Range` for each bound from the start and from the end and each
-length.
+`CSharpFeatureTests` holds `OffsetIn` and `LengthIn` to `GetOffsetAndLength` for each bound from the start and from the
+end and each length.
 
 ## A span of chars in a pattern
 
@@ -323,7 +315,7 @@ that returns a span, as `text.Trim() is "nowrap"` or `Text(_text) switch`, is re
 `Samples/SpanRanges.cs` splits spans into ranges by each overload and option, makes and reads ranges as values, out
 values and a span of them, slices strings and spans by them, tests spans by constant strings, list patterns and
 property patterns in `is`, switch statements and switch expressions, writes the case of a span into a buffer, takes
-`??` of a string and a span, runs `foreach` over each enumerator of `Split` and `SplitAny`, and passes spans of chars by ref, as `ReadText(ref part, atStart: true)` that takes a
+`??` of a string and a span, runs `foreach` over the enumerators of `Split` and `SplitAny`, and passes spans of chars by ref, as `ReadText(ref part, atStart: true)` that takes a
 `|text|` off a part, `Block(ref css)` that a method passes its own ref span on to, and a `ref Span<char>` written
 through. Its probe `SpanRanges.Probe` holds every target to .NET's result.
 
@@ -415,7 +407,11 @@ every target.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.Sort(a)`, `Array.Sort(a, i, n)`, `s.Sort()` of int, long or double | `ArraySort.sortIntSpan(a, o, n)` of the feature `array_sort`, C# | the same | `ArraySort.sort(a, o, n)` |
+| `Array.Sort(items, (a, b) => a.Weight - b.Weight)`, `s.Sort(comparison)` | `ArraySort.sortTSpanComparison<Weighed>(items, 0, items.length, (a: Weighed, b: Weighed): number => ...)` | the same, with `(Weighed a, Weighed b) => ...` | `ArraySort.<Weighed>sort(items, 0, items.length, (a, b) -> ...)` |
+| `Array.Sort(order, comparison)` of ints | `ArraySort.sortIntSpanComparison(order, 0, order.length, ...)` | the same | `ArraySort.sort(order, 0, order.length, ...)` |
+| `Array.Sort(names, StringComparer.Ordinal)`, `names.AsSpan().Sort(StringComparer.Ordinal)` | `ArraySort.sortTSpanComparison<string>(names, 0, names.length, (a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` | the same | the same |
+| `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
@@ -428,8 +424,19 @@ every target.
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's
-  own sort gives. It sorts ints and doubles by their order. A comparer, a `Comparison`, a second array of items and an
-  array of another type are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+  own sort gives. It sorts ints, longs and doubles by their order. A `Comparison` sorts an array, a run of an array or a span of
+  ints, strings, or classes, records and readonly structs of the sources, as .NET's `ArraySortHelper<T>` sorts by one,
+  so elements that the comparison finds equal end in .NET's order. `StringComparer.Ordinal` is the comparison of
+  `CompareOrdinal` of the feature `string_compare_ordinal`, as .NET sorts by it. Double keys and spans of long keys sort
+  with int items, which move with their keys, as .NET's `Array.Sort(keys, items)` and `MemoryExtensions.Sort(keys,
+  items)` sort them. Items shorter than the keys throw `ArgumentException` as .NET's `Array.Sort` does, and a span of
+  items of another length throws as `MemoryExtensions.Sort` does. Another comparer, as an `IComparer<T>` of the
+  sources, keys or items of other types, keys with items by a comparison or a comparer or of a run, whose items .NET
+  moves too, an array of another type, and a struct that is not readonly by a comparison,
+  which the generic sort moves without a copy, are refused with the rule `call` or `struct-copy`. **The cost** is a
+  call of the comparison for each comparison, as in .NET. `CSharpFeatureTests` holds it to .NET's order bit for bit.
+  `Samples/Enumerables.cs` sorts records and ints by comparisons with ties, strings by `StringComparer.Ordinal` and
+  keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of byte,

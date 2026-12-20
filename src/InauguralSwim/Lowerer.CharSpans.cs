@@ -11,12 +11,10 @@ internal sealed partial class Lowerer
 	private static bool IsCharSpan(ITypeSymbol type) =>
 		IsSpan(type) && ((INamedTypeSymbol)type).TypeArguments[0].SpecialType == SpecialType.System_Char;
 
-	private const string InvariantCaseFeature = "invariant_case";
-
 	// The members of char_span that write their span, whose method takes a Span<char> where the others take a ReadOnlySpan<char>.
-	private static readonly HashSet<string> CharSpanWrites = ["Reverse", "TryWrite", "ToLowerInvariant", "ToUpperInvariant"];
+	private static readonly HashSet<string> CharSpanWrites = ["Reverse", "TryWrite"];
 
-	private static bool IsRangeSpan(ITypeSymbol type) => IsSpan(type) && IsRange(((INamedTypeSymbol)type).TypeArguments[0]);
+	private static bool IsRangeSpan(ITypeSymbol type) => IsSpan(type) && IsSystemRange(((INamedTypeSymbol)type).TypeArguments[0]);
 
 	/// <summary>
 	/// The name of the method of the feature char_span that replaces a member of <c>MemoryExtensions</c> of a span of chars
@@ -35,7 +33,6 @@ internal sealed partial class Lowerer
 			"LastIndexOfAnyExcept" when plain.Parameters is [_, { Type: var values }] && IsSearchValues(values) => plain.Name,
 			"Equals" => "SequenceEqual",
 			"Split" or "SplitAny" when plain.Parameters is [_, { Type: var destination }, ..] && IsRangeSpan(destination) => plain.Name,
-			"ToLowerInvariant" or "ToUpperInvariant" when plain.Parameters is [_, { Type: var destination }] && IsCharSpan(destination) => plain.Name,
 			"StartsWith" or "EndsWith" or "SequenceEqual" or "IndexOf" or "LastIndexOf" or "IndexOfAny" or "IndexOfAnyExcept" or "LastIndexOfAny" or "Contains"
 				or "ContainsAny" or "ContainsAnyExcept" or "Count" or "IndexOfAnyInRange" or "IndexOfAnyExceptInRange" or "LastIndexOfAnyInRange"
 				or "LastIndexOfAnyExceptInRange" or "ContainsAnyInRange" or "ContainsAnyExceptInRange" or "IsWhiteSpace" or "Reverse" or "TryWrite" or "Overlaps" => plain.Name,
@@ -147,8 +144,7 @@ internal sealed partial class Lowerer
 		}
 
 		var returned = IsSpan(plain.ReturnType) ? charSpan : plain.ReturnType;
-		var feature = plain.Name is "ToLowerInvariant" or "ToUpperInvariant" ? InvariantCaseFeature : CharSpanFeature;
-		return FeatureMethod(feature, replaced, name, returned, parameters, arguments, invocation, irType);
+		return FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, arguments, invocation, irType);
 	}
 
 	/// <summary>
@@ -265,89 +261,137 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>foreach</c> over <c>Split</c> of a char or a run of chars, or <c>SplitAny</c> of chars, of a span of chars, whose
-	/// enumerator gives the range of each part. The source and the separators are read into locals before the loop, as C#
-	/// reads them once. A <c>for</c> loop starts each part where the last ended, plus the separator's length, and its body
-	/// first asks the method of char_span where the part ends, which gives the item, the range of the part. Gives false for
-	/// another <c>foreach</c>.
+	/// The start and the end of the part that each loop over <c>Split</c> or <c>SplitAny</c> of a span of chars gives as its
+	/// <c>Range</c>, by the loop's local.
+	/// </summary>
+	private readonly Dictionary<ILocalSymbol, (Name Start, Name End)> _splitRanges = new(SymbolEqualityComparer.Default);
+
+	private static bool IsSplitEnumerator(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Name: "SpanSplitEnumerator", ContainingType: var owner } && IsSystemType(owner, "MemoryExtensions");
+
+	/// <summary>
+	/// <c>foreach</c> over <c>Split</c> of a span of chars by a char, or <c>SplitAny</c> by a span of chars, as a <c>for</c>
+	/// over the parts. The span and the separators are read into locals before the loop, as C# reads them once. The start
+	/// and the end of each part are ints, the end found by <c>SplitEnd</c> or <c>SplitAnyEnd</c> of the feature char_span,
+	/// and the next part starts after the separator. The loop's <c>Range</c> is those two ints, so it is read only where
+	/// <see cref="SplitRangePart"/> and <see cref="SpanOf"/> take it. False for a loop over another value.
 	/// </summary>
 	private bool LowerSplitForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into)
 	{
-		if (Unwrap(loop.Expression) is not InvocationExpressionSyntax call || _model.GetSymbolInfo(call).Symbol is not IMethodSymbol { Name: "Split" or "SplitAny" } method
-			|| !IsSystemType(method.ContainingType, "MemoryExtensions") || method.ReturnType is not INamedTypeSymbol { Name: "SpanSplitEnumerator" })
+		if (Unwrap(loop.Expression) is not InvocationExpressionSyntax invocation || _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method || !IsSplitEnumerator(method.ReturnType))
 			return false;
 		var plain = method.GetConstructedReducedFrom() ?? method;
-		var given = call.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
-		if (method.ReducedFrom is not null && call.Expression is MemberAccessExpressionSyntax access)
+		var given = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			given.Insert(0, access.Expression);
-		if (plain.Parameters is not [{ Type: var sourceType }, { Type: var separatorType }] || !IsCharSpan(sourceType) || given.Count < 2)
+		if (plain.Parameters is not [{ Type: var spanned }, { Type: var separator }] || !IsCharSpan(spanned) || given.Count < 2
+			|| !((plain.Name == "Split" && separator.SpecialType == SpecialType.System_Char) || (plain.Name == "SplitAny" && IsCharSpan(separator))))
 		{
-			Report(loop, "statement", $"foreach over {method.Name} splits a span of chars by a char, a span of chars or chars.");
-			return true;
-		}
-
-		if (IsSearchValues(separatorType))
-		{
-			Report(call, "statement", "foreach over SplitAny of a SearchValues has no lowering. Split by a span of the chars.");
-			return true;
-		}
-
-		if (StructFeature(item.Type) is not { } range)
-		{
-			MapReplacedStruct(item.Type, loop);
+			Report(invocation, "statement", "foreach runs over Split of a span of chars by a char, or SplitAny of it by chars. Split by a span of chars and SplitAny by a SearchValues have no lowering.");
 			return true;
 		}
 
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
 		var source = Held(SpanOf(given[0]), into);
-		var parameters = new List<ITypeSymbol> { charSpan, intType };
-		var separators = new List<Expr>();
-		Expr step = new Literal(1, IrType.Int);
-		var name = plain.Name == "Split" ? "SplitEnd" : "SplitAnyEnd";
-		if (separatorType.SpecialType == SpecialType.System_Char)
+		List<Expr> separators;
+		if (plain.Name == "Split")
 		{
-			var separator = new Name(Fresh("c"), IrType.Char);
-			into.Add(new Declare(separator.Identifier, IrType.Char, LowerValue(given[1])));
-			separators.Add(separator);
-			parameters.Add(separatorType);
+			var held = new Name(Fresh("c"), IrType.Char);
+			into.Add(new Declare(held.Identifier, IrType.Char, LowerValue(given[1])));
+			separators = [held];
 		}
 		else
 		{
-			// SplitAny(' ', '\t') passes the elements of its params span.
-			var chars = given.Count > 2 || _model.GetTypeInfo(given[1]).Type?.SpecialType == SpecialType.System_Char
-				? new Triple(new ArrayLiteral([.. given.Skip(1).Select(LowerValue)], IrType.ArrayOf(Kind.Char)), Zero, new Literal(given.Count - 1, IrType.Int))
-				: SpanOf(given[1]);
-			var held = Held(chars, into);
-			separators.AddRange([held.Array, held.Offset, held.Count]);
-			parameters.Add(charSpan);
-			if (plain.Name == "Split")
-				step = new Conditional(new Binary(BinaryOp.Equal, held.Count, Zero, false, IrType.Bool), new Literal(1, IrType.Int), held.Count, IrType.Int);
+			var chars = given.Count == 2 && _model.GetTypeInfo(given[1]).Type?.SpecialType != SpecialType.System_Char
+				? SpanOf(given[1])
+				: new Triple(new ArrayLiteral([.. given.Skip(1).Select(LowerValue)], IrType.ArrayOf(Kind.Char)), Zero, new Literal(given.Count - 1, IrType.Int));
+			var spanOfSeparators = Held(chars, into);
+			separators = [spanOfSeparators.Array, spanOfSeparators.Offset, spanOfSeparators.Count];
 		}
 
 		var start = new Name(Fresh("s"), IrType.Int);
 		var end = new Name(Fresh("e"), IrType.Int);
-		into.Add(new Declare(end.Identifier, IrType.Int, Zero));
-		var partEnd = FeatureMethod(CharSpanFeature, $"MemoryExtensions.{method.Name}", name, intType, parameters, [source.Array, source.Offset, source.Count, start, .. separators], call);
-		var constructor = range.InstanceConstructors.First(made => made.Parameters.Length == 4);
-		var part = new New(Owner(range, loop), Signature(constructor), [start, new Literal(false, IrType.Bool), end, new Literal(false, IrType.Bool)], MapReplacedStruct(item.Type, loop));
-		var body = new List<Stmt> { new Evaluate(new Assign(end, partEnd, IrType.Int)), new Declare(Rename(item.Name), LocalType(item, loop), part) };
+		var name = plain.Name + "End";
+		Expr End() => FeatureMethod(
+			CharSpanFeature, $"MemoryExtensions.{plain.Name}", name, intType, [charSpan, intType, plain.Name == "Split" ? separator : charSpan],
+			[source.Array, source.Offset, source.Count, start, .. separators], invocation);
+		into.Add(new Declare(start.Identifier, IrType.Int, Zero));
+		into.Add(new Declare(end.Identifier, IrType.Int, End()));
+		_splitRanges[item] = (start, end);
+		var body = new List<Stmt>();
 		LowerStatement(loop.Statement, body);
 		into.Add(new ForLoop(
-			[new Declare(start.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.LessOrEqual, start, source.Count, false, IrType.Bool),
-			[new Assign(start, new Binary(BinaryOp.Add, end, step, false, IrType.Int), IrType.Int)], new Block(body)));
+			[], [], new Binary(BinaryOp.LessOrEqual, start, source.Count, false, IrType.Bool),
+			[new Assign(start, Add(end, new Literal(1, IrType.Int)), IrType.Int), new Assign(end, End(), IrType.Int)], new Block(body)));
 		return true;
+	}
 
-		Triple Held(Triple span, List<Stmt> statements)
+	/// <summary>A span whose array, offset and length are read into locals.</summary>
+	private Triple Held(Triple span, List<Stmt> into)
+	{
+		var array = new Name(Fresh("a"), span.Array.Type with { Nullable = false });
+		var offset = new Name(Fresh("o"), IrType.Int);
+		var count = new Name(Fresh("n"), IrType.Int);
+		into.Add(new Declare(array.Identifier, array.Type, span.Array));
+		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
+		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
+		return new Triple(array, offset, count);
+	}
+
+	/// <summary>The start and the end of the part of a loop over Split that a name reads, or null for another expression.</summary>
+	private (Name Start, Name End)? SplitRange(ExpressionSyntax syntax) =>
+		Unwrap(syntax) is IdentifierNameSyntax name && _model.GetSymbolInfo(name).Symbol is ILocalSymbol local && _splitRanges.TryGetValue(local, out var part) ? part : null;
+
+	/// <summary>
+	/// <c>range.Start.GetOffset(n)</c>, <c>range.End.GetOffset(n)</c>, <c>range.Start.Value</c> or <c>range.End.Value</c>
+	/// of the Range of a loop over Split, which are the start and the end of its part, counted from the span's start. Null
+	/// for another expression.
+	/// </summary>
+	private Expr? SplitRangePart(ExpressionSyntax syntax)
+	{
+		var (index, offset) = syntax switch
 		{
-			var array = new Name(Fresh("a"), span.Array.Type with { Nullable = false });
-			var offset = new Name(Fresh("o"), IrType.Int);
-			var count = new Name(Fresh("n"), IrType.Int);
-			statements.Add(new Declare(array.Identifier, array.Type, span.Array));
-			statements.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
-			statements.Add(new Declare(count.Identifier, IrType.Int, span.Count));
-			return new Triple(array, offset, count);
-		}
+			InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "GetOffset", Expression: MemberAccessExpressionSyntax inner }, ArgumentList.Arguments: [{ Expression: var length }] }
+				=> (inner, length),
+			MemberAccessExpressionSyntax { Name.Identifier.Text: "Value", Expression: MemberAccessExpressionSyntax inner } => (inner, null),
+			_ => ((MemberAccessExpressionSyntax?)null, (ExpressionSyntax?)null),
+		};
+		if (index is not { Name.Identifier.Text: "Start" or "End" } || SplitRange(index.Expression) is not { } part)
+			return null;
+		if (offset is not null && !IsPure(offset))
+			Report(offset, "expression", "The length that GetOffset of a part of Split takes has no side effect, because the part's index counts from the start and the output does not read it.");
+		return index.Name.Identifier.Text == "Start" ? part.Start : part.End;
+	}
+
+	/// <summary>
+	/// <c>foreach</c> over <c>EnumerateRunes</c> of a string, as a <c>while</c> over its indexes. <c>EnumeratedAt</c> of the
+	/// feature rune gives each rune, a surrogate that is not in a pair as <c>Rune.ReplacementChar</c>, and the index moves
+	/// past the rune's UTF-16 length before the body, so a <c>continue</c> moves on. False for a loop over another value.
+	/// </summary>
+	private bool LowerRuneForEach(ForEachStatementSyntax loop, ILocalSymbol item, List<Stmt> into)
+	{
+		if (Unwrap(loop.Expression) is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments.Count: 0 } invocation
+			|| _model.GetSymbolInfo(invocation).Symbol is not IMethodSymbol { Name: "EnumerateRunes", ContainingType.SpecialType: SpecialType.System_String })
+			return false;
+		var runeType = Map(item.Type, loop);
+		if (StructFeature(item.Type) is not { } feature)
+			return true;
+		var text = new Name(Fresh("t"), IrType.String);
+		var index = new Name(Fresh("i"), IrType.Int);
+		into.Add(new Declare(text.Identifier, IrType.String, LowerValue(access.Expression)));
+		into.Add(new Declare(index.Identifier, IrType.Int, Zero));
+		var at = feature.GetMembers("EnumeratedAt").OfType<IMethodSymbol>().First();
+		var length = feature.GetMembers("Utf16SequenceLength").OfType<IPropertySymbol>().First();
+		var rune = new Name(Rename(item.Name), runeType);
+		var body = new List<Stmt>
+		{
+			new Declare(rune.Identifier, runeType, new Call(null, Owner(feature, loop), at.Name, [text, index], false, runeType, Signature(at))),
+			new Evaluate(new Assign(index, Add(index, Member(rune, length, loop)), IrType.Int)),
+		};
+		LowerStatement(loop.Statement, body);
+		into.Add(new WhileLoop(new Binary(BinaryOp.Less, index, new Length(text), false, IrType.Bool), new Block(body)));
+		return true;
 	}
 
 	/// <summary>Whether a type is <c>System.Buffers.SearchValues&lt;T&gt;</c>.</summary>

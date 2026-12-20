@@ -190,22 +190,30 @@ internal sealed partial class Lowerer
 			CheckFixed(method, provider, given[provider.Ordinal], invocation);
 		var format = given[0];
 		var text = format is null ? "" : _model.GetConstantValue(format) is { HasValue: true, Value: var known } ? known as string ?? "" : null;
-		var digits = 0;
-		if (text is null || (text.Length > 0 && ("DdXx".IndexOf(text[0], StringComparison.Ordinal) < 0 || text.Length > 3
-			|| (text.Length > 1 && !int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out digits)))))
-		{
-			Report(
-				(SyntaxNode?)format ?? invocation, "format",
-				"int.ToString takes a constant format of D or X, in either case, with a count of digits up to 99. Another format has no lowering.");
-			return Zero;
-		}
+		if (text is not null && IntFormatText(Receiver(invocation.Expression), text, invocation) is { } formatted)
+			return formatted;
+		Report(
+			(SyntaxNode?)format ?? invocation, "format",
+			"int.ToString takes a constant format of D or X, in either case, with a count of digits up to 99. Another format has no lowering.");
+		return Zero;
+	}
 
+	/// <summary>
+	/// The text of an int with a format of <c>D</c> or <c>X</c>, either case, and a count of digits up to 99, or an empty
+	/// one, which calls the feature number_format. Null for another format.
+	/// </summary>
+	private Expr? IntFormatText(Expr value, string text, SyntaxNode at)
+	{
+		var digits = 0;
+		if (text.Length > 0 && ("DdXx".IndexOf(text[0], StringComparison.Ordinal) < 0 || text.Length > 3
+			|| (text.Length > 1 && !int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out digits))))
+			return null;
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var value = Receiver(invocation.Expression);
+		var stringType = Compilation.GetSpecialType(SpecialType.System_String);
 		var count = new Literal(digits, IrType.Int);
 		return text is ['X' or 'x', ..]
-			? FeatureMethod(NumberFormatFeature, "int.ToString", "ToHex", method.ReturnType, [intType, intType, Compilation.GetSpecialType(SpecialType.System_Boolean)], [value, count, new Literal(text[0] == 'X', IrType.Bool)], invocation)
-			: FeatureMethod(NumberFormatFeature, "int.ToString", "ToDecimal", method.ReturnType, [intType, intType], [value, count], invocation);
+			? FeatureMethod(NumberFormatFeature, "int.ToString", "ToHex", stringType, [intType, intType, Compilation.GetSpecialType(SpecialType.System_Boolean)], [value, count, new Literal(text[0] == 'X', IrType.Bool)], at)
+			: FeatureMethod(NumberFormatFeature, "int.ToString", "ToDecimal", stringType, [intType, intType], [value, count], at);
 	}
 
 	/// <summary>
@@ -240,12 +248,20 @@ internal sealed partial class Lowerer
 	/// <c>ToString()</c> and <c>GetHashCode()</c> of an enum of the sources whose values are ints, as an enum of int, byte or
 	/// ushort is. Its hash is its value, as .NET's is. Its text is the name of its value, as a conditional of each name,
 	/// and the digits of a value without one. An enum with <c>[Flags]</c>, whose text joins the names of its set flags,
-	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>.
+	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>. In
+	/// <c>e?.ToString()</c> of a nullable enum, the value is the one that <c>?.</c> read, which is read again for each name.
 	/// </summary>
 	private Expr EnumMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
-		if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var target } || method.Parameters.Length != 0
-			|| _model.GetTypeInfo(target).Type is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
+		var (target, enumType) = invocation.Expression switch
+		{
+			MemberAccessExpressionSyntax { Expression: var operand } => (operand, _model.GetTypeInfo(operand).Type),
+			MemberBindingExpressionSyntax when _conditional is not null =>
+				(null, _conditionalType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var inner] } ? inner : _conditionalType),
+			_ => (null, null),
+		};
+		if (enumType is null || method.Parameters.Length != 0
+			|| enumType is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
 		{
 			Report(invocation, "call", $"Enum.{method.Name} of these parameters has no lowering. ToString() and GetHashCode() of an enum of the sources are.");
 			return Zero;
@@ -257,7 +273,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var value = LowerValue(target);
+		var value = target is null ? _conditional! : LowerValue(target);
 		if (method.Name == "GetHashCode")
 			return value;
 		if (type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "FlagsAttribute" } flags && IsSystemType(flags, "FlagsAttribute")))
@@ -273,7 +289,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (!IsName(value))
+		// The object of ?. has no side effect, because the output writes it twice already.
+		if (target is not null && !IsName(value))
 		{
 			if (_before is null || !Hoists(invocation))
 			{

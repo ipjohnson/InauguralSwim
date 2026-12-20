@@ -1,22 +1,23 @@
-using InauguralSwim.Features;
+using CharSpan = InauguralSwim.Features.CharSpan;
+using IndexFeature = InauguralSwim.Features.Index;
+using RangeFeature = InauguralSwim.Features.Range;
 
 namespace InauguralSwim.Tests;
 
-/// <summary>Holds the feature index_range to System.Range, and the Split of char_span to MemoryExtensions.Split.</summary>
+/// <summary>Holds the slice of a span by a Range of the feature range, and the Split of char_span, to .NET.</summary>
 public sealed partial class CSharpFeatureTests
 {
 	/// <summary>
-	/// The feature index_range gives what System.Range gives for each bound from the start and from the end: its offset and
-	/// length in each run, or the exception that GetOffsetAndLength throws, its text, and the exception of a negative
-	/// bound. Its zero and an element of NewArray are .NET's default.
+	/// OffsetIn and LengthIn of the feature range, which slice a span by a Range value, give the offset and the length that
+	/// GetOffsetAndLength gives for each bound from the start and from the end in each run, or the exception it throws.
 	/// </summary>
 	[VerifyTest]
-	public void TheFeatureIndexRangeGivesWhatRangeGives()
+	public void TheFeatureRangeGivesTheOffsetAndLengthOfGetOffsetAndLength()
 	{
 		var differ = new List<string>();
-		for (var start = -1; start <= 4; start++)
+		for (var start = 0; start <= 4; start++)
 		{
-			for (var end = -1; end <= 4; end++)
+			for (var end = 0; end <= 4; end++)
 			{
 				foreach (var startFromEnd in new[] { false, true })
 				{
@@ -24,26 +25,22 @@ public sealed partial class CSharpFeatureTests
 					{
 						var (s, e, sf, ef) = (start, end, startFromEnd, endFromEnd);
 						var call = $"{(sf ? "^" : "")}{s}..{(ef ? "^" : "")}{e}";
-						CompareText(differ, call, () => new Range(new Index(s, sf), new Index(e, ef)).ToString(), () => new IndexRange(s, sf, e, ef).ToUtf16String());
-						if (s < 0 || e < 0)
-							continue;
 						for (var length = 0; length <= 5; length++)
 						{
 							var n = length;
-							CompareText(differ, $"{call} of {n}", () => new Range(new Index(s, sf), new Index(e, ef)).GetOffsetAndLength(n).ToString(), () => RangeRun(new IndexRange(s, sf, e, ef), n));
+							CompareText(differ, $"{call} of {n}", () => new Range(new Index(s, sf), new Index(e, ef)).GetOffsetAndLength(n).ToString(),
+								() => RangeRun(new RangeFeature(new IndexFeature(s, sf), new IndexFeature(e, ef)), n));
 						}
 					}
 				}
 			}
 		}
 
-		CompareText(differ, "default", () => default(Range).ToString(), () => default(IndexRange).ToUtf16String());
-		CompareText(differ, "NewArray", () => default(Range).GetOffsetAndLength(3).ToString(), () => RangeRun(IndexRange.NewArray(1)[0], 3));
-		CompareText(differ, "of()", () => default(Range).GetOffsetAndLength(0).ToString(), () => RangeRun(new IndexRange(), 0));
+		CompareText(differ, "default", () => default(Range).GetOffsetAndLength(3).ToString(), () => RangeRun(RangeFeature.NewArray(1)[0], 3));
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 
-	private static string RangeRun(IndexRange range, int length) => $"({range.Offset(length)}, {range.Count(length)})";
+	private static string RangeRun(RangeFeature range, int length) => $"({range.OffsetIn(length)}, {range.LengthIn(length)})";
 
 	/// <summary>
 	/// The Split and SplitAny of char_span write the ranges that MemoryExtensions' write, and give their count, for each
@@ -78,58 +75,6 @@ public sealed partial class CSharpFeatureTests
 		}
 
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
-	}
-
-	/// <summary>
-	/// SplitEnd and SplitAnyEnd of char_span give the parts that foreach over the enumerators of Split and SplitAny gives,
-	/// for each text of commas, semicolons, spaces and a letter up to six chars and each separator, an empty one included,
-	/// when each part starts where the last ended plus the separator's length, or 1 for an empty run.
-	/// </summary>
-	[VerifyTest]
-	public void TheFeatureCharSpanEndsThePartsOfTheSplitEnumerators()
-	{
-		var differ = new List<string>();
-		var texts = Enumerable.Range(0, 7).SelectMany(length => Words([',', ';', ' ', 'a'], length)).ToList();
-		foreach (var text in texts)
-		{
-			CompareParts(differ, $"{Show(text)}.Split(',')", Parts(text.AsSpan().Split(',')), PartsOf(text, 1, start => CharSpan.SplitEnd(text, start, ',')));
-			foreach (var separator in new[] { "", ",", ",,", ", ", "a;" })
-			{
-				CompareParts(differ, $"{Show(text)}.Split({Show(separator)})", Parts(text.AsSpan().Split(separator.AsSpan())),
-					PartsOf(text, separator.Length == 0 ? 1 : separator.Length, start => CharSpan.SplitEnd(text, start, separator)));
-				CompareParts(differ, $"{Show(text)}.SplitAny({Show(separator)})", Parts(text.AsSpan().SplitAny(separator.AsSpan())),
-					PartsOf(text, 1, start => CharSpan.SplitAnyEnd(text, start, separator)));
-			}
-		}
-
-		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
-	}
-
-	private static string Parts(MemoryExtensions.SpanSplitEnumerator<char> parts)
-	{
-		var shown = new List<string>();
-		foreach (var part in parts)
-			shown.Add(part.ToString());
-		return string.Join(' ', shown);
-	}
-
-	private static string PartsOf(string text, int step, Func<int, int> end)
-	{
-		var shown = new List<string>();
-		var last = 0;
-		for (var start = 0; start <= text.Length; start = last + step)
-		{
-			last = end(start);
-			shown.Add((start..last).ToString());
-		}
-
-		return string.Join(' ', shown);
-	}
-
-	private static void CompareParts(List<string> differ, string call, string expected, string actual)
-	{
-		if (expected != actual)
-			differ.Add($"{call}: the feature gives [{actual}], and .NET gives [{expected}].");
 	}
 
 	private delegate int Splitting(ReadOnlySpan<char> source, Span<Range> destination);

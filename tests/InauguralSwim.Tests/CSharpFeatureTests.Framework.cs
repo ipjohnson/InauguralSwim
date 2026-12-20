@@ -203,7 +203,7 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature span_index_of gives MemoryExtensions.IndexOf of an int, a double, a char and a string in each run of an
-	/// array, NaN, the zeros and the empty string included.
+	/// array, NaN, the zeros and the empty string included, and IndexOfAny of two and three ints.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSpanIndexOfGivesTheIndexOfMemoryExtensions()
@@ -221,6 +221,13 @@ public sealed partial class CSharpFeatureTests
 				{
 					if (SpanIndexOf.IndexOf(ints.AsSpan(start, count), value) != ints.AsSpan(start, count).IndexOf(value))
 						differ.Add($"int {value} in {start}, {count}");
+					foreach (var second in ints.Append(42))
+					{
+						if (SpanIndexOf.IndexOfAny(ints.AsSpan(start, count), value, second) != ints.AsSpan(start, count).IndexOfAny(value, second))
+							differ.Add($"any of {value}, {second} in {start}, {count}");
+						if (SpanIndexOf.IndexOfAny(ints.AsSpan(start, count), value, second, 0) != ints.AsSpan(start, count).IndexOfAny(value, second, 0))
+							differ.Add($"any of {value}, {second}, 0 in {start}, {count}");
+					}
 				}
 
 				foreach (var value in doubles.Append(2.0))
@@ -249,13 +256,14 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
-	/// The feature span_sequence gives MemoryExtensions.StartsWith, EndsWith and SequenceEqual of each pair of runs of an
-	/// array of ints.
+	/// The feature span_sequence gives MemoryExtensions.StartsWith, EndsWith, SequenceEqual and IndexOf of each pair of
+	/// runs of an array of ints, and StartsWith, EndsWith and SequenceEqual of an array of doubles with NaN and both zeros.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSpanSequenceComparesAsMemoryExtensions()
 	{
 		int[] ints = [3, -1, 3, -1, 0, int.MinValue];
+		double[] doubles = [double.NaN, -0.0, 0.0, double.NaN, 1.5, -0.0];
 		var differ = new List<string>();
 		for (var start = 0; start <= ints.Length; start++)
 		{
@@ -269,8 +277,15 @@ public sealed partial class CSharpFeatureTests
 						var other = ints.AsSpan(otherStart, otherCount);
 						if (SpanSequence.StartsWith(span, other) != span.StartsWith(other)
 							|| SpanSequence.EndsWith(span, other) != span.EndsWith(other)
-							|| SpanSequence.SequenceEqual(span, other) != span.SequenceEqual(other))
+							|| SpanSequence.SequenceEqual(span, other) != span.SequenceEqual(other)
+							|| SpanSequence.IndexOf(span, other) != span.IndexOf(other))
 							differ.Add($"{start}, {count} and {otherStart}, {otherCount}");
+						var reals = doubles.AsSpan(start, count);
+						var others = doubles.AsSpan(otherStart, otherCount);
+						if (SpanSequence.StartsWith(reals, others) != reals.StartsWith(others)
+							|| SpanSequence.EndsWith(reals, others) != reals.EndsWith(others)
+							|| SpanSequence.SequenceEqual(reals, others) != reals.SequenceEqual(others))
+							differ.Add($"doubles {start}, {count} and {otherStart}, {otherCount}");
 					}
 				}
 			}

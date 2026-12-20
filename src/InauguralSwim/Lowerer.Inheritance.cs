@@ -339,6 +339,31 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// The base's constructor that C# calls without arguments from a type that declares no call of one, or null: of those
+	/// the type may call whose parameters are each optional or <c>params</c>, the one of the fewest parameters.
+	/// </summary>
+	private IMethodSymbol? DefaultBaseConstructor(INamedTypeSymbol type, INamedTypeSymbol extended) =>
+		extended.InstanceConstructors
+			.Where(constructor => constructor.Parameters.All(parameter => parameter.IsOptional || parameter.IsParams) && _model.Compilation.IsSymbolAccessibleWithin(constructor, type))
+			.OrderBy(constructor => constructor.Parameters.Length)
+			.ThenBy(constructor => constructor.Parameters.Any(parameter => parameter.IsParams))
+			.FirstOrDefault();
+
+	/// <summary>
+	/// The constructor of a class that declares none and whose base is a class of the sources with a constructor of
+	/// parameters, which calls the base's with their defaults, or null. The output's class would take the base's
+	/// parameters in TypeScript, and Dart and Java would call a base constructor without arguments.
+	/// </summary>
+	private ConstructorDecl? DefaultConstructor(INamedTypeSymbol symbol, SyntaxNode at)
+	{
+		if (symbol is not { TypeKind: TypeKind.Class, IsStatic: false, BaseType: { } extended } || !IsSource(extended)
+			|| !symbol.InstanceConstructors.All(constructor => constructor.IsImplicitlyDeclared)
+			|| DefaultBaseConstructor(symbol, extended) is not { Parameters.Length: > 0 } called)
+			return null;
+		return new ConstructorDecl([], [], [new BaseCall(Owner(extended, at), Signature(called), Arguments(null, called, at))], PlaceOf(at));
+	}
+
+	/// <summary>
 	/// Refuses a call in a constructor of a type that may be extended of a member on this that a derived type may override.
 	/// C# runs a derived type's field initializers before its base's constructor, and TypeScript and Java after it, so
 	/// the override would read another value.

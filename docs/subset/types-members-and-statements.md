@@ -15,6 +15,7 @@
 | `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };`, `Use(new Foo { X = 2 })` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;`, `let t1_new = new Foo(); t1_new.x = 2; use(t1_new);` | the same | the same |
 | `int X { get; set; }`, `{ get; init; }`, `{ get; private set; }` | a field `x: number` | a field `int x` | a field `public int x` |
 | `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
+| `Graph G { get; private set; } = null!;`, `private Foo _f = null!;` | `g!: Graph`, `private _f!: Foo` | `late Graph g`, `late Foo _f` | `public Graph g`, `private Foo _f` |
 | a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
 | `f.X = 2` of such a property | `f.x = 2` | `f.x = 2` | `f.setX(2)` |
 | `int this[string k] { get => ...; set => ...; }` | `getItem(k: string): number`, `setItem(k: string, value: number): void` | `int getItem(String k)`, `void setItem(String k, int value)` | `int getItem(String k)`, `void setItem(String k, int value)` |
@@ -176,6 +177,12 @@
   may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
   refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
   beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
+- **An instance field or property initialized with `null!` has no initializer**, because C# holds that it is set
+  before it is read. TypeScript writes a definite assignment, `g!: Graph`, Dart writes `late Graph g`, and Java a field
+  without a value. A read before the field is set gives `undefined` in TypeScript and throws `LateInitializationError`
+  in Dart where .NET gives null. A property whose getter tests `field` with `??` or `??=` holds null until it is set,
+  as one without an initializer does. A static field keeps its initializer. `ForgivenNulls.Probe` gives .NET's result
+  in every target.
 - **A property is a private field with a getter and a setter over it** when a call through its base or its interface
   reaches it, or when it is not an auto-property and one of its accessors reads `field` or has no body. So a virtual or
   overriding auto-property, one that implements an interface's property, `{ get => field ??= Make(); private set; }`

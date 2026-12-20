@@ -1158,7 +1158,7 @@ internal sealed partial class Lowerer
 				new Evaluate(new Assign(array, resized, array.Type)),
 			]),
 			null);
-		if (_model.GetTypeInfo(target).Nullability.FlowState == NullableFlowState.MaybeNull)
+		if (FlowState(target) == NullableFlowState.MaybeNull)
 			resize = new IfElse(new Binary(BinaryOp.Equal, array, new NullLiteral(array.Type with { Nullable = true }), false, IrType.Bool), new Evaluate(new Assign(array, new NewArray(count, type), array.Type)), resize);
 		into.Add(resize);
 	}

@@ -42,12 +42,17 @@ so the two do not share a name.
 | `s.Push(x)`, `s.Pop()`, `s.Peek()`, `s.Clear()` | `s.push(x)`, `s.pop()`, `s.peek()`, `s.clear()` | the same | the same |
 | `s.Count` | `s.count` | `s.count` | `s.count()` |
 | `s.TryPop(out var x)`, `s.TryPeek(out var x)` of ints | `s.tryPop(x, 0)`, `s.tryPeek(x, 0)` | the same | the same |
+| `s.TryPop(out var x)` of a class `Node` | `s.tryPop(x, null)`, with `absent` a `T \| null` | `s.tryPop(x, null)`, with `absent` a `T?` | `s.tryPop(x, null)` |
 | `foreach (var x in s)` | a `for` from the top over an index, of `s.at(i)` | the same | the same |
 
 - **The stack is a list whose end is the top**, as .NET's is an array: `Push` and `Pop` take constant time but when the
   list grows. A slot above the top holds the element a `Pop` left, until a `Push` writes over it, as a queue's slot does.
 - **`Pop` and `Peek` of an empty stack throw `InvalidOperationException`**, and `TryPop` and `TryPeek` write .NET's
   default of the element type, which the transpiler passes after the out value, as `TryDequeue` takes it.
+- **The out value and the default of `TryPop`, `TryPeek` and `TryDequeue` are a `T?`**, as those of `TryGetValue` of the
+  features of [Dictionaries and sets](dictionaries-and-sets.md) are, because the default of a class is null where the
+  element type is not nullable. So TypeScript's parameter is a `T | null` and Dart's a `T?`, and Java's is a `T`. A local
+  that `out var` declares is read as the element type after a true, as C# reads it.
 - **`foreach` reads the stack and its count once**, from the top, as .NET enumerates it.
 - **What stays refused.** With the rule `call`: `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a constructor
   other than `new()`. With the rule `static-state`: a static field of a stack.
@@ -84,6 +89,9 @@ enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empt
 strings, and the probe `TranspileProbe.ProbeOutsAndQueues` gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
 enumerates and empties stacks of ints, of strings that may be null and of lists, walks a tree in pre-order with one,
 and throws from `Pop` of an empty stack, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target.
+Its probe `StackWork.ProbeClassStacks` walks a tree of a class with `TryPop` of a stack and `TryDequeue` of a queue, as
+STM's treemap does, and reads `TryPop`, `TryPeek` and `TryDequeue` of an empty stack and queue of that class, which write
+null, and gives .NET's results in every target.
 `Samples/CollectionViews.cs` fills a `LinkedList<string>` from a list, from each end and around its nodes, walks it by
 `foreach` and by its nodes both ways, sets a node's value, empties it from its first node, and throws from
 `RemoveFirst` of an empty list and from `AddAfter` of a node of another list, and the probe `CollectionViews.Probe` gives

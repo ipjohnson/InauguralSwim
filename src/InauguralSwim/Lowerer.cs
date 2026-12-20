@@ -727,6 +727,9 @@ internal sealed partial class Lowerer(
 			}
 		}
 
+		_model = Model(parts[0].SyntaxTree);
+		if (DefaultConstructor(symbol, parts[0]) is { } implicitConstructor)
+			constructors.Add(implicitConstructor);
 		methods.AddRange(_fieldMethods);
 		_fieldMethods.Clear();
 		if (!isInterface)
@@ -786,7 +789,7 @@ internal sealed partial class Lowerer(
 		{
 			var baseType = type.BaseList?.Types.FirstOrDefault() as PrimaryConstructorBaseTypeSyntax;
 			var called = baseType is null
-				? extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional))
+				? DefaultBaseConstructor(symbol, extended)
 				: _model.GetSymbolInfo(baseType).Symbol as IMethodSymbol;
 			if (called is not null)
 				body.Add(new BaseCall(Owner(extended, type), Signature(called), Arguments(baseType?.ArgumentList, called, (SyntaxNode?)baseType ?? type)));
@@ -885,7 +888,7 @@ internal sealed partial class Lowerer(
 			body.Add(ReadOnlyBaseCall(called, baseType!.ArgumentList, baseType));
 		}
 		else if (baseType is null && symbol.BaseType is { } extended && IsSource(extended)
-			&& extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional)) is { } implicitBase)
+			&& DefaultBaseConstructor(symbol, extended) is { } implicitBase)
 		{
 			body.Add(new BaseCall(Owner(extended, type), Signature(implicitBase), Arguments(null, implicitBase, type)));
 		}
@@ -1066,7 +1069,7 @@ internal sealed partial class Lowerer(
 		IArrayTypeSymbol array => TypeWord(array.ElementType, unit) + "Array",
 		INamedTypeSymbol { IsGenericType: true } span when IsSpan(span) => TypeWord(span.TypeArguments[0], unit) + "Span",
 		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + TypeWord(value, unit),
-		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => TypeWord(element.Type, unit))),
+		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => ElementWord(element.Type, unit))),
 		_ => type.SpecialType switch
 		{
 			SpecialType.System_Int32 => "Int",
@@ -1079,6 +1082,20 @@ internal sealed partial class Lowerer(
 			SpecialType.System_String => "String",
 			_ => type is INamedTypeSymbol named ? SourceWord(named, unit) : type.Name,
 		},
+	};
+
+	/// <summary>
+	/// The word of an element of a tuple in <paramref name="unit"/>: its <see cref="TypeWord"/>, then the words of its type
+	/// arguments, as <c>DictionaryStringDouble</c>, so two shapes whose elements differ only in their type arguments are
+	/// classes of their own in a target without tuples.
+	/// </summary>
+	private string ElementWord(ITypeSymbol type, string unit) => type switch
+	{
+		IArrayTypeSymbol array => ElementWord(array.ElementType, unit) + "Array",
+		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + ElementWord(value, unit),
+		INamedTypeSymbol { IsGenericType: true, IsTupleType: false } named when !IsSpan(named) =>
+			TypeWord(named, unit) + string.Concat(named.TypeArguments.Select(argument => ElementWord(argument, unit))),
+		_ => TypeWord(type, unit),
 	};
 
 	/// <summary>
@@ -1148,6 +1165,9 @@ internal sealed partial class Lowerer(
 	private void LowerField(
 		string name, ITypeSymbol fieldType, bool isStatic, bool isReadOnly, bool isConst, bool isPrivate, ExpressionSyntax? initializer, SyntaxNode at, List<FieldDecl> fields)
 	{
+		// An instance field initialized with null! is set before it is read, as C# has checked, so it has no initializer.
+		if (!isStatic && IsForgivenNull(initializer))
+			initializer = null;
 		if (IsSpan(fieldType))
 		{
 			var arrayType = SpanArray(fieldType, at);
@@ -1545,15 +1565,30 @@ internal sealed partial class Lowerer(
 		return bare > 0 || accessors.Any(ReadsField);
 	}
 
+	/// <summary>Whether an initializer is <c>null!</c>.</summary>
+	private static bool IsForgivenNull(ExpressionSyntax? initializer)
+	{
+		while (initializer is ParenthesizedExpressionSyntax parenthesized)
+			initializer = parenthesized.Expression;
+		if (initializer is not PostfixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.SuppressNullableWarningExpression } suppressed)
+			return false;
+		var operand = suppressed.Operand;
+		while (operand is ParenthesizedExpressionSyntax parenthesized)
+			operand = parenthesized.Expression;
+		return operand.IsKind(SyntaxKind.NullLiteralExpression);
+	}
+
 	/// <summary>
 	/// The type of the field of a property <see cref="IsBacked"/> gives: the property's, or the property's that may be
 	/// null when it is of a reference type without an initializer whose accessor tests its field with <c>??</c> or
-	/// <c>??=</c>, which C# then holds as null until it is assigned.
+	/// <c>??=</c>, which C# then holds as null until it is assigned. An instance property initialized with <c>null!</c>
+	/// is one without an initializer.
 	/// </summary>
 	private static ITypeSymbol BackingType(IPropertySymbol property)
 	{
 		if (property.Type.IsValueType || property.Type.NullableAnnotation == NullableAnnotation.Annotated
-			|| property.DeclaringSyntaxReferences is not [var reference, ..] || reference.GetSyntax() is not PropertyDeclarationSyntax { Initializer: null } declaration)
+			|| property.DeclaringSyntaxReferences is not [var reference, ..] || reference.GetSyntax() is not PropertyDeclarationSyntax declaration
+			|| (declaration.Initializer is not null && (property.IsStatic || !IsForgivenNull(declaration.Initializer.Value))))
 			return property.Type;
 		var isTested = declaration.DescendantNodes().Any(node => node.IsKind(SyntaxKind.FieldExpression)
 			&& node.Parent is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceAssignmentExpression } or BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression }

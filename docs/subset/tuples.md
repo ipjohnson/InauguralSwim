@@ -80,7 +80,10 @@
   arguments and arrays too, is a class of the unit of those types that uses the units of the others. Any other shape is
   a class of the unit that every other unit of the run uses, such as `helpers` of the tests, which writes the class
   though it may not name the shape. Its name is that unit's, `Tuple` and the element types, such as
-  `SamplesTupleIntString`, and its fields are `item1` and on. So a unit reads a tuple, a nullable tuple and a member
+  `SamplesTupleIntString`, and its fields are `item1` and on. An element of a generic type adds the words of its type
+  arguments, so `(List<int>, List<int>)` is `HelpersTupleListIntListInt` and `(List<string>, List<string>)` is
+  `HelpersTupleListStringListString`, and two shapes whose elements differ only in their type arguments are classes of
+  their own. So a unit reads a tuple, a nullable tuple and a member
   whose type holds a tuple of a unit it uses as its own. When no unit is shared so, as for two units that use neither
   each other nor a unit below both, the shape is a class of each unit that names it, and a member of another unit whose
   type holds such a tuple, other than a method that returns one, and such a tuple of another unit's method read as one
@@ -119,7 +122,9 @@ readonly struct with tuple fields that hold NaN, converts tuples element by elem
 of a call's object and an element at a call's index, and with values that change an index, and calls local functions
 that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutParts`, `ProbeOutElements`,
 `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
-`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/ListPatterns.cs` moves and swaps two
+`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/TupleShapes.cs` returns
+tuples of dictionaries and of lists whose shapes differ only in their elements' type arguments, and its probe
+`TupleShapes.ProbeTupleShapes` gives .NET's result in every target. `Samples/ListPatterns.cs` moves and swaps two
 properties in the expression bodies of void methods, and its probe `ListPatterns.ProbeDeconstructionBodies` gives
 .NET's result in every target. `Samples/DeconstructedLambdas.cs` reads elements of a `string[]`, a local of an indexer of the sources and
 strings that a test makes not null or that are null in the right sides of deconstructions, in lambdas there and in the

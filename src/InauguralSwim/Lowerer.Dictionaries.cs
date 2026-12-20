@@ -173,7 +173,7 @@ internal sealed partial class Lowerer
 	{
 		if (SpanText(span) is { } text)
 		{
-			return IsText(span) && _model.GetTypeInfo(span).Nullability.FlowState == NullableFlowState.MaybeNull
+			return IsText(span) && FlowState(span) == NullableFlowState.MaybeNull
 				? new Coalesce(text, new Literal("", IrType.String), IrType.String, PlaceOf(span))
 				: text;
 		}

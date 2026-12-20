@@ -7,6 +7,7 @@
 | `M().R` | `m()[1]` | `m().$2` | `m().item2` |
 | `var t = (1, x); t.Item1++;` | `let t_1 = 1; let t_2 = x; t_1++;` | the same | the same |
 | `(a, b) = (b, a);` | `let t1_d = b; let t2_d = a; a = t1_d; b = t2_d;` | the same | the same |
+| `var (_, p) = Search(v => ids[i].Length, x);` of a `string[] ids` | `let t1_t = search((v: number): number => ids[i]!.length, x);` | the same, with `ids[i]!` | `ids[i].length()` |
 | `(double X, double Y) p`, a parameter | `p: [number, number]` | `(double, double) p` | `SamplesTupleDoubleDouble p` |
 | `(int Low, int High) _bounds;`, a field | `_bounds: [number, number] = [0, 0];` | `(int, int) _bounds = (0, 0);` | `SamplesTupleIntInt _bounds = new SamplesTupleIntInt(0, 0);` |
 | `List<(int From, int To)>`, `Func<int, (int, int)>` | `([number, number])[]`, `(arg0: number) => [number, number]` | `List<(int, int)>`, `(int, int) Function(int)` | `java.util.List<SamplesTupleIntInt>`, `java.util.function.Function<Integer, SamplesTupleIntInt>` |
@@ -50,6 +51,11 @@
   tuple object is held in a local, `t1_t`, and then each element is read from it. A local it declares of a tuple, as
   `p0` and `p1` of `var (p0, p1) = (points[i], points[i + 1]);`, is a local of each element of the tuple object, which
   is held in a local first, as a tuple local of a tuple object is.
+- **A value of the right side of a deconstruction is asserted with `!` where C# knows it is not null**, as a reference
+  anywhere else is, and so is a value in a lambda there. Roslyn's semantic model gives no nullable state to an
+  expression of the right side, so the front end reads it from the right side as the value of a local,
+  `var t = right;`, where the deconstruction starts. A test before the deconstruction or in its right side makes a
+  value not null there, as `label` of `if (label != null) { (n, s) = Join(i => label + ids[i], 3); }`.
 - **A deconstruction of a positional record of the sources reads its properties**, as `var (start, end) = stretch;`,
   which C#'s Deconstruct of a positional record writes. The record is held in a local, `t1_r`, and each value is the
   property of its parameter. The Deconstruct that a type declares is refused with the rule `tuple`.
@@ -110,4 +116,7 @@ that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutPar
 `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
 `ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/ListPatterns.cs` moves and swaps two
 properties in the expression bodies of void methods, and its probe `ListPatterns.ProbeDeconstructionBodies` gives
-.NET's result in every target.
+.NET's result in every target. `Samples/DeconstructedLambdas.cs` reads elements of a `string[]`, a local of an indexer of the sources and
+strings that a test makes not null or that are null in the right sides of deconstructions, in lambdas there and in the
+expression body of a void method, and its probe `DeconstructedLambdas.ProbeDeconstructedLambdas` gives .NET's result
+in every target.

@@ -5,8 +5,8 @@
 - A `ref` parameter of a type that is not a ref struct, a `params` parameter of a type that is not an array, a span
   or a list, and a static constructor, with the rule `member`.
 - Reflection, `dynamic` and regex.
-- A double's text in a format other than the shortest one, a format of a hole of an interpolation, and the text of a
-  float or a decimal, with the rule `format`, and a culture other than the invariant one or a comparison other than the
+- A double's text in a format other than the shortest one, a format of a hole of an interpolation, the text of a
+  float, and a decimal in a string or in a format other than `G`, `0` and `0.00##`, with the rule `format`, and a culture other than the invariant one or a comparison other than the
   ordinal one, with the rule `culture`, as [Strings](strings.md) gives.
 - A `Math` function whose results differ between engines, as [Numbers](numbers.md) lists them, with a text that points to
   a port in the subset. A binding file may bind one to each target's own, and a member with a binding may call one on

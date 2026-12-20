@@ -88,6 +88,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`. |
 | `src/InauguralSwim/Lowerer.Framework.cs` | The front end's part for the members of .NET that no binding can bind, and the refusals of those the subset does not take. |
 | `src/InauguralSwim/Lowerer.Numbers.cs` | The front end's part for the members of numbers and enums that no binding writes. |
+| `src/InauguralSwim/Lowerer.Decimals.cs` | The front end's part for `decimal`, which a struct of a feature of C# replaces. |
 | `src/InauguralSwim/OutputNames.cs` | `OutputNames`, which gives each type and member its name in one target after its passes. |
 | `src/InauguralSwim/Lowerer.Bindings.cs`, `Bindings.cs` | The attribute Bind and the binding files: `Bindings`, the table of what a bound member or class is written as in each target, and the front end that fills it. |
 | `src/InauguralSwim/BindingFile.cs`, `bindings.json` | `BindingFile`, which reads a binding file of swim.json, and the built-in binding file, whose keys are sorted in ordinal order. |

@@ -22,6 +22,7 @@
   "char_surrogate": { "needs": [], "sources": ["CharSurrogate.cs"] },
   "clock": { "needs": [] },
   "date_time_offset": { "needs": [], "sources": ["DateTimeOffset.cs"] },
+  "decimal": { "needs": [], "sources": ["Decimal.cs"] },
   "dictionary_add": { "needs": ["exceptions"] },
   "dictionary_get": { "needs": ["exceptions"] },
   "dictionary_get_value_or_default": { "needs": [] },

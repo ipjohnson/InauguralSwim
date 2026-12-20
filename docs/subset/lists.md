@@ -122,7 +122,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   characters, and objects of classes by their references. Of a list of doubles they are `IndexOfDouble` and
   `RemoveDouble` of the feature `list_members`, which find NaN where NaN is and 0.0 where -0.0 is, as `double.Equals`
   does: TypeScript's `includes` would agree, but Dart's `contains` does not find NaN, and Java's does not find 0.0 at
-  -0.0. `Contains` and `IndexOf` of a list of records, readonly
+  -0.0. The list may be the object of `?.`, as `d?.Contains(v)`, and the value may be named. Another form of the three
+  of a list of doubles, as `Remove` of an `ImmutableArray<double>`, is refused with the rule `call`. `Contains` and
+  `IndexOf` of a list of records, readonly
   structs or classes that override `Equals` compare each element with the record's `equals`, as
   `ListMembers.findIndex<Weighed>(list, (e: Weighed): boolean => e.equals(v)) >= 0` of the feature `list_members`, where
   `v` is a local before the statement when the value has a side effect, and an element that is null is skipped. The

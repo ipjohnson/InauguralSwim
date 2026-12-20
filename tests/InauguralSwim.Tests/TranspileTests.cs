@@ -520,6 +520,7 @@ public sealed partial class TranspileTests
 		("public static void Order(List<double> values) => values.Sort();", "call", 3),
 		("public static void Order(List<string> values) => values.Sort();", "call", 3),
 		("public static bool Drop(List<(int, int)> values) => values.Remove((1, 2));", "call", 3),
+		("public static System.Collections.Immutable.ImmutableArray<double> Drop(System.Collections.Immutable.ImmutableArray<double> values) => values.Remove(0.5);", "call", 3),
 		("public static (string, int) First(List<(string, int)> values) => values.Find(value => value.Item2 > 0);", "call", 3),
 		("public static KeyValuePair<string, int> Last(List<KeyValuePair<string, int>> pairs) => pairs.FindLast(pair => pair.Value > 0);", "call", 3),
 		("public static int Where(IList<(int, int)> values) => values.IndexOf((1, 2));", "call", 3),

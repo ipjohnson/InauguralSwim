@@ -130,8 +130,14 @@ internal static class ListLookups
 		sum = Mix(sum, read.IndexOf(4));
 		ICollection<double> held = values;
 		sum = Mix(sum, held.Contains(double.NaN) ? 1 : 2);
-		sum = Mix(sum, values.Remove(0.0) ? 1 : 2);
-		sum = Mix(sum, values.Remove(0.0) ? 1 : 2);
+		var maybe = Doubled(true, values);
+		var none = Doubled(false, values);
+		sum = Mix(sum, (maybe?.Contains(double.NaN) ?? false) ? 1 : 2);
+		sum = Mix(sum, (none?.Contains(double.NaN) ?? false) ? 1 : 2);
+		sum = Mix(sum, maybe?.IndexOf(0.0) ?? -5);
+		sum = Mix(sum, values.IndexOf(item: double.NaN));
+		sum = Mix(sum, (maybe?.Remove(0.0) ?? false) ? 1 : 2);
+		sum = Mix(sum, values.Remove(item: 0.0) ? 1 : 2);
 		sum = Mix(sum, values.Remove(double.NaN) ? 1 : 2);
 		var distinct = new List<double>();
 		foreach (var v in values)
@@ -292,6 +298,8 @@ internal static class ListLookups
 	private static void Raise(Pennant pennant) => pennant.Raised *= 3;
 
 	private static List<int>? Held(bool given, List<int> list) => given ? list : null;
+
+	private static List<double>? Doubled(bool given, List<double> list) => given ? list : null;
 
 	private static int Digits(int[] values)
 	{

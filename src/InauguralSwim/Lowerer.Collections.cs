@@ -507,13 +507,14 @@ internal sealed partial class Lowerer
 	/// <c>Contains</c>, <c>IndexOf</c> and <c>Remove</c> of a list of doubles, which .NET compares with <c>double.Equals</c>:
 	/// <c>IndexOfDouble</c> and <c>RemoveDouble</c> of the feature list_members, which find NaN where NaN is and -0.0 where
 	/// 0.0 is. TypeScript's <c>includes</c>, Dart's <c>contains</c> and Java's <c>contains</c> each differ from .NET on one
-	/// of those. Null for another call.
+	/// of those. The list is the object of <c>d.Contains(v)</c> or of <c>d?.Contains(v)</c>, and the value may be named.
+	/// Null for another call, which <see cref="RefuseListSearch"/> refuses.
 	/// </summary>
 	private Expr? LowerDoubleListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (method is not { Name: "Contains" or "IndexOf" or "Remove", Parameters.Length: 1 } || !IsListMember(method)
 			|| method.ContainingType.TypeArguments[0].SpecialType != SpecialType.System_Double || (method.Name == "Remove" && method.ReturnType.SpecialType != SpecialType.System_Boolean)
-			|| invocation.Expression is not MemberAccessExpressionSyntax || invocation.ArgumentList.Arguments is not [{ NameColon: null, Expression: var value }])
+			|| invocation.Expression is not (MemberAccessExpressionSyntax or MemberBindingExpressionSyntax) || invocation.ArgumentList.Arguments is not [{ Expression: var value }])
 			return null;
 		var number = Compilation.GetSpecialType(SpecialType.System_Double);
 		var listType = Compilation.GetTypeByMetadataName("System.Collections.Generic.List`1")!.Construct(number);
@@ -527,18 +528,20 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Refuses Contains, IndexOf and Remove of a list of tuples, of a value type of the sources or of a class that overrides
 	/// Equals, which .NET compares with Equals, and TypeScript compares by its reference, and Remove of a list of records,
-	/// readonly structs and such classes, whose Contains and IndexOf <see cref="LowerListValueSearch"/> lowers.
+	/// readonly structs and such classes, whose Contains and IndexOf <see cref="LowerListValueSearch"/> lowers. Of a list of
+	/// doubles, a form that <see cref="LowerDoubleListSearch"/> does not take is refused, because the targets' own search
+	/// does not find NaN or -0.0 as .NET does.
 	/// </summary>
 	private bool RefuseListSearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
 		if (method.Name is not ("Contains" or "IndexOf" or "Remove") || !IsListMember(method))
 			return false;
 		var element = method.ContainingType.TypeArguments[0];
-		if (!IsValueType(element) && !OverridesEquals(element) && !IsTuple(element) && !IsKeyValuePair(element))
+		if (Primitive(element) != Kind.Double && !IsValueType(element) && !OverridesEquals(element) && !IsTuple(element) && !IsKeyValuePair(element))
 			return false;
 		Report(
 			invocation, "call",
-			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a record or a tuple. Search with == in a loop.");
+			$"{method.Name} of a list of {Display(element)} compares with .NET's Equals, which the targets do not share for a double's NaN and -0.0, a record or a tuple. Search with == in a loop.");
 		return true;
 	}
 

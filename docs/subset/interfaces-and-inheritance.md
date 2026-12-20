@@ -16,6 +16,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 | `int Weight => Count * 10;`, `int Twice(int by) => by * 2;` of an interface | `readonly weight: number;`, `twice(by: number): number;`, and the members with their bodies in each class that takes them | `int get weight;`, `int twice(int by);`, the same | `int weight();`, `int twice(int by);`, the same |
 | `int IRanked.Rank(int seed) => Rank(seed);` beside `virtual int Rank(int seed)` | `rank(seed: number)` only | the same | the same |
 | `: base(a, b)` | `super(a, b);`, the first statement | `: super(a, b)`, the initializer list | `super(a, b);`, the first statement |
+| `: base()` or `: base(b: 2)` of `Shape(int a = 1, int b = 0)` | `super(1, 0);`, `super(1, 2);` | `: super(1, 0)`, `: super(1, 2)` | `super(1, 0);`, `super(1, 2);` |
+| `class Rect : Shape` without a constructor, `Shape(int a = 1)` | `constructor() { super(1); }` | `Rect() : super(1)` | `public Rect() { super(1); }` |
 | `base.Area()`, `base.Label`, `base.Label = v` | `super.area()`, `super.label`, `super.label = v` | the same | `super.area()`, `super.label()`, `super.setLabel(v)` |
 | `x is Circle`, `x is not Circle` | `x instanceof Circle`, `!(x instanceof Circle)` | `x is Circle`, `!(x is Circle)` | `x instanceof Circle`, `!(x instanceof Circle)` |
 | `x as Circle` | `x instanceof Circle ? x : null` | `x is Circle ? x as Circle : null` | `x instanceof Circle ? (Circle) x : null` |
@@ -25,7 +27,12 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 
 - **A constructor calls its base's as C# does.** One without `: base(...)` calls the base's constructor that C# picks,
   with the defaults of its optional parameters, so TypeScript writes `super()`. Dart writes no `super()` without
-  arguments, which it calls itself. **The order differs** where C# runs a derived class's field initializers before the
+  arguments, which it calls itself. `: base(...)` that leaves out optional parameters passes their defaults, as a call
+  does. A class that declares no constructor, whose base's constructor has parameters, each optional, is written with
+  a constructor without parameters that calls the base's with their defaults. Without it the TypeScript class would take
+  the base's parameters, and Dart and Java would call a base constructor without arguments, which the base does not
+  have. The base's constructor is the one C# calls: of those the class may call whose parameters are each optional or
+  `params`, the one of the fewest parameters. **The order differs** where C# runs a derived class's field initializers before the
   base's constructor: TypeScript and Java run them after it, and Dart before it, as C# does. So a constructor of a class
   that is not sealed calls no virtual, abstract or overriding member of `this`, whose override could read a field before
   its initializer ran, and the rule `member` refuses such a call. A method the constructor calls is not followed.
@@ -96,3 +103,9 @@ whose members have default bodies, an explicit implementation that forwards to a
 they may be null and by `object.Equals`, a class and a struct that `using` disposes of, a comparer and a comparable of
 the sources, and a nested type whose joined name is another type's, and the probe `Members.ProbeMembers` gives .NET's
 results in every target.
+
+`tests/InauguralSwim.Tests/Samples/BaseDefaults.cs` holds a generic class whose one constructor has only optional
+parameters, a sealed class with a field initializer and an abstract class that declare no constructor, a class below
+that abstract class that declares none either, a constructor with `: base()` and one with `: base(start: 5)`, and `new`
+that leaves out the arguments, all of them or by a named argument, and the probe `BaseDefaults.ProbeBaseDefaults` gives
+.NET's results in every target.

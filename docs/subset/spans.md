@@ -508,7 +508,8 @@ every target.
   `Samples/LayoutCalls.cs` sorts a run and a whole array of record structs by an `IComparer<T>` of the sources, with
   ties, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 - **`IndexOf` and `LastIndexOf` find an int, a double, a char, a string or a bool** by its type's `Equals`, so NaN finds
-  NaN and 0.0 finds -0.0. `LastIndexOf` searches back from its start, and of an empty array takes the start -1 or 0
+  NaN and 0.0 finds -0.0. An array of enums is searched as the array of ints it is in the output, as
+  `Array.IndexOf(ScreenActions, kind)`, and `TokenKinds.ProbeEnumIndexOf` gives .NET's result in every target. `LastIndexOf` searches back from its start, and of an empty array takes the start -1 or 0
   and the count 0, as .NET's does.
   `Array.IndexOf` of an array of a class of the sources that is not a record and does not override `Equals` finds the
   same object, or null, as .NET's `Equals` of object does: `FindIndex` of the feature with a lambda of whether each

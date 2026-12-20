@@ -81,6 +81,9 @@ internal sealed partial class Lowerer(
 	// The tuple the method being lowered returns, in C# and in the output, or null when it returns no tuple.
 	private (INamedTypeSymbol Symbol, IrType Type)? _tupleReturn;
 	private int _unchecked;
+
+	// Whether the expression being lowered is inside checked(...) and not inside an unchecked(...) in it.
+	private bool _checked;
 	private int _temporaries;
 	private bool _arrayData;
 

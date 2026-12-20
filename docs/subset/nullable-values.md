@@ -12,6 +12,8 @@
 | `c ? null : 1.5` | `c ? null : 1.5` | the same | `c ? null : Double.valueOf(1.5)` |
 | `x * w + 1` of a `double? x` | `(x === null) ? null : ((x! * w) + 1)` | the same, with `==` | `(x == null) ? null : Double.valueOf((x.doubleValue() * w) + 1)` |
 | `x < y` of `double? x`, `double? y` | `(x !== null) && ((y !== null) && (x! < y!))` | the same, with `!=` | `(x != null) && ((y != null) && (x.doubleValue() < y.doubleValue()))` |
+| `k == Kind.Arrow`, `k != Kind.Id` of a `Kind? k` | `(k !== null) && (k! === 1)`, `(k === null) \|\| (k! !== 0)` | the same, with `==` and `!=` | `(k != null) && (k.intValue() == 1)`, `(k == null) \|\| (k.intValue() != 0)` |
+| `a == b`, `a != b` of `int? a`, `int? b` | `(a === null) ? (b === null) : ((b !== null) && (a! === b!))`, `(a === null) ? (b !== null) : ((b === null) \|\| (a! !== b!))` | the same, with `==` and `!=` | the same, with `a.intValue()` and `b.intValue()` |
 | `Side?` of an enum | `number \| null` | `int?` | `Integer` |
 | `Rect?` of a struct, a record struct or a readonly struct of the sources | `Rect \| null` | `Rect?` | `Rect` |
 | `r.Value`, `r.Value.Width`, `r?.Width ?? 0` | `r!`, `r!.width`, `r === null ? 0 : r!.width` | the same, with `==` | `r`, `r.width()`, `(r == null) ? 0 : r.width()` |
@@ -25,9 +27,16 @@
   gives null when an operand is null, and an ordering gives false. The output tests each operand that may be null, then
   computes with the values, so arithmetic over lifted arithmetic, as `(x * w + y) / n`, tests `x` and `y` once in one
   conditional. Each such operand is read twice, so one with a side effect is refused with the rule `nullable`, and so are
-  `==` and `!=` of a nullable value and another value, a unary operator, and a compound assignment of one. **The cost**
-  is a test against null for each operand that may be null, as .NET's lifted operator does. A `char?` and a `uint?` are tested against null and read as an `int?` is, and Java holds them as a `Character` and an `Integer`, of the uint's bits. Their operators are refused with the rule `nullable`. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
+  a unary operator and a compound assignment of one. **The cost**
+  is a test against null for each operand that may be null, as .NET's lifted operator does. A `char?` and a `uint?` are tested against null and read as an `int?` is, and Java holds them as a `Character` and an `Integer`, of the uint's bits. Their operators but `==` and `!=` are refused with the rule `nullable`. A nullable of another type, such as `long?`, is refused with the rule `type`. A nullable enum is a
   nullable int, as its enum is an int, and a switch over a nullable value tests null before it reads the value.
+- **`==` and `!=` of an `int?`, a `uint?`, a `char?`, a `double?`, a `bool?` or a nullable enum with a value or
+  another nullable value are lifted as C# lifts them**: two nulls are equal, and null is not equal to a value. The
+  output tests each operand that may be null before it compares the values, because Java's `==` of an `Integer` and
+  an int unboxes null and throws, and its `==` of two `Integer`s compares references. So such an operand is read
+  twice, and one with a side effect is read into a local before the statement, or refused with the rule `expression`
+  where that would change what runs first. A test against null is not lifted and stays `x == null`. **The cost** is a
+  test against null for each operand that may be null, as .NET's lifted operator does.
 - **A nullable struct is the struct's object or null**, in every target, as a reference that may be null is. The struct
   is one of the sources: a struct, a record struct or a readonly struct that is not a ref struct. `HasValue`, `Value`,
   `??`, `?.`, a test against null and a pattern read it as they read a reference. `Value` of a struct that is not
@@ -70,3 +79,6 @@
 `tests/InauguralSwim.Tests/Samples/Optionals.cs` holds a nullable record struct, a nullable struct that is not
 readonly, a nullable enum, a switch over one, a nullable tuple a conditional gives, a nullable tuple local and its
 deconstruction, `?.` of each, and the bits of doubles, and the probe `TranspileProbe.ProbeOptional` gives .NET's results in every target.
+`tests/InauguralSwim.Tests/Samples/TokenKinds.cs` compares a nullable enum of an out value, null and set, with a value
+on either side, two `int?` of each of null and values with `==` and `!=`, and a `bool?` with `true` and `false`, and the
+probe `TokenKinds.ProbeNumberMembers` gives .NET's results in every target.

@@ -3,7 +3,8 @@ namespace InauguralSwim.Tests;
 /// <summary>
 /// The members of numbers and enums that call a feature of C#: Parse and TryParse of an int or a uint with a style or of
 /// a span, TryFormat, ToString of an int with a format, Math.Round with digits and a mode, PopCount, double.IsInteger,
-/// double.Equals, Convert.FromBase64String, an out uint, and the text and hash of an enum.
+/// double.IsNegative, double.Equals, Convert.FromBase64String, an out uint, the text and hash of an enum, ushort.Parse,
+/// CompareTo of a uint and a bool, checked arithmetic, a cast to float and == of nullable values.
 /// </summary>
 public sealed partial class TranspileTests
 {
@@ -15,6 +16,18 @@ public sealed partial class TranspileTests
 		{
 			Light = 1,
 			Dark = 2,
+		}
+
+		[Flags]
+		internal enum Edge
+		{
+			Top = 1,
+			Left = 2,
+		}
+
+		internal sealed class Holder
+		{
+			public Shade Shade { get; set; }
 		}
 
 		internal static class Sample
@@ -47,6 +60,30 @@ public sealed partial class TranspileTests
 			public static string Name(Shade shade) => shade.ToString();
 
 			public static int Hash(Shade shade) => shade.GetHashCode();
+
+			public static string Edges(Edge edge) => edge.ToString();
+
+			public static string Held(Holder holder) => $"a {holder.Shade} b";
+
+			public static string Dark() => $"{Shade.Dark}";
+
+			public static bool Negative(double value) => double.IsNegative(value);
+
+			public static int Order(uint a, uint b) => a.CompareTo(b);
+
+			public static int Truth(bool a, bool b) => a.CompareTo(b);
+
+			public static int Escape(string text) => ushort.Parse(text.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+
+			public static int Sum(int a, int b) => checked(a + b * 2);
+
+			public static double Rounded(double value) => (double)(float)value;
+
+			public static char Digit(long value) => (char)('0' + (value % 10));
+
+			public static bool IsDark(Shade? shade) => shade == Shade.Dark;
+
+			public static bool Differ(int? a, int? b) => a != b;
 		}
 
 		""";
@@ -61,7 +98,7 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["code/Sample.ts"];
 		var dart = result.Files["dart"]["code/sample.dart"];
 		var java = result.Files["java"]["swim/code/Sample.java"];
-		foreach (var feature in new[] { "int_parse", "number_format", "math_round", "bit_count", "double_tests", "base64" })
+		foreach (var feature in new[] { "int_parse", "number_format", "math_round", "bit_count", "double_tests", "base64", "enum_text", "checked_math" })
 		{
 			result.Files["ts"].Keys.Should().Contain($"runtime/{feature}.ts");
 			result.Files["dart"].Keys.Should().Contain($"runtime/{feature}.dart");
@@ -69,6 +106,17 @@ public sealed partial class TranspileTests
 
 		ts.Should().Contain("return (shade === 1) ? \"Light\" : ((shade === 2) ? \"Dark\" : NumberFormat.toDecimal(shade, 0));");
 		ts.Should().Contain("static hash(shade: number): number {\n\t\treturn shade;");
+		ts.Should().Contain("return EnumText.flags(edge, new Int32Array([1, 2]), [\"Top\", \"Left\"]);");
+		ts.Should().Contain("return `a ${EnumText.name(holder.shade, new Int32Array([1, 2]), [\"Light\", \"Dark\"])} b`;");
+		ts.Should().Contain("return \"Dark\";");
+		ts.Should().Contain("return DoubleTests.isNegative(value);");
+		ts.Should().Contain("return NumberCompare.compareToUIntUInt(a, b);");
+		ts.Should().Contain("return Number(a) - Number(b);");
+		ts.Should().Contain("return IntParse.parseUShortCharSpanInt(chars(text), 1, text.length - 1, 512);");
+		ts.Should().Contain("return CheckedMath.add(a, CheckedMath.multiply(b, 2));");
+		ts.Should().Contain("return Math.fround(value);");
+		ts.Should().Contain("return (shade !== null) && (shade! === 2);");
+		ts.Should().Contain("return (a === null) ? (b !== null) : ((b === null) || (a! !== b!));");
 		ts.Should().Contain("static color(text: string, bits: (number)[]): boolean {\n\t\treturn IntParse.tryParseUIntStringIntOutUInt(text, 512, bits);");
 		ts.Should().Contain("return IntParse.parseCharSpanInt(chars(id), 4, id.length - 4, 0);");
 		ts.Should().Contain("return NumberFormat.tryFormatLongCharSpanOutInt(value, room_a, room_o, room_n, written);");
@@ -77,8 +125,16 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("return MathRound.roundDoubleInt(value, 2);");
 		dart.Should().Contain("return (shade == 1) ? \"Light\" : ((shade == 2) ? \"Dark\" : NumberFormat.toDecimal(shade, 0));");
 		dart.Should().Contain("static bool color(String text, List<int> bits) {");
+		dart.Should().Contain("return floatRound(value);");
+		dart.Should().Contain("return (a ? 1 : 0) - (b ? 1 : 0);");
+		dart.Should().Contain("return a.compareTo(b);");
+		result.Files["dart"].Keys.Should().Contain("runtime/float_round.dart");
 		java.Should().Contain("public static boolean color(String text, Integer[] bits) {\n\t\treturn IntParse.tryParseUInt(text, 512, bits);");
 		java.Should().Contain("return MathRound.roundIn(value, 3, 1);");
+		java.Should().Contain("return (double) (float) value;");
+		java.Should().Contain("return Boolean.compare(a, b);");
+		java.Should().Contain("return Integer.compareUnsigned(a, b);");
+		java.Should().Contain("return (shade != null) && (shade.intValue() == 2);");
 		java.Should().Contain("return (shade == 1) ? \"Light\" : ((shade == 2) ? \"Dark\" : NumberFormat.toDecimal(shade, 0));");
 		result.Files["java"].Keys.Should().Contain("swim/runtime/MathRound.java");
 	}
@@ -108,8 +164,19 @@ public sealed partial class TranspileTests
 		("\tpublic static string Of(int value) => value.ToString(\"N0\", CultureInfo.InvariantCulture);", "format"),
 		("\tpublic static string Of(int value, string format) => value.ToString(format, CultureInfo.InvariantCulture);", "format"),
 		("\tpublic static double Of(double value, MidpointRounding mode) => Math.Round(value, mode);", "call"),
-		("\tpublic static string Of(Set set) => set.ToString();", "call"),
 		("\tpublic static string Of(Twice twice) => twice.ToString();", "call"),
+		("\tpublic static string Of(Twice twice) => $\"{twice}\";", "expression"),
+		("\tpublic static string Of(Wide wide) => $\"{wide}\";", "expression"),
+		("\tpublic static string Of(StringComparison comparison) => $\"{comparison}\";", "expression"),
+		("\tpublic static int Of(double value) => (int)(float)value;", "expression"),
+		("\tpublic static T Of<T>(object value) where T : class => (T)value;", "expression"),
+		("\tpublic static string Of(object value) => value.GetType().Name;", "call"),
+		("\tpublic static long Of(long a, long b) => checked(a + b);", "expression"),
+		("\tpublic static int Of(long a) => checked((int)a);", "expression"),
+		("\tpublic static int Of(int a) => checked(-a);", "expression"),
+		("\tpublic static int Of(int a) { checked { return a + 1; } }", "statement"),
+		("\tpublic static object Of() => 1;", "object"),
+		("\tpublic static ushort Of(string text) => ushort.Parse(text, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);", "call"),
 		("\tpublic static int Of(Wide wide) => wide.GetHashCode();", "call"),
 		("\tpublic static string Of(Set set) => set.ToString(\"G\");", "call"),
 		("\tpublic static decimal Of(string text) => decimal.Parse(text, NumberStyles.Number, CultureInfo.InvariantCulture);", "call"),

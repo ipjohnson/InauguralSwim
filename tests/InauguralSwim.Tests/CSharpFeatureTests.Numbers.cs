@@ -7,7 +7,8 @@ namespace InauguralSwim.Tests;
 /// <summary>
 /// Holds the features of C# of numbers to the members of .NET they replace: int.Parse, int.TryParse, uint.Parse and
 /// uint.TryParse of a style, TryFormat and ToString of a format of an int, a uint and a long, Math.Round with digits and a
-/// MidpointRounding, Math.Min and Math.Max of longs and uints, BitOperations.PopCount, double.IsInteger, double.Equals and
+/// MidpointRounding, Math.Min and Math.Max of longs and uints, BitOperations.PopCount, double.IsInteger, double.Equals,
+/// double.IsNegative, uint.CompareTo, checked arithmetic of ints, ushort.Parse, Enum.ToString and
 /// Convert.FromBase64String.
 /// </summary>
 public sealed partial class CSharpFeatureTests
@@ -243,6 +244,139 @@ public sealed partial class CSharpFeatureTests
 		}
 
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature double_tests gives double.IsNegative of each double that is not NaN, and of double.NaN, whose sign bit
+	/// .NET sets. The feature number_compare gives uint.CompareTo, and checked_math the result or the OverflowException
+	/// of checked +, - and * of ints.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeaturesOfSignsComparesAndCheckedArithmeticGiveTheResultsOfDotNet()
+	{
+		var differ = new List<string>();
+		foreach (var value in Edges.Concat(Doubles).Concat(RandomDoubles(8, 2000)).Where(value => !double.IsNaN(value)).Append(double.NaN))
+		{
+			if (DoubleTests.IsNegative(value) != double.IsNegative(value))
+				differ.Add($"IsNegative({value:R}) is {DoubleTests.IsNegative(value)}, and double.IsNegative gives {double.IsNegative(value)}.");
+		}
+
+		uint[] uints = [0, 1, 7, 0x7FFFFFFF, 0x80000000, uint.MaxValue - 1, uint.MaxValue];
+		foreach (var a in uints)
+		{
+			foreach (var b in uints)
+			{
+				if (NumberCompare.CompareTo(a, b) != a.CompareTo(b))
+					differ.Add($"CompareTo({a}u, {b}u) is {NumberCompare.CompareTo(a, b)}, and uint.CompareTo gives {a.CompareTo(b)}.");
+			}
+		}
+
+		var random = new Random(9);
+		int[] ints = [int.MinValue, int.MinValue + 1, -65536, -46341, -46340, -32768, -2, -1, 0, 1, 2, 32768, 46340, 46341, 65535, 65536, int.MaxValue - 1, int.MaxValue];
+		foreach (var a in ints.Concat(Enumerable.Range(0, 50).Select(_ => random.Next(int.MinValue, int.MaxValue))))
+		{
+			foreach (var b in ints)
+			{
+				Same($"CheckedMath.Add({a}, {b})", Thrown(() => CheckedMath.Add(a, b)), Thrown(() => checked(a + b)));
+				Same($"CheckedMath.Subtract({a}, {b})", Thrown(() => CheckedMath.Subtract(a, b)), Thrown(() => checked(a - b)));
+				Same($"CheckedMath.Multiply({a}, {b})", Thrown(() => CheckedMath.Multiply(a, b)), Thrown(() => checked(a * b)));
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+
+		void Same(string call, string actual, string expected)
+		{
+			if (actual != expected)
+				differ.Add($"{call} is {actual}, and .NET gives {expected}.");
+		}
+	}
+
+	/// <summary>
+	/// The feature int_parse gives the result, the value and the exception of ushort.Parse and ushort.TryParse of each
+	/// style, of a string and of a span, for each text of up to four chars of signs, digits, letters and white space, and
+	/// for the bounds of a ushort in decimal and in hexadecimal.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureIntParseGivesTheResultsOfUShortParse()
+	{
+		char[] alphabet = [' ', '-', '+', '0', '1', '9', 'a', 'F', 'g', '\0'];
+		var texts = new List<string> { "65535", "65536", "-0", "-1", "ffff", "10000", "0ffff", "99999999999", " 0042 \0" };
+		for (var length = 0; length <= 4; length++)
+			texts.AddRange(Words(alphabet, length));
+		var differ = new List<string>();
+		foreach (var style in Styles)
+		{
+			var styles = (int)style;
+			foreach (var text in texts)
+			{
+				var where = $"({Show(text)}, {style})";
+				Same($"ushort.TryParse{where}", (IntParse.TryParseUShort(text, styles, out var a), a), (ushort.TryParse(text, style, CultureInfo.InvariantCulture, out var b), b));
+				Same($"ushort.TryParse of a span{where}", (IntParse.TryParseUShort(text.AsSpan(), styles, out var c), c), (ushort.TryParse(text.AsSpan(), style, CultureInfo.InvariantCulture, out var d), d));
+				Same($"ushort.Parse{where}", Thrown(() => IntParse.ParseUShort(text, styles)), Thrown(() => ushort.Parse(text, style, CultureInfo.InvariantCulture)));
+				Same($"ushort.Parse of a span{where}", Thrown(() => IntParse.ParseUShort(text.AsSpan(), styles)), Thrown(() => ushort.Parse(text.AsSpan(), style, CultureInfo.InvariantCulture)));
+			}
+
+			Same($"ushort.TryParse(null, {style})", (IntParse.TryParseUShort(null, styles, out var n), n), (ushort.TryParse((string?)null, style, CultureInfo.InvariantCulture, out var m), m));
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+
+		void Same<T>(string call, T actual, T expected)
+		{
+			if (!EqualityComparer<T>.Default.Equals(actual, expected))
+				differ.Add($"{call} is {actual}, and .NET gives {expected}.");
+		}
+	}
+
+	/// <summary>
+	/// The feature enum_text gives Enum.ToString of each value of a range around the names of an enum with [Flags] and of
+	/// one without, whose values include a negative one, and of each combination of the flags.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureEnumTextGivesTheTextOfEnumToString()
+	{
+		var differ = new List<string>();
+		var flagValues = Enum.GetValues<Corners>().Select(value => (int)value).ToArray();
+		var flagNames = Enum.GetValues<Corners>().Select(value => value.ToString()).ToArray();
+		var plainValues = Enum.GetValues<Stroke>().Select(value => (int)value).ToArray();
+		var plainNames = Enum.GetValues<Stroke>().Select(value => value.ToString()).ToArray();
+		var values = Enumerable.Range(-70, 140).Concat([int.MinValue, int.MinValue + 1, int.MinValue + 33, int.MaxValue, 0x40000000, 0x40000003]);
+		foreach (var value in values)
+		{
+			if (EnumText.Flags(value, flagValues, flagNames) != ((Corners)value).ToString())
+				differ.Add($"Flags({value}) is {EnumText.Flags(value, flagValues, flagNames)}, and .NET gives {(Corners)value}.");
+			if (EnumText.Name(value, plainValues, plainNames) != ((Stroke)value).ToString())
+				differ.Add($"Name({value}) is {EnumText.Name(value, plainValues, plainNames)}, and .NET gives {(Stroke)value}.");
+		}
+
+		if (EnumText.Flags(0, [1, 2], ["A", "B"]) != "0")
+			differ.Add("Flags(0) of an enum without a name of 0 is not \"0\".");
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>Corners of a box, with names of several flags, a name of the sign bit and one of 0.</summary>
+	[Flags]
+	private enum Corners
+	{
+		None = 0,
+		TopLeft = 1,
+		TopRight = 2,
+		Top = 3,
+		BottomLeft = 4,
+		Left = 5,
+		BottomRight = 8,
+		All = 15,
+		Wide = 32,
+		Sign = int.MinValue,
+	}
+
+	/// <summary>A stroke, with a negative value and values out of order.</summary>
+	private enum Stroke
+	{
+		Dashed = 4,
+		Solid = 1,
+		Hidden = -3,
 	}
 
 	/// <summary>

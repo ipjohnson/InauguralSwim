@@ -11,6 +11,8 @@ internal sealed partial class Lowerer
 	private const string NumberFormatFeature = "number_format";
 	private const string MathRoundFeature = "math_round";
 	private const string BigIntegerDivRemFeature = "big_integer_div_rem";
+	private const string EnumTextFeature = "enum_text";
+	private const string CheckedMathFeature = "checked_math";
 
 	/// <summary>
 	/// A call of a member of a number or an enum that no binding writes, because it takes a style, a span, a format or a
@@ -24,7 +26,7 @@ internal sealed partial class Lowerer
 		var owner = method.ContainingType;
 		return method.Name switch
 		{
-			"Parse" or "TryParse" when owner.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 => ParseInteger(invocation, method),
+			"Parse" or "TryParse" when owner.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_UInt16 => ParseInteger(invocation, method),
 			"TryFormat" when owner.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 => FormatInteger(invocation, method),
 			"ToString" when owner.SpecialType == SpecialType.System_Int32 && method.Parameters is [{ Type.SpecialType: SpecialType.System_String }, ..] => IntegerText(invocation, method),
 			"Round" when IsSystemType(owner, "Math") && method.Parameters.Any(parameter => IsMidpointRounding(parameter.Type)) => RoundInMode(invocation, method),
@@ -65,7 +67,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>int.Parse</c>, <c>int.TryParse</c>, <c>uint.Parse</c> and <c>uint.TryParse</c> of a string or a span of chars,
+	/// <c>Parse</c> and <c>TryParse</c> of an int, a uint or a ushort of a string or a span of chars,
 	/// with a constant style of the white space and the sign, or of the white space and the hexadecimal digits, or a
 	/// conditional of two such styles, and the invariant culture. They call the feature int_parse with the bits of the
 	/// style, and TryParse's out value is an array of one element. An int of a string with <c>NumberStyles.Integer</c>
@@ -73,8 +75,13 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr ParseInteger(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
-		var isUInt = method.ContainingType.SpecialType == SpecialType.System_UInt32;
-		var name = $"{(isUInt ? "uint" : "int")}.{method.Name}";
+		var (isUInt, suffix) = method.ContainingType.SpecialType switch
+		{
+			SpecialType.System_UInt32 => (true, "UInt"),
+			SpecialType.System_UInt16 => (true, "UShort"),
+			_ => (false, ""),
+		};
+		var name = $"{Display(method.ContainingType)}.{method.Name}";
 		if (GivenArguments(invocation, method, name) is not { } given)
 			return Zero;
 		var parameters = method.Parameters;
@@ -138,7 +145,7 @@ internal sealed partial class Lowerer
 			types.Add(parameters[^1].Type);
 		}
 
-		return FeatureMethod(IntParseFeature, name, isUInt ? method.Name + "UInt" : method.Name, method.ReturnType, types, arguments, invocation);
+		return FeatureMethod(IntParseFeature, name, method.Name + suffix, method.ReturnType, types, arguments, invocation);
 	}
 
 	/// <summary>
@@ -249,10 +256,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>ToString()</c> and <c>GetHashCode()</c> of an enum of the sources whose values are ints, as an enum of int, byte or
-	/// ushort is. Its hash is its value, as .NET's is. Its text is the name of its value, as a conditional of each name,
-	/// and the digits of a value without one. An enum with <c>[Flags]</c>, whose text joins the names of its set flags,
-	/// and one of two names of a value, which .NET may give either of, are refused with the rule <c>call</c>. In
-	/// <c>e?.ToString()</c> of a nullable enum, the value is the one that <c>?.</c> read, which is read again for each name.
+	/// ushort is. Its hash is its value, as .NET's is. Its text is <see cref="EnumText"/>'s. In <c>e?.ToString()</c> of a
+	/// nullable enum, the value is the one that <c>?.</c> read.
 	/// </summary>
 	private Expr EnumMember(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -264,51 +269,128 @@ internal sealed partial class Lowerer
 			_ => (null, null),
 		};
 		if (enumType is null || method.Parameters.Length != 0
-			|| enumType is not INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } type || !IsSource(type))
+			|| enumType is not INamedTypeSymbol { TypeKind: TypeKind.Enum } type || !IsSource(type))
 		{
 			Report(invocation, "call", $"Enum.{method.Name} of these parameters has no lowering. ToString() and GetHashCode() of an enum of the sources are.");
 			return Zero;
 		}
 
-		if (underlying.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_UInt16))
-		{
-			Report(invocation, "call", $"{method.Name} of an enum of {Display(underlying)} has no lowering. It is of an enum of int, byte or ushort, whose hash is its value.");
+		if (!IsIntEnum(type, method.Name, invocation, "call"))
 			return Zero;
-		}
-
 		var value = target is null ? _conditional! : LowerValue(target);
-		if (method.Name == "GetHashCode")
-			return value;
-		if (type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "FlagsAttribute" } flags && IsSystemType(flags, "FlagsAttribute")))
-		{
-			Report(invocation, "call", $"ToString of the [Flags] enum {type.Name} joins the names of its set flags, which has no lowering.");
-			return Zero;
-		}
+		return method.Name == "GetHashCode" ? value : EnumText(value, type, invocation, "call");
+	}
 
-		var names = type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue).Select(field => (field.Name, Value: System.Convert.ToInt32(field.ConstantValue, CultureInfo.InvariantCulture))).ToList();
+	/// <summary>Whether an enum's values are ints, as those of an enum of int, byte or ushort are, or refused with <paramref name="rule"/>.</summary>
+	private bool IsIntEnum(INamedTypeSymbol type, string what, SyntaxNode at, string rule)
+	{
+		if (type.EnumUnderlyingType?.SpecialType is SpecialType.System_Int32 or SpecialType.System_Byte or SpecialType.System_UInt16)
+			return true;
+		Report(at, rule, $"{what} of an enum of {Display(type.EnumUnderlyingType!)} has no lowering. It is of an enum of int, byte or ushort, whose values are ints.");
+		return false;
+	}
+
+	/// <summary>
+	/// The text of a value of an enum of the sources whose values are ints, as <c>ToString()</c> writes it: the name of its
+	/// value, as a conditional of each name in the order the enum declares them, and the digits of a value without one. A
+	/// constant that is a name is that name.
+	/// A value that is not a name or a constant, which the conditional would read again for each name, and a value of an
+	/// enum with <c>[Flags]</c>, whose text joins the names of its set flags, call the feature enum_text with the values and
+	/// the names of the enum. An enum of two names of one value, which .NET may give either of, is refused with
+	/// <paramref name="rule"/>.
+	/// </summary>
+	private Expr EnumText(Expr value, INamedTypeSymbol type, SyntaxNode at, string rule)
+	{
+		var names = type.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue)
+			.Select(field => (field.Name, Value: System.Convert.ToInt32(field.ConstantValue, CultureInfo.InvariantCulture))).ToList();
 		if (names.GroupBy(name => name.Value).FirstOrDefault(group => group.Count() > 1) is { } shared)
 		{
-			Report(invocation, "call", $"ToString of the enum {type.Name} has no lowering, because {string.Join(" and ", shared.Select(name => name.Name))} are names of one value, which .NET may give either of.");
-			return Zero;
+			Report(at, rule, $"The text of the enum {type.Name} has no lowering, because {string.Join(" and ", shared.Select(name => name.Name))} are names of one value, which .NET may give either of. Give each value one name.");
+			return new Literal("", IrType.String);
 		}
 
-		// The object of ?. has no side effect, because the output writes it twice already.
-		if (target is not null && !IsName(value))
-		{
-			if (_before is null || !Hoists(invocation))
-			{
-				Report(invocation, "call", "ToString of an enum reads the value once into a local before its statement, which here would change what runs first. Assign the value to a local first.");
-				return Zero;
-			}
-
-			value = Held(value);
-		}
-
+		var flags = type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "FlagsAttribute" } flagsAttribute && IsSystemType(flagsAttribute, "FlagsAttribute"));
+		if (value is Literal { Value: int constant } && names.FindIndex(name => name.Value == constant) is var named and >= 0)
+			return new Literal(names[named].Name, IrType.String);
+		var stringType = Compilation.GetSpecialType(SpecialType.System_String);
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var text = FeatureMethod(NumberFormatFeature, "Enum.ToString", "ToDecimal", method.ReturnType, [intType, intType], [value, Zero], invocation);
+		if (flags || !IsName(value))
+		{
+			var sorted = names.OrderBy(name => unchecked((uint)name.Value)).ToList();
+			var intArray = Compilation.CreateArrayTypeSymbol(intType);
+			var stringArray = Compilation.CreateArrayTypeSymbol(stringType);
+			return FeatureMethod(
+				EnumTextFeature, "Enum.ToString", flags ? "Flags" : "Name", stringType, [intType, intArray, stringArray],
+				[value, new ArrayLiteral([.. sorted.Select(name => (Expr)new Literal(name.Value, IrType.Int))], Map(intArray, at)),
+				new ArrayLiteral([.. sorted.Select(name => (Expr)new Literal(name.Name, IrType.String))], Map(stringArray, at))], at);
+		}
+
+		var text = FeatureMethod(NumberFormatFeature, "Enum.ToString", "ToDecimal", stringType, [intType, intType], [value, Zero], at);
 		for (var i = names.Count - 1; i >= 0; i--)
 			text = new Conditional(new Binary(BinaryOp.Equal, value, new Literal(names[i].Value, IrType.Int), false, IrType.Bool), new Literal(names[i].Name, IrType.String), text, IrType.String);
 		return text;
+	}
+
+	/// <summary>
+	/// <c>checked(e)</c>: <c>e</c>, whose <c>+</c>, <c>-</c> and <c>*</c> of ints call the feature checked_math, which
+	/// throws <c>OverflowException</c> where the result is past an int, as .NET does. Another operation that checked
+	/// makes throw, as arithmetic of another integer type, <c>-</c> of an int, <c>++</c>, <c>--</c>, a compound assignment
+	/// and a cast to an integer type, is refused with the rule <c>expression</c>, and so is a lambda in it.
+	/// </summary>
+	private Expr LowerChecked(CheckedExpressionSyntax syntax)
+	{
+		foreach (var node in syntax.Expression.DescendantNodesAndSelf(node => node is not CheckedExpressionSyntax))
+		{
+			if (CheckedRefusal(node) is { } reason)
+			{
+				Report(node, "expression", $"{reason} Write the test of the bounds in the subset, or leave the arithmetic outside checked.");
+				return Zero;
+			}
+		}
+
+		var (wasChecked, wasUnchecked) = (_checked, _unchecked);
+		(_checked, _unchecked) = (true, 0);
+		var value = LowerValue(syntax.Expression);
+		(_checked, _unchecked) = (wasChecked, wasUnchecked);
+		return value;
+	}
+
+	/// <summary>Why checked has no lowering of a node in it, or null when it lowers it.</summary>
+	private string? CheckedRefusal(SyntaxNode node)
+	{
+		bool IsInteger(ITypeSymbol? type) =>
+			Underlying(type)?.SpecialType is SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+				or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Char;
+		switch (node)
+		{
+			case AnonymousFunctionExpressionSyntax:
+				return "A lambda in checked has no lowering.";
+			case BinaryExpressionSyntax binary when binary.Kind() is SyntaxKind.AddExpression or SyntaxKind.SubtractExpression or SyntaxKind.MultiplyExpression
+				&& _model.GetTypeInfo(binary).Type is var type && IsInteger(type) && type!.SpecialType != SpecialType.System_Int32:
+				return $"Checked arithmetic of a {Display(type)} has no lowering. checked takes +, - and * of ints.";
+			case PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax when node.Kind() is not (SyntaxKind.LogicalNotExpression or SyntaxKind.SuppressNullableWarningExpression or SyntaxKind.BitwiseNotExpression or SyntaxKind.UnaryPlusExpression)
+				&& IsInteger(_model.GetTypeInfo(node).Type):
+				return "-, ++ and -- in checked have no lowering. checked takes +, - and * of ints.";
+			case AssignmentExpressionSyntax assignment when !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && IsInteger(_model.GetTypeInfo(assignment).Type):
+				return "A compound assignment in checked has no lowering. checked takes +, - and * of ints.";
+			case CastExpressionSyntax cast when _model.GetConversion(cast) is { IsNumeric: true, IsExplicit: true } && IsInteger(_model.GetTypeInfo(cast).Type):
+				return "A cast to an integer type in checked has no lowering. checked takes +, - and * of ints.";
+			default:
+				return null;
+		}
+	}
+
+	/// <summary><c>a + b</c>, <c>a - b</c> or <c>a * b</c> of ints in checked, a call of the feature checked_math.</summary>
+	private Expr CheckedArithmetic(BinaryOp op, Expr left, Expr right, SyntaxNode at)
+	{
+		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var name = op switch
+		{
+			BinaryOp.Add => "Add",
+			BinaryOp.Subtract => "Subtract",
+			_ => "Multiply",
+		};
+		return FeatureMethod(CheckedMathFeature, "checked arithmetic", name, intType, [intType, intType], [left, right], at);
 	}
 
 	/// <summary>

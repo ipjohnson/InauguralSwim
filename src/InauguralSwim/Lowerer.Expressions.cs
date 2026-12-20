@@ -752,10 +752,13 @@ internal sealed partial class Lowerer
 				when syntax != _convertingTuple && NullableTupleOf(syntax) is { } converted:
 				return converted;
 			case CheckedExpressionSyntax { RawKind: (int)SyntaxKind.UncheckedExpression } inner:
-				_unchecked++;
+				var wasChecked = _checked;
+				(_checked, _unchecked) = (false, _unchecked + 1);
 				var wrapped = LowerValue(inner.Expression);
-				_unchecked--;
+				(_checked, _unchecked) = (wasChecked, _unchecked - 1);
 				return wrapped;
+			case CheckedExpressionSyntax inner:
+				return LowerChecked(inner);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetTypeInfo(creation).Type is ITypeParameterSymbol parameter:
 				Report(creation, "expression", $"new {parameter.Name}() has no lowering, because TypeScript and Java erase the type argument it makes.");
 				return Zero;
@@ -2312,6 +2315,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (op is BinaryOp.Equal or BinaryOp.NotEqual && LiftedEquality(binary, op == BinaryOp.Equal) is { } liftedEquality)
+			return liftedEquality;
 		if (IsLiftable(op) && (IsLifted(binary.Left) || IsLifted(binary.Right)))
 			return LowerLifted(binary, op);
 		if (op == BinaryOp.ShiftRight && binary.IsKind(SyntaxKind.UnsignedRightShiftExpression))
@@ -2354,6 +2359,8 @@ internal sealed partial class Lowerer
 		// A pattern that matches every value, as var, is true.
 		if (op == BinaryOp.And)
 			return And(left, right);
+		if (_checked && type.Kind == Kind.Int && op is BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply)
+			return CheckedArithmetic(op, left, right, binary);
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 

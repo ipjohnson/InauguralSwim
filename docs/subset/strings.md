@@ -22,7 +22,9 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `int.Parse(s, style, CultureInfo.InvariantCulture)`, `int.TryParse(span, style, CultureInfo.InvariantCulture, out v)` and the other overloads of a string or a span of chars, with or without a style, and those of `uint` | `IntParse.Parse(s, bits)`, `IntParse.TryParse(span, bits, v)`, `IntParse.ParseUInt` and `IntParse.TryParseUInt` of the feature `int_parse`, C#, with the bits of a constant `NumberStyles` | the same | the same |
 | `i.TryFormat(span, out n, default, CultureInfo.InvariantCulture)` of an int, a uint or a long | `NumberFormat.TryFormat(i, span, n)` of the feature `number_format`, C#, and `NumberFormat.TryFormatUInt` of a uint, which Java holds as an int | the same | the same |
 | `i.ToString("x2", CultureInfo.InvariantCulture)`, `i.ToString("D5")` of an int | `NumberFormat.ToHex(i, 2, false)`, `NumberFormat.ToDecimal(i, 5)` of the feature `number_format`, C# | the same | the same |
-| `e.ToString()`, `e.GetHashCode()` of an enum of the sources | `e === 100 ? "Thin" : e === 400 ? "Normal" : NumberFormat.ToDecimal(e, 0)`, `e` | the same, with `==` | the same, with `==` |
+| `e.ToString()`, `e.GetHashCode()` of an enum of the sources, of a name `e` | `e === 100 ? "Thin" : e === 400 ? "Normal" : NumberFormat.ToDecimal(e, 0)`, `e` | the same, with `==` | the same, with `==` |
+| `$"got {t.Kind}"`, `t.Kind.ToString()` of an enum of the sources, of a value that is not a name | `` `got ${EnumText.name(t.kind, new Int32Array([0, 1, 7]), ["Id", "Arrow", "Number"])}` `` of the feature `enum_text`, C# | the same, with `Int32List.fromList` | the same, with `new int[] {...}` and `new String[] {...}` |
+| `f.ToString()`, `$"{f}"` of an enum with `[Flags]` | `EnumText.flags(f, new Int32Array([0, 1, 2, 4]), ["None", "Top", "Right", "Bottom"])` of the feature `enum_text`, C# | the same | the same |
 | `Convert.FromBase64String(s)` | `Base64.FromBase64String(s)` of the feature `base64`, C# | the same | the same |
 | `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with a style of the white space, the leading sign, the point, the thousands and the exponent | `doubleParse(s, 167)`, `doubleTryParse(s, 32, v)`, and `doubleParseSpan(s_a, s_o, s_n, 167)` of a span, of the feature `double_parse`, with the bits of the style | the same | `DoubleParse.parse(s, 167)`, `DoubleParse.tryParse(s, 32, v)` |
 | `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
@@ -83,8 +85,8 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   as `ToString` of an int takes them below, `N0` of a long, which writes its digits in groups of three with `,` and a
   `-` before a negative one, or `R` or `G` of a double, which is the double's text. Another format, as `{d:F2}` or
   `{i:N0}` of an int, and a format of a short or an sbyte, whose `X` writes 16 or 8 bits, are refused with the rule
-  `format`. An enum's text is the name of its value,
-  which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
+  `format`. An enum of the sources in a string is its text, as `ToString()` gives it below. An enum of .NET, whose
+  names the output does not hold, is refused with the rule `expression`, and so is an object.
   `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
   strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
 - **A double's text is .NET's in the invariant culture**: `ToString()`, with `CultureInfo.InvariantCulture`, with the
@@ -155,12 +157,19 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   writes the hexadecimal digits of the value's bits, so -1 is `ffffffff`. Another format, as `N0` or `F2`, and a format
   that is not a constant are refused with the rule `format`.
 - **`ToString()` and `GetHashCode()` of an enum of the sources are .NET's** for an enum of int, byte or ushort. Its hash
-  is its value. Its text is the name of its value, a conditional of each name in the order the enum declares them, and
-  the digits of a value without a name. The value is read once, into a local before the statement when it is not a
-  name. An enum with `[Flags]`, whose text joins the names of its set flags, an enum with two names of one value, which
-  .NET may give either of, and an enum of another type are refused with the rule `call`. An enum in a string is still
-  refused with the rule `expression`. `e?.ToString()` of a nullable enum is the text of the value that `?.` read, or
-  null. **The cost** is a comparison for each name before the one that matches.
+  is its value. Its text is the name of its value, and the digits of a value without a name. Of a local, a parameter,
+  a field or a constant, it is a conditional of each name in the order the enum declares them, and a constant that is
+  a name is the name. Of another value, as a property or a call, it calls `EnumText.Name` of the feature `enum_text`
+  with the value, which is read once, and an array of the enum's values and one of its names, which the output writes
+  at the call. An enum with `[Flags]` calls `EnumText.Flags`, which gives the name of a value that has one, and
+  otherwise joins with `", "` the names whose bits the value holds, taken from the largest value down where their bits
+  are not yet taken and written from the smallest, or gives the digits when bits are left, as .NET 10 does. 0 is the
+  name of 0 or `"0"`. The values are in their order as unsigned numbers, as .NET orders them. An enum with two names of
+  one value, which .NET may give either of, is refused with the rule `call`, and in a string with the rule
+  `expression`, and so is an enum of another type. `e?.ToString()` of a nullable enum is the text of the value that
+  `?.` read, or null. `CSharpFeatureTests` holds the feature to .NET's `ToString` of an enum with `[Flags]` and of one
+  without. **The cost** is a comparison for each name before the one that matches, and the two arrays the output makes
+  at each call of the feature.
 - **`GetHashCode` of a string is the hash `StringComparer.Ordinal.GetHashCode` gives it**, the feature
   `hash_code_combine`'s hash of its UTF-16 units: `text.GetHashCode()`, `string.GetHashCode(text)` and
   `string.GetHashCode(span)` of a span of chars, which is hashed as a string of its chars. .NET's hash of a string
@@ -392,3 +401,7 @@ at the halfway points, and its probes `StringBuilding.ProbeRepeatedStrings`, `Pr
 `Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
 and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
 `?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.
+`Samples/TokenKinds.cs` writes the kind of a token in an error message, as SplashTheMusical's parsers do, through a
+property that counts its reads, and writes values of an enum that are names, that are not, and that are negative, in
+holes and with `ToString`. It writes each combination of the flags of an enum with `[Flags]`, with names of several
+flags, of 0 and of the sign bit. The probe `TokenKinds.ProbeEnumText` gives .NET's results in every target.

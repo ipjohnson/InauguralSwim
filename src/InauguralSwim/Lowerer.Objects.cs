@@ -34,6 +34,10 @@ internal sealed partial class Lowerer
 		? type.IsReferenceType
 		: !type.IsValueType || ObjectTestOf(type) is not null || NullableValue(type) is Kind.Double or Kind.Bool;
 
+	private static bool IsNumber(ITypeSymbol type) =>
+		type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32
+			or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Decimal;
+
 	/// <summary>
 	/// Refuses a value converted to <c>object</c> that an object does not hold, as <see cref="IsHeldByObject"/> says. A
 	/// hole of an interpolated string, an operand of a string's <c>+</c> or <c>+=</c> and an argument of
@@ -57,7 +61,7 @@ internal sealed partial class Lowerer
 			return;
 		Report(
 			syntax, "object",
-			$"An object holds a reference, a string, a double or a bool, and not a {Display(info.Type)}. TypeScript holds every number as one, so an object's test tells only a double from the rest, and a struct converts to an object by a copy that the output does not make.");
+			$"An object holds a reference, a string, a double or a bool, and not a {Display(info.Type)}. TypeScript holds every number as one, so an object's test tells only a double from the rest, and a struct converts to an object by a copy that the output does not make. {(IsNumber(info.Type) ? "Convert the number to a double, as 1.0, or write its text." : "Hold the value in a class of the sources.")}");
 	}
 
 	/// <summary>

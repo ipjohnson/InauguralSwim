@@ -437,6 +437,11 @@ internal enum IntrinsicKind
 	/// the object.
 	/// </summary>
 	IdentityHash,
+
+	/// <summary>
+	/// <c>(float)x</c> of a double that C# converts back to a double, which rounds it to the nearest float: the double.
+	/// </summary>
+	FloatRound,
 }
 
 internal abstract record Expr(IrType Type);

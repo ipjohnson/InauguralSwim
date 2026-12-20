@@ -232,9 +232,9 @@ public sealed class BindingFileTests
 			""", 2, "M:System.Text.StringBuilder.get_Capacity is not a method, a constructor, a property, an indexer or a type, which a binding file binds."),
 		("""
 			{
-			  "M:System.Math.BigMul(System.UInt32,System.UInt32)": {}
+			  "M:System.BitConverter.Int32BitsToSingle(System.Int32)": {}
 			}
-			""", 2, "M:System.Math.BigMul(System.UInt32,System.UInt32) has a binding and returns ulong, which has no lowering."),
+			""", 2, "M:System.BitConverter.Int32BitsToSingle(System.Int32) has a binding and returns float, which has no lowering."),
 		("""
 			{
 			  "T:System.Collections.Generic.List`1": {}

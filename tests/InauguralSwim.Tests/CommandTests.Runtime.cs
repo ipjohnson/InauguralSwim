@@ -328,7 +328,7 @@ public sealed partial class CommandTests
 		var (code, _, error) = folder.Swim("check");
 
 		code.Should().Be(1);
-		error.Should().Contain("type: The type ulong has no lowering.");
+		error.Should().Contain("type: The type float has no lowering.");
 		error.Should().NotContain("warning");
 	}
 

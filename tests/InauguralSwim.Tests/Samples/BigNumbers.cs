@@ -112,7 +112,7 @@ internal static class BigNumbers
 		return hash;
 	}
 
-	/// <summary>Reads digits into a ulong while they are exact, as SplashTheMusical's JsNumberParse does.</summary>
+	/// <summary>Reads digits into a ulong while they are exact.</summary>
 	public static double Digits(string text)
 	{
 		ulong digits = 0;
@@ -131,7 +131,7 @@ internal static class BigNumbers
 	/// <summary>Order, division, remainder, shifts, conversions and text of ulongs past 2^63.</summary>
 	public static int Unsigned(long minus, int negative, uint top)
 	{
-		var high = Fnv("SplashTheMusical");
+		var high = Fnv("InauguralSwim");
 		var low = Fnv("a");
 		var sum = MixText(0, high.ToString());
 		sum = MixText(sum, low.ToString(CultureInfo.InvariantCulture));
@@ -169,7 +169,7 @@ internal static class BigNumbers
 		return Mix(sum, (int)Digits("19007199254740993"));
 	}
 
-	/// <summary>Pairs of glyphs as uint keys, sorted and searched as SplashTheMusical's GlyphPairs are.</summary>
+	/// <summary>Pairs of glyphs as uint keys, sorted and searched.</summary>
 	public static int Pairs()
 	{
 		var keys = new uint[6];

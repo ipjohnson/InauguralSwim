@@ -102,4 +102,13 @@ internal sealed record Profile
 	/// one worker or isolate runs on one thread, each of the first two is a plain read or write and a lock is its body.
 	/// </summary>
 	public required bool Threads { get; init; }
+
+	/// <summary>
+	/// A static field's value is made after the types it names are defined, as in Dart, whose static fields are made on
+	/// their first read, and on the JVM, which initializes a class on its first use. Without it, as in TypeScript, whose
+	/// class makes its static fields when its module runs, a module of the unit that the class's module imports may not
+	/// have run yet, so a static field whose value names another type of its unit is a getter that makes the value on its
+	/// first read.
+	/// </summary>
+	public required bool LazyStaticFields { get; init; }
 }

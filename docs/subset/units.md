@@ -37,10 +37,18 @@ over the ones it uses, as .NET projects do.
   the runtime. A Dart library imports what its parts write, dart:math, dart:typed_data and the runtime's features
   included. A Java file imports the class of each feature it uses and the types of other units, and a type of its own
   unit is in its package.
-- **A static field's value names no other type of its unit**, because TypeScript loads the files of a unit in the
-  order of their imports. Two types of one unit may import each other, and one may not be loaded when the other's
-  static fields are made. The transpiler refuses such a value with the rule `load`, once for each type of its unit it
-  names, at the first mention. A constant is folded, so it is not a reference.
+- **A static field whose value names another type of its unit is made on its first read in TypeScript**, because
+  TypeScript loads the files of a unit in the order of their imports. Two types of one unit may import each other, and
+  one may not be loaded when the other's static fields are made. `StaticFieldsAsGetters` makes such a field, and one
+  whose value reads such a field of its own type, a static getter of the field's name over the private static fields
+  `<name>_v`, which holds the value, or null until it is made where its type has no zero, and `<name>_m`, which says
+  whether it is made. The getter sets `<name>_m` before it makes the value, so a value that reads its own field reads
+  it unmade, as .NET reads a static field that is not made yet as its zero. Dart makes a static field on its first read too, and the JVM initializes a class on its first use,
+  so both keep the field. A type of another unit is loaded before the unit, so naming one makes no field a getter. A
+  constant is folded, so it is not a reference. A type with a member named `<name>_v` or `<name>_m` is refused with the
+  rule `load`. **The cost** in TypeScript is a test of a bool on each read of the field. `Samples/Callbacks.cs` declares
+  two types whose static fields read each other's, and its probe `Callbacks.ProbeLoadOrder` gives .NET's result in
+  every target.
 
 A target that swim.json gives a `name` writes a package of its language, with a `package.json`, a `pubspec.yaml` or a
 `pom.xml`. [config.md](../config.md#the-packages) gives the files of each.

@@ -326,7 +326,12 @@ public sealed partial class TranspileTests
 		("\tpublic static int[] Twice(int[] values)\n\t{\n\t\tfor (var i = 1; i < 3; Array.Resize(ref values, i * 2))\n\t\t\ti++;\n\t\treturn values;\n\t}", 9),
 		("\tpublic static object Copy(int[] values) => values.Clone();", 7),
 		("\tpublic static int[] Copy(int[] values) => (int[])((Array)values).Clone();", 7),
-		("\tpublic static void Sort(int[] values) => Array.Sort(values, (a, b) => b - a);", 7),
+		("\tpublic static void Sort(int[] keys, int[] items) => keys.AsSpan().Sort(items.AsSpan(), (a, b) => a.CompareTo(b));", 7),
+		("\tpublic static void Sort(string[] keys, int[] items) => Array.Sort(keys, items, StringComparer.Ordinal);", 7),
+		("\tpublic static void Sort(double[] keys, int[] items) => Array.Sort(keys, items, 0, 2);", 7),
+		("\tpublic static void Sort(string[] keys, int[] items) => Array.Sort(keys, items, 0, 2, StringComparer.Ordinal);", 7),
+		("\tpublic static void Sort(int[] keys, int[] items) => Array.Sort(keys, items);", 7),
+		("\tpublic static void Sort(int[] values) => Array.Sort(values, Comparer<int>.Default);", 7),
 		("\tpublic static void Sort(string[] values) => Array.Sort(values);", 7),
 		("\tpublic static int Find(Node[] nodes, Node node) => Array.IndexOf(nodes, node);", 7),
 		("\tpublic static bool Same(string a, string b) => ReferenceEquals(a, b);", 7),
@@ -338,5 +343,8 @@ public sealed partial class TranspileTests
 		("\tpublic static void Check(string? text)\n\t{\n\t\tfor (var i = 0; i < 1; ArgumentException.ThrowIfNullOrEmpty(text))\n\t\t\ti++;\n\t}", 9),
 		("\tpublic static int Hash(string text)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.Add(text, StringComparer.OrdinalIgnoreCase);\n\t\treturn hash.ToHashCode();\n\t}", 10),
 		("\tpublic static int Hash(byte[] bytes)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.AddBytes(bytes);\n\t\treturn hash.ToHashCode();\n\t}", 10),
+		("\tpublic static int Hash(string text) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(text);", 7),
+		("\tpublic static int Hash<T>(T item)\n\t\twhere T : class => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(item);", 8),
+		("\tpublic static int[] Cells(int[]? cells) => LazyInitializer.EnsureInitialized(ref cells, () =>\n\t{\n\t\treturn [1];\n\t});", 7),
 	];
 }

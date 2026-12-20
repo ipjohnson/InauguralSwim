@@ -965,6 +965,8 @@ internal sealed partial class Lowerer
 	{
 		if (LowerClone(cast) is { } clone)
 			return clone;
+		if (Unwrap(cast.Expression) is CollectionExpressionSyntax && _model.GetTypeInfo(cast).Type is IArrayTypeSymbol)
+			return LowerValue(cast.Expression);
 		var operand = LowerValue(cast.Expression);
 		if (LowerObjectCast(cast, operand) is { } converted)
 			return converted;

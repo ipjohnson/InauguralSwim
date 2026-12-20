@@ -282,21 +282,18 @@ internal sealed partial class Lowerer
 	// Type tests and casts
 
 	/// <summary>
-	/// The type a type test, <c>as</c> or a cast names, when it and the operand's type are each a class or an interface
-	/// of the sources, or null after a refusal.
+	/// The type a type test, <c>as</c> or a cast names, when it is a class or an interface of the sources and the
+	/// operand's type is one too or <c>object</c>, or null after a refusal.
 	/// </summary>
 	private TypeReference? Tested(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)
 	{
 		var tested = _model.GetTypeInfo(type).Type;
 		var operand = _model.GetTypeInfo(value).Type;
-		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsEqualsParameter(operand)))
+		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		Report(at, "expression", "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from the object an override of Equals takes.");
+		Report(at, "expression", IsObject(operand) ? ObjectTestRule : "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from an object.");
 		return null;
 	}
-
-	/// <summary>Whether a value is an <c>object</c> in an override of <c>Equals(object)</c>, which is tested for the class it compares.</summary>
-	private bool IsEqualsParameter(ITypeSymbol? type) => _inEqualsOverride && type?.SpecialType == SpecialType.System_Object;
 
 	private static bool IsHierarchyType(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsStatic: false, IsGenericType: false } named && IsSource(named) && !IsNative(named);
@@ -307,6 +304,15 @@ internal sealed partial class Lowerer
 	/// <summary><c>x as T</c>, whose operand each target writes twice, so it has no side effect.</summary>
 	private Expr LowerTypeAs(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)
 	{
+		if (IsObject(_model.GetTypeInfo(value).Type) && _model.GetTypeInfo(type).Type is { SpecialType: SpecialType.System_String } text)
+		{
+			if (!IsPure(value))
+				Report(value, "expression", "The object of as is written twice in the output, so it has no side effect.");
+			var operand = LowerValue(value);
+			var result = IrType.String with { Nullable = true };
+			return new Conditional(new Intrinsic(IntrinsicKind.IsString, [operand], IrType.Bool), new Cast(operand, result), new NullLiteral(result), result);
+		}
+
 		if (Tested(value, type, at) is not { } tested)
 			return new NullLiteral(new IrType(Kind.Object, Nullable: true));
 		if (!IsPure(value))
@@ -325,12 +331,26 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A cast between classes and interfaces of the sources: none for a cast to a type the operand's converts to, and
-	/// otherwise a cast to a type that derives from it, which may be null when the operand may.
+	/// otherwise a cast to a type that derives from it, which may be null when the operand may. A cast to <c>object</c> is
+	/// none, and one from <c>object</c> to a string, a bool or a double is the output's cast.
 	/// </summary>
 	private Expr? LowerObjectCast(CastExpressionSyntax cast, Expr operand)
 	{
 		var target = _model.GetTypeInfo(cast).Type;
 		var from = _model.GetTypeInfo(cast.Expression).Type;
+		if (IsObject(target) && from is not null)
+		{
+			if (!IsHeldByObject(from))
+				Report(cast, "object", $"An object holds a reference, a string, a double or a bool, and not a {Display(from)}.");
+			return operand;
+		}
+
+		if (IsObject(from) && ObjectCast(operand, target, cast) is { } unboxed)
+			return unboxed;
+
+		// The copy of MemberwiseClone is of its class already, and Java's -Xlint refuses a cast to it.
+		if (IsObject(from) && IsHierarchyType(target) && operand.Type is { Kind: Kind.Object, Reference: { } made } && made == Owner((INamedTypeSymbol)target!, cast))
+			return operand;
 		if (!IsHierarchyType(target) && !IsHierarchyType(from))
 			return null;
 		if (from is not null && target is not null && Compilation.ClassifyConversion(from, target).IsImplicit && IsHierarchyType(target))

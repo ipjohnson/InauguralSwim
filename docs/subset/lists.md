@@ -28,6 +28,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
 | `l[i..j]`, `l[..^1]` of a `List<T>` | `ListMembers.getRange<number>(l, i, j - i)`, `getRange(l, 0, l.length - 1)` of the feature `list_members` | the same | `ListMembers.<Integer>getRange(l, i, j - i)` and so on |
+| `int[,] m = new int[r, c];`, `double[,]` | `let m: IntMatrix = new IntMatrix(r, c)`, `DoubleMatrix`, of the features `int_matrix` and `double_matrix` | `IntMatrix m = IntMatrix(r, c)` | `IntMatrix m = new IntMatrix(r, c)` |
+| `m[i, j]`, `m[i, j] = v;`, `m[i, j] += v;`, `m.Length`, `m.Rank`, `m.GetLength(0)` | `m.getItem(i, j)`, `m.setItem(i, j, v)`, `m.setItem(i, j, m.getItem(i, j) + v)`, `m.length`, `m.rank`, `m.getLength(0)` | the same | `m.getItem(i, j)` and so on, `m.length()`, `m.rank()` |
 | `l[^1]`, `a[^n]`, `text[^1]` | `l[l.length - 1]`, `a[a.length - n]`, `text.charCodeAt(text.length - 1)` | `l[l.length - 1]` and so on | `(int) l.get(l.size() - 1)`, `a[a.length - n]`, `text.charAt(text.length() - 1)` |
 | `l[i] += v`, `l[i]++` | `l[i] += v`, `l[i]++` | the same | `l.set(i, l.get(i) + v)`, `l.set(i, l.get(i) + 1)` |
 | `l.Add(v)`, `l.AddRange(m)` | `l.push(v)`, `listAddRange(l, m)` of the feature `list_add_range` | `l.add(v)`, `listAddRange(l, m)` | `l.add(v)`, `l.addAll(m)` |
@@ -102,9 +104,15 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   written in the subset, as `tests/InauguralSwim.Tests/Helpers/StableSort.cs` is. Java's sort may throw for a comparison
   that is not consistent, where .NET does not.
 - **`Contains`, `IndexOf` and `Remove` compare as .NET's `Equals` does** for ints, longs, chars, bools, strings by their
-  characters, and objects of classes by their references. A list of doubles and a list of records or readonly structs are refused
-  with the rule `call`: the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object
-  by its reference. Search those with `==` in a loop.
+  characters, and objects of classes by their references. `Contains` and `IndexOf` of a list of records, readonly
+  structs or classes that override `Equals` compare each element with the record's `equals`, as
+  `ListMembers.findIndex<Weighed>(list, (e: Weighed): boolean => e.equals(v)) >= 0` of the feature `list_members`, where
+  `v` is a local before the statement when the value has a side effect, and an element that is null is skipped. The
+  value is not null, because the output calls `equals` on the element with it, and a value that may be null is refused
+  with the rule `call`. `Remove` of such a list and the three of a list of doubles are refused with the rule `call`:
+  the targets do not agree with .NET on a double's NaN and -0.0, and TypeScript compares an object by its reference.
+  Search those with `==` in a loop. `Samples/Enumerables.cs` finds records in a list and an `IList<T>` with `Contains` and
+  `IndexOf`, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
 - **`AddRange` takes a list**, as every `IEnumerable<T>` of the subset is, the list itself included. TypeScript and Dart
   write the feature `list_add_range`, a loop over the count read once: `push` of a spread passes each element as an
   argument, and a call takes a bounded number of them, and Dart's `addAll` throws when a list adds itself. Java's
@@ -123,7 +131,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   feature `list_spread` adds each element and copies each collection where Java evaluates it, and boxes the elements
   of an array of ints, longs, doubles, chars or bools. C# leaves it open whether a spread is read before or after
   the elements after it are evaluated, and the output reads it in its place. An array of strings or objects holds null
-  in the output, so its spread makes a collection whose elements may be null, or the rule `expression` refuses it. A
+  in the output's type, so its spread into a collection whose elements are not null is the array's view as a list of
+  them, as `...(words as unknown as string[])`, `...words.cast<String>()` and `.addAll(ListViews.<String>of(words))`,
+  which holds a null the array holds as C# does. A
   struct that is not readonly is copied in C#, so a spread of one is refused with the rule `struct-copy`. An array of
   longs, chars or bools made with a spread is refused with the rule `expression`, because Java has no stream of them.
   **The cost**: Java's `ListSpread` holds a list that a set or an array then copies, and an array is made as a list in
@@ -153,7 +163,19 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   range of a span, an array or a string, as `span[1..^1]`. A conditional of a `System.Index`, as `a[c ? 0 : ^1]`, is the
   conditional of each branch's position, `a[c ? 0 : a.length - 1]`. The output reads the collection twice, so it has no
   side effect, or the rule `expression` refuses it. `a![^1]` has none when `a` has none. Another `System.Index` value, as
-  a local of the type, is refused with the rule `type`. As with any index, the output does not check it.
+  a local of the type, is the feature's struct that [Index and Range](index-and-range.md) gives, and as an index its
+  position is its `GetOffset` of the collection's length, as `a[last.getOffset(a.length)]`. As with any index, the
+  output does not check it.
+- **An array of two dimensions of int or double is the class of the feature `int_matrix` or `double_matrix`**, C# of
+  the subset in `src/InauguralSwim/Runtime/csharp/IntMatrix.cs` and `DoubleMatrix.cs`, which holds the elements in one
+  array, row after row, as `CSharpFeatureTests` holds it to .NET's arrays. It is made with its two lengths, which throw
+  `OverflowException` when one is negative, and its element is the class's indexer, which every target writes as the
+  methods of an indexer of the sources, so `+=`, `++` and the other writes of an element read it and write it, as of an
+  indexer. Unlike a one-dimensional array's, its indexes are checked: one outside its dimension throws
+  `IndexOutOfRangeException` in every target, as in .NET, and so does `GetLength` of a dimension other than 0 and 1.
+  An array of two dimensions of another element, one of more dimensions, one made with elements, and `foreach` over
+  one are refused, with the rule `type` or `expression`. **The cost** is a call for each element and a multiplication
+  of the row by the length of a row. The sample `Grids.Probe` holds it.
 - **The output does not check an index**, where .NET throws: an index past the end reads `undefined` in TypeScript, and
   `splice` takes an index past the end. Dart and Java throw. As with an array, .NET's tests hold it.
 - **`ImmutableArray<T>` is made by a collection expression**, and read with `Length`, `IsEmpty`, the indexer, `Contains`,
@@ -184,8 +206,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   collections of .NET. With the rule `call`: a member without a binding, by its name, such as
   `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
-  `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type, which is global mutable
-  state. With the rule `expression`: a spread of another type, as of a dictionary or of a list of another element type,
+  `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type other than
+  `ImmutableArray<T>` and `ReadOnlyCollection<T>`, which is global mutable state. With the rule `expression`: a spread of another type, as of a dictionary or of a list of another element type,
   and a collection expression with a spread of another collection than a list, a set or an array. With the rule
   `linq`: LINQ over a list, as [Refused](refused.md) gives.
 

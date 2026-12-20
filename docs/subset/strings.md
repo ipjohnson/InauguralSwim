@@ -120,7 +120,14 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   the digits of a value without a name. The value is read once, into a local before the statement when it is not a
   name. An enum with `[Flags]`, whose text joins the names of its set flags, an enum with two names of one value, which
   .NET may give either of, and an enum of another type are refused with the rule `call`. An enum in a string is still
-  refused with the rule `expression`. **The cost** is a comparison for each name before the one that matches.
+  refused with the rule `expression`. `e?.ToString()` of a nullable enum is the text of the value that `?.` read, or
+  null. **The cost** is a comparison for each name before the one that matches.
+- **`GetHashCode` of a string is the hash `StringComparer.Ordinal.GetHashCode` gives it**, the feature
+  `hash_code_combine`'s hash of its UTF-16 units: `text.GetHashCode()`, `string.GetHashCode(text)` and
+  `string.GetHashCode(span)` of a span of chars, which is hashed as a string of its chars. .NET's hash of a string
+  differs from one process to the next, so a result of .NET's does not depend on its value, and equal text has equal
+  hashes in every target. A comparison is refused with the rule `call`. **The cost** for a span that is not a whole
+  string is the string made of its chars. The sample `SmallMembers.Probe` holds it.
 - **`Convert.FromBase64String` is .NET's**: the feature `base64` skips space, tab, carriage return and line feed
   anywhere, reads groups of four chars of the base64 alphabet, the last of which may end with one or two `'='`, and
   throws `FormatException` for any other text and `ArgumentNullException` for null. The result is a `byte[]`, as

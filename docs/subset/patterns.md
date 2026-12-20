@@ -59,7 +59,9 @@ the restrictions in [Spans](spans.md).
   tuple there. Each local of a part is the element of the value, which the output reads in its place, as a local of a
   value is the value: an element of the local that holds the value, or the local of the element of a tuple local. So
   each part's local does not change. A part that has parts of its own, and `var` of the parts of what is not a tuple, as
-  a `KeyValuePair` or a record, are refused with the rule `expression`. A lambda that
+  a `KeyValuePair` or a record, are refused with the rule `expression`. Because `var (a, b)` of a tuple always matches, a
+  conditional or an `if` whose test is only that has a branch that Dart's analyzer reports as dead code, so such a test
+  goes with another condition, as `t is var (a, b) && a < b`, or is a deconstruction. A lambda that
   captures a part's local of a value the output holds is refused for Java with the rule `lambda`, because Java holds no
   tuple in an array of one element.
 - **The local that holds a value is declared before the statement.** Where the test is on the right of `&&` or `||`

@@ -267,12 +267,12 @@ internal static class ListPatterns
 		return (int)(left + top + width * height);
 	}
 
-	public static int Bounded(int[] values) => Bounds(values) is var (low, high) ? low * 10 + high : 0;
+	public static int Bounded(int[] values) => Bounds(values) is var (low, high) && low < high ? low * 10 + high : 0;
 
 	public static int Local(int a)
 	{
 		var pair = (a, a + 1);
-		return pair is var (first, second) ? first * 10 + second : 0;
+		return pair is var (first, second) && first > 0 ? first * 10 + second : 0;
 	}
 
 	public static int ProbeTupleVars()
@@ -281,7 +281,7 @@ internal static class ListPatterns
 		var boxed = Boxed(("red", 4)) * 10 + Boxed(null);
 		var parts = Parts(123) * 10 + Parts(-1);
 		var area = Area("abcd") * 10 + Area("a") + Area("");
-		return spread * 1000000 + boxed * 10000 + parts * 10 + area + Bounded([3, 4, 5]) * 10000000 + Local(2) * 1000;
+		return spread * 1000000 + boxed * 10000 + parts * 10 + area + Bounded([3, 4, 5]) * 10000000 + Bounded([5, 1]) + Local(2) * 1000 + Local(-1);
 	}
 
 	private static void Move(Caption caption, double x, double y) => (caption.X, caption.Y) = (x, y);

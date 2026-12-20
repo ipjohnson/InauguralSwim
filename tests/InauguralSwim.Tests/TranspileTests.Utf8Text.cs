@@ -8,8 +8,8 @@ public sealed partial class TranspileTests
 	/// field of an encoding, a conversion to a Rune and a Rune in a string.
 	/// </summary>
 	[VerifyTest]
-	[Row("public static byte[] Bytes(string text) => System.Text.Encoding.ASCII.GetBytes(text);", "member")]
-	[Row("public static string Part(byte[] bytes) => System.Text.Encoding.UTF8.GetString(bytes, 1, 2);", "call")]
+	[Row("public static byte[] Bytes(string text) => System.Text.Encoding.Latin1.GetBytes(text);", "member")]
+	[Row("public static int Count(byte[] bytes) => System.Text.Encoding.UTF8.GetCharCount(bytes);", "call")]
 	[Row("public static char[] Chars(byte[] bytes) => System.Text.Encoding.UTF8.GetChars(bytes);", "call")]
 	[Row("private static readonly System.Text.Encoding Strict = new System.Text.UTF8Encoding(false, true);", "static-state")]
 	[Row("public static bool Same(System.ReadOnlySpan<byte> a, System.ReadOnlySpan<char> b) => System.Text.Ascii.Equals(a, b);", "call")]

@@ -556,6 +556,14 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		_ => $"new {ArrayName(literal.Type.Element)}([{List(literal.Elements)}])",
 	};
 
+	/// <summary>
+	/// The operand of <c>slice()</c> or of a spread, which gives a list literal no type, so TypeScript widens each of its
+	/// tuples to an array. A list literal of tuples is asserted its type there.
+	/// </summary>
+	private string Typed(Expr operand) => operand is ArrayLiteral { Type: { Kind: Kind.List } list } && list.ElementType().Kind == Kind.Tuple
+		? $"({Expression(operand)} as {TypeName(list with { Nullable = false })})"
+		: Operand(operand);
+
 	// TypeScript types an empty array by its context, which the left of ?? narrowed to null does not give.
 	protected override string CoalesceText(Coalesce coalesce) => coalesce.Right is ArrayLiteral { Elements.Count: 0, Type.Kind: Kind.List } empty
 		? $"{Operand(coalesce.Left)} ?? ([] as {TypeName(empty.Type with { Nullable = false })})"
@@ -672,8 +680,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
 			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
-			IntrinsicKind.ListToArray => $"{Operand(intrinsic.Arguments[0])}.slice()",
-			IntrinsicKind.Spread => "..." + Operand(intrinsic.Arguments[0]),
+			IntrinsicKind.ListToArray => $"{Typed(intrinsic.Arguments[0])}.slice()",
+			IntrinsicKind.Spread => "..." + Typed(intrinsic.Arguments[0]),
 			IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList when ListViewIsTerm(intrinsic) => Operand(intrinsic.Arguments[0]),
 			IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList => $"{Operand(intrinsic.Arguments[0])} as unknown as {TypeName(intrinsic.Type)}",
 			IntrinsicKind.ListSet => throw new InvalidOperationException("TypeScript writes an element of a list with []."),

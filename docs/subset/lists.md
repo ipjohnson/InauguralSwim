@@ -139,7 +139,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   value in the collection, as it is in a list that C# converts to a list of the element type. A span is spread as a copy of its range, as
   `ToArray` copies it. A sorted set, and the keys and the values of a sorted dictionary, are spread from the list the
   feature's class holds them in, in the order of the keys, as [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md)
-  gives. TypeScript and Dart write their own spread. Java has none, so the
+  gives. TypeScript and Dart write their own spread. TypeScript asserts the type of a list literal of tuples that a
+  spread or the copy of an array reads, as `([["refX", "9"], ...common] as [string, string][]).slice()`, because there
+  it has no type to give each tuple, and would widen it to an array. Java has none, so the
   feature `list_spread` adds each element and copies each collection where Java evaluates it, and boxes the elements
   of an array of ints, longs, doubles, chars or bools. C# leaves it open whether a spread is read before or after
   the elements after it are evaluated, and the output reads it in its place. An array of strings or objects holds null

@@ -82,6 +82,10 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("ListMembers.setCapacity<number>(first, Gathering.logged(log, 8));");
 		java.Should().Contain("int given = ListMembers.<Integer>setCapacity(first, first.size() + 1);");
 
+		// TypeScript asserts the type of a list literal of tuples that slice() or a spread reads, which give it no context.
+		ts.Should().Contain("Gathering.named(\"-head\", ([[\"refX\", \"9\"], ...common] as ([string, string] | null)[]).slice());");
+		ts.Should().Contain("[...([[\"id\", 61, null], [\"lang\", 126, \"en\"]] as ([string, number, string | null])[])]");
+
 		// A span is spread as a copy of its range, and a sorted set from its items.
 		ts.Should().Contain("...sizes_a.slice(sizes_o, sizes_o + sizes_n)");
 		java.Should().Contain(".addAll(java.util.Arrays.copyOfRange(sizes_a, sizes_o, sizes_o + sizes_n))");

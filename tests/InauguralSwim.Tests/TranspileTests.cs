@@ -255,6 +255,56 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// TypeScript declares no local that the statements after it never read, though another block reads a local of its
+	/// name, and writes an assignment of a local that is never read as its value.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptDeclaresNoLocalItsBlockNeverReads()
+	{
+		var source = new SourceFile("Unread.cs", """
+			internal static class Unread
+			{
+				private static (int X, bool Positive) Pick(int value) => (value, value > 0);
+
+				public static int Route(int value, bool vertical)
+				{
+					int route;
+					if (vertical)
+					{
+						var picked = Pick(value);
+						route = picked.Positive ? picked.X : 0;
+					}
+					else
+					{
+						var picked = Pick(value);
+						route = picked.X;
+					}
+
+					return route;
+				}
+
+				public static int Kind(int[] kinds, bool first) => kinds[0] switch
+				{
+					1 => 2,
+					_ when first => 3,
+					_ => 4,
+				};
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var unread = result.Files["ts"]["code/Unread.ts"];
+		Regex.Matches(unread, "let picked_1: number").Count.Should().Be(2);
+		Regex.Matches(unread, "let picked_2: boolean").Count.Should().Be(1);
+		unread.Should().Contain("\t\t\troute = picked_1;\n");
+		unread.Should().Contain("return ((kinds[0]) === 1) ? 2 : (first ? 3 : 4);");
+		Regex.IsMatch(unread, @"t\d+_s").Should().BeFalse();
+	}
+
+	/// <summary>
 	/// A file imports the runtime names and the types its tree writes, and a Dart library what its parts write. A type that
 	/// an expression only has, as the object of a call, is not written.
 	/// </summary>

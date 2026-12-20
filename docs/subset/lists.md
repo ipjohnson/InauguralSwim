@@ -155,7 +155,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   range of a span, an array or a string, as `span[1..^1]`. A conditional of a `System.Index`, as `a[c ? 0 : ^1]`, is the
   conditional of each branch's position, `a[c ? 0 : a.length - 1]`. The output reads the collection twice, so it has no
   side effect, or the rule `expression` refuses it. `a![^1]` has none when `a` has none. Another `System.Index` value, as
-  a local of the type, is the feature's struct that [Index and Range](index-and-range.md) gives. As with any index, the
+  a local of the type, is the feature's struct that [Index and Range](index-and-range.md) gives, and as an index its
+  position is its `GetOffset` of the collection's length, as `a[last.getOffset(a.length)]`. As with any index, the
   output does not check it.
 - **An array of two dimensions of int or double is the class of the feature `int_matrix` or `double_matrix`**, C# of
   the subset in `src/InauguralSwim/Runtime/csharp/IntMatrix.cs` and `DoubleMatrix.cs`, which holds the elements in one

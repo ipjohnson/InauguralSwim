@@ -291,7 +291,7 @@ internal sealed partial class Lowerer
 		var operand = _model.GetTypeInfo(value).Type;
 		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		Report(at, "expression", IsObject(operand) ? ObjectTestRule : "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from an object.");
+		Report(at, "expression", TypeTestRefusal(operand, tested));
 		return null;
 	}
 

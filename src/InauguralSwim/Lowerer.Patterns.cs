@@ -24,10 +24,17 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr LowerPattern(IsPatternExpressionSyntax test)
 	{
-		if (SpanInput(test.Expression, _model.GetTypeInfo(test.Expression).Type) is { } span)
+		var input = _model.GetTypeInfo(test.Expression).Type;
+		if (SpanInput(test.Expression, input) is { } span)
 			return SpanPatternTest(span, test.Pattern);
+		if (IsSpan(input) && test.Pattern is ListPatternSyntax { Designation: null } list)
+		{
+			var items = SpanOf(test.Expression);
+			return ListElementsTest(items.Count, SpanElementAt(items), ((INamedTypeSymbol)input!).TypeArguments[0], list, MemberPattern);
+		}
+
 		return LowerPatternValue(test.Expression, test.Pattern, AliasesValue(test.Pattern), HoldsCaptured(test.Pattern),
-			(value, source) => PatternTest(value, _model.GetTypeInfo(test.Expression).Type, test.Pattern, source));
+			(value, source) => PatternTest(value, input, test.Pattern, source));
 	}
 
 	private Expr LowerPatternValue(ExpressionSyntax operand, SyntaxNode at, bool bindsValue, bool captured, Func<Expr, ExpressionSyntax?, Expr> test)
@@ -116,13 +123,17 @@ internal sealed partial class Lowerer
 	private bool StablePatternValue(ExpressionSyntax value) =>
 		Unwrap(value) is ThisExpressionSyntax || _model.GetConstantValue(value).HasValue || IsSteady(value);
 
-	/// <summary>The locals a pattern declares of the value it tests, not of a member's, which the output reads as the value.</summary>
+	/// <summary>
+	/// The locals a pattern declares of the value it tests, not of a member's or of an element's, which the output reads
+	/// as the value: a value's, and a <c>var</c> local's, as of <c>var text</c> and <c>var (a, b)</c>.
+	/// </summary>
 	private IEnumerable<ILocalSymbol> ValueLocals(PatternSyntax pattern) =>
-		pattern.DescendantNodesAndSelf(node => node is not SubpatternSyntax)
+		pattern.DescendantNodesAndSelf(node => node == pattern || (node is not SubpatternSyntax && node.Parent is not ListPatternSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
+			.Where(single => single.Parent is VarPatternSyntax or ParenthesizedVariableDesignationSyntax || _model.GetDeclaredSymbol(single) is ILocalSymbol { Type.IsReferenceType: false })
 			.Select(single => _model.GetDeclaredSymbol(single))
 			.OfType<ILocalSymbol>()
-			.Where(local => !local.Type.IsReferenceType && IsRead(local));
+			.Where(IsRead);
 
 	private bool AliasesValue(PatternSyntax pattern) => ValueLocals(pattern).Any();
 
@@ -215,24 +226,10 @@ internal sealed partial class Lowerer
 	/// at least that with <c>..</c>, and each char before the <c>..</c> is tested at its index from the start and each
 	/// after it at its index from the end.
 	/// </summary>
-	private Expr SpanListTest(Triple span, ListPatternSyntax list)
-	{
-		var patterns = list.Patterns;
-		var slice = patterns.IndexOf(pattern => pattern is SlicePatternSyntax);
-		var count = new Literal(patterns.Count - (slice >= 0 ? 1 : 0), IrType.Int);
-		Expr test = new Binary(slice >= 0 ? BinaryOp.GreaterOrEqual : BinaryOp.Equal, span.Count, count, false, IrType.Bool);
-		var element = Compilation.GetSpecialType(SpecialType.System_Char);
-		for (var i = 0; i < patterns.Count; i++)
-		{
-			if (i == slice)
-				continue;
-			var index = slice < 0 || i < slice ? new Literal(i, IrType.Int) : Subtract(span.Count, new Literal(patterns.Count - i, IrType.Int));
-			var read = new Element(span.Array, Add(span.Offset, index), span.Array.Type.ElementType());
-			test = And(test, PatternTest(read, element, patterns[i], null));
-		}
+	private Expr SpanListTest(Triple span, ListPatternSyntax list) =>
+		ListElementsTest(span.Count, SpanElementAt(span), Compilation.GetSpecialType(SpecialType.System_Char), list, (read, element, pattern) => PatternTest(read, element, pattern, null));
 
-		return test;
-	}
+	private static Func<Expr, Expr> SpanElementAt(Triple span) => index => new Element(span.Array, Add(span.Offset, index), span.Array.Type.ElementType());
 
 	/// <summary>Whether a span of chars holds the chars of a constant string, by <c>IsText</c> of the feature char_span.</summary>
 	private Expr SpanConstantTest(Triple span, ExpressionSyntax constant)
@@ -319,20 +316,129 @@ internal sealed partial class Lowerer
 			case VarPatternSyntax { Designation: DiscardDesignationSyntax }:
 				return True;
 			case VarPatternSyntax { Designation: SingleVariableDesignationSyntax single } named:
-				if (_model.GetDeclaredSymbol(single) is ILocalSymbol local && local.Type.IsReferenceType && IsRead(local))
+				if (_model.GetDeclaredSymbol(single) is ILocalSymbol { Type.IsReferenceType: true } local)
 				{
-					Report(named, "expression", "A var pattern of an object has no lowering. Name its type.");
-					return False;
+					if (IsRead(local))
+						AliasValue(local, value, named, source);
+					return True;
 				}
 
 				Declared(value, input, named, single, null, source);
 				return True;
+			case VarPatternSyntax { Designation: ParenthesizedVariableDesignationSyntax elements } named:
+				return TupleVar(value, input, named, elements, source);
 			case RecursivePatternSyntax recursive:
 				return Recursive(value, input, recursive, source);
+			case ListPatternSyntax list:
+				return ListPatternTest(value, input, list, source);
 		}
 
-		Report(pattern, "expression", $"{pattern.Kind()} has no lowering. A pattern is a constant, a relational pattern, and, or, not, a type with or without a name, var, or a property pattern of one level.");
+		Report(pattern, "expression", $"{pattern.Kind()} has no lowering. A pattern is a constant, a relational pattern, and, or, not, a type with or without a name, var, a property pattern of one level, or a list pattern.");
 		return False;
+	}
+
+	/// <summary>
+	/// A pattern's local that is the value it tests, as <c>var text</c> of a string, which the output reads in its place:
+	/// the local that holds the value, or the value itself when it is a local or a parameter that does not change.
+	/// </summary>
+	private void AliasValue(ILocalSymbol local, Expr value, SyntaxNode pattern, ExpressionSyntax? source)
+	{
+		RefuseAliasOf(local, pattern, source);
+		_aliases[local] = value;
+	}
+
+	/// <summary>
+	/// <c>var (a, b)</c> of a tuple or a nullable tuple: a nullable tuple matches when it is not null, and each local is
+	/// its element, which the output reads in its place, of the tuple object or of the locals of a tuple local.
+	/// </summary>
+	private Expr TupleVar(Expr value, ITypeSymbol? input, SyntaxNode pattern, ParenthesizedVariableDesignationSyntax designation, ExpressionSyntax? source)
+	{
+		var nullable = NullableTuple(input);
+		if ((nullable ?? input) is not INamedTypeSymbol { IsTupleType: true } tuple || designation.Variables.Count != tuple.TupleElements.Length)
+		{
+			Report(pattern, "expression", "var (a, b) deconstructs a tuple or a nullable tuple. Deconstruct another value after its test, or name its properties.");
+			return False;
+		}
+
+		List<Expr> elements;
+		if (source is not null && IsTupleLocal(source))
+		{
+			elements = TupleValues(source, tuple, []);
+		}
+		else
+		{
+			var whole = nullable is null ? value : new NonNull(value, value.Type with { Nullable = false });
+			elements = [.. tuple.TupleElements.Select((element, i) => (Expr)new TupleItem(whole, i, Map(element.Type, pattern)))];
+		}
+
+		for (var i = 0; i < designation.Variables.Count; i++)
+		{
+			switch (designation.Variables[i])
+			{
+				case SingleVariableDesignationSyntax single when _model.GetDeclaredSymbol(single) is ILocalSymbol local:
+					if (IsRead(local))
+						AliasValue(local, elements[i], single, source);
+					break;
+				case ParenthesizedVariableDesignationSyntax nested:
+					Report(nested, "tuple", "A nested tuple or deconstruction has no lowering.");
+					break;
+			}
+		}
+
+		return nullable is null ? True : new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool);
+	}
+
+	/// <summary>
+	/// A list pattern of an array, a list or a string, as <c>[var first, .., { Length: > 0 }]</c>: the value is not null,
+	/// its length is the number of the patterns, or at least that with <c>..</c>, and each element is tested at its index
+	/// from the start before the <c>..</c> and from the end after it. An element is read once, as
+	/// <see cref="MemberPattern"/> reads a member.
+	/// </summary>
+	private Expr ListPatternTest(Expr value, ITypeSymbol? input, ListPatternSyntax list, ExpressionSyntax? source)
+	{
+		var isText = input?.SpecialType == SpecialType.System_String;
+		var element = input switch
+		{
+			IArrayTypeSymbol { Rank: 1 } array => array.ElementType,
+			_ when isText => Compilation.GetSpecialType(SpecialType.System_Char),
+			INamedTypeSymbol { Name: "List" or "IList" or "IReadOnlyList" or "ImmutableArray" or "ReadOnlyCollection" } named when IsList(named) => named.TypeArguments[0],
+			_ => null,
+		};
+		if (element is null)
+		{
+			Report(list, "expression", "A list pattern tests an array, a list, a string or a span. Test the Count and the elements of another value.");
+			return False;
+		}
+
+		var (test, receiver) = Declared(value, input, list, list.Designation, null, source);
+		if (test is Literal { Value: true } && input is { IsReferenceType: true })
+			test = new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool);
+		var elementType = isText ? IrType.Char : receiver.Type.ElementType();
+		return And(test, ListElementsTest(
+			new Length(receiver), index => isText ? new CharAt(receiver, index) : new Element(receiver, index, elementType), element, list, MemberPattern));
+	}
+
+	/// <summary>
+	/// The test of the count and of each element of a list pattern, of a sequence of <paramref name="count"/> elements that
+	/// <paramref name="elementAt"/> reads. A slice <c>..</c> matches any run, and a pattern of a slice is refused.
+	/// </summary>
+	private Expr ListElementsTest(Expr count, Func<Expr, Expr> elementAt, ITypeSymbol element, ListPatternSyntax list, Func<Expr, ITypeSymbol?, PatternSyntax, Expr> elementTest)
+	{
+		var patterns = list.Patterns;
+		var slice = patterns.IndexOf(pattern => pattern is SlicePatternSyntax);
+		if (slice >= 0 && patterns[slice] is SlicePatternSyntax { Pattern: not (null or DiscardPatternSyntax or VarPatternSyntax { Designation: DiscardDesignationSyntax }) } sliced)
+			Report(sliced.Pattern!, "expression", "A slice of a list pattern has no pattern. Test the run after the list pattern, as a range of it such as items[1..].");
+		var fixedCount = new Literal(patterns.Count - (slice >= 0 ? 1 : 0), IrType.Int);
+		Expr test = new Binary(slice >= 0 ? BinaryOp.GreaterOrEqual : BinaryOp.Equal, count, fixedCount, false, IrType.Bool);
+		for (var i = 0; i < patterns.Count; i++)
+		{
+			if (i == slice)
+				continue;
+			var index = slice < 0 || i < slice ? new Literal(i, IrType.Int) : Subtract(count, new Literal(patterns.Count - i, IrType.Int));
+			test = And(test, elementTest(elementAt(index), element, patterns[i]));
+		}
+
+		return test;
 	}
 
 	/// <summary>A pattern of NaN, which matches NaN as <c>double.IsNaN</c> does, where the output's <c>==</c> does not.</summary>
@@ -405,7 +511,7 @@ internal sealed partial class Lowerer
 	{
 		if (IsHierarchyType(tested) && (IsHierarchyType(input) || IsObject(input)))
 			return Owner((INamedTypeSymbol)tested!, at);
-		Report(at, "expression", IsObject(input) ? ObjectTestRule : "A type pattern is of a class or an interface of the sources, on a value of one or on an object.");
+		Report(at, "expression", TypeTestRefusal(input, tested));
 		return null;
 	}
 
@@ -425,6 +531,12 @@ internal sealed partial class Lowerer
 		var nonNull = value.Type.Nullable ? new NonNull(value, value.Type with { Nullable = false }) : value;
 		if (!isSame && IsObject(input) && ObjectTestOf(tested) is { } kind)
 			return ObjectDeclared(value, kind, tested!, pattern, local, source);
+		if (!isSame && IsObject(input) && !IsHierarchyType(tested))
+		{
+			Report(pattern, "expression", TypeTestRefusal(input, tested));
+			return (False, value);
+		}
+
 		if (local is null || !IsRead(local))
 		{
 			if (isSame)

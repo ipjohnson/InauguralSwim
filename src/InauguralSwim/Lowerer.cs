@@ -1708,6 +1708,9 @@ internal sealed partial class Lowerer(
 			LowerThrow(thrown.Expression, thrown, statements);
 		else if (_returnsSpan)
 			statements.Add(SpanReturn(arrow.Expression));
+		else if (isVoid && arrow.Expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment
+			&& (assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left)))
+			Deconstruct(assignment, statements);
 		else if (isVoid)
 			LowerEffect(arrow.Expression, statements);
 		else
@@ -2224,7 +2227,7 @@ internal sealed partial class Lowerer(
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
-			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax);
+			.Where(single => single.Parent is DeclarationPatternSyntax or RecursivePatternSyntax or ListPatternSyntax);
 		// Two arms or sections may each declare a local of one name, which the output declares before the statement once each.
 		var names = new HashSet<string>(StringComparer.Ordinal);
 		foreach (var single in designations)

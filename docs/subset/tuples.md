@@ -7,6 +7,7 @@
 | `M().R` | `m()[1]` | `m().$2` | `m().item2` |
 | `var t = (1, x); t.Item1++;` | `let t_1 = 1; let t_2 = x; t_1++;` | the same | the same |
 | `(a, b) = (b, a);` | `let t1_d = b; let t2_d = a; a = t1_d; b = t2_d;` | the same | the same |
+| `void Move(Caption c, double x, double y) => (c.X, c.Y) = (x, y);` | the deconstruction as the method's statement | the same | the same |
 | `(double X, double Y) p`, a parameter | `p: [number, number]` | `(double, double) p` | `SamplesTupleDoubleDouble p` |
 | `(int Low, int High) _bounds;`, a field | `_bounds: [number, number] = [0, 0];` | `(int, int) _bounds = (0, 0);` | `SamplesTupleIntInt _bounds = new SamplesTupleIntInt(0, 0);` |
 | `List<(int From, int To)>`, `Func<int, (int, int)>` | `([number, number])[]`, `(arg0: number) => [number, number]` | `List<(int, int)>`, `(int, int) Function(int)` | `java.util.List<SamplesTupleIntInt>`, `java.util.function.Function<Integer, SamplesTupleIntInt>` |
@@ -48,6 +49,8 @@
   tuple object is held in a local, `t1_t`, and then each element is read from it. A local it declares of a tuple, as
   `p0` and `p1` of `var (p0, p1) = (points[i], points[i + 1]);`, is a local of each element of the tuple object, which
   is held in a local first, as a tuple local of a tuple object is.
+- **A void method's expression body that deconstructs is the deconstruction's statement**, as
+  `void Move(Caption c, double x, double y) => (c.X, c.Y) = (x, y);`.
 - **A deconstruction of a positional record of the sources reads its properties**, as `var (start, end) = stretch;`,
   which C#'s Deconstruct of a positional record writes. The record is held in a local, `t1_r`, and each value is the
   property of its parameter. The Deconstruct that a type declares is refused with the rule `tuple`.
@@ -106,4 +109,6 @@ readonly struct with tuple fields that hold NaN, converts tuples element by elem
 of a call's object and an element at a call's index, and with values that change an index, and calls local functions
 that return tuples. Its probes `TuplePlaces.ProbeTupleRanges`, `ProbeTupleOutParts`, `ProbeOutElements`,
 `ProbeOutSpanElements`, `ProbeSharedTuples`, `ProbeTupleFields`, `ProbeTupleConversions`, `ProbeDeconstructions`,
-`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target.
+`ProbeDeconstructionOrder` and `ProbeLocalTupleReturns` give .NET's results in every target. `Samples/ListPatterns.cs` moves and swaps two
+properties in the expression bodies of void methods, and its probe `ListPatterns.ProbeDeconstructionBodies` gives
+.NET's result in every target.

@@ -25,18 +25,41 @@ the restrictions in [Spans](spans.md).
 | `w is double.NaN or 0` | `Number.isNaN(w) \|\| w === 0.0` | `w.isNaN \|\| w == 0.0` | `Double.isNaN(w) \|\| w == 0.0` |
 | `stage is Stage.Last`, a constant C# parses as a type | `stage === 2` | the same, with `==` | the same, with `==` |
 | `case Circle c when c.Radius > 1:` | the pattern's test `&&` the condition | the same | the same |
+| `items is [var only]`, of a call's `List<Lane>` | `(t1_p = items()) !== null && t1_p.length === 1 && ((t2_p = t1_p[0]) === t2_p \|\| true)`, and `only` is `t2_p` | the same, with `!=`, `identical(t2_p = t1_p[0], t2_p)` | the same, with `!=`, `size()` and `get(0)` |
+| `values is [1, .., var last]`, of an array | `values !== null && values.length >= 2 && values[0] === 1 && ...`, and `last` is `values[values.length - 1]` held | the same | the same |
+| `text is ['(', .., ')']` | `text !== null && text.length >= 2 && text.charCodeAt(0) === 40 && text.charCodeAt(text.length - 1) === 41` | the same, with `codeUnitAt` | the same, with `charAt` |
+| `hop is { Groups: [{ Lanes: [var a, var b] }] }` | each list read once into a local, then its count and its elements | the same | the same |
+| `Word() is var text`, `case var written:` of a string | `((t1_p = word()) === t1_p \|\| true)`, and `text` is `t1_p` | `identical(t1_p = word(), t1_p) \|\| true` | the same as TypeScript, with `==` |
+| `Range(t) is var (from, to)`, of a `(string, string)?` | `(t1_p = range(t)) !== null`, and `from` is `t1_p![0]` | `t1_p!.$1` | `t1_p.item1` |
 
 - **A pattern is** a constant, a relational pattern of a constant, `and`, `or`, `not`, a type with or without a local,
-  `var`, `_`, and a property pattern of one level, with or without a type and a local. A member of a property pattern
-  is a field or a property of the sources, a property with a binding, as the `Count` of a list, the `Count` of a
-  dictionary or a set, or the `Length` of a string or an array, and its pattern has no members of its own. A positional pattern, a list pattern and a property pattern of more than one level are refused with the
-  rule `expression`.
+  `var` with one local or a tuple of locals, `_`, a property pattern of one level, with or without a type and a local,
+  and a list pattern. A member of a property pattern is a field or a property of the sources, a property with a
+  binding, as the `Count` of a list, the `Count` of a dictionary or a set, or the `Length` of a string or an array. Its
+  pattern is not a property pattern, and may be a list pattern whose elements are property patterns. A positional
+  pattern and a property pattern of more than one level are refused with the rule `expression`.
+- **A list pattern tests an array, a list, a string or a span**: a `List<T>`, an `IList<T>`, an `IReadOnlyList<T>`,
+  an `ImmutableArray<T>` or a `ReadOnlyCollection<T>`. The value is not null, its length is the number of its patterns,
+  or at least that with `..`, and each element's pattern tests the element at its index from the start before the `..`
+  and from the end after it. Each element is read once, as a property pattern reads a member, and an element's local of
+  a value is the local that holds it, so it keeps the value the test read when the list changes after. A list
+  pattern's local, as `[_, _] pair`, is declared before the statement, as a type pattern's local is. A slice `..` has
+  no pattern of its own: `.. var rest` is refused with the rule `expression`, and the output reads the range after the
+  test, as `items[1..]`. A list pattern of a span is the pattern of an `is` of a span, without a local, and a span of
+  chars is tested as [Spans](spans.md#a-span-of-chars-in-a-pattern) gives. A list pattern of another type that has a
+  `Count` and an indexer is refused with the rule `expression`.
+- **`var (a, b)` deconstructs a tuple or a nullable tuple.** A nullable tuple matches when it is not null, and each
+  local is its element, which the output reads in its place: the element of the tuple object, or the local of the
+  element of a tuple local. `var (a, b)` of another value, as a positional record, is refused with the rule
+  `expression`. A lambda that captures a local of `var (a, b)` of a value the output holds is refused for Java with the
+  rule `lambda`, because Java holds no tuple in an array of one element.
 - **A local of a pattern of an object is declared before the statement**, or at the start of a lambda's body for a
   pattern in a lambda's expression, null until the test assigns it, as the local of `out var` is. Two arms or sections
   that each declare a local of one name have a name each in the output, the second with `_2`. A local of a value, as
   `var m` or `int m` of an int, is the value the pattern tests, which the output reads in its place: the value itself
   when it is a local or a parameter that does not change, and otherwise the local that holds it. So the pattern's local
-  does not change. `var` of an object is refused: name its type.
+  does not change. A local of `var` of an object, as `var text` of a string or `case var written:`, is the value too,
+  because `var` matches null and assigns nothing the output must keep apart from the value.
 - **The local that holds a value is declared before the statement.** Where the test is on the right of `&&` or `||`
   and the statement reads that operand into locals before it, the operand's if statement assigns the local, which
   starts as its type's default. A lambda that captures a pattern's local of a value captures the local that holds it,
@@ -49,7 +72,10 @@ the restrictions in [Spans](spans.md).
   member, after the receiver and preceding members have matched.
 - **A type test of a value already assignable to the tested type** uses its static type. A nullable value or a
   reference is tested for null. A non-nullable value matches unconditionally. Other runtime type tests follow
-  [Interfaces and inheritance](interfaces-and-inheritance.md).
+  [Interfaces and inheritance](interfaces-and-inheritance.md). A type pattern of a type parameter, of a generic class on an object, and of a
+  number other than a double on an object is refused once with the rule `expression`, and the refusal says what to
+  write instead, as [Types, members and statements](types-members-and-statements.md) gives for an object. A type pattern
+  of a class of the sources on a list is refused too, because the output's list is the target's own.
 - **A constant of NaN is `double.IsNaN`** of the value, as the built-in binding file writes it, because a pattern of
   NaN matches NaN and the output's `==` does not.
 - **`x is E.Member`, which C# parses as a test of a type, is a constant pattern** when the name is a constant, as an
@@ -68,3 +94,14 @@ and in a lambda, patterns of NaN, `is` of an enum's member, a type test of the o
 a lambda's expression. Its probes `PatternValues.ProbePropertyValues`, `PatternValues.ProbeCountedCalls`,
 `PatternValues.ProbeChangingLocal`, `PatternValues.ProbeSwitchValues`, `PatternValues.ProbeNaNAndConstants`,
 `PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/ListPatterns.cs` tests list patterns as SplashTheMusical's app writes them: of a
+call's list with one element named by var, of an array whose element a property pattern tests and names, nested in
+property patterns two levels down, with a slice before and after an element, in a switch expression, of an
+`IReadOnlyList<T>` whose element a relational pattern tests, of a span, of a string, with a local of the list, and an
+element's local that keeps its value when the list changes and that a lambda captures. It tests var of a string in a
+switch statement's last case, of a property in a property pattern, of a call's string that a lambda captures, of a range
+of a string and of a list's element, and `var (a, b)` of nullable tuples of calls and of a parameter, with `is not`, with
+4 elements, of a tuple and of a tuple local. Its probes `ListPatterns.ProbeListsOfObjects`,
+`ListPatterns.ProbeListsOfValues`, `ListPatterns.ProbeVarOfObjects` and `ListPatterns.ProbeTupleVars` give .NET's
+results in every target.

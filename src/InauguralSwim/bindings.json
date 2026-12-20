@@ -154,6 +154,11 @@
     "dart": { "template": "{this}.containsKey({0})" },
     "java": { "template": "{this}.containsKey({0})" }
   },
+  "M:System.Collections.Generic.Dictionary`2.ContainsValue(`1)": {
+    "ts": { "template": "[...{this}.values()].includes({0})" },
+    "dart": { "template": "{this}.containsValue({0})" },
+    "java": { "template": "{this}.containsValue({0})" }
+  },
   "M:System.Collections.Generic.Dictionary`2.Remove(`0)": {
     "ts": { "template": "{this}.delete({0})" },
     "dart": { "template": "dictionaryRemove({this}, {0})", "feature": "dictionary_remove" },
@@ -373,6 +378,11 @@
     "ts": { "template": "{this}.has({0})" },
     "dart": { "template": "{this}.containsKey({0})" },
     "java": { "template": "{this}.containsKey({0})" }
+  },
+  "M:System.Collections.Generic.OrderedDictionary`2.ContainsValue(`1)": {
+    "ts": { "template": "[...{this}.values()].includes({0})" },
+    "dart": { "template": "{this}.containsValue({0})" },
+    "java": { "template": "{this}.containsValue({0})" }
   },
   "M:System.Collections.Generic.OrderedDictionary`2.Remove(`0)": {
     "ts": { "template": "{this}.delete({0})" },

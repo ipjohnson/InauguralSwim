@@ -737,6 +737,8 @@ internal sealed partial class Lowerer
 				return LowerValue(inner.Expression);
 			case InvocationExpressionSyntax or MemberAccessExpressionSyntax when SplitRangePart(syntax) is { } part:
 				return part;
+			case MemberAccessExpressionSyntax access when LowerDictionaryView(access) is { } view:
+				return view;
 			case IdentifierNameSyntax when SplitRange(syntax) is not null:
 				Report(syntax, "expression", "The Range of a loop over Split of a span is the index of a span or a string, the argument of AsSpan, or the GetOffset or Value of its Start or End.");
 				return Zero;
@@ -1088,12 +1090,19 @@ internal sealed partial class Lowerer
 				return NullableMember(access, member);
 			if ((IsDictionary(receiver) || IsSet(receiver)) && member == "Count")
 				return new Length(LowerValue(access.Expression));
+			if (IsDictionaryView(receiver) && member == "Count" && Unwrap(access.Expression) is MemberAccessExpressionSyntax { Expression: var viewed })
+				return new Length(LowerValue(viewed));
 			if (IsAlternateLookup(receiver) && member is "Dictionary" or "Set")
 				return LowerValue(access.Expression);
 			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && PairPart(access, member) is { } part)
 				return part;
-			if (IsKeyValuePair(receiver) && member is "Key" or "Value" && LowerValue(access.Expression) is { Type: { Kind: Kind.Tuple, Elements: [var key, var value] } } pair)
-				return new TupleItem(pair, member == "Key" ? 0 : 1, member == "Key" ? key : value);
+			if (IsKeyValuePair(receiver) && member is "Key" or "Value")
+			{
+				// A pair that is not a tuple here was refused where it was made.
+				return LowerValue(access.Expression) is { Type: { Kind: Kind.Tuple, Elements: [var key, var value] } } pair
+					? new TupleItem(pair, member == "Key" ? 0 : 1, member == "Key" ? key : value)
+					: Zero;
+			}
 		}
 
 		if (IsThroughTypeParameter(syntax))
@@ -1501,8 +1510,12 @@ internal sealed partial class Lowerer
 			return search;
 		if (LowerListSort(invocation, method) is { } sorted)
 			return sorted;
-		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
+		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method) || RefuseValueSearch(invocation, method))
 			return Zero;
+		if (LowerSetEquals(invocation, method) is { } same)
+			return same;
+		if (LowerSortedTryAdd(invocation, method) is { } added)
+			return added;
 		if (LowerAlternateLookup(invocation, method) is { } alternate)
 			return alternate;
 		if (method is { Name: "TryGetValue", Parameters.Length: 2 } && IsDictionary(method.ContainingType))

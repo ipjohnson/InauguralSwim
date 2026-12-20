@@ -134,6 +134,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		RefuseMadeKey(target, collection);
 		var type = Map(target, collection) with { Nullable = false };
 		if (type.Kind == Kind.Array && type.Element is Kind.Long or Kind.Char or Kind.Bool)
 		{
@@ -569,6 +570,10 @@ internal sealed partial class Lowerer
 
 		if (!IsList(info.Type))
 		{
+			if (IsDictionaryView(info.Type))
+				return value;
+			if (CollectionAsList(value, info, syntax) is { } copied)
+				return copied;
 			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, which every target writes as its list, and the value is not a list. Make a List<T> of it.");
 			return value;
 		}

@@ -1972,6 +1972,11 @@ internal sealed partial class Lowerer(
 
 		if (expression is InvocationExpressionSyntax invocation && LowerFrameworkStatement(invocation, into))
 			return;
+		if (expression is InvocationExpressionSyntax copy && IsViewCopyTo(copy))
+		{
+			LowerViewCopyTo(copy, into);
+			return;
+		}
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
 			if (!IsFixed(assignment.Left) && !IsFixedElement(assignment.Left, creation))
@@ -2323,7 +2328,7 @@ internal sealed partial class Lowerer(
 	{
 		var type = _model.GetTypeInfo(loop.Expression).Type;
 		var item = _model.GetDeclaredSymbol(loop)!;
-		if (LowerCollectionForEach(loop, into))
+		if (LowerCollectionForEach(loop, into) || LowerSortedPartForEach(loop, item, into))
 			return;
 		if (IsList(type))
 		{

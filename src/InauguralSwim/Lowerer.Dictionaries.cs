@@ -327,6 +327,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private ObjectMember ObjectOverride(IMethodSymbol method, SyntaxNode at)
 	{
+		if (IsOwnEquality(method))
+			return method.Name == "Equals" ? ObjectMember.EqualsOfType : ObjectMember.GetHashCode;
 		if (method.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false } type)
 			return ObjectMember.None;
 		if (IsEqualsOverride(method))

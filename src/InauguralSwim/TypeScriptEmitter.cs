@@ -333,7 +333,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		var fields = ValueFields(declaration);
 		var name = declaration.Identifier;
-		if (declaration.IsValue)
+		if (declaration.IsValue && !declaration.Methods.Any(method => method.Overrides == ObjectMember.EqualsOfType))
 		{
 			Line();
 			Open($"equals({(fields.Count == 0 ? "_" : "")}other: {name}): boolean");

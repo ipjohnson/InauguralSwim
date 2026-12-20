@@ -773,6 +773,12 @@ internal enum ObjectMember
 
 	/// <summary><c>GetHashCode()</c>, which TypeScript and Java name <c>hashCode</c> and Dart <c>getHashCode</c>.</summary>
 	GetHashCode,
+
+	/// <summary>
+	/// <c>Equals(T)</c> of a record or a readonly struct <c>T</c>, which every target names <c>equals</c>, and which the
+	/// type's equality calls in place of the comparison of its fields.
+	/// </summary>
+	EqualsOfType,
 }
 
 /// <summary>What a class may be extended or made as.</summary>

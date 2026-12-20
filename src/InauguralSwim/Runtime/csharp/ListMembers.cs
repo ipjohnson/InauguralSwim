@@ -46,6 +46,115 @@ internal static class ListMembers
 		return -1;
 	}
 
+	/// <summary>Searches from the last element back to the first.</summary>
+	public static int FindLastIndex<T>(List<T> list, Predicate<T> match)
+	{
+		for (var i = list.Count - 1; i >= 0; i--)
+		{
+			if (match(list[i]))
+				return i;
+		}
+
+		return -1;
+	}
+
+	/// <summary>
+	/// <c>Find</c> of a list of values, which gives <paramref name="none"/>, the element type's default, where nothing
+	/// matches.
+	/// </summary>
+	public static T FindOr<T>(List<T> list, Predicate<T> match, T none)
+	{
+		var count = list.Count;
+		for (var i = 0; i < count; i++)
+		{
+			if (match(list[i]))
+				return list[i];
+		}
+
+		return none;
+	}
+
+	/// <summary><c>FindLast</c> of a list of values, which gives <paramref name="none"/> where nothing matches.</summary>
+	public static T FindLastOr<T>(List<T> list, Predicate<T> match, T none)
+	{
+		for (var i = list.Count - 1; i >= 0; i--)
+		{
+			if (match(list[i]))
+				return list[i];
+		}
+
+		return none;
+	}
+
+	/// <summary>
+	/// Calls the action on each element in order. An action that adds or removes an element throws
+	/// <c>InvalidOperationException</c> after its call, as .NET's does. One that replaces an element does not, where .NET's
+	/// throws, because a target's list keeps no version.
+	/// </summary>
+	public static void ForEach<T>(List<T> list, Action<T> action)
+	{
+		var count = list.Count;
+		for (var i = 0; i < count; i++)
+		{
+			action(list[i]);
+			if (list.Count != count)
+				throw new InvalidOperationException("The list was changed while ForEach ran over it.");
+		}
+	}
+
+	/// <summary>
+	/// <c>IndexOf</c> of a list of doubles, which compares as <c>double.Equals</c> does: NaN finds NaN, and 0.0 finds -0.0.
+	/// </summary>
+	public static int IndexOfDouble(List<double> list, double value)
+	{
+		var count = list.Count;
+		for (var i = 0; i < count; i++)
+		{
+			var item = list[i];
+			if (item == value || (double.IsNaN(item) && double.IsNaN(value)))
+				return i;
+		}
+
+		return -1;
+	}
+
+	/// <summary><c>Remove</c> of a list of doubles, which removes the first element <see cref="IndexOfDouble"/> finds.</summary>
+	public static bool RemoveDouble(List<double> list, double value)
+	{
+		var index = IndexOfDouble(list, value);
+		if (index < 0)
+			return false;
+		list.RemoveAt(index);
+		return true;
+	}
+
+	/// <summary><c>ToArray</c> of a list of chars, which Java's streams have no array of.</summary>
+	public static char[] ToCharArray(List<char> list)
+	{
+		var array = new char[list.Count];
+		for (var i = 0; i < array.Length; i++)
+			array[i] = list[i];
+		return array;
+	}
+
+	/// <summary><c>ToArray</c> of a list of bools, which Java's streams have no array of.</summary>
+	public static bool[] ToBoolArray(List<bool> list)
+	{
+		var array = new bool[list.Count];
+		for (var i = 0; i < array.Length; i++)
+			array[i] = list[i];
+		return array;
+	}
+
+	/// <summary><c>ToArray</c> of a list of longs.</summary>
+	public static long[] ToLongArray(List<long> list)
+	{
+		var array = new long[list.Count];
+		for (var i = 0; i < array.Length; i++)
+			array[i] = list[i];
+		return array;
+	}
+
 	public static bool Remove<T>(List<T> list, T item)
 	{
 		var index = list.IndexOf(item);

@@ -3,7 +3,7 @@ using System.Collections.Frozen;
 namespace InauguralSwim.Tests.Samples;
 
 /// <summary>A lane of a diagram, held as a dictionary's value.</summary>
-internal sealed class Lane(int index, string label)
+internal sealed class SwimLane(int index, string label)
 {
 	public int Index { get; } = index;
 
@@ -29,7 +29,7 @@ internal sealed class DictionaryViews
 {
 	private static readonly FrozenDictionary<string, int> Sizes = MakeSizes();
 
-	private readonly Dictionary<string, Lane> _bySource = new(StringComparer.Ordinal);
+	private readonly Dictionary<string, SwimLane> _bySource = new(StringComparer.Ordinal);
 	private readonly OrderedDictionary<string, string> _classes = new(StringComparer.Ordinal);
 
 	public IEnumerable<string> SourceIds => _bySource.Keys;
@@ -53,16 +53,16 @@ internal sealed class DictionaryViews
 	private static int Views()
 	{
 		var views = new DictionaryViews();
-		views._bySource["delta"] = new Lane(4, "Delta");
-		views._bySource["alpha"] = new Lane(1, "Alpha");
-		views._bySource["charlie"] = new Lane(3, "Charlie");
+		views._bySource["delta"] = new SwimLane(4, "Delta");
+		views._bySource["alpha"] = new SwimLane(1, "Alpha");
+		views._bySource["charlie"] = new SwimLane(3, "Charlie");
 		views._classes["b"] = "bold";
 		views._classes["i"] = "italic";
 		views._classes["u"] = "bold";
 		var names = new List<string>(views._bySource.Keys);
 		names.Sort(StringComparer.Ordinal);
 		var sum = Text(0, string.Join(",", names));
-		var lanes = new List<Lane>(views._bySource.Values);
+		var lanes = new List<SwimLane>(views._bySource.Values);
 		lanes.Sort((a, b) => a.Index.CompareTo(b.Index));
 		foreach (var lane in lanes)
 			sum = Text(sum, lane.Label);
@@ -131,9 +131,9 @@ internal sealed class DictionaryViews
 	{
 		var made = new Dictionary<int, string> { [1] = "n#2", [2] = "n#3" };
 		var sum = (made.ContainsValue("n#2") ? 1 : 0) + (made.ContainsValue("n#4") ? 2 : 0);
-		var first = new Lane(1, "one");
-		var byName = new OrderedDictionary<string, Lane>(StringComparer.Ordinal) { ["one"] = first };
-		sum = Mix(sum, (byName.ContainsValue(first) ? 4 : 0) + (byName.ContainsValue(new Lane(1, "one")) ? 8 : 0));
+		var first = new SwimLane(1, "one");
+		var byName = new OrderedDictionary<string, SwimLane>(StringComparer.Ordinal) { ["one"] = first };
+		sum = Mix(sum, (byName.ContainsValue(first) ? 4 : 0) + (byName.ContainsValue(new SwimLane(1, "one")) ? 8 : 0));
 		var lit = new HashSet<string>(StringComparer.Ordinal) { "a", "b" };
 		sum = Mix(sum, (lit.SetEquals(["b", "a", "b"]) ? 1 : 0) + (lit.SetEquals(["a"]) ? 2 : 0) + (lit.SetEquals(["a", "b", "c"]) ? 4 : 0));
 		var tags = new HashSet<NamedTag> { new("x"), new("y") };

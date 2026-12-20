@@ -531,6 +531,7 @@ public sealed partial class TranspileTests
 		("public static void Order(List<(int, double)> values) => values.Sort();", "call", 3),
 		("public static void Order(List<string> values) => values.Sort(StringComparer.OrdinalIgnoreCase);", "call", 3),
 		("public static void Order(List<string?> values) => values.Sort(StringComparer.Ordinal);", "call", 3),
+		("private sealed class ByLength : IComparer<string>\n\t{\n\t\tpublic int Compare(string? x, string? y) => (x?.Length ?? 0) - (y?.Length ?? 0);\n\t}\n\n\tpublic static void Order(List<string> values) => values.Sort(new ByLength());", "call", 8),
 		("public static List<long> Join(SortedSet<int> a) => [.. a];", "expression", 3),
 		("public static List<int> Join(ReadOnlySpan<char> a) => [.. a];", "expression", 3),
 		("private static readonly List<int> Shared = [1];", "static-state", 3),
@@ -623,7 +624,7 @@ public sealed partial class TranspileTests
 		("public static string Joined(object[] parts) => string.Concat(parts);", "call", 3),
 		("public static string Joined(string[] parts) => new System.Text.StringBuilder().AppendJoin(',', parts).ToString();", "call", 3),
 		("public static string Shown(int value) => $\"{value:x2} {(short)value:X}\";", "format", 3),
-		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
+		("public static int Cut(System.Text.StringBuilder text) => text.Length--;", "binding", 3),
 		("""
 			public static void Size(string? text)
 			{

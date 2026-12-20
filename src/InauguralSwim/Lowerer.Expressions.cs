@@ -8,6 +8,9 @@ internal sealed partial class Lowerer
 {
 	// Spans
 
+	// The span locals of CollectionsMarshal.AsSpan of a list, and the type of the list their array is.
+	private readonly Dictionary<ILocalSymbol, IrType> _listSpans = new(SymbolEqualityComparer.Default);
+
 	/// <summary>
 	/// The array, offset and length of a span expression. Each part may be written more than once in the output, so the
 	/// expression is made of names, fields and slices whose arguments have no side effect. An array that is not a name and
@@ -95,6 +98,8 @@ internal sealed partial class Lowerer
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
+				if (symbol is ILocalSymbol spanLocal && _listSpans.TryGetValue(spanLocal, out var listType))
+					return new Triple(new Name(name + "_a", listType), Zero, new Name(name + "_n", IrType.Int));
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
 			case IFieldSymbol { IsStatic: false } field:
 				var target = FieldTarget(Receiver(syntax));
@@ -139,7 +144,10 @@ internal sealed partial class Lowerer
 				return Hold(syntax, new Triple(spanArray, offset, count));
 		}
 
-		Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
+		if (ListOfSpan(syntax) is not null)
+			Report(syntax, "span", "CollectionsMarshal.AsSpan of a list is the initializer of a span local, whose array in the output is the list.");
+		else
+			Report(syntax, "span", $"This span expression has no lowering: {syntax.Kind()}.");
 		return Empty(arrayType);
 	}
 
@@ -1141,8 +1149,11 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { IsStatic: true } method when bindings.Of(method) is { } bound
 				&& DelegateOf(syntax, method, arguments => LowerBound(syntax, method, null, arguments, bound, Map(method.ReturnType, syntax))) is { } made:
 				return made;
+			case IMethodSymbol { IsStatic: false } method when bindings.Of(method) is { } bound && IsSearchDelegate(syntax, method)
+				&& DelegateOf(syntax, method, arguments => LowerBound(syntax, method, Receiver(syntax), arguments, bound, Map(method.ReturnType, syntax))) is { } search:
+				return search;
 			case IMethodSymbol method when bindings.Of(method) is not null:
-				Report(syntax, "binding", $"{method.Name} has a binding, so it is called, or made a delegate when it is static.");
+				Report(syntax, "binding", $"{method.Name} has a binding, so it is called, or made a delegate when it is static, or when it is Contains of a list or a set of ints, chars, strings, bools, longs, enums or objects compared by reference, of a local or a parameter that does not change or of this.");
 				return Zero;
 			case ILocalSymbol local when _aliases.TryGetValue(local, out var alias):
 				return alias;
@@ -1188,6 +1199,21 @@ internal sealed partial class Lowerer
 		else if (syntax is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, syntax))
 			Report(syntax, "member", $"{symbol?.ToDisplayString() ?? syntax.ToString()} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// Whether a method group is <c>Contains</c> of a list or a set whose elements every target compares as .NET does, of
+	/// a local or a parameter that does not change or of this, which the lambda of its delegate reads at each call.
+	/// </summary>
+	private bool IsSearchDelegate(ExpressionSyntax syntax, IMethodSymbol method)
+	{
+		if (method is not { Name: "Contains", Parameters.Length: 1 } || !(IsListClass(method.ContainingType) || IsSet(method.ContainingType))
+			|| syntax is not MemberAccessExpressionSyntax { Expression: var receiver } || !(IsSteady(receiver) || Unwrap(receiver) is ThisExpressionSyntax))
+			return false;
+		var element = method.ContainingType.TypeArguments[0];
+		return element.SpecialType is SpecialType.System_Int32 or SpecialType.System_Char or SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Int64
+			|| element.TypeKind == TypeKind.Enum
+			|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class, IsRecord: false } named && IsSource(named) && !OverridesEquals(named));
 	}
 
 	/// <summary>The value an out or ref parameter or a local passed as one holds, the one element of its array.</summary>
@@ -2406,6 +2432,8 @@ internal sealed partial class Lowerer
 					return Zero;
 				}
 
+				if (IsBuilderLength(operand))
+					return LowerBuilderLengthWrite(unary, operand, increment ? BinaryOp.Add : BinaryOp.Subtract, () => new Literal(1, IrType.Int), !isPrefix);
 				var stepped = LowerTarget(operand);
 				if (stepped is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
 					return LowerEntryStep(unary, operand, entry, increment);
@@ -2462,6 +2490,8 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		if (IsBuilderLength(assignment.Left) && (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || CompoundOperator(assignment.Kind()) is not null))
+			return LowerBuilderLengthWrite(assignment, assignment.Left, CompoundOperator(assignment.Kind()), () => made ?? LowerValue(assignment.Right), givesOld: false);
 		var target = LowerTarget(assignment.Left);
 		if (target is Intrinsic { Function: IntrinsicKind.DictionaryGet } entry)
 			return LowerEntryAssignment(assignment, entry, made);

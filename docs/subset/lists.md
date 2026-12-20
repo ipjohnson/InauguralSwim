@@ -169,7 +169,9 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   do not move as .NET does. A string is refused, because .NET's default comparer of strings is the current culture's, so
   no string's order is known before it runs. `Sort(StringComparer.Ordinal)` of strings is `Sort` with the comparison of
   `CompareOrdinal`, which orders by UTF-16 units and finds two strings equal only when they are the same. A list of
-  strings that may be null and another comparer are refused with the rule `call`.
+  strings that may be null and another comparer are refused with the rule `call`, an `IComparer<T>` of the sources too,
+  because it may find two elements equal that the target's own sort orders otherwise than .NET's. `Array.Sort` takes
+  one, as [Spans](spans.md#sort-indexof-resize-clone-and-empty) gives.
 - **`Find` and `FindLast` take a list of objects**, whose default where nothing matches is null. Of a list of values they
   are refused with the rule `call`. `Find`, `FindLast`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
   readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output

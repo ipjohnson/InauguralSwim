@@ -616,6 +616,41 @@ internal sealed partial class Lowerer
 		return null;
 	}
 
+	/// <summary>Whether an assignment's target is the <c>Length</c> of a <c>StringBuilder</c>.</summary>
+	private bool IsBuilderLength(ExpressionSyntax target) =>
+		Unwrap(target) is MemberAccessExpressionSyntax && _model.GetSymbolInfo(Unwrap(target)).Symbol is IPropertySymbol { Name: "Length", IsStatic: false } property
+		&& IsStringBuilder(property.ContainingType) && bindings.Of(property) is not null;
+
+	/// <summary>
+	/// A write of the <c>Length</c> of a <c>StringBuilder</c>, <c>b.Length = n</c>, a compound assignment of it, or
+	/// <c>++</c> or <c>--</c> of it: <c>SetLength</c> of the feature string_builder_members with the new length, which
+	/// gives it. <paramref name="op"/> and <paramref name="value"/> are the operator and its operand of the new length, or
+	/// null for a plain assignment of <paramref name="value"/>. A compound assignment reads the builder twice, so the
+	/// builder has no side effect. <paramref name="givesOld"/> is a postfix step, whose value is the old length, so its
+	/// value is not read.
+	/// </summary>
+	private Expr LowerBuilderLengthWrite(ExpressionSyntax syntax, ExpressionSyntax target, BinaryOp? op, Func<Expr> value, bool givesOld)
+	{
+		var access = (MemberAccessExpressionSyntax)Unwrap(target);
+		var property = (IPropertySymbol)_model.GetSymbolInfo(access).Symbol!;
+		if (givesOld && syntax.Parent is not ExpressionStatementSyntax && !(syntax.Parent is ForStatementSyntax loop && loop.Incrementors.Contains(syntax)))
+		{
+			Report(syntax, "binding", "A postfix ++ or -- of the Length of a StringBuilder is a statement of its own, because the output gives the new length.");
+			return Zero;
+		}
+
+		if (op is not null && !IsPure(access.Expression))
+		{
+			Report(access.Expression, "binding", "The StringBuilder whose Length this assignment writes is read twice in the output, so it has no side effect.");
+			return Zero;
+		}
+
+		var builder = LowerValue(access.Expression);
+		var length = op is { } binary ? new Binary(binary, LowerBound(access, property, builder, [], bindings.Of(property)!, IrType.Int), value(), false, IrType.Int) : value();
+		var number = Compilation.GetSpecialType(SpecialType.System_Int32);
+		return FeatureMethod(StringBuilderMembersFeature, "StringBuilder.Length", "SetLength", number, [property.ContainingType, number], [builder, length], syntax);
+	}
+
 	private static bool IsStringBuilder(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "StringBuilder", ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 

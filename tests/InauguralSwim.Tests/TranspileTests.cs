@@ -791,6 +791,15 @@ public sealed partial class TranspileTests
 			public static int Next(int[] at) => at[0]++;
 			public static string Use(ReadOnlySpan<char> text, int[] at) => $"{Next(at)}{Rest(text)}";
 			""", "span-return", 5),
+		("public static int Make() => new System.Collections.Concurrent.ConcurrentDictionary<string, int>(4, 8).Count;", "call", 3),
+		("public static int Make() => new System.Collections.Concurrent.ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase).Count;", "call", 3),
+		("public static bool Update(System.Collections.Concurrent.ConcurrentDictionary<string, int> d) => d.TryUpdate(\"a\", 1, 0);", "call", 3),
+		("public static bool Make() => new System.Runtime.CompilerServices.ConditionalWeakTable<string, string>().TryAdd(\"a\", \"b\");", "key", 3),
+		("public sealed class Box\n\t{\n\t}\n\n\tpublic static int Count(System.Runtime.CompilerServices.ConditionalWeakTable<Box, string> t)\n\t{\n\t\tvar n = 0;\n\t\tforeach (var pair in t)\n\t\t\tn++;\n\t\treturn n;\n\t}", "statement", 10),
+		("public static bool Same(int a, int b) => EqualityComparer<int>.Default.Equals(a, b);", "call", 3),
+		("public sealed class Modulo : IEqualityComparer<int>\n\t{\n\t\tpublic bool Equals(int x, int y) => x == y;\n\n\t\tpublic int GetHashCode(int obj) => obj;\n\t}", "type", 3),
+		("public static System.Collections.Immutable.ImmutableArray<int> Move() => System.Collections.Immutable.ImmutableArray.CreateBuilder<int>(1).MoveToImmutable();", "call", 3),
+		("public sealed class View(SortedDictionary<int, int> d) : System.Collections.ObjectModel.ReadOnlyDictionary<int, int>(d)\n\t{\n\t}", "call", 3),
 	];
 
 	[VerifyTest]

@@ -791,6 +791,8 @@ internal sealed partial class Lowerer
 				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } writer && IsJsonWriterConstructor(writer):
 				return LowerNewJsonWriter(creation, writer);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } keyed && IsKeyedReplaced(keyed.ContainingType):
+				return LowerNewKeyed(creation, keyed);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
 				if (creation.Initializer is not null && IsJsonWriterOptions(dotNet.ContainingType))
 					return LowerJsonWriterOptionsInitializer(creation, constructor);
@@ -1470,6 +1472,10 @@ internal sealed partial class Lowerer
 			&& _model.GetTypeInfo(first).Type is { } equated && (IsValueType(equated) || OverridesEquals(equated))
 			&& SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(second).Type?.WithNullableAnnotation(NullableAnnotation.NotAnnotated), equated.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
 			return ValueEquality(first, second, equal: true, invocation);
+		if (LowerDefaultEquals(invocation, method) is { } defaultEquals)
+			return defaultEquals;
+		if (LowerCreateBuilder(invocation, method) is { } builder)
+			return builder;
 		if (method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true })
 		{
 			Report(invocation, "record", $"{method.Name} of a record is written by C#, and has no lowering. A record is compared with ==, != and Equals.");

@@ -241,11 +241,12 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Refuses a key of a dictionary or an element of a set that the targets do not compare as .NET's default comparer
-	/// does, once for each type.
+	/// does, once for each type. A feature of C# takes a map of a type parameter's keys, because the map it takes is one that
+	/// the transpiler made where the key type is known, as for concurrent_dictionary.
 	/// </summary>
 	private void RefuseKey(ITypeSymbol key, string what, SyntaxNode at)
 	{
-		if (IsKey(key) || !_refusedKeys.Add(key))
+		if (IsKey(key) || (key is ITypeParameterSymbol && _featureUnits.ContainsKey(_unit.Name)) || !_refusedKeys.Add(key))
 			return;
 		Report(
 			at, "key",

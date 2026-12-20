@@ -403,7 +403,7 @@ internal sealed partial class Lowerer
 	/// <summary>The class or interface of the sources that a test names, when the value's type is one too or object, or null after a refusal.</summary>
 	private TypeReference? TestedType(ITypeSymbol? input, ITypeSymbol? tested, SyntaxNode at)
 	{
-		if (IsHierarchyType(tested) && (IsHierarchyType(input) || IsObject(input)))
+		if (IsHierarchyType(tested) && (IsHierarchyType(input) || IsObject(input) || IsViewTest(input, tested)))
 			return Owner((INamedTypeSymbol)tested!, at);
 		Report(at, "expression", IsObject(input) ? ObjectTestRule : "A type pattern is of a class or an interface of the sources, on a value of one or on an object.");
 		return null;

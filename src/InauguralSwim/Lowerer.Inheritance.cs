@@ -22,7 +22,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The class of the sources a type extends and the interfaces of the sources it implements. A class or an interface of
-	/// .NET, a native one, a generic one of a type argument that Java boxes and one for .NET only are refused, and so is an interface's member whose
+	/// .NET but ReadOnlyCollection, ReadOnlyDictionary and IEqualityComparer, a native one, a generic one of a type argument that Java boxes and one for .NET only are refused, and so is an interface's member whose
 	/// implementation the targets do not have as a member that the interface's call reaches.
 	/// </summary>
 	private (TypeReference? Base, List<TypeReference> Interfaces) Hierarchy(INamedTypeSymbol symbol, IReadOnlyList<TypeDeclarationSyntax> parts)
@@ -90,6 +90,11 @@ internal sealed partial class Lowerer
 
 	private TypeReference? Inherited(INamedTypeSymbol type, SyntaxNode at, string what)
 	{
+		// IEqualityComparer<T> is the interface of the feature key_comparer, whose Equals and GetHashCode the class's own implement.
+		if (IsEqualityComparer(type) && FeatureClass(type) is { } comparer)
+			type = comparer;
+		if (IsReadOnlyBase(type) && what == "class")
+			return ReadOnlyBase(type, at);
 		if (!IsSource(type))
 			Report(at, "type", $"The {what} {Display(type)} is of .NET, which has no lowering as a base or an interface.");
 		else if (type.TypeArguments.Any(argument => Primitive(argument) is Kind.Int or Kind.Long or Kind.UInt or Kind.Double or Kind.Char or Kind.Bool))
@@ -100,6 +105,73 @@ internal sealed partial class Lowerer
 			Report(at, "dotnet-only", $"{type.Name} is DotNetOnly, so no target has it.");
 		else
 			return Owner(type, at);
+		return null;
+	}
+
+	/// <summary>
+	/// Whether a class of .NET is <c>ReadOnlyCollection&lt;T&gt;</c> or <c>ReadOnlyDictionary&lt;TKey, TValue&gt;</c>, which
+	/// a class of the sources may extend.
+	/// </summary>
+	private static bool IsReadOnlyBase(ITypeSymbol? type) => IsReadOnlyCollection(type) || IsReadOnlyDictionary(type);
+
+	private static bool IsReadOnlyDictionary(ITypeSymbol? type) =>
+		type is INamedTypeSymbol { Arity: 2, Name: "ReadOnlyDictionary" } named && InNamespace(named.OriginalDefinition, "System.Collections.ObjectModel");
+
+	/// <summary>
+	/// The class of the hand-written feature read_only_list or read_only_map that a class of the sources extends for
+	/// <c>ReadOnlyCollection&lt;T&gt;</c> or <c>ReadOnlyDictionary&lt;TKey, TValue&gt;</c>: a view of the list or the map
+	/// its constructor takes, which is each target's list or map, so the class converts to a list or a dictionary type as
+	/// the value it is, and a type test of such a value finds it. A key of the map is a key of a dictionary.
+	/// </summary>
+	private TypeReference ReadOnlyBase(INamedTypeSymbol type, SyntaxNode at)
+	{
+		if (IsReadOnlyCollection(type))
+			return new TypeReference("ReadOnlyList", "", false, Feature: "read_only_list") { Arguments = [Map(type.TypeArguments[0], at)] };
+		RefuseKey(type.TypeArguments[0], "a key of a dictionary", at);
+		return new TypeReference("ReadOnlyMap", "", false, Feature: "read_only_map") { Arguments = [MapKey(type.TypeArguments[0], at), Map(type.TypeArguments[1], at)] };
+	}
+
+	/// <summary>
+	/// The call of the constructor of <see cref="ReadOnlyBase"/> with the list or the dictionary that C#'s base call gives,
+	/// which the view holds without a copy, as .NET's does. Another argument is refused.
+	/// </summary>
+	private BaseCall ReadOnlyBaseCall(IMethodSymbol called, ArgumentListSyntax? list, SyntaxNode at)
+	{
+		var owner = ReadOnlyBase(called.ContainingType, at);
+		if (list?.Arguments is not [{ NameColon: null, Expression: var given }]
+			|| !(IsReadOnlyCollection(called.ContainingType) ? IsList(_model.GetTypeInfo(given).Type) : IsDictionary(_model.GetTypeInfo(given).Type)))
+		{
+			Report(at, "call", $"The base {called.ContainingType.Name} is made with one {(IsReadOnlyCollection(called.ContainingType) ? "list" : "dictionary")}, which it wraps.");
+			return new BaseCall(owner, Signature(called), []);
+		}
+
+		return new BaseCall(owner, Signature(called), [LowerValue(given)]);
+	}
+
+	/// <summary>
+	/// Whether a type test names a class of the sources that extends <c>ReadOnlyCollection&lt;T&gt;</c> on a value of a list
+	/// type of <c>T</c>, or one that extends <c>ReadOnlyDictionary&lt;TKey, TValue&gt;</c> on a value of a dictionary type
+	/// of the same keys and values, which the class's object is in every target.
+	/// </summary>
+	private static bool IsViewTest(ITypeSymbol? value, ITypeSymbol? tested) => ReadOnlyBaseOf(tested) switch
+	{
+		{ } list when IsReadOnlyCollection(list) => IsList(value) && IsOneType(((INamedTypeSymbol)value!).TypeArguments[0], list.TypeArguments[0]),
+		{ } map => IsDictionary(value) && ((INamedTypeSymbol)value!).TypeArguments.Zip(map.TypeArguments).All(pair => IsOneType(pair.First, pair.Second)),
+		null => false,
+	};
+
+	/// <summary>
+	/// The <c>ReadOnlyCollection&lt;T&gt;</c> or <c>ReadOnlyDictionary&lt;TKey, TValue&gt;</c> a class of the sources
+	/// extends, or null.
+	/// </summary>
+	private static INamedTypeSymbol? ReadOnlyBaseOf(ITypeSymbol? type)
+	{
+		for (var at = type as INamedTypeSymbol; at is not null && (IsSource(at) || IsReadOnlyBase(at)); at = at.BaseType)
+		{
+			if (IsReadOnlyBase(at))
+				return at;
+		}
+
 		return null;
 	}
 
@@ -289,7 +361,7 @@ internal sealed partial class Lowerer
 	{
 		var tested = _model.GetTypeInfo(type).Type;
 		var operand = _model.GetTypeInfo(value).Type;
-		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand)))
+		if (IsHierarchyType(tested) && (IsHierarchyType(operand) || IsObject(operand) || IsViewTest(operand, tested)))
 			return Owner((INamedTypeSymbol)tested!, at);
 		Report(at, "expression", IsObject(operand) ? ObjectTestRule : "A type test, as and a cast of an object are from a class or an interface of the sources to another, or from an object.");
 		return null;

@@ -170,7 +170,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		if (references.Allocations.Count > 0)
 			Add(Feature.StackArena, [StackName]);
 		foreach (var type in references.FeatureTypes)
-			Add(type.Feature!, [type.Name]);
+			Add(type.Feature!, [(IsTypeExport(type) ? "type " : "") + type.Name]);
 		var written = references.Bound.Select(call => call.Bindings[TargetKey]).Select(binding => (binding.Feature, Text: string.Join(" ", binding.Segments.Select(segment => segment.Text))))
 			.Concat(references.BoundTypes.Select(type => type.Bound![TargetKey]).Select(binding => (binding.Feature, Text: binding.Type)));
 		foreach (var (named, text) in written)
@@ -184,6 +184,14 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		return names;
 	}
+
+	/// <summary>
+	/// Whether a type of a feature is only a type in its file, as the interface of a feature of C#, which a file imports as a
+	/// type, because TypeScript erases it.
+	/// </summary>
+	private bool IsTypeExport(TypeReference type) =>
+		type.IsInterface && (features ?? Feature.BuiltIn).TryGetValue(type.Feature!, out var found) && (found.IsCSharp || (found.Files.TryGetValue(TargetKey, out var file)
+			&& Exports(file).Any(export => export.Name == type.Name && export.IsType)));
 
 	/// <summary>The names a feature's file exports where it declares them, each with whether it is only a type.</summary>
 	private static IEnumerable<(string Name, bool IsType)> Exports(string text) =>

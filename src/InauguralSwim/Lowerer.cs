@@ -439,6 +439,8 @@ internal sealed partial class Lowerer(
 		}
 		if (IsList(type))
 			return MapList((INamedTypeSymbol)type!, nullable, at);
+		if (IsImmutableBuilder(type))
+			return IrType.ListOf(Map(type!.ContainingType!.TypeArguments[0], at), nullable);
 		if (IsDictionary(type))
 			return MapDictionary((INamedTypeSymbol)type!, nullable, at);
 		if (IsSet(type))
@@ -481,6 +483,7 @@ internal sealed partial class Lowerer(
 		|| (type is IArrayTypeSymbol { Rank: 1 } array
 			&& (HasArray(array.ElementType) || ((array.ElementType is IArrayTypeSymbol { Rank: 1 } || IsHeldInArray(array.ElementType)) && Lowers(array.ElementType))))
 		|| ((IsList(type) || IsDictionary(type) || IsSet(type)) && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
+		|| (IsImmutableBuilder(type) && Lowers(type!.ContainingType!.TypeArguments[0]))
 		|| (IsAlternateLookup(type) && IsTextLookup((INamedTypeSymbol)type!) && Lowers(type!.ContainingType))
 		|| (IsReplaced(type) && FeatureClass((INamedTypeSymbol)type!) is not null && ((INamedTypeSymbol)type!).TypeArguments.All(Lowers))
 		|| StructFeature(type) is not null
@@ -771,6 +774,10 @@ internal sealed partial class Lowerer(
 		{
 			body.Add(new BaseCall(Owner(called.ContainingType, baseType!), Signature(called), Arguments(baseType!.ArgumentList, called, baseType)));
 		}
+		else if (called is not null && IsReadOnlyBase(called.ContainingType))
+		{
+			body.Add(ReadOnlyBaseCall(called, baseType!.ArgumentList, baseType));
+		}
 		else if (baseType is null && symbol.BaseType is { } extended && IsSource(extended)
 			&& extended.InstanceConstructors.FirstOrDefault(constructor => constructor.Parameters.All(parameter => parameter.IsOptional)) is { } implicitBase)
 		{
@@ -895,7 +902,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private List<string> Signature(IMethodSymbol method)
 	{
-		var declared = Declared(method);
+		var declared = ComparerMember(method) ?? Declared(method);
 		var unit = IsSource(declared.ContainingType) ? UnitOf(declared.ContainingType) : _unit?.Name ?? "";
 		return [.. declared.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : IsBoxedParameter(parameter) ? "Ref" : "") + TypeWord(parameter.Type, unit))];
 	}
@@ -934,6 +941,8 @@ internal sealed partial class Lowerer(
 			}
 			else if (IsSource(called.ContainingType))
 				body.Add(new BaseCall(Owner(called.ContainingType, initializer), Signature(called), Arguments(initializer.ArgumentList, called, initializer)));
+			else if (IsReadOnlyBase(called.ContainingType))
+				body.Add(ReadOnlyBaseCall(called, initializer.ArgumentList, initializer));
 		}
 		else if (ImplicitBaseCall(declaration) is { } implicitCall)
 		{

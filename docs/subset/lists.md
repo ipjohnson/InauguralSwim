@@ -30,6 +30,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `new List<int>(other)` | `Array.from(other)` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
+| `var b = ImmutableArray.CreateBuilder<int>();`, `CreateBuilder<int>(n)`, `b.Add(v)`, `b.Count`, `b.Clear()`, `b.ToImmutable()` | `let b: number[] = [];`, `[]`, `b.push(v)`, `b.length`, `b.length = 0`, `Array.from(b)` | `List<int> b = <int>[];`, `<int>[]`, `b.add(v)`, `b.length`, `b.clear()`, `List.of(b)` | `java.util.List<Integer> b = new java.util.ArrayList<Integer>();`, `new java.util.ArrayList<Integer>(n)`, `b.add(v)`, `b.size()`, `b.clear()`, `new java.util.ArrayList<>(b)` |
 | `l[i]`, `l[i] = v` | `l[i]`, `l[i] = v` | the same | `(int) l.get(i)`, `l.set(i, v)` |
 | `l[i..j]`, `l[..^1]` of a `List<T>` | `ListMembers.getRange<number>(l, i, j - i)`, `getRange(l, 0, l.length - 1)` of the feature `list_members` | the same | `ListMembers.<Integer>getRange(l, i, j - i)` and so on |
 | `int[,] m = new int[r, c];`, `double[,]` | `let m: IntMatrix = new IntMatrix(r, c)`, `DoubleMatrix`, of the features `int_matrix` and `double_matrix` | `IntMatrix m = IntMatrix(r, c)` | `IntMatrix m = new IntMatrix(r, c)` |
@@ -214,12 +215,26 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `IndexOf` and `foreach`, as a list's are. A static field or property may hold one, because no member of the subset
   changes it. Its `default`, whose array is null in .NET, is null in the output. A member that makes a new one, as `Add`,
   and `ImmutableArray.Create` are refused with the rule `call`, by their names.
+- **`ImmutableArray<T>.Builder` is the target's list**, which `ImmutableArray.CreateBuilder<T>()` makes empty, and
+  `CreateBuilder<T>(capacity)` makes as `new List<T>(capacity)` does. Its `Add`, `Count` and `Clear` are a list's, and
+  `ToImmutable` copies the list, as .NET copies the builder's elements, so an `Add` after it does not change the array it
+  gave. Its other members, as the indexer, `MoveToImmutable` and `AddRange`, `foreach` over it and a builder converted to
+  a list interface are refused, with the rule `member`, `statement` or `type`.
 - **A `ReadOnlyCollection<T>` is the list it wraps.** `AsReadOnly()` of a list and `new ReadOnlyCollection<T>(list)`
   give the list, which .NET wraps without a copy, so each sees what the list gains after, as in .NET. Its `Count`,
   indexer, `Contains`, `IndexOf` and `foreach` are the list's. **The difference** is the identity: the output's
   collection is the list itself, so `object.ReferenceEquals` or `==` of the two through `IReadOnlyList<T>` is true where
-  .NET's is false. The output does not check it. A class that derives from `ReadOnlyCollection<T>` is refused, as a
-  class that derives from another class of .NET is.
+  .NET's is false. The output does not check it.
+- **A class that extends `ReadOnlyCollection<T>` extends the class `ReadOnlyList` of the feature `read_only_list`**,
+  written by hand for each target: an `Array` in TypeScript whose length and elements a `Proxy` reads from the list it
+  wraps, a `ListBase` in Dart and a `java.util.AbstractList` in Java, each a view of the list that its base call gives,
+  as .NET's is. So the class is the target's list: it converts to `IReadOnlyList<T>` and the other list types of its
+  element type as the value it is, a type test of such a list finds it, and `Count`, `Contains`, `IndexOf` and
+  `foreach` through the list type read the wrapped list, and see what it gains after. Its own properties are fields of
+  the object, as of any class. Writing an element through the view throws in each target, where C# does not compile
+  one. The base call gives one list, and another argument is refused with the rule `call`. **The cost** in TypeScript
+  is a trap of the `Proxy` for each read of an element or the length, and an array method that makes a new array, as
+  `map`, makes an `Array`. It was not measured.
 - **`Array.AsReadOnly` is the array as a list**, as C# converts an array to `IReadOnlyList<T>`: the array itself in
   TypeScript and Dart and a view of it in Java. So it sees what the array is written after, as .NET's collection does.
   A static field may hold one, as it may hold an `ImmutableArray<T>`, because no member of the subset changes it.
@@ -257,6 +272,12 @@ enumerators of the sources, strings and the deconstructed records of a list and 
 bools, lists and arrays as `IReadOnlyList<T>`, `IList<T>` and `IEnumerable<T>`, writes each array after and reads the
 list, writes through an `IList<T>` and reads the array, copies such a list, converts lists and arrays of a derived class
 to lists of its base and of an interface, and converts a list of tuples to lists of tuples named otherwise, and the probe `ArraysAsLists.Probe` gives .NET's results in every target.
+`Samples/ReadOnlyViews.cs` holds a class that extends `ReadOnlyCollection<T>` with properties of its own as an
+`IReadOnlyList<T>`, as STM's `LayoutEngines` does, finds it again with type tests, reads it after its wrapped list
+gains an element, and holds a class that extends `ReadOnlyDictionary<TKey, TValue>` as an `IReadOnlyDictionary`, as
+STM's `ElkOptions` does, in static fields too, and the probe `ReadOnlyViews.Probe` gives .NET's results in every target.
+`Samples/Caches.cs` builds ImmutableArrays with `ImmutableArray.CreateBuilder`, `Add` and `ToImmutable`, and its probe
+`Caches.Probe` gives .NET's results in every target.
 `Samples/CollectionViews.cs` passes lists as `ICollection<T>` and `IReadOnlyCollection<T>`, tests one as the other,
 reads arrays through `Array.AsReadOnly` in a local and a static field, and adds spans of strings, ints and records to
 lists with `AddRange`, and the probe `CollectionViews.Probe` gives .NET's results in every target.

@@ -219,15 +219,17 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			_ => "final ",
 		};
 		// An exception of the sources is unchecked, as every exception of C# is, and serializable, as Throwable is. Its fields
-		// are transient, because a type of the sources is not serializable.
+		// are transient, because a type of the sources is not serializable. A class that extends the feature read_only_map is
+		// serializable too, as LinkedHashMap is.
+		var serializable = declaration.IsException || declaration.Base?.Feature == "read_only_map";
 		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : declaration.IsException ? " extends RuntimeException" : "";
 		Open($"public {modifier}class {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
-		if (declaration.IsException)
+		if (serializable)
 			Line("private static final long serialVersionUID = 1L;");
 		foreach (var field in declaration.Fields)
 		{
 			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "")
-				+ (declaration.IsException && !field.IsStatic ? "transient " : "");
+				+ (serializable && !field.IsStatic ? "transient " : "");
 			// A BigInteger is an object in Java, so a field that the constructor may not assign starts at its zero.
 			var value = field.Initializer is not null ? " = " + Expression(field.Initializer)
 				: field.Type is { Kind: Kind.BigInteger, Nullable: false } && !field.IsReadOnly ? " = java.math.BigInteger.ZERO"

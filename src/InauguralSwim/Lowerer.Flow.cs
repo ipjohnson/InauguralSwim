@@ -266,14 +266,14 @@ internal sealed partial class Lowerer
 	private Stmt? Dispose(ITypeSymbol? type, Name resource, SyntaxNode at)
 	{
 		var owner = type is INamedTypeSymbol replaced && IsReplaced(replaced) ? FeatureClass(replaced) : type;
-		var dispose = owner is INamedTypeSymbol { TypeKind: TypeKind.Class } named && IsSource(named)
+		var dispose = owner is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } named && IsSource(named)
 			? Compilation.GetSpecialType(SpecialType.System_IDisposable).GetMembers("Dispose").FirstOrDefault() is { } member
 				? named.FindImplementationForInterfaceMember(member) as IMethodSymbol
 				: null
 			: null;
 		if (dispose is null || !IsSource(dispose) || dispose.MethodKind != MethodKind.Ordinary)
 		{
-			Report(at, "statement", "using disposes of an object of a class of the sources, or of a class of .NET that a feature replaces, that implements IDisposable with a public Dispose.");
+			Report(at, "statement", "using disposes of an object of a class or a struct of the sources, or of a class of .NET that a feature replaces, that implements IDisposable with a public Dispose.");
 			return null;
 		}
 

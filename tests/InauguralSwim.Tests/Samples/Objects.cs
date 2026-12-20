@@ -13,11 +13,11 @@ internal sealed class Bundle
 }
 
 /// <summary>A value compared by its override of Equals, which object.Equals calls.</summary>
-internal sealed class Badge(string name)
+internal sealed class Emblem(string name)
 {
 	public string Name { get; } = name;
 
-	public override bool Equals(object? obj) => obj is Badge other && other.Name == Name;
+	public override bool Equals(object? obj) => obj is Emblem other && other.Name == Name;
 
 	public override int GetHashCode() => Name.Length;
 }
@@ -275,14 +275,14 @@ internal static class Objects
 		return sum;
 	}
 
-	private static Badge? Find(Badge tag, string name) => tag.Name == name ? tag : null;
+	private static Emblem? Find(Emblem tag, string name) => tag.Name == name ? tag : null;
 
 	/// <summary>object.Equals of objects of a class that overrides Equals, with null on either side.</summary>
 	private static int Equality()
 	{
-		var one = new Badge("a");
-		var same = new Badge("a");
-		var other = new Badge("b");
+		var one = new Emblem("a");
+		var same = new Emblem("a");
+		var other = new Emblem("b");
 		var none = Find(other, "c");
 		var alsoNone = Find(other, "d");
 		var sum = 0;

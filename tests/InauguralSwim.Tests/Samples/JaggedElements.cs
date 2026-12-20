@@ -33,6 +33,39 @@ internal static class JaggedElements
 		return sum;
 	}
 
+	/// <summary>
+	/// Rows of a new int[][] read into locals while they are still null, and made where they are null or of another
+	/// length, as STM's Util.BuildLayerMatrix makes them.
+	/// </summary>
+	public static int ProbeNullRows()
+	{
+		var lengths = new[] { 2, 0, 3 };
+		var rows = new int[lengths.Length][];
+		var names = new string[2];
+		var sum = 0;
+		for (var pass = 0; pass < 2; pass++)
+		{
+			for (var i = 0; i < rows.Length; i++)
+			{
+				var row = rows[i];
+				sum = Mix(sum, row is null ? 1 : 2);
+				if (row is null || row.Length != lengths[i])
+				{
+					rows[i] = row = lengths[i] == 0 ? [] : new int[lengths[i]];
+				}
+
+				Array.Fill(row, pass + i);
+				sum = Mix(sum, row.Length * 10 + (row.Length > 0 ? row[^1] : -1));
+			}
+
+			lengths[2] = 4;
+		}
+
+		var name = names[1];
+		sum = Mix(sum, name is null ? 7 : name.Length);
+		return sum;
+	}
+
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
 
 	private static void Align(double[][] xss, int alignTo)

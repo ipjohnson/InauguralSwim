@@ -247,7 +247,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 				var modifiers = field.IsStatic ? (initializer is Literal ? "static const " : "static final ") : field.IsReadOnly ? "final " : "";
 				Line($"{modifiers}{type} {field.Identifier} = {Expression(initializer)};");
 			}
-			else if (field.IsReadOnly || Default(field.Type) is null)
+			// C# gives a readonly field its default when a constructor does not assign it, and `late final` throws there.
+			else if (Default(field.Type) is null)
 			{
 				Line($"late {(field.IsReadOnly ? "final " : "")}{type} {field.Identifier};");
 			}

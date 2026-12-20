@@ -709,7 +709,19 @@ internal sealed partial class Lowerer
 			return lowered;
 		}
 
-		return IsCopiedStruct(type) ? CopyCall(lowered) : lowered;
+		return IsCopiedStruct(type) ? StructCopy(type, lowered, syntax) : lowered;
+	}
+
+	/// <summary>
+	/// The copy of a struct of the C# type <paramref name="type"/> that is not readonly, as <see cref="CopyCall"/> gives it.
+	/// A struct that holds an inline array is refused with the rule <c>struct-copy</c>, because its copy would share the
+	/// array.
+	/// </summary>
+	private Expr StructCopy(ITypeSymbol? type, Expr value, SyntaxNode at)
+	{
+		if (HoldsInlineArray(type))
+			Report(at, "struct-copy", $"This copies the struct {type!.Name}, which holds an inline array, and the copy would share the array in the output, where C# copies its elements. Pass it by ref.");
+		return CopyCall(value);
 	}
 
 	/// <summary>The copy of a struct that is not readonly, or the value as it is when it was refused and has no type of a struct.</summary>
@@ -779,7 +791,7 @@ internal sealed partial class Lowerer
 			ElementAccessExpressionSyntax element => element.Expression,
 			_ => null,
 		};
-		return IsUnchangeable(target, syntax) ? CopyCall(receiver) : receiver;
+		return IsUnchangeable(target, syntax) ? StructCopy(member.ContainingType, receiver, syntax) : receiver;
 	}
 
 	/// <summary>

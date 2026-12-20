@@ -1077,8 +1077,6 @@ internal sealed partial class Lowerer
 				return element;
 			case IFieldSymbol { AssociatedSymbol: IPropertySymbol property } backing when IsSource(property) && !IsAuto(property):
 				return new FieldRef(backing.IsStatic ? null : This(), Owner(property.ContainingType, syntax), BackingName(property), Map(BackingType(backing), syntax));
-			case ILocalSymbol local when _refLocals.TryGetValue(local, out var referenced):
-				return referenced;
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
 			case ILocalSymbol local:
@@ -1357,7 +1355,7 @@ internal sealed partial class Lowerer
 		var indexes = IndexerArguments(element, indexer, receiver).Select(Fixed).ToList();
 		var value = Fixed(LowerCopy(right));
 		_before!.Add(new Evaluate(new Call(receiver, Owner(indexer.ContainingType, element), SetItem, [.. indexes, value], false, IrType.Void, SetterSignature(indexer))));
-		return IsCopiedStruct(indexer.Type) ? CopyCall(value) : value;
+		return IsCopiedStruct(indexer.Type) ? StructCopy(indexer.Type, value, element) : value;
 
 		Expr Fixed(Expr read)
 		{

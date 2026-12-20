@@ -485,10 +485,6 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// Whether an array or a span of the element has a lowering: an element of a number, a char, a bool or a string, or
-	/// of a class, an interface or a struct of the sources that is not generic.
-	/// </summary>
-	/// <summary>
 	/// Whether an array of two dimensions is one the output writes as an array of its rows, each an array of the element:
 	/// of a number, a bool, a char, a string or a class of the sources.
 	/// </summary>
@@ -507,6 +503,18 @@ internal sealed partial class Lowerer(
 			? (element, length)
 			: null;
 
+	/// <summary>
+	/// Whether a struct of the sources holds an inline array, in a field of its own or of a struct it holds. The output
+	/// holds the inline array as an array, which a copy of the struct would share, where C# copies its elements.
+	/// </summary>
+	private static bool HoldsInlineArray(ITypeSymbol? type, int depth = 0) =>
+		depth < 8 && type is INamedTypeSymbol named && IsSourceStruct(named) && InlineArrayElement(named) is null
+		&& named.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && (InlineArrayElement(field.Type) is not null || HoldsInlineArray(field.Type, depth + 1)));
+
+	/// <summary>
+	/// Whether an array or a span of the element has a lowering: an element of a number, a char, a bool or a string, or
+	/// of a class, an interface or a struct of the sources that is not generic.
+	/// </summary>
 	private static bool HasArray(ITypeSymbol element) =>
 		Primitive(element) is Kind.Int or Kind.Long or Kind.Double or Kind.Char or Kind.Bool or Kind.String
 		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface or TypeKind.Struct, IsGenericType: false } named && IsSource(named))
@@ -997,6 +1005,8 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (!isStatic && (InlineArrayElement(fieldType) is not null || HoldsInlineArray(fieldType)) && IsValueType(_type))
+			Report(at, "struct-copy", $"{_type.Name} is compared and copied by its fields, and a field of an inline array has no lowering there, because the output would share the array where C# copies its elements.");
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
 		if (isStatic && ReplacingFeature(fieldType) == "utf8_encoding")
@@ -1753,6 +1763,7 @@ internal sealed partial class Lowerer(
 
 		if (IsCopiedStruct(local.Type))
 		{
+			RefuseReplacedReferent(local, variable, referenced);
 			into.Add(new Declare(name, LocalType(local, variable), LowerValue(referenced)));
 			return;
 		}
@@ -1771,6 +1782,30 @@ internal sealed partial class Lowerer(
 		}
 
 		Report(variable, "expression", "A ref local is of a struct that is not readonly, or of an element of an array or a list by an index from the start.");
+	}
+
+	/// <summary>
+	/// Refuses a whole assignment, in the scope of a ref local of a struct, of what the local refers to: of an element of
+	/// the same collection, or of the same variable. The local holds the object, so it would keep the old one, where C#'s
+	/// ref sees the new value. An element of the collection at another index is refused too, because the output cannot
+	/// tell the indexes apart.
+	/// </summary>
+	private void RefuseReplacedReferent(ILocalSymbol local, VariableDeclaratorSyntax variable, ExpressionSyntax referenced)
+	{
+		var target = Unwrap(referenced);
+		var collection = target is ElementAccessExpressionSyntax element ? _model.GetSymbolInfo(element.Expression).Symbol : null;
+		var held = collection is null ? _model.GetSymbolInfo(target).Symbol : null;
+		if ((collection ?? held) is not { } root || variable.Ancestors().OfType<BlockSyntax>().FirstOrDefault() is not { } scope)
+			return;
+		foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>().Where(assignment => assignment.SpanStart > variable.Span.End))
+		{
+			var left = Unwrap(assignment.Left);
+			var replaced = collection is not null
+				? left is ElementAccessExpressionSyntax written && SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(written.Expression).Symbol, root)
+				: SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(left).Symbol, root);
+			if (replaced)
+				Report(assignment, "struct-copy", $"This assigns what the ref local {local.Name} refers to, whole. The local holds the struct's object in the output, which would keep the old one, where C#'s ref sees the new value. Assign the fields through {local.Name}.");
+		}
 	}
 
 	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>
@@ -2237,7 +2272,7 @@ internal sealed partial class Lowerer(
 		if (elementType.Nullable && !itemType.Nullable)
 			element = new NonNull(element, itemType);
 		if (IsCopiedStruct(item.Type))
-			element = CopyCall(element);
+			element = StructCopy(item.Type, element, loop);
 		var body = new List<Stmt> { new Declare(Rename(item.Name), itemType, element) };
 		LowerStatement(loop.Statement, body);
 		into.Add(new ForLoop(

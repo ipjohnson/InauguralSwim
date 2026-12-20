@@ -158,7 +158,9 @@
   parameter named `value`, with the rule `member`. A native type's indexer is refused with the rule `native`. It costs a
   call, as .NET's indexer is.
 - **A ref local, `ref var x = ref e;`**, of a struct that is not readonly holds the object of `e` itself, so a change of
-  a member of `x` changes `e`. An assignment of `x` whole is refused with the rule `struct-copy`. A ref local of another
+  a member of `x` changes `e`. An assignment of `x` whole is refused with the rule `struct-copy`, and so is a whole
+  assignment, in the block of `x` after it, of what `x` refers to: of the same variable, or of an element of the same
+  collection at any index, because `x` would keep the old object, where C#'s ref sees the new value. A ref local of another
   type is an element of an array or a list at an index from the start: the collection and the index are read into the
   locals `x_a` and `x_i` where C# takes the ref, and each read and assignment of `x` is of the element `x_a[x_i]`. Any
   other ref local is refused with the rule `expression`. It costs nothing.
@@ -170,7 +172,9 @@
   where .NET makes one block.
 - **A struct of `[InlineArray(n)]` of one field of a number, a bool or a char is an array of `n` elements**, which a
   field or a local of it holds from where it is made, as the struct's zero. `e[i]` is the element. A copy of it whole,
-  as `var copy = e;` or an argument, is refused with the rule `struct-copy`, because the output would share the array.
+  as `var copy = e;` or an argument, is refused with the rule `struct-copy`, because the output would share the array,
+  where C# copies its elements. So is a copy of a struct that holds one, in a field of its own or of a struct it holds,
+  and such a field of a record or a readonly struct, which is compared and copied by its fields.
   It costs nothing.
   `tests/InauguralSwim.Tests/Samples/RefElements.cs` assigns, steps and reads from the end the elements of indexers that
   give a ref, of ints and of a struct, takes ref locals of them and of an array's element, and reads and writes an

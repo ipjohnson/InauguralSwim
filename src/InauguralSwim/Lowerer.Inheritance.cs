@@ -223,7 +223,7 @@ internal sealed partial class Lowerer
 		type is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsStatic: false, IsGenericType: false } named && IsSource(named) && !IsNative(named);
 
 	private Expr LowerTypeTest(ExpressionSyntax value, TypeSyntax type, SyntaxNode at) =>
-		Tested(value, type, at) is { } tested ? new TypeTest(LowerValue(value), tested, PlaceOf(at)) : new Literal(false, IrType.Bool);
+		LowerPatternValue(value, at, false, false, (tested, _) => TypeOnly(tested, _model.GetTypeInfo(value).Type, type, at));
 
 	/// <summary><c>x as T</c>, whose operand each target writes twice, so it has no side effect.</summary>
 	private Expr LowerTypeAs(ExpressionSyntax value, TypeSyntax type, SyntaxNode at)

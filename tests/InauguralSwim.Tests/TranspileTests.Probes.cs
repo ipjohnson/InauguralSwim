@@ -55,7 +55,9 @@ public sealed partial class TranspileTests
 
 	/// <summary>
 	/// The class Probes of the probe unit: its Count, and the Name and the result of the probe of each index, which call
-	/// each probe through its type's name.
+	/// each probe through its type's name. Each is a switch statement, which TypeScript writes as a flat chain of if and
+	/// else, because a switch expression is a conditional nested once per probe, and Node's stripping of TypeScript's types
+	/// fails on that nesting past about a hundred probes.
 	/// </summary>
 	private static SourceFile ProbesSource()
 	{
@@ -63,14 +65,24 @@ public sealed partial class TranspileTests
 		var text = new StringBuilder();
 		text.Append("using InauguralSwim.Tests.Samples;\n\nnamespace InauguralSwim.Tests.Probe;\n\ninternal static class Probes\n{\n");
 		text.Append($"\tpublic const int Count = {probes.Count};\n\n");
-		text.Append("\tpublic static string Name(int index) => index switch\n\t{\n");
-		for (var i = 0; i < probes.Count; i++)
-			text.Append($"\t\t{(i < probes.Count - 1 ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : "_")} => \"{probes[i].Name}\",\n");
-		text.Append("\t};\n\n\tpublic static int Run(int index) => index switch\n\t{\n");
-		for (var i = 0; i < probes.Count; i++)
-			text.Append($"\t\t{(i < probes.Count - 1 ? i.ToString(System.Globalization.CultureInfo.InvariantCulture) : "_")} => {probes[i].Name}(),\n");
-		text.Append("\t};\n}\n");
+		AppendSwitch(text, "string Name", probes.Select(probe => $"\"{probe.Name}\"").ToList());
+		text.Append('\n');
+		AppendSwitch(text, "int Run", probes.Select(probe => $"{probe.Name}()").ToList());
+		text.Append("}\n");
 		return new SourceFile(Path.Combine(TestsFolder(), "Probe", ProbesPath), text.ToString());
+	}
+
+	/// <summary>A method of an index that returns the value of its case, and the last value for any other index.</summary>
+	private static void AppendSwitch(StringBuilder text, string signature, IReadOnlyList<string> values)
+	{
+		text.Append($"\tpublic static {signature}(int index)\n\t{{\n\t\tswitch (index)\n\t\t{{\n");
+		for (var i = 0; i < values.Count; i++)
+		{
+			var label = i < values.Count - 1 ? $"case {i.ToString(System.Globalization.CultureInfo.InvariantCulture)}:" : "default:";
+			text.Append($"\t\t\t{label}\n\t\t\t\treturn {values[i]};\n");
+		}
+
+		text.Append("\t\t}\n\t}\n");
 	}
 
 	/// <summary>The line of each probe that every target prints, which is .NET's.</summary>

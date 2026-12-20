@@ -90,6 +90,10 @@ internal sealed partial class Lowerer(
 	// The statements of the statement being lowered, before which a call of a member with a binding declares its locals.
 	private List<Stmt>? _before;
 
+	// The statements before the statement being lowered while a branch of it lowers into statements of its own, or null
+	// outside such a branch.
+	private List<Stmt>? _outer;
+
 	// The places that the call being lowered takes by ref through an array of one element of their own, each with its
 	// array, which the call writes back after it returns, or null outside a call.
 	private List<(Expr Place, Name Box)>? _writeBacks;
@@ -666,7 +670,6 @@ internal sealed partial class Lowerer(
 			if (symbol.GetMembers().Any(member => !SymbolEqualityComparer.Default.Equals(member, property) && OutputName(member) == name))
 				Report(at, "member", $"The property {property.Name} is the field {name}, which is the name of another member of {symbol.Name}.");
 			var fieldType = Map(parameter.Type, at);
-			RefuseValueTuple(parameter.Type, at);
 			fields.Add(new FieldDecl(name, fieldType, false, false, false, null, PlaceOf(at)));
 			body.Add(new Evaluate(new Assign(new FieldRef(This(), owner, name, fieldType), new Name(Rename(parameter.Name), fieldType), fieldType)));
 		}
@@ -960,29 +963,28 @@ internal sealed partial class Lowerer(
 
 		_arrayData = isStatic && isReadOnly;
 		var type = Map(fieldType, at);
-		if (!isStatic)
-			RefuseValueTuple(fieldType, at);
 		if (isStatic && ReplacingFeature(fieldType) == "utf8_encoding")
 			Report(at, "static-state", "A static field's encoding is an object the output makes at load. Use Encoding.UTF8 or new UTF8Encoding(...) where the encoding is used.");
-		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType))
+		else if (isStatic && ((IsList(fieldType) && !IsImmutableArray(fieldType) && !IsReadOnlyCollection(fieldType)) || ((IsDictionary(fieldType) || IsSet(fieldType)) && !IsFrozen(fieldType))
 			|| (IsReplaced(fieldType) && ReplacingFeature(fieldType) is not ("lock" or "time_provider"))))
 			Report(at, "static-state", $"A static field's {(IsList(fieldType) ? "list" : IsSet(fieldType) ? "set" : ReplacingFeature(fieldType) ?? "dictionary")} is global mutable state. A table of constants is an array.");
 		_staticInitializer = isStatic;
 		_loadNamed.Clear();
+		var initializers = isStatic || initializer is null
+			? null
+			: _structInitializers ?? (_primaryBody is not null && ReadsPrimary(initializer) ? _primaryBody : null);
+		var previousBefore = _before;
+		_before = initializers;
 		var value = initializer is null ? null : LowerCopy(initializer);
+		_before = previousBefore;
 		_staticInitializer = false;
 
 		// An initializer of a struct with constructors is an assignment in each constructor that calls no other, because
 		// its zero, which the output makes by a constructor of its own, does not run it. One of another type that reads a
 		// parameter of the primary constructor is an assignment in that constructor.
-		if (value is not null && !isStatic && _structInitializers is not null)
+		if (value is not null && initializers is not null)
 		{
-			_structInitializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
-			value = null;
-		}
-		else if (value is not null && !isStatic && _primaryBody is not null && ReadsPrimary(initializer!))
-		{
-			_primaryBody.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
+			initializers.Add(new Evaluate(new Assign(new FieldRef(This(), Owner(_type, at), name, type), value, type)));
 			value = null;
 		}
 
@@ -1244,8 +1246,8 @@ internal sealed partial class Lowerer(
 
 			if (IsBoxedParameter(parameter))
 			{
-				if (parameter.RefKind == RefKind.Ref && (NullableValue(parameter.Type) is not null || NullableStruct(parameter.Type) is not null))
-					Report(at, "out", $"The ref parameter {parameter.Name} of {Display(parameter.Type)} has no lowering. A ref value is of a type the subset lowers other than a tuple, a nullable value and a span.");
+				if (parameter.RefKind == RefKind.Ref && (NullableValue(parameter.Type) is not null || NullableStruct(parameter.Type) is not null || NullableTuple(parameter.Type) is not null))
+					Report(at, "out", $"The ref parameter {parameter.Name} of {Display(parameter.Type)} has no lowering. A ref value is of a type the subset lowers other than a nullable value, a nullable struct, a nullable tuple and a span.");
 				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)));
 				continue;
 			}
@@ -1272,7 +1274,8 @@ internal sealed partial class Lowerer(
 	/// <c>ref</c> parameter that <see cref="IsBoxedParameter"/>. An int, a
 	/// long, a double, a char, a bool, a string, and an object of a class, an interface or a struct of the sources that is
 	/// not generic each have an array of their own. Any other type the subset lowers is in a <see cref="IrType.BoxOf"/>, as a
-	/// uint, an out nullable value and an out nullable struct are, whose box holds null until it is written. With
+	/// uint and a tuple object are, and an out nullable value, nullable struct and nullable tuple, whose box holds null until
+	/// it is written. With
 	/// <paramref name="generic"/>, as for a local passed to an out parameter of a type parameter, an int, a long, a double, a
 	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter. A span
 	/// is in the three arrays of <see cref="SpanBoxes"/>.
@@ -1280,11 +1283,11 @@ internal sealed partial class Lowerer(
 	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
 	{
 		var kind = Primitive(type);
-		if (NullableValue(type) is not null || NullableStruct(type) is not null)
+		if (NullableValue(type) is not null || NullableStruct(type) is not null || NullableTuple(type) is not null)
 			return IrType.BoxOf(Map(type, at));
-		if (IsTuple(type) || IsNullable(type) || IsSpan(type))
+		if (IsNullable(type) || IsSpan(type))
 		{
-			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering here. An out or ref value is of a type the subset lowers other than a tuple or a nullable tuple, and an out span is a parameter, a local or an argument.");
+			Report(at, "out", $"An out or ref value of {Display(type)} has no lowering here. An out or ref value is of a type the subset lowers, and an out span is a parameter, a local or an argument.");
 			return IrType.ArrayOf(Kind.Int);
 		}
 
@@ -1487,7 +1490,8 @@ internal sealed partial class Lowerer(
 				LowerEffect(assignment, into);
 				break;
 			case ExpressionStatementSyntax { Expression: ConditionalAccessExpressionSyntax access }:
-				into.Add(LowerConditionalEffect(access));
+				if (!LowerConditionalSpanAddRange(access, into))
+					into.Add(LowerConditionalEffect(access));
 				break;
 			case ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment }
 				when assignment.Left is TupleExpressionSyntax or DeclarationExpressionSyntax || IsTupleLocal(assignment.Left):
@@ -1813,6 +1817,8 @@ internal sealed partial class Lowerer(
 		var made = (BaseObjectCreationExpressionSyntax)creation;
 		if (IsSourceCreation(made))
 			return LowerNew(made);
+		if (ReplacedStructConstructor(made) is { } replaced)
+			return LowerNew(made, replaced);
 		_madeBeforeInitializer = made;
 		var dictionary = LowerValue(made);
 		_madeBeforeInitializer = null;
@@ -1826,7 +1832,7 @@ internal sealed partial class Lowerer(
 	/// </summary>
 	private ExpressionSyntax? Initialized(ExpressionSyntax value) => Unwrap(value) switch
 	{
-		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) || IsDictionaryInitializer(creation) => creation,
+		BaseObjectCreationExpressionSyntax { Initializer: not null } creation when IsSourceCreation(creation) || IsDictionaryInitializer(creation) || ReplacedStructConstructor(creation) is not null => creation,
 		WithExpressionSyntax with => with,
 		_ => null,
 	};
@@ -1856,7 +1862,7 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			var target = Member(holder, symbol, member);
+			var target = Member(holder, FeatureSymbol(symbol)!, member);
 			into.Add(new Evaluate(new Assign(target, LowerCopy(assignment.Right), target.Type, target is Call ? PlaceOf(assignment) : null)));
 		}
 	}
@@ -1881,9 +1887,10 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Declares the locals that <c>out var</c> declares in a statement, outside the statements and lambdas inside it,
-	/// before the statement runs. A loop's condition declares its local once, before the loop.
+	/// before the statement runs, and with <paramref name="patterns"/> the locals of its patterns of objects. A loop's
+	/// condition declares its local once, before the loop.
 	/// </summary>
-	private void Hoist(SyntaxNode scope, List<Stmt> into)
+	private void Hoist(SyntaxNode scope, List<Stmt> into, bool patterns = true)
 	{
 		var declared = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<DeclarationExpressionSyntax>()
@@ -1904,6 +1911,12 @@ internal sealed partial class Lowerer(
 			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
 		}
 
+		if (patterns)
+			HoistPatterns(scope, into);
+	}
+
+	private void HoistPatterns(SyntaxNode scope, List<Stmt> into)
+	{
 		// A pattern's local of an object, as of x is T t, which is null until the test assigns it. A local of a value is the value.
 		var designations = scope.DescendantNodesAndSelf(node => node == scope || node is not (StatementSyntax or AnonymousFunctionExpressionSyntax))
 			.OfType<SingleVariableDesignationSyntax>()
@@ -2030,6 +2043,8 @@ internal sealed partial class Lowerer(
 		{
 			if (_model.GetForEachStatementInfo(loop) is { GetEnumeratorMethod: { } getEnumerator } info && IsSource(getEnumerator))
 				LowerEnumeratorForEach(loop, item, info, into);
+			else if (IsReplacedStruct(type))
+				LowerReplacedEnumeratorForEach(loop, item, (INamedTypeSymbol)type!, into);
 			else
 				Report(loop, "statement", "foreach runs over a span, an array, a string, a list, a set, a queue, a stack, a dictionary, its Keys or its Values, or a value whose GetEnumerator is a method of the sources.");
 			return;
@@ -2102,6 +2117,15 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		LowerEnumeratorLoop(loop, item, getEnumerator, moveNext, current, into);
+	}
+
+	/// <summary>
+	/// The loop of <c>foreach</c> over an enumerator: a local of what <paramref name="getEnumerator"/> gives, and a <c>while</c>
+	/// over its <paramref name="moveNext"/> whose body starts with the local of its <paramref name="current"/>.
+	/// </summary>
+	private void LowerEnumeratorLoop(ForEachStatementSyntax loop, ILocalSymbol item, IMethodSymbol getEnumerator, IMethodSymbol moveNext, IPropertySymbol current, List<Stmt> into)
+	{
 		var enumeratorType = Map(getEnumerator.ReturnType, loop) with { Nullable = false };
 		var enumerator = new Name(Fresh("e"), enumeratorType);
 		var made = new Call(LowerValue(loop.Expression), Owner(getEnumerator.ContainingType, loop), getEnumerator.Name, [], false, enumeratorType, Signature(getEnumerator));
@@ -2198,7 +2222,7 @@ internal sealed partial class Lowerer(
 						test = Or(test, new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool));
 						break;
 					case CaseSwitchLabelSyntax { Value: var constant }:
-						test = Or(test, OfValue(value, input, present => Equal(present, LowerValue(constant))));
+						test = Or(test, ConstantTest(value, input, constant));
 						break;
 					case CasePatternSwitchLabelSyntax { Pattern: var pattern, WhenClause: var when }:
 						var matched = PatternTest(value, input, pattern, null);
@@ -2264,8 +2288,6 @@ internal sealed partial class Lowerer(
 	{
 		var type = TypeOf(switching);
 		var input = _model.GetTypeInfo(switching.GoverningExpression).Type;
-		if (!IsPure(switching.GoverningExpression))
-			Report(switching.GoverningExpression, "switch", "The value a switch expression tests is written once per arm in the output, so it has no side effect.");
 		if (switching.Arms is not [.., { Pattern: DiscardPatternSyntax, WhenClause: null } last])
 		{
 			Report(switching, "switch", "A switch expression ends with the arm _, which the output takes when no other arm matches.");
@@ -2274,17 +2296,20 @@ internal sealed partial class Lowerer(
 
 		// Each arm's test and when are lowered before its value, which may read the locals they declare.
 		var branching = _before is not null && Hoists(switching);
-		var value = LowerValue(switching.GoverningExpression);
+		var value = SwitchValue(switching, out var source, out var first);
 		var arms = new List<(Expr Test, List<Stmt> Before, Expr Value)>();
 		foreach (var arm in switching.Arms)
 		{
 			Expr test = True;
 			if (arm != last)
 			{
-				test = PatternTest(value, input, arm.Pattern, switching.GoverningExpression);
-				if (arm.WhenClause is { } when)
-					test = And(test, LowerValue(when.Condition));
+				test = PatternTest(value, input, arm.Pattern, source);
 			}
+
+			if (arms.Count == 0)
+				test = FirstArm(switching, test, first);
+			if (arm.WhenClause is { } when)
+				test = And(test, LowerValue(when.Condition));
 
 			var before = new List<Stmt>();
 			arms.Add((test, before, branching ? Branch(arm.Expression, before, LowerValue) : LowerValue(arm.Expression)));

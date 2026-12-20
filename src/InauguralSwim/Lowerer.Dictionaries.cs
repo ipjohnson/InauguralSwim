@@ -42,10 +42,23 @@ internal sealed partial class Lowerer
 		&& creation.ArgumentList?.Arguments is [{ NameColon: null, Expression: var comparer }]
 		&& _model.GetSymbolInfo(comparer).Symbol is IPropertySymbol { Name: "Ordinal", ContainingType: { Name: "StringComparer", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
-	/// <summary>Whether a type is <c>HashSet&lt;T&gt;</c> or <c>FrozenSet&lt;T&gt;</c>.</summary>
+	/// <summary>
+	/// Whether a type is <c>HashSet&lt;T&gt;</c>, <c>FrozenSet&lt;T&gt;</c> or <c>IReadOnlySet&lt;T&gt;</c>, which a value of
+	/// either of the others converts to.
+	/// </summary>
 	private static bool IsSet(ITypeSymbol? type) =>
-		(type is INamedTypeSymbol { Arity: 1, Name: "HashSet" } named && IsCollectionsGeneric(named))
+		(type is INamedTypeSymbol { Arity: 1, Name: "HashSet" or "IReadOnlySet" } named && IsCollectionsGeneric(named))
 		|| (type is INamedTypeSymbol { Arity: 1, Name: "FrozenSet" } frozen && IsCollectionsFrozen(frozen));
+
+	/// <summary>
+	/// Refuses a value that C# converts to <c>IReadOnlySet&lt;T&gt;</c>, which the output writes as its set, when the value
+	/// is not a HashSet or a FrozenSet, as a SortedSet, whose class of a feature is not the target's set.
+	/// </summary>
+	private void RefuseSetConversion(TypeInfo info, ExpressionSyntax syntax)
+	{
+		if (info.ConvertedType is INamedTypeSymbol { Name: "IReadOnlySet" } to && IsSet(to) && info.Type is not (null or IErrorTypeSymbol) && !IsSet(info.Type))
+			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, which every target writes as its set, and the value is not a HashSet or a FrozenSet. Make a HashSet<T> of it.");
+	}
 
 	/// <summary>
 	/// Whether a type is <c>FrozenSet&lt;T&gt;</c> or <c>FrozenDictionary&lt;TKey, TValue&gt;</c>, a set or a map that no
@@ -343,16 +356,17 @@ internal sealed partial class Lowerer
 		method is { Name: "Equals", IsOverride: true, Parameters: [{ Type.SpecialType: SpecialType.System_Object }] };
 
 	/// <summary>
-	/// Refuses a member of another unit whose type, parameters or return hold a tuple, other than a method that returns
-	/// one, and a tuple that a method of another unit returns where it is read as one value, with the rule <c>tuple</c>.
-	/// Java makes each unit's tuple a class of its own, so the two units' types would differ.
+	/// Refuses a member of another unit whose type, parameters or return hold a tuple whose shape has no unit that both
+	/// units share, as <see cref="TupleUnit"/> gives, other than a method that returns one, and such a tuple that a method
+	/// of another unit returns where it is read as one value, with the rule <c>tuple</c>. Java makes the shape a class of
+	/// each unit then, so the two units' types would differ.
 	/// </summary>
 	private void RefuseForeignTuples(SyntaxNode at)
 	{
 		if (at is not ExpressionSyntax expression || at.SyntaxTree != _model.SyntaxTree)
 			return;
 		var symbol = _model.GetSymbolInfo(expression).Symbol;
-		if (symbol is IMethodSymbol method && (IsTuple(method.ReturnType) || IsKeyValuePair(method.ReturnType)) && IsWholeTuple(expression))
+		if (symbol is IMethodSymbol method && (IsTuple(method.ReturnType) || IsKeyValuePair(method.ReturnType)) && HoldsUnsharedTuple(method.ReturnType) && IsWholeTuple(expression))
 		{
 			Report(at, "tuple", $"{method.Name} returns a tuple of its own unit, which Java makes a class of that unit, and here it is one value. Deconstruct it or read it into a local first.");
 			return;
@@ -368,12 +382,19 @@ internal sealed partial class Lowerer
 			],
 			_ => [],
 		};
-		if (types.Any(HoldsTuple))
-			Report(at, "tuple", "A member of another unit whose type holds a tuple stays in its unit, because Java makes each unit's tuple a class of its own.");
+		if (types.Any(HoldsUnsharedTuple))
+			Report(at, "tuple", "A member of another unit whose type holds a tuple stays in its unit when no unit that both use holds the tuple's shape, because Java makes the shape a class of each unit then.");
 	}
 
-	private static bool HoldsTuple(ITypeSymbol type) =>
-		IsTuple(type) || IsKeyValuePair(type) || (type is INamedTypeSymbol named && named.TypeArguments.Any(HoldsTuple)) || (type is IArrayTypeSymbol array && HoldsTuple(array.ElementType));
+	/// <summary>Whether a type holds a tuple or a KeyValuePair whose shape has no unit that every unit shares, as <see cref="TupleUnit"/> gives.</summary>
+	private bool HoldsUnsharedTuple(ITypeSymbol type) => type switch
+	{
+		INamedTypeSymbol { IsTupleType: true } tuple => TupleUnit(tuple, _unit.Name) is null || tuple.TupleElements.Any(element => HoldsUnsharedTuple(element.Type)),
+		INamedTypeSymbol pair when IsKeyValuePair(pair) => HoldsUnsharedTuple(PairTuple(pair)),
+		INamedTypeSymbol named => named.TypeArguments.Any(HoldsUnsharedTuple),
+		IArrayTypeSymbol array => HoldsUnsharedTuple(array.ElementType),
+		_ => false,
+	};
 
 	/// <summary>
 	/// Whether the tuple a call gives is read as one value, and not deconstructed, read by its elements, held in a tuple
@@ -893,10 +914,11 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// .NET's default of a type, which a TryGetValue or a TryDequeue that finds nothing writes to its out value: 0, false,
-	/// <c>'\0'</c>, the zero of a struct, or null.
+	/// <c>'\0'</c>, the zero of a struct, a tuple of its elements' defaults, or null.
 	/// </summary>
 	private Expr AbsentOf(ITypeSymbol type, SyntaxNode at) => Primitive(type) switch
 	{
+		_ when type is INamedTypeSymbol { IsTupleType: true } tuple => (Expr?)TupleZero(tuple, at) ?? new NullLiteral(Map(type, at) with { Nullable = true }),
 		Kind.Int => Zero,
 		Kind.Long => new Literal(0L, IrType.Long),
 		Kind.Double => new Literal(0.0, IrType.Double),

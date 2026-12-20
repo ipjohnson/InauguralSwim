@@ -318,7 +318,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Close();
 		}
 
-		if (declaration.IsValue || declaration.IsStruct)
+		if (declaration.IsValue || declaration.IsStruct || declaration.IsCloned)
 			ValueMembers(declaration);
 		Close();
 	}
@@ -677,6 +677,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.DictionaryPairs => Operand(intrinsic.Arguments[0]),
 			IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
+			IntrinsicKind.IsString => $"typeof {Operand(intrinsic.Arguments[0])} === \"string\"",
+			IntrinsicKind.IsBool => $"typeof {Operand(intrinsic.Arguments[0])} === \"boolean\"",
+			IntrinsicKind.IsDouble => $"typeof {Operand(intrinsic.Arguments[0])} === \"number\"",
 			_ => $"{Operand(intrinsic.Arguments[0])} % {PackFactor}",
 		};
 	}

@@ -73,11 +73,10 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   | `: base(message)` of an exception, in a named constructor | `this.message = message;` | `: message = message` |
 
   A class without a constructor that extends a class with named ones has the constructor C# gives it, which calls the
-  base's without parameters. **The cost**: TypeScript runs a base's field initializers and a base's constructor without
+  base's by its name, with the defaults of its parameters where it has them. **The cost**: TypeScript runs a base's field initializers and a base's constructor without
   parameters when `new` makes the object, before the arguments of a named constructor are evaluated, where C#
   evaluates them first. When `ts` or `dart` is a target, the rule `overload` refuses a constructor whose name is a
-  constructor's, a method's or a field's of a class its type extends, and a class without a constructor whose base has
-  named constructors and none without parameters.
+  constructor's, a method's or a field's of a class its type extends.
 - **`as` writes its operand twice**, so it has no side effect, or it is read into a local before the statement when it
   has one, as a call, where what the statement evaluates before it has no side effect. A pattern holds a value with a
   side effect in a local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or

@@ -1,5 +1,5 @@
-// The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with NumberStyles.Float, or with
-// AllowThousands too, and the invariant culture.
+// The feature double_parse of InauguralSwim's runtime: double.Parse and double.TryParse with a NumberStyles of the white
+// space, the leading sign, the decimal point, the thousands and the exponent, and the invariant culture.
 // InauguralSwim writes it in the package runtime under the root package.
 package swim.runtime;
 
@@ -10,29 +10,37 @@ public final class DoubleParse {
 	 */
 	private static final int MAX_DIGITS = 800;
 
+	// The bits of NumberStyles that the feature reads.
+	private static final int ALLOW_LEADING_WHITE = 0x1;
+	private static final int ALLOW_TRAILING_WHITE = 0x2;
+	private static final int ALLOW_LEADING_SIGN = 0x4;
+	private static final int ALLOW_DECIMAL_POINT = 0x20;
+	private static final int ALLOW_THOUSANDS = 0x40;
+	private static final int ALLOW_EXPONENT = 0x80;
+
 	private DoubleParse() {
 	}
 
 	/** double.Parse of a string, which throws ArgumentNullException as IllegalArgumentException, and FormatException, as .NET's does. */
-	public static double parse(String s, boolean thousands) {
+	public static double parse(String s, int styles) {
 		if (s == null) {
 			throw new IllegalArgumentException("ArgumentNullException: s");
 		}
 		double[] value = new double[1];
-		if (!scan(s, thousands, value)) {
+		if (!scan(s, styles, value)) {
 			throw new Exceptions.FormatException("The input string was not in a correct format.");
 		}
 		return value[0];
 	}
 
 	/** double.Parse of a run of UTF-16 units. */
-	public static double parse(char[] units, int offset, int count, boolean thousands) {
-		return parse(new String(units, offset, count), thousands);
+	public static double parse(char[] units, int offset, int count, int styles) {
+		return parse(new String(units, offset, count), styles);
 	}
 
 	/** double.TryParse of a string, which writes the value, or 0, to the out argument's array. */
-	public static boolean tryParse(String s, boolean thousands, double[] result) {
-		if (s != null && scan(s, thousands, result)) {
+	public static boolean tryParse(String s, int styles, double[] result) {
+		if (s != null && scan(s, styles, result)) {
 			return true;
 		}
 		result[0] = 0.0;
@@ -40,24 +48,24 @@ public final class DoubleParse {
 	}
 
 	/** double.TryParse of a run of UTF-16 units. */
-	public static boolean tryParse(char[] units, int offset, int count, boolean thousands, double[] result) {
-		return tryParse(new String(units, offset, count), thousands, result);
+	public static boolean tryParse(char[] units, int offset, int count, int styles, double[] result) {
+		return tryParse(new String(units, offset, count), styles, result);
 	}
 
 	/**
-	 * Writes the value of a text as .NET reads it and gives true, or gives false when .NET's grammar does not take it: white
-	 * space, one sign, digits with one decimal point, an exponent, white space and then only '\0', or else Infinity,
-	 * -Infinity or NaN. With thousands, a ',' after a digit and before the point is skipped. The digits go to
-	 * Double.parseDouble in a form it reads, which rounds them once.
+	 * Writes the value of a text as .NET reads it with a style and gives true, or gives false when .NET's grammar does not
+	 * take it: white space, one sign, digits with one decimal point, an exponent, white space and then only '\0', each where
+	 * the style allows it, or else Infinity, -Infinity or NaN with any style. With AllowThousands, a ',' after a digit and
+	 * before the point is skipped. The digits go to Double.parseDouble in a form it reads, which rounds them once.
 	 */
-	private static boolean scan(String text, boolean thousands, double[] result) {
+	private static boolean scan(String text, int styles, double[] result) {
 		int end = text.length();
 		int at = 0;
-		while (at < end && isWhite(text.charAt(at))) {
+		while ((styles & ALLOW_LEADING_WHITE) != 0 && at < end && isWhite(text.charAt(at))) {
 			at++;
 		}
 		boolean negative = false;
-		if (at < end && (text.charAt(at) == '-' || text.charAt(at) == '+')) {
+		if ((styles & ALLOW_LEADING_SIGN) != 0 && at < end && (text.charAt(at) == '-' || text.charAt(at) == '+')) {
 			negative = text.charAt(at) == '-';
 			at++;
 		}
@@ -87,9 +95,9 @@ public final class DoubleParse {
 				} else if (c != '0') {
 					sticky = true;
 				}
-			} else if (c == '.' && !point) {
+			} else if (c == '.' && !point && (styles & ALLOW_DECIMAL_POINT) != 0) {
 				point = true;
-			} else if (!(c == ',' && thousands && any && !point)) {
+			} else if (!(c == ',' && (styles & ALLOW_THOUSANDS) != 0 && any && !point)) {
 				break;
 			}
 		}
@@ -97,7 +105,7 @@ public final class DoubleParse {
 			return symbol(text, result);
 		}
 		long exponent = 0;
-		if (at < end && (text.charAt(at) == 'e' || text.charAt(at) == 'E')) {
+		if ((styles & ALLOW_EXPONENT) != 0 && at < end && (text.charAt(at) == 'e' || text.charAt(at) == 'E')) {
 			int next = at + 1;
 			char sign = next < end ? text.charAt(next) : '\0';
 			if (sign == '+' || sign == '-') {
@@ -116,7 +124,7 @@ public final class DoubleParse {
 				at = next;
 			}
 		}
-		while (at < end && isWhite(text.charAt(at))) {
+		while ((styles & ALLOW_TRAILING_WHITE) != 0 && at < end && isWhite(text.charAt(at))) {
 			at++;
 		}
 		while (at < end && text.charAt(at) == '\0') {

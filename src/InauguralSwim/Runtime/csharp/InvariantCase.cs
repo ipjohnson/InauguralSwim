@@ -17,6 +17,21 @@ internal static class InvariantCase
 
 	public static string ToLowerInvariant(string text) => Map(text, Lower);
 
+	/// <summary><c>MemoryExtensions.ToUpperInvariant</c>: the count of chars written, or -1 when the destination is shorter than the source.</summary>
+	public static int ToUpperInvariant(ReadOnlySpan<char> source, Span<char> destination) => MapInto(source, destination, Upper);
+
+	public static int ToLowerInvariant(ReadOnlySpan<char> source, Span<char> destination) => MapInto(source, destination, Lower);
+
+	private static int MapInto(ReadOnlySpan<char> source, Span<char> destination, int[] runs)
+	{
+		if (destination.Length < source.Length)
+			return -1;
+		var mapped = Map(new string(source), runs);
+		for (var i = 0; i < mapped.Length; i++)
+			destination[i] = mapped[i];
+		return mapped.Length;
+	}
+
 	private static string Map(string text, int[] runs)
 	{
 		var chars = new char[text.Length];

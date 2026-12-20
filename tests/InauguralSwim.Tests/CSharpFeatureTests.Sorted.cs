@@ -44,7 +44,7 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature sorted_dictionary gives what SortedDictionary&lt;(int, int), int&gt; gives for runs of random writes and
-	/// reads of the indexer, Add, ContainsKey, TryGetValue, Remove and Clear, with its Count, its pairs in order and its keys
+	/// reads of the indexer, Add, TryAdd, ContainsKey, TryGetValue, Remove and Clear, with its Count, its pairs in order and its keys
 	/// and its values by KeyItems and ValueItems after each, and throws KeyNotFoundException and ArgumentException where SortedDictionary does.
 	/// </summary>
 	[VerifyTest]
@@ -64,7 +64,8 @@ public sealed partial class CSharpFeatureTests
 				{
 					< 6 => (SortedWrite(() => expected[key] = value), SortedWrite(() => actual[key] = value)),
 					< 9 => (SortedRead(() => expected[key]), SortedRead(() => actual[key])),
-					< 12 => (SortedWrite(() => expected.Add(key, value)), SortedWrite(() => actual.Add(key, value))),
+					< 11 => (SortedWrite(() => expected.Add(key, value)), SortedWrite(() => actual.Add(key, value))),
+					< 12 => (SortedRead(() => expected.TryAdd(key, value) ? 1 : 0), SortedRead(() => actual.TryAdd(key, value) ? 1 : 0)),
 					< 15 => (SortedRead(() => expected.ContainsKey(key) ? 1 : 0), SortedRead(() => actual.ContainsKey(key) ? 1 : 0)),
 					< 18 => (SortedRead(() => expected.TryGetValue(key, out var found) ? found : -found - 1), SortedRead(() => actual.TryGetValue(key, out var found, 0) ? found : -found - 1)),
 					< 23 => (SortedRead(() => expected.Remove(key) ? 1 : 0), SortedRead(() => actual.Remove(key) ? 1 : 0)),

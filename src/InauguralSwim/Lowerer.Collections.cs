@@ -155,6 +155,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
+		RefuseMadeKey(target, collection);
 		var type = Map(target, collection) with { Nullable = false };
 		var copied = type.Kind == Kind.Array && type.Element is Kind.Long or Kind.Char or Kind.Bool;
 		if (copied && !IsCopiedByFeature(element))

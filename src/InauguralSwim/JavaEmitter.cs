@@ -795,6 +795,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionaryGetValueOrDefault => $"{Operand(intrinsic.Arguments[0])}.getOrDefault({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryCopy => $"new {MapName(intrinsic.Type)}({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.IdentityHash => $"System.identityHashCode({arguments})",
+			IntrinsicKind.FloatRound => "(double) (float) " + Operand(intrinsic.Arguments[0]),
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keySet()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",
 

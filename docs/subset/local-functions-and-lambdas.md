@@ -16,6 +16,9 @@
   top of its block, so a call before its declaration in C# is one after it in the output. Its name is in camel case, as
   a method's is, so it does not hide a type. When a local or a parameter of its member has that name, the function is
   that name with `Fn` after it, as `positionFn`, and when one has that name too, it is refused.
+- **A cast of a lambda to a delegate type is the lambda**, as `var f = (Func<string, int>)(s => s.Length);` is
+  `let f = (s: string): number => s.length;` in TypeScript, because the cast only gives the lambda its type.
+  `Samples/TokenKinds.cs` calls one, and `TokenKinds.ProbeCasts` gives .NET's result in every target.
 - **A local function as a delegate**, as `sorted.Sort(ByLength)`, is a lambda of fresh parameters that calls it, so Java
   passes the captures of its method there. A static method with a binding, as `string.CompareOrdinal`, is made a
   delegate the same way, with the binding's template in the lambda. So is `Contains` of a `List<T>` or a `HashSet<T>`

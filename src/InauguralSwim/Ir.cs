@@ -187,9 +187,10 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 
 	/// <summary>
 	/// Whether C# compares a key of the type by value where a target may compare it by reference: a tuple, a record or a
-	/// readonly struct, or an object of a class that overrides Equals and GetHashCode.
+	/// readonly struct, or an object of a class that overrides Equals and GetHashCode, or a type parameter, which may be any
+	/// of those.
 	/// </summary>
-	public bool IsComparedByValue => Kind == Kind.Tuple || (Kind == Kind.Object && Reference is { IsValue: true } or { IsEquatable: true });
+	public bool IsComparedByValue => Kind is Kind.Tuple or Kind.Parameter || (Kind == Kind.Object && Reference is { IsValue: true } or { IsEquatable: true });
 
 	/// <summary>Whether the type is an int, a uint, a char, a double or a bool that may be null, which Java boxes.</summary>
 	public bool IsNullableValue => Nullable && Kind is Kind.Int or Kind.UInt or Kind.Char or Kind.Double or Kind.Bool;
@@ -437,6 +438,11 @@ internal enum IntrinsicKind
 	/// the object.
 	/// </summary>
 	IdentityHash,
+
+	/// <summary>
+	/// <c>(float)x</c> of a double that C# converts back to a double, which rounds it to the nearest float: the double.
+	/// </summary>
+	FloatRound,
 }
 
 internal abstract record Expr(IrType Type);

@@ -757,6 +757,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
 			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault
 				or IntrinsicKind.IdentityHash => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.FloatRound => $"Math.fround({arguments})",
 			IntrinsicKind.DictionaryCopy => $"new Map({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",

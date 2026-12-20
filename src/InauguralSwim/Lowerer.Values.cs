@@ -589,6 +589,38 @@ internal sealed partial class Lowerer
 		return anyNull is null ? value : new Conditional(anyNull, new NullLiteral(type), value, type);
 	}
 
+	/// <summary>
+	/// <c>==</c> and <c>!=</c> of an int?, a uint?, a char?, a double?, a bool? or a nullable enum with a value of its
+	/// type or another nullable one, which C# lifts: two nulls are equal, and null is not equal to a value. The output
+	/// tests each nullable operand against null before it compares the values, as <c>k != null &amp;&amp; k == 2</c>,
+	/// because Java's compare of a boxed number with a number unboxes null. So a nullable operand is read twice and
+	/// has no side effect, or it is read into a local before the statement. Null for an operator that is not lifted, as
+	/// a test against null is not.
+	/// </summary>
+	private Expr? LiftedEquality(BinaryExpressionSyntax binary, bool equal)
+	{
+		if (IsNullConstant(binary.Left) || IsNullConstant(binary.Right)
+			|| (NullableValue(_model.GetTypeInfo(binary.Left).ConvertedType) is null && NullableValue(_model.GetTypeInfo(binary.Right).ConvertedType) is null))
+			return null;
+		Expr Operand(ExpressionSyntax operand) =>
+			NullableValue(_model.GetTypeInfo(operand).Type) is not null ? HeldOnce(operand, "An operand of a lifted == or !=") : LowerValue(operand);
+		var left = Operand(binary.Left);
+		var right = Operand(binary.Right);
+		var none = new NullLiteral(new IrType(Kind.Object, Nullable: true));
+		static Expr Value(Expr value) => value.Type.IsNullableValue ? new NonNull(value, value.Type with { Nullable = false }) : value;
+		Expr IsNull(Expr value) => new Binary(BinaryOp.Equal, value, none, false, IrType.Bool);
+		Expr HasValue(Expr value) => new Binary(BinaryOp.NotEqual, value, none, false, IrType.Bool);
+		var compared = new Binary(equal ? BinaryOp.Equal : BinaryOp.NotEqual, Value(left), Value(right), false, IrType.Bool);
+		return (left.Type.IsNullableValue, right.Type.IsNullableValue) switch
+		{
+			(true, true) when equal => new Conditional(IsNull(left), IsNull(right), And(HasValue(right), compared), IrType.Bool),
+			(true, true) => new Conditional(IsNull(left), HasValue(right), Or(IsNull(right), compared), IrType.Bool),
+			(true, false) => equal ? And(HasValue(left), compared) : Or(IsNull(left), compared),
+			(false, true) => equal ? And(HasValue(right), compared) : Or(IsNull(right), compared),
+			_ => compared,
+		};
+	}
+
 	/// <summary>The value of lifted arithmetic or an ordering, from the values of its operands, each of which it adds to <paramref name="tested"/> when it may be null.</summary>
 	private Expr LiftedValue(BinaryExpressionSyntax binary, BinaryOp op, List<Expr> tested)
 	{
@@ -1075,13 +1107,28 @@ internal sealed partial class Lowerer
 		return new Assign(target, wrapped, IrType.Int, HasPlace(target) ? PlaceOf(syntax) : null);
 	}
 
-	/// <summary>An explicit cast between the numbers of the subset, or of a nullable value to its value.</summary>
+	/// <summary>
+	/// An explicit cast between the numbers of the subset, or of a nullable value to its value. A cast of a lambda to a
+	/// delegate type is the lambda.
+	/// </summary>
 	private Expr LowerCast(CastExpressionSyntax cast)
 	{
 		if (LowerClone(cast) is { } clone)
 			return clone;
 		if (Unwrap(cast.Expression) is CollectionExpressionSyntax && _model.GetTypeInfo(cast).Type is IArrayTypeSymbol)
 			return LowerValue(cast.Expression);
+		var castType = _model.GetTypeInfo(cast).Type;
+		var fromType = _model.GetTypeInfo(cast.Expression).Type;
+		if (castType is INamedTypeSymbol { TypeKind: TypeKind.Delegate } && Unwrap(cast.Expression) is AnonymousFunctionExpressionSyntax)
+			return LowerValue(cast.Expression);
+		if (castType is ITypeParameterSymbol parameter && !IsHierarchyType(fromType))
+		{
+			Report(
+				cast, "expression",
+				$"A cast to the type parameter {parameter.Name} has no lowering, because Java and TypeScript erase a type argument, so they cannot check it as .NET does. Hold the value in a field or a local of {parameter.Name}, or of a class of the sources.");
+			return Zero;
+		}
+
 		var operand = LowerValue(cast.Expression);
 		if (LowerObjectCast(cast, operand) is { } converted)
 			return converted;
@@ -1089,7 +1136,6 @@ internal sealed partial class Lowerer
 			return list;
 		if (LowerDecimalCast(cast, operand) is { } decimalCast)
 			return decimalCast;
-		var castType = _model.GetTypeInfo(cast).Type;
 		if (NullableValue(castType) is { } nullable)
 		{
 			var widened = Widen(operand, castType, cast);
@@ -1098,6 +1144,8 @@ internal sealed partial class Lowerer
 
 		if (operand.Type.IsNullableValue)
 			operand = new NonNull(operand, operand.Type with { Nullable = false });
+		if (castType?.SpecialType == SpecialType.System_Single)
+			return FloatCast(cast, operand);
 		var target = Primitive(castType);
 		if (Narrowing(Underlying(castType)) is { } narrowing)
 		{
@@ -1121,7 +1169,7 @@ internal sealed partial class Lowerer
 		{
 			(Kind.Int or Kind.Char, Kind.Double) => Conversion.IntToDouble,
 			(Kind.Double, Kind.Int) => Conversion.DoubleToInt,
-			(Kind.Int, Kind.Char) => Conversion.IntToChar,
+			(Kind.Int or Kind.UInt, Kind.Char) => Conversion.IntToChar,
 			(Kind.Int or Kind.Char, Kind.Long) => Conversion.IntToLong,
 			(Kind.Long, Kind.Int) => Conversion.LongToInt,
 			(Kind.Long, Kind.Double) => Conversion.LongToDouble,
@@ -1149,6 +1197,8 @@ internal sealed partial class Lowerer
 		};
 		if (conversion is { } known)
 			return new Convert(known, operand, new IrType(target));
+		if ((operand.Type.Kind, target) is (Kind.Long, Kind.Char))
+			return new Convert(Conversion.IntToChar, new Convert(Conversion.LongToInt, operand, IrType.Int), IrType.Char);
 		return Refused();
 
 		Expr Refused()
@@ -1156,5 +1206,27 @@ internal sealed partial class Lowerer
 			Report(cast, "expression", $"A cast to {cast.Type} has no lowering.");
 			return Zero;
 		}
+	}
+
+	/// <summary>
+	/// <c>(float)x</c> of a double or an int whose value C# converts back to a double, as an argument of a double, an
+	/// element of a tuple of doubles or the operand of <c>(double)</c> is: the double rounded to the nearest float. A
+	/// float that stays one is refused, because the subset has no float.
+	/// </summary>
+	private Expr FloatCast(CastExpressionSyntax cast, Expr operand)
+	{
+		SyntaxNode outer = cast;
+		while (outer.Parent is ParenthesizedExpressionSyntax parenthesized)
+			outer = parenthesized;
+		var toDouble = _model.GetTypeInfo(cast).ConvertedType?.SpecialType == SpecialType.System_Double
+			|| (outer.Parent is CastExpressionSyntax wider && _model.GetTypeInfo(wider).Type?.SpecialType == SpecialType.System_Double);
+		if (!toDouble || operand.Type.Kind is not (Kind.Double or Kind.Int))
+		{
+			Report(cast, "expression", "A cast to float is of a double or an int whose value converts back to a double, as (double)(float)x is. A float that stays one has no lowering, because the subset has no float. Keep the value a double.");
+			return Zero;
+		}
+
+		var value = operand.Type.Kind == Kind.Int ? new Convert(Conversion.IntToDouble, operand, IrType.Double) : operand;
+		return new Intrinsic(IntrinsicKind.FloatRound, [value], IrType.Double);
 	}
 }

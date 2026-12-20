@@ -84,6 +84,9 @@ internal sealed partial class Lowerer(
 	// The tuple the method being lowered returns, in C# and in the output, or null when it returns no tuple.
 	private (INamedTypeSymbol Symbol, IrType Type)? _tupleReturn;
 	private int _unchecked;
+
+	// Whether the expression being lowered is inside checked(...) and not inside an unchecked(...) in it.
+	private bool _checked;
 	private int _temporaries;
 	private bool _arrayData;
 
@@ -491,6 +494,10 @@ internal sealed partial class Lowerer(
 			return new IrType(Kind.Object, Reference: bound, Nullable: nullable);
 		if (IsSpan(type))
 			Report(at, "span", "A span is a local, a parameter, a field of a ref struct or a return value. Hold it in a span local, or copy it with ToArray where an object holds it.");
+		else if (type is INamedTypeSymbol { Name: "Type", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+			Report(
+				at, "type",
+				"System.Type, as GetType() gives it, has no lowering, because the targets keep neither .NET's types nor their names: TypeScript and Java erase a type argument, and an output name may differ from the C# one. Test the type with a pattern, or write the name as a string or with nameof.");
 		else
 			Report(at, "type", $"The type {type?.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString() ?? "?"} has no lowering.");
 		return IrType.Int;
@@ -2228,6 +2235,11 @@ internal sealed partial class Lowerer(
 
 		if (expression is InvocationExpressionSyntax invocation && LowerFrameworkStatement(invocation, into))
 			return;
+		if (expression is InvocationExpressionSyntax copy && IsViewCopyTo(copy))
+		{
+			LowerViewCopyTo(copy, into);
+			return;
+		}
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment && Initialized(assignment.Right) is { } creation)
 		{
 			if (!IsFixed(assignment.Left) && !IsFixedElement(assignment.Left, creation))
@@ -2607,7 +2619,7 @@ internal sealed partial class Lowerer(
 	{
 		var type = _model.GetTypeInfo(loop.Expression).Type;
 		var item = _model.GetDeclaredSymbol(loop)!;
-		if (LowerCollectionForEach(loop, into))
+		if (LowerCollectionForEach(loop, into) || LowerSortedPartForEach(loop, item, into))
 			return;
 		if (IsList(type))
 		{

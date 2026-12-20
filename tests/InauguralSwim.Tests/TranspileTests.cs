@@ -145,7 +145,7 @@ public sealed partial class TranspileTests
 		result.Files["ts"]["package.json"].Should().StartWith("{\n  \"name\": \"swim-example\",\n  \"version\": \"1.0.0\",\n  \"type\": \"module\",\n  \"sideEffects\": false,");
 		result.Files["ts"].Keys.Should().Contain("tsconfig.json");
 		result.Files["dart"].Keys.Should().Contain("lib/src/samples/sort_scratch.dart");
-		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/rune.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/sorted_dictionary.dart';\nimport 'src/runtime/sorted_set.dart';\nimport 'src/runtime/span_index_of.dart';\n");
+		result.Files["dart"]["lib/samples.dart"].Should().Contain("import 'src/runtime/round_digits.dart';\nimport 'src/runtime/rune.dart';\nimport 'src/runtime/search_values.dart';\nimport 'src/runtime/set_members.dart';\nimport 'src/runtime/sorted_dictionary.dart';\nimport 'src/runtime/sorted_set.dart';\nimport 'src/runtime/span_index_of.dart';\n");
 		Regex.IsMatch(result.Files["dart"]["lib/samples.dart"], @"\nimport 'src/runtime/string_trim\.dart';\n(import 'src/runtime/[a-z0-9_]+\.dart';\n)*import 'helpers\.dart';\n").Should().BeTrue();
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("part 'src/samples/sort_scratch.dart';");
 		result.Files["dart"]["lib/src/samples/sort_scratch.dart"].Should().Contain("part of '../../samples.dart';");
@@ -485,7 +485,7 @@ public sealed partial class TranspileTests
 		("public static bool Same((int, int) a) => a == Next();\n\tpublic static (int, int) Next() => (1, 2);", "tuple", 3),
 		("public static int Nested()\n\t{\n\t\tvar (a, (b, c)) = (1, (2, 3));\n\t\treturn a;\n\t}", "tuple", 5),
 		("public static int First((int, int)? pair) => pair.GetValueOrDefault().Item1;", "tuple", 3),
-		("public static bool Same(int? a) => a == 3;", "nullable", 3),
+		("public static bool Same(int? a) => -a == 3;", "nullable", 3),
 		("public static int? Add() => Next() + 1;\n\tpublic static int? Next() => 1;", "nullable", 3),
 		("public static int Wrap(double value) => (sbyte)value;", "expression", 3),
 		("public static int Step(sbyte value) => value++;", "expression", 3),
@@ -1070,7 +1070,7 @@ public sealed partial class TranspileTests
 		("""
 			internal enum Side
 			{
-				North,
+				North, Up = 0,
 			}
 
 			internal static class Sample

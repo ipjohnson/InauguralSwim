@@ -15,10 +15,12 @@ member of its name, and the indexer is the class's indexer, which [an indexer](t
 | `s.Add(x)`, `s.Remove(x)`, `s.Contains(x)`, `s.Clear()` | `s.add(x)`, `s.remove(x)`, `s.contains(x)`, `s.clear()` | the same | the same |
 | `d[k]`, `d[k] = v` | `d.getItem(k)`, `d.setItem(k, v)` | the same | the same |
 | `d.Add(k, v)`, `d.ContainsKey(k)`, `d.Remove(k)`, `d.Clear()` | `d.add(k, v)`, `d.containsKey(k)`, `d.remove(k)`, `d.clear()` | the same | the same |
+| `d.TryAdd(k, v)`, the extension method of `CollectionExtensions` | `d.tryAdd(k, v)` | the same | the same |
 | `d.TryGetValue(k, out var v)` of ints | `d.tryGetValue(k, v, 0)`, with `v` a `number[]` | the same, with `v` a `List<int>` | the same, with `v` an `Integer[]` |
 | `s.Count`, `d.Count` | `s.count`, `d.count` | the same | `s.count()`, `d.count()` |
 | `foreach (var x in s)` | a `for` over an index, of `s.at(i)` | the same | the same |
 | `foreach (var (k, v) in d)`, `foreach (var pair in d)` | a `for` over an index, of `d.keyAt(i)` and `d.valueAt(i)` | the same | the same |
+| `foreach (var k in d.Keys)`, `foreach (var v in d.Values)` | a `for` over an index, of `d.keyAt(i)` or `d.valueAt(i)` | the same | the same |
 | `[.. s]`, `[.. d.Keys]`, `[.. d.Values]` | `[...s.items]`, `[...d.keyItems]`, `[...d.valueItems]` | the same | `.addAll(s.items())` and so on, of the feature `list_spread` |
 
 - **The order is .NET's default comparer's**, which the transpiler writes as a comparison of two keys that it passes to
@@ -34,20 +36,22 @@ member of its name, and the indexer is the class's indexer, which [an indexer](t
   time. Keys added in their order, as a font's tables hold them, go at the end. In Java each int is a box, as
   [Lists](lists.md) gives.
 - **The indexer of a missing key throws `KeyNotFoundException`, and `Add` of a key the dictionary holds throws
-  `ArgumentException`**, as .NET's do, and a catch of each catches it in every target. `TryGetValue` of a missing key
+  `ArgumentException`**, as .NET's do, and a catch of each catches it in every target. `TryAdd`, the extension method
+  that C# calls on a sorted dictionary, adds a key the dictionary does not hold and gives whether it added it. `TryGetValue` of a missing key
   writes .NET's default of the value type, which the transpiler passes after the out value, as `TryDequeue` takes it.
 - **A spread copies the elements in the order of the keys**: `[.. s]` of a sorted set reads the list the class holds
   its elements in, its `Items`, and `[.. d.Keys]` and `[.. d.Values]` of a sorted dictionary its `KeyItems` and
   `ValueItems`. The spread copies each element, so the class's list is not shared.
 - **`foreach` reads the collection and its count once**, as a `for` over the feature's `At`, or its `KeyAt` and
-  `ValueAt`, in the order of the keys. `pair.Key` and `pair.Value` of a pair are the key and the value the loop reads,
+  `ValueAt`, in the order of the keys. A loop over a sorted dictionary's `Keys` or `Values` reads only the key or the
+  value at each index. `pair.Key` and `pair.Value` of a pair are the key and the value the loop reads,
   and a deconstruction of a pair, `var ((left, right), value)`, deconstructs a tuple key too, as of a dictionary. The
   body does not add or remove keys, as in .NET, which throws where it does. The output does not check it.
 - **What stays refused.** With the rule `key`: a key of another type, such as a string, which .NET's default comparer
   orders by the current culture, an enum, a type of the sources, or a tuple of a tuple or of a string. With the rule
   `call`: a constructor other than `new()`, as one of a comparer or of a collection to copy, `Reverse`,
-  `GetViewBetween`, `UnionWith` and the other operations of a set, `TryAdd` and `CopyTo`. With the rule `member`: `Min` and
-  `Max`. With the rule `type`: `Keys` and `Values` other than in a spread. With the rule `initializer`: an initializer of either. With the rule `static-state`: a static field of either. With the rule
+  `GetViewBetween`, `UnionWith` and the other operations of a set, and `CopyTo`. With the rule `member`: `Min` and
+  `Max`. With the rule `type`: `Keys` and `Values` other than in a spread or a `foreach`. With the rule `initializer`: an initializer of either. With the rule `static-state`: a static field of either. With the rule
   `linq`: LINQ over either.
 
 `tests/InauguralSwim.Tests/Samples/SortedWork.cs` fills a sorted set of ints out of order and walks it, reads the pairs

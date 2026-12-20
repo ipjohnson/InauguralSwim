@@ -2093,6 +2093,8 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (LowerSplitForEach(loop, item, into))
+			return;
 		if (!IsSpan(type) && type is not IArrayTypeSymbol)
 		{
 			if (_model.GetForEachStatementInfo(loop) is { GetEnumeratorMethod: { } getEnumerator } info && IsSource(getEnumerator))

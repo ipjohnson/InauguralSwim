@@ -285,6 +285,39 @@ internal static class SpanRanges
 		return count;
 	}
 
+	/// <summary>The parts of a text that foreach over the enumerators of Split and SplitAny gives, as ranges of each part.</summary>
+	public static int Enumerated(string text)
+	{
+		var span = text.AsSpan();
+		var sum = 0;
+		foreach (var range in span.Split(','))
+			sum = Mix(sum, Hash(span[range]));
+		foreach (var range in span.Split(", "))
+		{
+			if (range.Equals(..0))
+				continue;
+			sum = Mix(sum, Hash(text[range]));
+		}
+
+		foreach (var range in span.Split(""))
+			sum = Mix(sum, Hash(span[range]));
+		foreach (var range in span.SplitAny(' ', ';'))
+			sum = Mix(sum, Hash(span[range]));
+		foreach (var range in span.SplitAny(" \t"))
+			sum = Mix(sum, Hash(span[range]));
+		foreach (var range in span.SplitAny(""))
+			sum = Mix(sum, Hash(span[range]));
+		var parts = 0;
+		foreach (var range in (text + ";").AsSpan().Split(';'))
+		{
+			if (++parts > 2)
+				break;
+			sum = Mix(sum, range.ToString().Length);
+		}
+
+		return Mix(sum, parts);
+	}
+
 	/// <summary>Writes a char through a ref span and moves the span past it.</summary>
 	private static void Put(ref Span<char> room, char c)
 	{
@@ -338,7 +371,12 @@ internal static class SpanRanges
 		sum = Mix(sum, Cases("ÀÉÎ ǅ x"));
 		sum = Mix(sum, Cases("\U00010400x"));
 		foreach (var text in new[] { " |hit| A -> B ", "A -> B |miss|", "|x", "a{b}c{d}e", "{}{", "" })
+		{
 			sum = Mix(sum, Refs(text));
+			sum = Mix(sum, Enumerated(text));
+		}
+
+		sum = Mix(sum, Enumerated("a, b,,c ;d\te "));
 		sum = Mix(sum, Coalesced(null, "xswim"));
 		return Mix(sum, Coalesced("lane", "xswim"));
 	}

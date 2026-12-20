@@ -80,6 +80,58 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 
+	/// <summary>
+	/// SplitEnd and SplitAnyEnd of char_span give the parts that foreach over the enumerators of Split and SplitAny gives,
+	/// for each text of commas, semicolons, spaces and a letter up to six chars and each separator, an empty one included,
+	/// when each part starts where the last ended plus the separator's length, or 1 for an empty run.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureCharSpanEndsThePartsOfTheSplitEnumerators()
+	{
+		var differ = new List<string>();
+		var texts = Enumerable.Range(0, 7).SelectMany(length => Words([',', ';', ' ', 'a'], length)).ToList();
+		foreach (var text in texts)
+		{
+			CompareParts(differ, $"{Show(text)}.Split(',')", Parts(text.AsSpan().Split(',')), PartsOf(text, 1, start => CharSpan.SplitEnd(text, start, ',')));
+			foreach (var separator in new[] { "", ",", ",,", ", ", "a;" })
+			{
+				CompareParts(differ, $"{Show(text)}.Split({Show(separator)})", Parts(text.AsSpan().Split(separator.AsSpan())),
+					PartsOf(text, separator.Length == 0 ? 1 : separator.Length, start => CharSpan.SplitEnd(text, start, separator)));
+				CompareParts(differ, $"{Show(text)}.SplitAny({Show(separator)})", Parts(text.AsSpan().SplitAny(separator.AsSpan())),
+					PartsOf(text, 1, start => CharSpan.SplitAnyEnd(text, start, separator)));
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	private static string Parts(MemoryExtensions.SpanSplitEnumerator<char> parts)
+	{
+		var shown = new List<string>();
+		foreach (var part in parts)
+			shown.Add(part.ToString());
+		return string.Join(' ', shown);
+	}
+
+	private static string PartsOf(string text, int step, Func<int, int> end)
+	{
+		var shown = new List<string>();
+		var last = 0;
+		for (var start = 0; start <= text.Length; start = last + step)
+		{
+			last = end(start);
+			shown.Add((start..last).ToString());
+		}
+
+		return string.Join(' ', shown);
+	}
+
+	private static void CompareParts(List<string> differ, string call, string expected, string actual)
+	{
+		if (expected != actual)
+			differ.Add($"{call}: the feature gives [{actual}], and .NET gives [{expected}].");
+	}
+
 	private delegate int Splitting(ReadOnlySpan<char> source, Span<Range> destination);
 
 	private static void CompareSplit(List<string> differ, string call, string text, int length, Splitting expected, Splitting actual)

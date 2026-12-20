@@ -515,6 +515,30 @@ internal static class CharSpan
 		return count;
 	}
 
+	/// <summary>
+	/// Where the part of a split that starts at <paramref name="start"/> ends, as the enumerator that <c>Split</c> of a char
+	/// gives it to <c>foreach</c>: the index of the next separator at or after it, or the length.
+	/// </summary>
+	public static int SplitEnd(ReadOnlySpan<char> source, int start, char separator) => PartEnd(source, start, separator, [], 0);
+
+	/// <summary>The end of a part of <c>Split</c> of a run of chars. An empty run splits nothing, so the part ends at the length.</summary>
+	public static int SplitEnd(ReadOnlySpan<char> source, int start, ReadOnlySpan<char> separator) =>
+		separator.Length == 0 ? source.Length : PartEnd(source, start, '\0', separator, 1);
+
+	/// <summary>The end of a part of <c>SplitAny</c> of chars. No chars split at white space, as <c>char.IsWhiteSpace</c> gives it.</summary>
+	public static int SplitAnyEnd(ReadOnlySpan<char> source, int start, ReadOnlySpan<char> separators) => PartEnd(source, start, '\0', separators, 2);
+
+	private static int PartEnd(ReadOnlySpan<char> source, int start, char separator, ReadOnlySpan<char> separators, int kind)
+	{
+		for (var at = start; at < source.Length; at++)
+		{
+			if (SeparatorAt(source, at, separator, separators, kind) > 0)
+				return at;
+		}
+
+		return source.Length;
+	}
+
 	/// <summary>Where the rest of a split starts after the separators that would make empty parts, when those are removed.</summary>
 	private static int SkipEmpty(ReadOnlySpan<char> source, int start, char separator, ReadOnlySpan<char> separators, int kind, bool removeEmpty, bool trim)
 	{

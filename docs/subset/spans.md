@@ -209,6 +209,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.TryWrite(CultureInfo.InvariantCulture, $"L_{x}", out var w)`, `s.TryWrite($"L_{x}", out var w)` | `CharSpan.tryWrite(a, o, n, `` `L_${x}` ``, w)` | `CharSpan.tryWrite(a, o, n, "L_${x}", w)` | `CharSpan.tryWrite(a, o, n, "L_" + x, w)` |
 | `s.Overlaps(t, out var d)`, `s.Overlaps(t)` | `CharSpan.overlapsCharArrayIntIntCharArrayIntIntOutInt(a, o, n, b, p, m, d)` | the same | `CharSpan.overlaps(a, o, n, b, p, m, d)` |
 | `s.Split(parts, ',')`, `s.Split(parts, ", ", StringSplitOptions.TrimEntries)`, `s.SplitAny(parts, ",;", options)` into a `Span<Range>` | `CharSpan.splitCharSpanRangeSpanCharBoolBool(a, o, n, p_a, p_o, p_n, 44, false, false)`, `splitCharSpanRangeSpanCharSpanBoolBool`, `CharSpan.splitAny(...)` | the same | `CharSpan.split(a, o, n, p_a, p_o, p_n, (char) 44, false, false)`, `CharSpan.splitAny(...)` |
+| `foreach (var range in s.Split(','))`, `s.Split(", ")`, `s.SplitAny(' ', ';')`, `s.SplitAny(" \t")` | `let t1_e = 0; for (let t2_s = 0; t2_s <= s_n; t2_s = t1_e + 1) { t1_e = CharSpan.splitEndCharSpanIntChar(s_a, s_o, s_n, t2_s, 44); let range = new IndexRange().ofIntBoolIntBool(t2_s, false, t1_e, false); ... }` | the same | the same, with `CharSpan.splitEnd(...)` and `new IndexRange(...)` |
 | `s.ToLowerInvariant(destination)`, `s.ToUpperInvariant(destination)` | `InvariantCase.toLowerInvariantCharSpanCharSpan(a, o, n, b, p, m)` of the feature `invariant_case` | the same | `InvariantCase.toLowerInvariant(a, o, n, b, p, m)` |
 | `var t = s.Trim();`, `TrimStart`, `TrimEnd`, of white space, a char or a span of chars | `let t1_p = CharSpan.trimCharSpan(a, o, n);` before the statement, then `a`, `t1_o`, `t1_n` | the same | `long t1_p = CharSpan.trim(a, o, n);`, then the same |
 
@@ -241,8 +242,15 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   .NET's do: until the last slot of the span, which takes the rest of the source, with `RemoveEmptyEntries` past the
   separators of empty parts. `Split` of an empty run splits nothing, and `SplitAny` of no chars splits at white space.
   Their `StringSplitOptions` is a constant of `None`, `RemoveEmptyEntries`, `TrimEntries` or both, which the call
-  passes as two bools, and another is refused with the rule `call`. `SplitAny` of a span of strings, and the `Split`
-  and `SplitAny` without a span of ranges, which give an enumerator, are refused with the rule `call`.
+  passes as two bools, and another is refused with the rule `call`. `SplitAny` of a span of strings is refused with the
+  rule `call`.
+- **`foreach` over `Split` and `SplitAny` without a span of ranges**, whose enumerator gives the range of each part, is a
+  `for` loop over the parts: each starts where the last ended plus the separator's length, and `SplitEnd` or
+  `SplitAnyEnd` of `char_span` gives where it ends, the next separator or the length. The source and the separators are
+  read into locals before the loop, as C# reads them once. `Split` of an empty run gives the whole source, `SplitAny` of
+  no chars splits at white space, and an empty source gives one empty part, as .NET's enumerator does. `SplitAny(' ',
+  ';')` passes the chars of its `params` span. `SplitAny` of a `SearchValues<char>` is refused with the rule
+  `statement`. `CSharpFeatureTests` holds the ends to .NET's enumerators.
   `CSharpFeatureTests` holds them to .NET's ranges for every text of five chars of commas, semicolons, spaces and a
   letter, each separator, each option and each length of the span of ranges.
 - **`ToLowerInvariant` and `ToUpperInvariant` of a span into another write the case of each char**, as the string's of
@@ -315,7 +323,7 @@ that returns a span, as `text.Trim() is "nowrap"` or `Text(_text) switch`, is re
 `Samples/SpanRanges.cs` splits spans into ranges by each overload and option, makes and reads ranges as values, out
 values and a span of them, slices strings and spans by them, tests spans by constant strings, list patterns and
 property patterns in `is`, switch statements and switch expressions, writes the case of a span into a buffer, takes
-`??` of a string and a span, and passes spans of chars by ref, as `ReadText(ref part, atStart: true)` that takes a
+`??` of a string and a span, runs `foreach` over each enumerator of `Split` and `SplitAny`, and passes spans of chars by ref, as `ReadText(ref part, atStart: true)` that takes a
 `|text|` off a part, `Block(ref css)` that a method passes its own ref span on to, and a `ref Span<char>` written
 through. Its probe `SpanRanges.Probe` holds every target to .NET's result.
 

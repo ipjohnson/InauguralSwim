@@ -1066,7 +1066,7 @@ internal sealed partial class Lowerer(
 		IArrayTypeSymbol array => TypeWord(array.ElementType, unit) + "Array",
 		INamedTypeSymbol { IsGenericType: true } span when IsSpan(span) => TypeWord(span.TypeArguments[0], unit) + "Span",
 		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + TypeWord(value, unit),
-		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => TypeWord(element.Type, unit))),
+		INamedTypeSymbol { IsTupleType: true } tuple => "Tuple" + string.Concat(tuple.TupleElements.Select(element => ElementWord(element.Type, unit))),
 		_ => type.SpecialType switch
 		{
 			SpecialType.System_Int32 => "Int",
@@ -1079,6 +1079,20 @@ internal sealed partial class Lowerer(
 			SpecialType.System_String => "String",
 			_ => type is INamedTypeSymbol named ? SourceWord(named, unit) : type.Name,
 		},
+	};
+
+	/// <summary>
+	/// The word of an element of a tuple in <paramref name="unit"/>: its <see cref="TypeWord"/>, then the words of its type
+	/// arguments, as <c>DictionaryStringDouble</c>, so two shapes whose elements differ only in their type arguments are
+	/// classes of their own in a target without tuples.
+	/// </summary>
+	private string ElementWord(ITypeSymbol type, string unit) => type switch
+	{
+		IArrayTypeSymbol array => ElementWord(array.ElementType, unit) + "Array",
+		INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] } => "Nullable" + ElementWord(value, unit),
+		INamedTypeSymbol { IsGenericType: true, IsTupleType: false } named when !IsSpan(named) =>
+			TypeWord(named, unit) + string.Concat(named.TypeArguments.Select(argument => ElementWord(argument, unit))),
+		_ => TypeWord(type, unit),
 	};
 
 	/// <summary>

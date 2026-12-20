@@ -1584,6 +1584,13 @@ public sealed partial class TranspileTests
 		ts["src/samples/Pairs.ts"].Should().Contain("let pair_1: string = name;");
 		ts.Keys.Should().NotContain("src/samples/SamplesTupleIntInt.ts");
 
+		// Java names a tuple's class with the type arguments of its elements, so shapes that differ only in them are classes of their own.
+		java[Samples + "TupleShapes.java"].Should().Contain("return new HelpersTupleDictionaryStringListStringDictionaryStringListString(preds, succs);");
+		java[Samples + "TupleShapes.java"].Should().Contain("return new HelpersTupleDictionaryStringDoubleDictionaryStringDouble(low, high);");
+		java[Samples + "TupleShapes.java"].Should().Contain("return new HelpersTupleListIntListInt(evens, odds);");
+		java[Samples + "TupleShapes.java"].Should().Contain("return new HelpersTupleListStringListString(shorter, longer);");
+		java.Keys.Should().NotContain("src/main/java/example/swim/helpers/HelpersTupleListList.java");
+
 		// A tuple held outside a local is one object: a field holds its zero, and a whole assignment makes a new one.
 		ts["src/samples/Placed.ts"].Should().Contain("private _bounds: [number, number] = [0, 0];");
 		ts["src/samples/Placed.ts"].Should().Contain("this._bounds = [value, this._bounds[1]];");

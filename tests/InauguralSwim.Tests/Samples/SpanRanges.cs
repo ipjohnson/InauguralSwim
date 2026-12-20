@@ -227,6 +227,78 @@ internal static class SpanRanges
 		return sum;
 	}
 
+	/// <summary>A |text| at the start or the end of a part, which it takes off the part it is given by ref.</summary>
+	private static string? ReadText(ref ReadOnlySpan<char> part, bool atStart)
+	{
+		if (part.Length < 2 || part[atStart ? 0 : ^1] != '|')
+			return null;
+		string text;
+		if (atStart)
+		{
+			var close = part[1..].IndexOf('|') + 1;
+			if (close == 0)
+				return null;
+			text = part[1..close].Trim().ToString();
+			part = part[(close + 1)..].Trim();
+		}
+		else
+		{
+			var open = part[..^1].LastIndexOf('|');
+			if (open < 0)
+				return null;
+			text = part[(open + 1)..^1].Trim().ToString();
+			part = part[..open].Trim();
+		}
+
+		return text;
+	}
+
+	/// <summary>The blocks of a text, each up to and past its }, which Block takes off the span that Blocks passes on by ref.</summary>
+	private static int Blocks(ref ReadOnlySpan<char> css)
+	{
+		var count = 0;
+		while (!css.IsEmpty && Block(ref css))
+			count++;
+		return count;
+	}
+
+	private static bool Block(ref ReadOnlySpan<char> css)
+	{
+		var close = css.IndexOf('}');
+		if (close < 0)
+			return false;
+		css = css[(close + 1)..];
+		return true;
+	}
+
+	/// <summary>Writes a char through a ref span and moves the span past it.</summary>
+	private static void Put(ref Span<char> room, char c)
+	{
+		room[0] = c;
+		room = room[1..];
+	}
+
+	public static int Refs(string text)
+	{
+		var part = text.AsSpan().Trim();
+		var sum = 0;
+		var read = ReadText(ref part, atStart: true);
+		if (read is null)
+			read = ReadText(ref part, atStart: false);
+		if (read is not null)
+			sum = Mix(sum, Hash(read));
+		sum = Mix(sum, Hash(part));
+		var css = text.AsSpan();
+		sum = Mix(sum, Blocks(ref css));
+		sum = Mix(sum, Hash(css));
+		var chars = new char[4];
+		Span<char> room = chars;
+		Put(ref room, 'a');
+		Put(ref room, 'b');
+		sum = Mix(sum, room.Length);
+		return Mix(sum, Hash(chars));
+	}
+
 	/// <summary>?? of a string that may be null and a span, the span of the string or else the span.</summary>
 	public static int Coalesced(string? shortened, string content)
 	{
@@ -250,6 +322,8 @@ internal static class SpanRanges
 		sum = Mix(sum, Cases("Swim LANE"));
 		sum = Mix(sum, Cases("ÀÉÎ ǅ x"));
 		sum = Mix(sum, Cases("\U00010400x"));
+		foreach (var text in new[] { " |hit| A -> B ", "A -> B |miss|", "|x", "a{b}c{d}e", "{}{", "" })
+			sum = Mix(sum, Refs(text));
 		sum = Mix(sum, Coalesced(null, "xswim"));
 		return Mix(sum, Coalesced("lane", "xswim"));
 	}

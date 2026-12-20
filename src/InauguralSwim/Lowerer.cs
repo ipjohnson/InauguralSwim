@@ -1224,7 +1224,7 @@ internal sealed partial class Lowerer(
 			var name = Rename(parameter.Name);
 			if (parameter.IsParams && !IsParamsCollection(parameter.Type))
 				Report(at, "member", $"The params parameter {parameter.Name} is of {Display(parameter.Type)}. A params parameter is an array, a span or a list.");
-			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			if (IsBoxedSpan(parameter))
 			{
 				var boxes = SpanBoxes(name, parameter.Type, at);
 				parameters.AddRange(new[] { boxes.Array, boxes.Offset, boxes.Count }.Cast<Name>().Select(box => new Parameter(box.Identifier, box.Type)));
@@ -1235,8 +1235,6 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.HasExplicitDefaultValue)
 					Report(at, "span", $"The span parameter {parameter.Name} has no default.");
-				if (parameter.RefKind == RefKind.Ref)
-					Report(at, "span", $"The span parameter {parameter.Name} is ref, which has no lowering. A span parameter is passed by value, by in or by ref readonly.");
 				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
@@ -1266,7 +1264,10 @@ internal sealed partial class Lowerer(
 	/// declared. An <c>in</c> and a <c>ref readonly</c> parameter, which the callee does not write, are values.
 	/// </summary>
 	private static bool IsBoxedParameter(IParameterSymbol parameter) =>
-		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type) && !IsSpan(parameter.Type));
+		parameter.RefKind == RefKind.Out || (parameter.RefKind == RefKind.Ref && !IsCopiedStruct(parameter.Type));
+
+	/// <summary>Whether a parameter is an <c>out</c> or <c>ref</c> span, which is the three arrays of <see cref="SpanBoxes"/>.</summary>
+	private static bool IsBoxedSpan(IParameterSymbol parameter) => IsSpan(parameter.Type) && parameter.RefKind is RefKind.Out or RefKind.Ref;
 
 	/// <summary>
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a
@@ -1320,8 +1321,8 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>
-	/// The arrays of one element that hold the array, the offset and the length of an out span parameter or of a span local
-	/// passed as one, named as the three parts of a span are.
+	/// The arrays of one element that hold the array, the offset and the length of an out or ref span parameter or of a span
+	/// local passed as one, named as the three parts of a span are. A ref span's caller writes them before the call.
 	/// </summary>
 	private Triple SpanBoxes(string name, ITypeSymbol type, SyntaxNode at) =>
 		new(new Name(name + "_a", IrType.BoxOf(SpanArray(type, at))), new Name(name + "_o", IrType.ArrayOf(Kind.Int)), new Name(name + "_n", IrType.ArrayOf(Kind.Int)));

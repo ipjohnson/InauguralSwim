@@ -41,6 +41,8 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
 | `Write("<a"u8)` | `new Int32Array([60, 97])`, `0`, `2` | `Int32List.fromList([60, 97])`, `0`, `2` | `new int[] {60, 97}`, `0`, `2` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
+| `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` | `css_a: (Uint16Array \| null)[]`, `css_o: Int32Array`, `css_n: Int32Array` | `List<Uint16List?> css_a`, `Int32List css_o`, `Int32List css_n` | `char[][] css_a`, `int[] css_o`, `int[] css_n` |
+| `Block(ref css)` of a span local | `block(css_a, css_o, css_n)`, whose local is the three arrays for its whole life | the same | the same |
 
 - **A collection expression of a span is a new array of its elements**, as C# makes a new run of them. Its length is
   the number of elements, so the output writes the array once. One with a spread is the array that a collection
@@ -51,7 +53,11 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   expression of those bytes is. **The cost:** the output makes the array each time the literal is evaluated, where .NET
   reads it from the assembly's data. That was not measured.
 - **A span local without an initializer is the empty span** until it is assigned, which C# does before any read.
-- **A span parameter is three parameters**, and a span field of a `ref struct` is three fields.
+- **A span parameter is three parameters**, and a span field of a `ref struct` is three fields. An out or ref span
+  parameter is three arrays of one element, which the callee reads and writes at index 0, and a span local passed as
+  out or by ref is the three arrays for its whole life, as
+  [Types, members and statements](types-members-and-statements.md) gives. So `css = css[(close + 1)..];` in
+  `Block(ref ReadOnlySpan<char> css)` moves the caller's span. **The cost** is the three arrays of each such local.
 - **A span is assigned in a statement of its own, or as the body of a member that returns nothing**, as
   `private Lexer(ReadOnlySpan<char> source) => _source = source;`. The new offset and length are read into locals
   before the three parts are written, because the value may be a slice of the target. An assignment inside another
@@ -306,8 +312,10 @@ that returns a span, as `text.Trim() is "nowrap"` or `Text(_text) switch`, is re
 
 `Samples/SpanRanges.cs` splits spans into ranges by each overload and option, makes and reads ranges as values, out
 values and a span of them, slices strings and spans by them, tests spans by constant strings, list patterns and
-property patterns in `is`, switch statements and switch expressions, writes the case of a span into a buffer, and takes
-`??` of a string and a span. Its probe `SpanRanges.Probe` holds every target to .NET's result.
+property patterns in `is`, switch statements and switch expressions, writes the case of a span into a buffer, takes
+`??` of a string and a span, and passes spans of chars by ref, as `ReadText(ref part, atStart: true)` that takes a
+`|text|` off a part, `Block(ref css)` that a method passes its own ref span on to, and a `ref Span<char>` written
+through. Its probe `SpanRanges.Probe` holds every target to .NET's result.
 
 ## SearchValues of chars
 

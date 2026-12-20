@@ -503,7 +503,7 @@ public sealed partial class TranspileTests
 		("public static int Sum(int[] values) => System.Linq.Enumerable.Sum(values);", "linq", 3),
 		("public static int Count(int[] values) => (from value in values select value).Count();", "linq", 3),
 		("public static double Sine(double value) => Math.Sin(value);", "call", 3),
-		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }", "span", 3),
+		("public static void Cut(ref ReadOnlySpan<char> text) { text = text.Slice(1); }\n\tpublic ref struct Reader\n\t{\n\t\tprivate ReadOnlySpan<char> _text;\n\t\tpublic void Skip() => Cut(ref _text);\n\t}", "out", 7),
 		("public struct Cell\n\t{\n\t\tpublic int X;\n\t}\n\n\tpublic static Cell[] Tail(Cell[] cells) => cells[1..];", "struct-copy", 8),
 		("public static int[] Make() => [1, 2];\n\tpublic static int Count()\n\t{\n\t\tvar n = 0;\n\t\twhile (Make()[1..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "expression", 7),
 		("public static int Cut(string text, int at)\n\t{\n\t\tvar n = 0;\n\t\twhile (text[(at++)..].Length > n)\n\t\t\tn++;\n\t\treturn n;\n\t}", "span", 6),

@@ -84,7 +84,7 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(SpanBoxes(Rename(local.Name), type!, syntax));
-			case IParameterSymbol { RefKind: RefKind.Out } parameter:
+			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref } parameter:
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
@@ -594,7 +594,7 @@ internal sealed partial class Lowerer
 		var symbol = model.GetSymbolInfo(syntax).Symbol;
 		switch (symbol)
 		{
-			case IParameterSymbol { RefKind: RefKind.Out }:
+			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref }:
 				return new Root(RootKind.Unknown);
 			case IParameterSymbol parameter when IsSpan(parameter.Type):
 				return IsParameterOf(parameter, model.GetDeclaredSymbol(member)) ? new Root(RootKind.Parameter, parameter.Ordinal) : new Root(RootKind.Unknown);
@@ -1579,7 +1579,7 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
-			if (parameter.RefKind == RefKind.Out && IsSpan(parameter.Type))
+			if (IsBoxedSpan(parameter))
 			{
 				var boxes = OutSpanArgument(value, parameter);
 				arguments.Add(boxes.Array);
@@ -1825,8 +1825,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// The three arrays that an out argument of a span passes: of a local that <c>out var</c> declares or that is passed as
-	/// out, of an out span parameter of the method, or new ones for a discard.
+	/// The three arrays that an out or ref argument of a span passes: of a local that <c>out var</c> declares or that is
+	/// passed as out or ref, of an out or ref span parameter of the method, or new ones for a discard.
 	/// </summary>
 	private Triple OutSpanArgument(ExpressionSyntax value, IParameterSymbol parameter)
 	{
@@ -1848,11 +1848,11 @@ internal sealed partial class Lowerer
 		{
 			case ILocalSymbol local:
 				return SpanBoxes(Rename(local.Name), local.Type, value);
-			case IParameterSymbol { RefKind: RefKind.Out } outer:
+			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref } outer:
 				return SpanBoxes(Rename(outer.Name), outer.Type, value);
 		}
 
-		Report(value, "out", "An out argument is a local, an out parameter of the method or a discard.");
+		Report(value, "out", "An out or ref argument of a span is a local, an out or ref span parameter of the method, or a discard.");
 		return SpanBoxes("", parameter.Type, value);
 
 		static Expr NewOf(Expr box) => new NewArray(new Literal(1, IrType.Int), box.Type);

@@ -22,6 +22,8 @@ internal static class RangeValues
 		sum = Mix(sum, Slices());
 		sum = Mix(sum, Kept());
 		sum = Mix(sum, Throws());
+		sum = Mix(sum, Indexed(true));
+		sum = Mix(sum, Indexed(false));
 		return sum;
 	}
 
@@ -146,6 +148,23 @@ internal static class RangeValues
 		}
 
 		return Mix(sum, Of(removals.Last, html.Length));
+	}
+
+	/// <summary>Index values as the indexes of an array, a string and a span, alone and as a branch of a conditional.</summary>
+	private static int Indexed(bool first)
+	{
+		int[] values = [3, 5, 7, 9];
+		var text = "index";
+		ReadOnlySpan<int> span = values;
+		Index last = ^1;
+		var second = new Index(1);
+		var sum = values[last];
+		sum = Mix(sum, values[second]);
+		sum = Mix(sum, text[last]);
+		sum = Mix(sum, span[last]);
+		sum = Mix(sum, values[first ? second : last]);
+		sum = Mix(sum, text[first ? 0 : last]);
+		return Mix(sum, values[first ? last : 2]);
 	}
 
 	/// <summary>A range outside the string and a negative index, which throw an ArgumentOutOfRangeException.</summary>

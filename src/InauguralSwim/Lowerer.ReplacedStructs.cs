@@ -316,19 +316,34 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// An int that C# converts to an Index where it is not an operand of a range, as the feature's Index of it from the
-	/// start, or the value as it is.
+	/// An int that C# converts to an Index where it is not an operand of a range or an index of an element access, as the
+	/// feature's Index of it from the start, or the value as it is. An index of an element access, and a branch of a
+	/// conditional that is one, is a position, as <see cref="FromStart"/> gives it.
 	/// </summary>
 	private Expr ConvertToIndex(Expr value, TypeInfo info, ExpressionSyntax syntax)
 	{
 		if (info.Type?.SpecialType != SpecialType.System_Int32 || info.ConvertedType is not INamedTypeSymbol converted || !IsSystemType(converted, "Index"))
 			return value;
-		var parent = syntax.Parent;
-		while (parent is ParenthesizedExpressionSyntax)
-			parent = parent.Parent;
-		if (parent is RangeExpressionSyntax || StructFeature(converted) is not { } index)
+		SyntaxNode node = syntax;
+		while (node.Parent is ParenthesizedExpressionSyntax || (node.Parent is ConditionalExpressionSyntax conditional && node != conditional.Condition))
+			node = node.Parent;
+		if (node.Parent is RangeExpressionSyntax or ArgumentSyntax { Parent: BracketedArgumentListSyntax } || StructFeature(converted) is not { } index)
 			return value;
 		return NewIndex(value, false, index, syntax);
+	}
+
+	/// <summary>The position in a collection of <paramref name="length"/> of an Index that is a value, as its <c>GetOffset</c> gives it.</summary>
+	private Expr OffsetOfIndex(ExpressionSyntax index, Expr length)
+	{
+		var type = _model.GetTypeInfo(index).Type!;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type, index);
+			return Zero;
+		}
+
+		var offset = feature.GetMembers("GetOffset").OfType<IMethodSymbol>().First();
+		return new Call(LowerValue(index), Owner(feature, index), offset.Name, [length], false, IrType.Int, Signature(offset));
 	}
 
 	/// <summary>

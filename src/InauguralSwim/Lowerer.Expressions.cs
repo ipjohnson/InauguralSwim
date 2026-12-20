@@ -1342,7 +1342,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The position from the start of a <c>System.Index</c> of a collection of <paramref name="length"/>: the length less
-	/// n of <c>^n</c>, an int as it is, and a conditional of the positions of its branches.
+	/// n of <c>^n</c>, an int as it is, a conditional of the positions of its branches, and the <c>GetOffset</c> of an Index
+	/// that is a value.
 	/// </summary>
 	private Expr FromStart(ExpressionSyntax index, Expr length)
 	{
@@ -1351,6 +1352,8 @@ internal sealed partial class Lowerer
 			return Subtract(length, LowerValue(fromEnd.Operand));
 		if (index is ConditionalExpressionSyntax conditional && IsFromEnd(conditional))
 			return new Conditional(LowerValue(conditional.Condition), FromStart(conditional.WhenTrue, length), FromStart(conditional.WhenFalse, length), IrType.Int);
+		if (IsSystemType(_model.GetTypeInfo(index).Type as INamedTypeSymbol, "Index"))
+			return OffsetOfIndex(index, length);
 		return LowerValue(index);
 	}
 

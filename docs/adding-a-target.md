@@ -55,7 +55,7 @@ of tuple a unit's methods return a class of the unit. `Coalesce`, which TypeScri
 selects `CoalesceAsConditional` without it, which writes `a ?? b` as a conditional and refuses a left with a side
 effect. `MutableCaptures`, which TypeScript and Dart have and Java does not, selects `HoldCapturedLocals` without it,
 which holds each local or parameter that a lambda or a local function captures and that changes in an array of one
-element.
+element or in the class of the feature captured_local.
 `LocalFunctions`, which TypeScript and Dart have and Java does not, selects `LocalFunctionsAsMethods` without it,
 which makes each local function a method of its class that takes what it captures as parameters.
 

@@ -11,6 +11,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
+	// The instance members of Dart's Object, which no static member of a class may be named.
+	private static readonly HashSet<string> ObjectMembers = ["hashCode", "noSuchMethod", "runtimeType", "toString"];
+
 	private const string Ignored =
 		"// ignore_for_file: non_constant_identifier_names, unused_local_variable, unnecessary_this, constant_identifier_names, unnecessary_non_null_assertion, unnecessary_cast, dead_null_aware_expression, unnecessary_null_comparison, invalid_null_aware_operator, equal_elements_in_set";
 
@@ -288,11 +291,12 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		foreach (var method in declaration.Methods)
 		{
 			var modifiers = method.IsStatic ? "static " : "";
+			var name = method.IsStatic ? Static(method.Identifier) : method.Identifier;
 			var signature = method.IsGetter
-				? $"{TypeName(method.ReturnType)} get {method.Identifier}"
+				? $"{TypeName(method.ReturnType)} get {name}"
 				: method.IsSetter
-					? $"set {method.Identifier}({Parameters(method.Parameters)})"
-					: $"{TypeName(method.ReturnType)} {method.Identifier}{TypeParameters(method.TypeParameters)}({Parameters(method.Parameters)})";
+					? $"set {name}({Parameters(method.Parameters)})"
+					: $"{TypeName(method.ReturnType)} {name}{TypeParameters(method.TypeParameters)}({Parameters(method.Parameters)})";
 			Line();
 			if (method.IsOverride)
 				Line("@override");
@@ -526,6 +530,14 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string CharAtText(CharAt at) => $"{Operand(at.Text)}.codeUnitAt({Expression(at.Index)})";
 
 	/// <summary>A value of a type parameter is cast, because <c>!</c> throws for null, which a type argument that holds null lets it be.</summary>
+	/// <summary>A static member's name, with a <c>_</c> after the name of a member of Object.</summary>
+	private static string Static(string name) => ObjectMembers.Contains(name) ? name + "_" : name;
+
+	protected override string CallText(Call call) => base.CallText(call.Target is null ? call with { Method = Static(call.Method) } : call);
+
+	protected override string MethodReferenceText(MethodReference reference) =>
+		base.MethodReferenceText(reference.Target is null ? reference with { Method = Static(reference.Method) } : reference);
+
 	protected override string NonNullText(NonNull nonNull) => nonNull.Type.Kind == Kind.Parameter ? $"({Operand(nonNull.Operand)} as {TypeName(nonNull.Type)})" : base.NonNullText(nonNull);
 
 	protected override string NewArrayText(NewArray creation) => creation.Type.Element switch

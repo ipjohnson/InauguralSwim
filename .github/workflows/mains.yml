@@ -2,12 +2,12 @@ name: Mains
 
 # Runs the two test targets at their mains, as the jobs rrk and stm of CI do at their pins. The job rrk-main transpiles
 # ReindeerRenderingKernel's four units at its main, type-checks the TypeScript with tsc and runs the probe on every
-# target against .NET. A failure there means the transpiler is behind RRK's main. The job stm-main counts the refusals
-# of SplashTheMusical's projects at its main, its layout project and src/SplashTheMusical, each against its
-# tests/stm/<project>-refusals.txt. It fails when a project's total at STM's main is over its line, and its summary shows
-# each rule's change. Each job's summary names its repository's commit, the first problems and the pin. It changes no
-# file: moving a pin is a pull request that edits tests/rrk/commit.txt, or tests/stm/commit.txt and the refusals files
-# of tests/stm, which tests/stm/run.sh --write writes.
+# target against .NET. A failure there means the transpiler is behind RRK's main. The job stm-main measures
+# SplashTheMusical's projects at its main. It fails when the total of src/SplashTheMusical is over its line in
+# tests/stm/app-refusals.txt, when the layout project has a problem, and when the layout's probe fails tsc, dart analyze
+# or javac or gives a line on a target that differs from .NET's. Each job's summary names its repository's commit, the
+# first problems and the pin. It changes no file: moving a pin is a pull request that edits tests/rrk/commit.txt, or
+# tests/stm/commit.txt and tests/stm/app-refusals.txt, which tests/stm/run.sh --write writes.
 on:
   schedule:
     - cron: "17 5 * * *"
@@ -59,6 +59,9 @@ jobs:
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # tests/stm/run.sh fails, instead of skipping, a target of the layout's probe whose tool does not run, and tsc
+      # without npm.
+      INAUGURALSWIM_REQUIRE_TARGETS: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,5 +71,19 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Count the refusals of SplashTheMusical's projects at its main
+      # npm comes with node, and installs tsc at the version of the TypeScript package's package.json.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Measure SplashTheMusical's projects at its main and run the layout's probe
         run: tests/stm/run.sh main

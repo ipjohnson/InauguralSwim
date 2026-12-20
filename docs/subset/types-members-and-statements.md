@@ -68,6 +68,8 @@
 | `virtual int Size { get; }`, `string Text { get => field ??= Make(); private set; }` | `private _size: number = 0;`, `get size()`; `private _text: string \| null = null;`, `get text()`, `set text(value)` | `int _size = 0;`, `int get size`; `String? _text = null;`, `String get text`, `set text(String value)` | `private int _size;`, `size()`; `private String _text;`, `text()`, `setText(String value)` |
 | a method `Name` | `name` | `name` | `name` |
 | a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
+| a local or a parameter whose name a target reserves, such as `function`, or a keyword of C#, such as `@class` | `function_`, `class_` | the same | the same |
+| a static method named as an instance member of Dart's `Object`, such as `static string ToString(int value)` | `toString` | `toString_` | `toString` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](exceptions.md) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
@@ -239,10 +241,10 @@
   inline array and arrays of two dimensions, logging the order of an assignment's parts. Its probes
   `RefElements.ProbeAssigned`, `ProbeStructElements`, `ProbeRefLocals`, `ProbeInlineArray` and `ProbeTwoDimensions` give
   .NET's results in every target. `tests/InauguralSwim.Tests/Samples/ExpressionForms.cs` reads `default` of tuples,
-  `>>>`, `field`, a void `?.` member, StringBuilder and ArgumentException made with a value, and logs the order of the
+  `>>>`, `field`, locals and parameters named by keywords of C#, a static `ToString`, a void `?.` member, StringBuilder and ArgumentException made with a value, and logs the order of the
   objects of `?.` and `as`, an indexer's assignment whose value is read and named arguments out of order. Its probes
-  `ExpressionForms.ProbeDefaults`, `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeVoidConditional`, `ProbeMade`,
-  `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target.
+  `ExpressionForms.ProbeDefaults`, `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeKeywordNames`,
+  `ProbeStaticObjectNames`, `ProbeVoidConditional`, `ProbeMade`, `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an

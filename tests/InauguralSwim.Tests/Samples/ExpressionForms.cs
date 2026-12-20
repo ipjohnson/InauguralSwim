@@ -2,6 +2,12 @@ using System.Text;
 
 namespace InauguralSwim.Tests.Samples;
 
+/// <summary>A static method named as a member of object, which Dart's Object has as an instance member.</summary>
+internal static class Spelled
+{
+	public static string ToString(int value) => "n" + value;
+}
+
 /// <summary>A list that a property makes on its first read, with C#'s <c>field</c>.</summary>
 internal sealed class LazySizes
 {
@@ -108,6 +114,24 @@ internal static class ExpressionForms
 		var label = sizes.Label.Length;
 		sizes.Label = "  wide ";
 		return first * 1000 + second * 100 + sizes.Made * 10 + label + sizes.Label.Length * 10000;
+	}
+
+	public static int ProbeKeywordNames()
+	{
+		var @new = Tagged("wide", "x");
+		Func<string, int> measure = @default => @default.Length;
+		var @int = 0;
+		foreach (var @class in new[] { "a", "bc" })
+			@int += measure(@class);
+		return @new.Length * 100 + @int;
+	}
+
+	private static string Tagged(string @class, string @in) => @class + "-" + @in;
+
+	public static int ProbeStaticObjectNames()
+	{
+		Func<int, string> spell = Spelled.ToString;
+		return Spelled.ToString(7).Length * 100 + spell(12).Length * 10;
 	}
 
 	public static int ProbeVoidConditional()

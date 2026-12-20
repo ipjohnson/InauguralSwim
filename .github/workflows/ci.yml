@@ -116,15 +116,20 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
-  # Counts the refusals of SplashTheMusical's projects by rule at the commit of tests/stm/commit.txt: its layout
-  # project and src/SplashTheMusical, each against its tests/stm/<project>-refusals.txt. It fails only when a
-  # project's total is over its line, so a pull request that lowers refusals passes without editing those files. The
-  # summary shows each project's total against its line and each rule's change. tests/stm/run.sh is the whole run.
+  # Measures SplashTheMusical's projects at the commit of tests/stm/commit.txt. src/SplashTheMusical counts its
+  # refusals by rule against tests/stm/app-refusals.txt, and fails only when its total is over its line, so a pull
+  # request that lowers refusals passes without editing that file. The layout project, src/SplashTheMusical.Layout, is
+  # built: it fails on any problem of swim check, and its probe transpiles to TypeScript, Dart and Java, passes tsc,
+  # dart analyze --fatal-infos and javac -Xlint:all -Werror, and gives .NET's lines on every target. tests/stm/run.sh is
+  # the whole run, and writes its result to the job summary.
   stm:
     runs-on: ubuntu-latest
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # tests/stm/run.sh fails, instead of skipping, a target of the layout's probe whose tool does not run, and tsc
+      # without npm.
+      INAUGURALSWIM_REQUIRE_TARGETS: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,7 +139,21 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Count the refusals of SplashTheMusical's projects
+      # npm comes with node, and installs tsc at the version of the TypeScript package's package.json.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Measure SplashTheMusical's projects and run the layout's probe
         run: tests/stm/run.sh
 
       - name: Check that the run left the repository clean

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Counts the refusals of SplashTheMusical's (STM's) projects, fetched from https://github.com/ipjohnson/SplashTheMusical.
+# Measures SplashTheMusical's (STM's) projects, fetched from https://github.com/ipjohnson/SplashTheMusical, and runs the
+# probe of each project that reached 0 problems on every target against .NET.
 #
 # Each project is a unit of its own config in tests/stm, with the units it uses:
 #
@@ -9,10 +10,26 @@
 # STM's cli, Raster and IconPacks need not transpile, so nothing measures them.
 #
 # It runs swim check on each project's config and counts by rule the problems of the project's own files. A problem of
-# a unit it uses is that unit's to count. The last line of tests/stm/<project>-refusals.txt, its total, is a ceiling: the
-# run fails only when a project's total is over it. A total under its line passes, and the run says the line can be
-# lowered. Each rule's count is shown against its line, over or under, and does not fail, because a lowering can uncover
-# problems of another rule while the total falls. --write writes every count into those files instead.
+# a unit it uses is that unit's to count. A warning, such as one of the rule runtime, is not a refusal: the run prints it
+# apart, counts it for no rule and does not fail on it.
+#
+# A project that has not reached 0 problems has a refusals file, tests/stm/<project>-refusals.txt, whose last line, its
+# total, is a ceiling: the run fails only when the project's total is over it. A total under its line passes, and the
+# run says the line can be lowered. Each rule's count is shown against its line, over or under, and does not fail,
+# because a lowering can uncover problems of another rule while the total falls. --write writes every count into those
+# files instead. app has one.
+#
+# A project that reached 0 problems is built: its refusals file is deleted, and any problem of it fails the run. layout
+# is built. Its probe is STM's tests/SplashTheMusical.Tests/Transpile/Probe, whose LayoutProbe.Lines() runs each layout
+# of the project on a small input, with the folder DeathRattleDazzle beside it. swim build writes the three units of
+# tests/stm/layout-probe.swim.json, layout, dread and probe, to TypeScript, Dart and Java. The run type-checks the
+# TypeScript with tsc, which npm installs at the version of the package's package.json, under the package's
+# tsconfig.json, analyzes the Dart with dart analyze --fatal-infos and compiles the Java with javac -Xlint:all -Werror.
+# It runs the main of each target in tests/stm/main, which prints LayoutProbe.Lines() one per line, and compares its
+# lines with those of tests/stm/Expected, which runs the probe in .NET on the same checkout. It fails on a refusal of
+# swim build, on an error of tsc, dart analyze or javac, on a target that does not run, and on each line that differs
+# from .NET's, which it prints with the target and both values. A target whose tool is missing is skipped, and so is
+# tsc without npm, unless INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
 #
 # A config leaves out what the transpiler cannot compile, because a unit that does not compile is not lowered. app
 # leaves out Services.cs, which registers STM with Microsoft.Extensions.DependencyInjection.
@@ -47,6 +64,24 @@ uses_of() {
 		app) echo layout ;;
 	esac
 }
+
+# The folders of STM's tests that a built project's probe reads. A project that is not built has none.
+probe_folders_of() {
+	case "$1" in
+		layout) echo tests/SplashTheMusical.Tests/Transpile/DeathRattleDazzle tests/SplashTheMusical.Tests/Transpile/Probe ;;
+		app) echo "" ;;
+	esac
+}
+
+# Whether a project is built: it reached 0 problems, so it has no refusals file and the run builds and runs its probe.
+built() {
+	[[ -n "$(probe_folders_of "$1")" ]]
+}
+
+case "${INAUGURALSWIM_REQUIRE_TARGETS:-}" in
+	[Tt][Rr][Uu][Ee]) require=true ;;
+	*) require=false ;;
+esac
 
 write=false
 ref=""
@@ -88,11 +123,10 @@ for project in $all_projects; do
 done
 selected="${selected# }"
 
-# The folders of STM that the selected projects read, each once.
+# The folders of STM that the selected projects and their probes read, each once.
 folders=()
 for project in $selected; do
-	for needed in $(uses_of "$project") "$project"; do
-		folder="$(folder_of "$needed")"
+	for folder in $(for needed in $(uses_of "$project") "$project"; do folder_of "$needed"; done) $(probe_folders_of "$project"); do
 		if [[ " ${folders[*]:-} " != *" $folder "* ]]; then
 			folders+=("$folder")
 		fi
@@ -117,8 +151,9 @@ problem() {
 	echo "$2" >> "$1"
 }
 
-# Writes the result to GITHUB_STEP_SUMMARY: STM's commit, the pin, each project's total against its line, and each
-# project's counts against their lines and, on a failure, its first problems.
+# Writes the result to GITHUB_STEP_SUMMARY: STM's commit, the pin, each project's total against its line, each project's
+# counts against their lines and, on a failure, its first problems, and the result of each tool and target of the probe
+# of a built project.
 summary() {
 	local status=$?
 	if [[ -z "${GITHUB_STEP_SUMMARY:-}" ]]; then
@@ -129,7 +164,7 @@ summary() {
 		link="$label at [\`${commit:0:12}\`]($stm_url/commit/$commit)"
 	fi
 	{
-		echo "### The refusals of SplashTheMusical's projects"
+		echo "### SplashTheMusical's projects"
 		echo
 		echo "STM: $link. The pin of tests/stm/commit.txt is [\`${pin:0:12}\`]($stm_url/commit/$pin)."
 		echo
@@ -154,7 +189,7 @@ summary() {
 			fi
 		done
 		if [[ -n "$rows" ]]; then
-			echo "A project fails only when its total is over its line. A rule's count over or under its line does not fail."
+			echo "A project that is not built fails only when its total is over its line. A rule's count over or under its line does not fail. A built project fails on any problem, and on a failure of its probe."
 			echo
 			echo "| Project | Total | Line | Change | |"
 			echo "|---|---:|---:|---|---|"
@@ -269,8 +304,11 @@ measure() {
 
 		# Counts the problems of the project by rule, and keeps them as rule: text in problems-of-project.txt. A problem
 		# without a file counts for the project, unless its text names a unit it uses and not its own. A line that is not
-		# a problem, a problem of the config, or a problem in another folder is the run's own failure.
-		if ! awk -v problems="$run/problems.txt" -v kept="$run/problems-of-project.txt" -v mine="$mine" -v theirs="${theirs#:}" \
+		# a problem, a problem of the config, or a problem in another folder is the run's own failure. A warning is not a
+		# refusal, so it counts for no rule: a warning of the project's own files is kept in warnings.txt, and a warning
+		# of a unit it uses is that unit's.
+		: > "$run/warnings.txt"
+		if ! awk -v problems="$run/problems.txt" -v kept="$run/problems-of-project.txt" -v warned="$run/warnings.txt" -v mine="$mine" -v theirs="${theirs#:}" \
 			-v unit="$project" -v used="${used# }" '
 			function under(file, prefixes,    n, i, list) {
 				n = split(prefixes, list, ":")
@@ -282,6 +320,10 @@ measure() {
 				n = split(used, list, " ")
 				for (i = 1; i <= n; i++) if (names(text, list[i])) return 1
 				return 0
+			}
+			match($0, /:[0-9]+: warning: [a-z0-9-]+: /) {
+				if (!under(substr($0, 1, RSTART - 1), theirs)) print > warned
+				next
 			}
 			match($0, /:[0-9]+: [a-z0-9-]+: /) {
 				file = substr($0, 1, RSTART - 1)
@@ -322,7 +364,31 @@ measure() {
 
 	if [[ $result -eq 0 ]]; then
 		echo "swim check gave $total problems of $project"
-		if [[ "$write" == true ]]; then
+		if [[ -s "$run/warnings.txt" ]]; then
+			echo "swim check gave $(wc -l < "$run/warnings.txt" | tr -d ' ') warnings of $project, which count for no rule and do not fail:"
+			sed -e "s|$root/||g" "$run/warnings.txt"
+		fi
+		if built "$project"; then
+			line_of_total=0
+			echo "$total 0" > "$run/total.txt"
+			if [[ -s "$run/counts.txt" ]]; then
+				summary_text="$(
+					echo "| Rule | Problems |"
+					echo "|---|---:|"
+					sort -k2,2nr -k1,1 "$run/counts.txt" | awk '{ printf "| %s | %d |\n", $1, $2 }'
+				)"
+			fi
+			if [[ -f "$refusals" ]]; then
+				problem "$run/problems.txt" "$project is built, so tests/stm/$name is deleted."
+				result=1
+			fi
+			if [[ $total -gt 0 ]]; then
+				problem "$run/problems.txt" "swim check gave $total problems of $project, which is built, so it may have none."
+				result=1
+			else
+				echo "$project is built and has no problem."
+			fi
+		elif [[ "$write" == true ]]; then
 			{
 				if [[ -f "$refusals" ]]; then
 					grep '^#' "$refusals" || true
@@ -382,8 +448,8 @@ measure() {
 				echo "The total of $project is its line in tests/stm/$name."
 			fi
 		fi
-		if [[ $total -eq 0 ]]; then
-			echo "The total of $project is 0, so tests/stm/run.sh can build it with swim build, and tests/stm/$name is deleted."
+		if [[ $total -eq 0 ]] && ! built "$project"; then
+			echo "The total of $project is 0, so it can be built: probe_folders_of names its probe, and tests/stm/$name is deleted."
 		fi
 	fi
 
@@ -403,6 +469,16 @@ measure() {
 			echo '```'
 		fi
 		echo
+		if [[ -s "$run/warnings.txt" ]]; then
+			echo "<details><summary>The $(wc -l < "$run/warnings.txt" | tr -d ' ') warnings of $project, which count for no rule and do not fail</summary>"
+			echo
+			echo '```text'
+			sed -e "s|$root/||g" -e "s|$repo/||g" "$run/warnings.txt"
+			echo '```'
+			echo
+			echo "</details>"
+			echo
+		fi
 		if [[ -s "$run/problems-of-project.txt" ]]; then
 			echo "<details><summary>The ten largest groups of the problems of $project by rule and text</summary>"
 			echo
@@ -432,12 +508,240 @@ measure() {
 			fi
 		fi
 	fi
-	echo "| $project | $shown_total | $line_of_total | $change | $state |" > "$run/overview.md"
+	local shown_line="$line_of_total"
+	if built "$project"; then
+		shown_line="0, built"
+	fi
+	echo "| $project | $shown_total | $shown_line | $change | $state |" > "$run/overview.md"
 	return $result
 }
 
+if [[ -n "${JAVA_HOME:-}" ]]; then
+	javac="$JAVA_HOME/bin/javac"
+	java="$JAVA_HOME/bin/java"
+else
+	javac=javac
+	java=java
+fi
+
+# Builds a built project's probe with swim build and runs it on every target against .NET. It gives 1 on a failure,
+# which it keeps in the project's problems.txt, and adds a table of each tool and target to its summary.md.
+probe() {
+	local project="$1"
+	local run="$repo/.artifacts/stm-$project"
+	local problems="$run/problems.txt"
+	local config_file="$here/$project-probe.swim.json"
+	local config="$config_file"
+	local bad="" skipped="" lines
+
+	# Adds a row of the table: the tool or target, what it gave, and Passed, Failed or Skipped.
+	row() {
+		echo "| $1 | $2 | $3 |" >> "$run/probe-rows.md"
+	}
+
+	# Skips a target whose tool is missing, or fails it when INAUGURALSWIM_REQUIRE_TARGETS is true.
+	missing() {
+		local target="$1" reason="$2"
+		if [[ "$require" == true ]]; then
+			problem "$problems" "$target: $reason INAUGURALSWIM_REQUIRE_TARGETS is true, so a missing tool fails the run."
+			row "$target" "$reason" Failed
+			bad="$bad $target"
+		else
+			echo "$target: skipped. $reason"
+			row "$target" "$reason" Skipped
+			skipped="$skipped $target"
+		fi
+	}
+
+	# Keeps each line of a tool's output as a problem of the tool, and fails the tool.
+	tool_failed() {
+		local tool="$1" output="$2" errors="$3"
+		while IFS= read -r line || [[ -n "$line" ]]; do
+			problem "$problems" "$tool: $line"
+		done < "$output"
+		row "$tool" "$errors" Failed
+		bad="$bad $tool"
+	}
+
+	# Compares a target's lines with .NET's and prints each line that differs with both values.
+	compare() {
+		local target="$1"
+		local differing
+		differing="$(awk -v target="$target" -v problems="$problems" '
+			FILENAME == ARGV[1] { expected[FNR] = $0; e = FNR; next }
+			{ actual[FNR] = $0; a = FNR }
+			END {
+				n = 0
+				for (i = 1; i <= (e > a ? e : a); i++) {
+					left = i in expected ? "\"" expected[i] "\"" : "no line"
+					right = i in actual ? "\"" actual[i] "\"" : "no line"
+					if (left != right) {
+						text = sprintf("%s: line %d differs. .NET gives %s and %s gives %s.", target, i, left, target, right)
+						print text > "/dev/stderr"
+						print text >> problems
+						n++
+					}
+				}
+				print n
+			}' "$run/dotnet.txt" "$run/$target.txt")"
+		if [[ $differing -eq 0 ]]; then
+			echo "$target: the $lines lines are .NET's"
+			row "$target" "the $lines lines are .NET's" Passed
+		else
+			echo "$target: $differing of .NET's $lines lines differ" >&2
+			row "$target" "$differing of .NET's $lines lines differ" Failed
+			bad="$bad $target"
+		fi
+	}
+
+	: > "$run/probe-rows.md"
+	if [[ -n "${STM_ROOT:-}" ]]; then
+		config="$run/$(basename "$config_file")"
+		sed -e "s|\.\./\.\./\.artifacts/stm/|$root/|g" -e "s|\.\./\.\./\.artifacts/stm-$project/|$run/|g" "$config_file" > "$config"
+	fi
+
+	echo "swim build of the probe of $project"
+	if ! dotnet run --no-build --project "$repo/src/InauguralSwim.Cli" -c Release -- build --config "$config" > "$run/build.txt" 2> "$run/refused.txt"; then
+		tool_failed "swim build" "$run/refused.txt" "refused the probe"
+		return 1
+	fi
+	row "swim build" "wrote $(wc -l < "$run/build.txt" | tr -d ' ') files" Passed
+
+	echo ".NET"
+	if ! dotnet build "$here/Expected" -c Release -v q --nologo -p:StmRoot="$root/" > "$run/expected-build.txt" 2>&1; then
+		tool_failed ".NET" "$run/expected-build.txt" "tests/stm/Expected did not build"
+		return 1
+	fi
+	if ! dotnet run --no-build --project "$here/Expected" -c Release > "$run/dotnet.txt"; then
+		problem "$problems" ".NET: the probe did not run."
+		row ".NET" "the probe did not run" Failed
+		return 1
+	fi
+	lines="$(wc -l < "$run/dotnet.txt" | tr -d ' ')"
+	if [[ $lines -eq 0 ]]; then
+		problem "$problems" ".NET printed no line."
+		row ".NET" "printed no line" Failed
+		return 1
+	fi
+	row ".NET" "printed $lines lines" Passed
+
+	echo "TypeScript"
+	if ! node --experimental-strip-types -e 0 > /dev/null 2>&1; then
+		missing ts "This needs a node that strips types, 22.6 or later."
+	else
+		if ! npm --version > /dev/null 2>&1; then
+			missing tsc "This needs npm on the path, which installs the package's typescript."
+		elif ! (cd "$run/ts" && npm install --no-audit --no-fund --loglevel=error) > "$run/npm.txt" 2>&1; then
+			tool_failed tsc "$run/npm.txt" "npm install failed, so tsc did not run"
+		elif (cd "$run/ts" && npx --no-install tsc --noEmit -p .) > "$run/tsc.txt" 2>&1; then
+			echo "tsc: no error"
+			row tsc "no error" Passed
+		else
+			tool_failed tsc "$run/tsc.txt" "$(grep -c 'error TS' "$run/tsc.txt" || true) errors"
+		fi
+		if cp "$here/main/main.ts" "$run/ts/main.ts" && (cd "$run/ts" && node --experimental-strip-types --no-warnings main.ts) > "$run/ts.txt"; then
+			compare ts
+		else
+			problem "$problems" "ts: the probe did not run."
+			row ts "the probe did not run" Failed
+			bad="$bad ts"
+		fi
+	fi
+
+	echo "Dart"
+	if ! dart --version > /dev/null 2>&1; then
+		missing dart "This needs the Dart SDK on the path."
+	elif ! { mkdir -p "$run/dart/bin" && cp "$here/main/main.dart" "$run/dart/bin/main.dart" && (cd "$run/dart" && dart pub get) > "$run/pub.txt" 2>&1; }; then
+		tool_failed "dart pub get" "$run/pub.txt" "failed"
+	else
+		if (cd "$run/dart" && dart analyze --fatal-infos) > "$run/analyze.txt" 2>&1; then
+			echo "dart analyze: no issue"
+			row "dart analyze" "no issue" Passed
+		else
+			tool_failed "dart analyze" "$run/analyze.txt" "$(grep -cE '^ *(error|warning|info) ' "$run/analyze.txt" || true) issues"
+		fi
+		if (cd "$run/dart" && dart run bin/main.dart) > "$run/dart.txt"; then
+			compare dart
+		else
+			problem "$problems" "dart: the probe did not run."
+			row dart "the probe did not run" Failed
+			bad="$bad dart"
+		fi
+	fi
+
+	echo "Java"
+	local classes="$run/java/classes"
+	if ! { "$javac" -version && "$java" -version; } > /dev/null 2>&1; then
+		missing java "This needs a JDK on the path or in JAVA_HOME."
+	elif ! { cp "$here/main/Main.java" "$run/java/src/main/java/stm/Main.java" &&
+		find "$run/java/src/main/java" -name '*.java' > "$run/java/sources.txt" &&
+		"$javac" -Xlint:all -Werror -d "$classes" "@$run/java/sources.txt" > "$run/javac.txt" 2>&1; }; then
+		tool_failed javac "$run/javac.txt" "$(grep -cE ': (error|warning):' "$run/javac.txt" || true) errors and warnings"
+		row java "javac failed, so the probe did not run" Failed
+		bad="$bad java"
+	else
+		echo "javac: no error or warning"
+		row javac "no error or warning" Passed
+		if "$java" -cp "$classes" stm.Main > "$run/java.txt"; then
+			compare java
+		else
+			problem "$problems" "java: the probe did not run."
+			row java "the probe did not run" Failed
+			bad="$bad java"
+		fi
+	fi
+
+	if [[ -n "$bad" ]]; then
+		problem "$problems" "The probe of $project failed:$bad."
+		return 1
+	fi
+	if [[ -n "$skipped" ]]; then
+		echo "The probe of $project passed, with$skipped skipped."
+	else
+		echo "The probe of $project gave .NET's $lines lines on every target, and tsc, dart analyze and javac found no problem."
+	fi
+	return 0
+}
+
+# Adds the table of a built project's probe to its summary.md, and its first problems on a failure.
+probe_summary() {
+	local project="$1" result="$2"
+	local run="$repo/.artifacts/stm-$project"
+	{
+		echo "#### The probe of $project on every target"
+		echo
+		echo "| Tool or target | Result | |"
+		echo "|---|---|---|"
+		cat "$run/probe-rows.md"
+		echo
+		if [[ $result -eq 0 ]]; then
+			echo "Passed."
+		else
+			echo "Failed. The first problems:"
+			echo
+			echo '```text'
+			head -n 20 "$run/problems.txt" | sed -e "s|$root/||g" -e "s|$repo/||g"
+			echo '```'
+		fi
+		echo
+	} >> "$run/summary.md"
+	if [[ $result -ne 0 ]]; then
+		sed -i.bak -e 's/| Passed |$/| Failed |/' "$run/overview.md"
+		rm -f "$run/overview.md.bak"
+	fi
+}
+
 for project in $selected; do
-	measure "$project" || failed="$failed $project"
+	if ! measure "$project"; then
+		failed="$failed $project"
+	elif built "$project"; then
+		result=0
+		probe "$project" || result=1
+		probe_summary "$project" "$result"
+		if [[ $result -ne 0 ]]; then
+			failed="$failed $project"
+		fi
+	fi
 done
 if [[ -n "$failed" ]]; then
 	echo "Failed:$failed." >&2

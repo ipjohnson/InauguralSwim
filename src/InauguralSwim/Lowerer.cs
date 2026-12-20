@@ -326,7 +326,11 @@ internal sealed partial class Lowerer(
 			problems.Add(problem);
 	}
 
-	private static string Rename(string name) => Reserved.Contains(name) ? name + "_" : name;
+	/// <summary>
+	/// A local's or a parameter's name in the output, with a <c>_</c> after a word a target reserves. A keyword of C#, which
+	/// C# names only as <c>@class</c>, is one, because each target reserves most of them.
+	/// </summary>
+	private static string Rename(string name) => Reserved.Contains(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? name + "_" : name;
 
 	/// <summary>A local's name in the output, which is its own name unless another local of the statement has it.</summary>
 	private string LocalName(ILocalSymbol local) => _localNames.GetValueOrDefault(local) ?? Rename(local.Name);

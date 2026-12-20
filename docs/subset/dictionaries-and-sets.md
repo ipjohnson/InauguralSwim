@@ -117,13 +117,18 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   last words of a short input, from the seed 0. An int, a char and an enum are their own hash, a bool 1 or 0, and a uint its bits. A string is hashed by its
   UTF-16 units and is 0 when it is null, a long as .NET's `GetHashCode` of a long, and a double as an odd integer times a
   power of 2, which is the same for -0.0 and 0.0 and for every NaN. An object of a class of the sources that overrides
-  `GetHashCode` is its `GetHashCode`. A record of the sources is `Combine` of the hash of each field its equality
-  compares, eight at a time, from its first base record on, so records that are equal hash alike: each field is a public
-  or internal field or auto-property, read by that member, and a value of these kinds. A value that may be null hashes
-  to 0 when it is null, as .NET's does, so it is read twice and is a value without a side effect, as a local, a
-  parameter or a member of one. A struct, an object that keeps object's `GetHashCode`, an interface, a type parameter, a
-  record with a private field, a getter with a body or its own `GetHashCode`, a record that holds itself, and a value
-  that may be null and has a side effect are refused with the rule `hash`, because their hash is the target's own. **The cost** is a call of the feature for each value that is not an int, and a loop over a
+  `GetHashCode` is its `GetHashCode`. A record, a readonly struct and a readonly record struct of the sources are
+  `Combine` of the hash of each field their equality compares, eight at a time, from the first base record on, so values
+  that are equal hash alike: each field is a public or internal field or auto-property, read by that member, and a
+  value of these kinds. An object of a sealed class of the sources that keeps object's `GetHashCode` is hashed by its
+  identity, as `RuntimeHelpers.GetHashCode` is in [Types, members and statements](types-members-and-statements.md),
+  which is object's `GetHashCode` in .NET. Its hash differs between the targets and from run to run, as .NET's does, so
+  only such a hash is not the same in every target. A value that may be null hashes to 0 when it is null, as .NET's
+  does, so it is read twice and is a value without a side effect, as a local, a parameter or a member of one. A struct
+  that is not readonly, an object of a class that keeps object's `GetHashCode` and that a class may extend, an
+  interface, a type parameter, a record or a readonly struct with a private field, a getter with a body or its own
+  `GetHashCode`, a record that holds itself, and a value that may be null and has a side effect are refused with the
+  rule `hash`, because their hash is the target's own. **The cost** is a call of the feature for each value that is not an int, and a loop over a
   string's units or over a double's powers of 2. `GetHashCode` of a record and a struct is refused with the rule `record`.
 - **`HashCode` as a value is the struct `HashCode` of the feature `hash_code`**, C# of the subset in
   `src/InauguralSwim/Runtime/csharp/HashCode.cs`, which every target writes as `hash_code.ts`, `hash_code.dart` and

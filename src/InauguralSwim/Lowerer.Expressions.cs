@@ -1077,6 +1077,9 @@ internal sealed partial class Lowerer
 			case BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [{ NameColon: null, Expression: var collection }], Initializer: null } creation
 				when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters.Length: 1 } constructor && IsReadOnlyCollection(constructor.ContainingType):
 				return LowerValue(collection);
+			case BaseObjectCreationExpressionSyntax { ArgumentList.Arguments: [{ NameColon: null, Expression: var items }], Initializer: { } initializer } creation
+				when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { Parameters: [{ Type.SpecialType: not SpecialType.System_Int32 }] } constructor && IsListClass(constructor.ContainingType):
+				return LowerListCopy(creation, constructor, items, initializer);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is { } bound:
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", "An object made by a constructor with a binding has no initializer.");
@@ -1100,17 +1103,29 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// An object with an initializer, or a with expression, inside another expression: the object is made into a local
 	/// before the statement, which then reads the local. That keeps C#'s order only where the statement evaluates the
-	/// creation once and nothing with a side effect before it.
+	/// creation once and nothing with a side effect before it, or where the creation is inert, as
+	/// <see cref="IsInert"/> gives.
 	/// </summary>
 	private Expr HoistedInitializer(ExpressionSyntax creation)
 	{
-		if (_before is not null && Hoists(creation))
+		if (_before is not null && (Hoists(creation) || IsInert(creation)))
 			return Made(creation, _before);
 		Report(
 			creation, "initializer",
 			"An object with an initializer is made into a local before its statement, which here would change what runs first, or the statement is a loop's condition. Make the object into a local first.");
 		return creation is BaseObjectCreationExpressionSyntax made && IsSourceCreation(made) ? LowerNew(made) : Zero;
 	}
+
+	/// <summary>
+	/// Whether an object with an initializer is the same wherever the statement makes it: a struct of a feature that
+	/// replaces one of .NET, as <c>new JsonReaderOptions { MaxDepth = 64 }</c>, made of constants. It reads nothing that
+	/// the statement may change and changes nothing, so it may be made before what the statement evaluates first.
+	/// </summary>
+	private bool IsInert(ExpressionSyntax creation) =>
+		creation is BaseObjectCreationExpressionSyntax { Initializer: { } initializer } made && ReplacedStructConstructor(made) is not null
+		&& (made.ArgumentList?.Arguments.All(argument => _model.GetConstantValue(argument.Expression).HasValue) ?? true)
+		&& initializer.Expressions.All(value => value is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Left: IdentifierNameSyntax, Right: var assigned }
+			&& _model.GetConstantValue(assigned).HasValue);
 
 	/// <summary>
 	/// A conditional whose branch is an object with an initializer or a with expression, as <c>c ? a with { X = 1 } : b</c>,
@@ -1753,6 +1768,9 @@ internal sealed partial class Lowerer
 			&& _model.GetTypeInfo(first).Type is { } equated && (IsValueType(equated) || OverridesEquals(equated))
 			&& SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(second).Type?.WithNullableAnnotation(NullableAnnotation.NotAnnotated), equated.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
 			return ValueEquality(first, second, equal: true, invocation);
+		if (method is { Name: "Equals", IsStatic: true, TypeArguments: [var held], ContainingType: { Name: "Nullable", IsGenericType: false, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } }
+			&& invocation.ArgumentList.Arguments is [{ Expression: var one }, { Expression: var another }] && IsValueType(held))
+			return ValueEquality(one, another, equal: true, invocation);
 		if (method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true })
 		{
 			Report(invocation, "record", $"{method.Name} of a record is written by C#, and has no lowering. A record is compared with ==, != and Equals.");

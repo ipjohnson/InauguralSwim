@@ -367,7 +367,7 @@ internal sealed partial class Lowerer
 				TupleLocalOf(tupleLocal, held, into);
 			}
 			else if (slots[i].Declared is { } local)
-				into.Add(new Declare(Rename(local.Name), LocalType(local, assignment), reads[i]));
+				into.Add(new Declare(Rename(local.Name), LocalType(local, assignment), reads[i]) { Held = IsHeld(local) ? PlaceOf(local.DeclaringSyntaxReferences[0].GetSyntax()) : null });
 			else if (slots[i].Write is { } write)
 				into.Add(new Evaluate(new Assign(write, reads[i], write.Type, HasPlace(write) ? PlaceOf(assignment) : null)));
 			else if (reads[i] is not (Literal or NullLiteral or Name or TupleItem))

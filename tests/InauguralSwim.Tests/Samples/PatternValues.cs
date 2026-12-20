@@ -261,7 +261,7 @@ internal static class PatternValues
 		total += leaf is { Counted: { Rank: > 2, Parent: { Label: { Length: 4 } } } } ? 1000 : 0;
 		total += middle is { Counted: { Label: null } } ? 2000 : 0;
 		total += root is { Counted: { Rank: > 0 } } ? 4000 : 0;
-		PatternLink? none = null;
+		var none = root.Parent;
 		total += none is { Parent: { Rank: 1 } } ? 8000 : 0;
 		return total + (leaf.Reads * 10000) + (middle.Reads * 20000) + (root.Reads * 40000);
 	}

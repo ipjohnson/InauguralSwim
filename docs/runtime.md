@@ -243,7 +243,7 @@ their tables:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Portable" Version="0.2.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Portable" Version="0.3.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 

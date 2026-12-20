@@ -4,8 +4,9 @@ namespace InauguralSwim.Features;
 
 /// <summary>
 /// The members of <c>StringBuilder</c> that no target's builder has, as .NET has them: <c>Append</c> of a run of a
-/// string, <c>AppendJoin</c> of a list of strings, <c>ToString</c> of a run, <c>Remove</c> of a run and <c>Replace</c>
-/// of a string or a char, and the set of <c>Length</c>, which cuts the text or pads it with '\0'. An index or a count out of the text throws <c>ArgumentException</c>, of which .NET's
+/// string, <c>AppendJoin</c> of a list of strings, <c>ToString</c> of a run, <c>Insert</c> of a char or a string,
+/// <c>Remove</c> of a run and <c>Replace</c> of a string or a char, and the set of <c>Length</c>, which cuts the text or
+/// pads it with '\0'. An index or a count out of the text throws <c>ArgumentException</c>, of which .NET's
 /// <c>ArgumentOutOfRangeException</c> and <c>ArgumentNullException</c> are kinds. Each appends, removes or replaces in the
 /// builder and gives it.
 /// </summary>
@@ -63,6 +64,20 @@ internal static class StringBuilderMembers
 		if (startIndex < 0 || length < 0 || startIndex > builder.Length - length)
 			throw new ArgumentException("Index and length must refer to a location within the string.");
 		return builder.ToString().Substring(startIndex, length);
+	}
+
+	public static StringBuilder Insert(StringBuilder builder, int index, char value) => Insert(builder, index, value.ToString());
+
+	/// <summary><c>Insert</c> of a string, which inserts nothing for null or an empty string.</summary>
+	public static StringBuilder Insert(StringBuilder builder, int index, string? value)
+	{
+		if (index < 0 || index > builder.Length)
+			throw new ArgumentException("Index was out of range. Must be non-negative and less than or equal to the size of the collection.");
+		if (value == null || value.Length == 0)
+			return builder;
+		var text = builder.ToString();
+		builder.Clear();
+		return builder.Append(text.Substring(0, index)).Append(value).Append(text.Substring(index));
 	}
 
 	public static StringBuilder Remove(StringBuilder builder, int startIndex, int length)

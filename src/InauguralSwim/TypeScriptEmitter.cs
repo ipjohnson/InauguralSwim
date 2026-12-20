@@ -499,7 +499,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	protected override void LocalFunctionStatement(LocalFunction function)
 	{
 		if (_named.Contains(function.Identifier))
-			Line($"const {function.Identifier} = {LambdaText(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void))};");
+			Line($"const {function.Identifier} = {TypeParameters(function.TypeParameters)}{LambdaText(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void))};");
 	}
 
 	protected override string CharText(char value) => ((int)value).ToString(System.Globalization.CultureInfo.InvariantCulture);

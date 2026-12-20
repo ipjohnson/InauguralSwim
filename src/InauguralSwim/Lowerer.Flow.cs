@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -149,7 +150,7 @@ internal sealed partial class Lowerer
 		var receiver = syntax is MemberAccessExpressionSyntax access ? _model.GetTypeInfo(access.Expression).Type : syntax is MemberBindingExpressionSyntax ? _conditionalType : _type;
 		if (IsSourceException(receiver))
 			return new MessageOf(Receiver(syntax));
-		Report(syntax, "exception", "Message is read of an exception of a class of the sources. .NET writes its own text for its exceptions, which the targets do not.");
+		Report(syntax, "exception", "Message is read only of an exception of a class of the sources, and this exception is of .NET. .NET writes its own text for its exceptions, which the targets do not. Throw and catch an exception of a class of the sources, whose message every target keeps.");
 		return new Literal("", IrType.String);
 	}
 
@@ -456,27 +457,31 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function. It declares no generic parameter and is not async. It captures what a lambda may, and returns a
-	/// tuple as a method does. One that returns a slice of one of its span parameters returns the packed number, as a method does,
-	/// and the caller takes the array from the argument. One that returns another span returns its array with it.
+	/// A local function. It is not async. A generic one takes each type parameter in the type of a parameter, so every
+	/// target infers its type arguments from a call's. It captures what a lambda may, and returns a tuple as a method does.
+	/// One that returns a slice of one of its span parameters returns the packed number, as a method does, and the caller
+	/// takes the array from the argument. One that returns another span returns its array with it.
 	/// </summary>
 	private LocalFunction LowerLocalFunction(LocalFunctionStatementSyntax function)
 	{
 		var symbol = (IMethodSymbol)_model.GetDeclaredSymbol(function)!;
-		if (function.TypeParameterList is not null)
-			Report(function.TypeParameterList, "local-function", "A generic local function has no lowering.");
+		foreach (var parameter in symbol.TypeParameters.Where(parameter => !symbol.Parameters.Any(given => Mentions(given.Type, parameter))))
+			Report(
+				function.TypeParameterList!, "local-function",
+				$"The type parameter {parameter.Name} of the local function {symbol.Name} is in the type of no parameter, so a target does not infer it from a call. Take it in a parameter, or write the function for each type.");
 		if (symbol.IsAsync || function.Modifiers.Any(SyntaxKind.ExternKeyword) || function.Modifiers.Any(SyntaxKind.UnsafeKeyword))
 			Report(function, "local-function", "An async, extern or unsafe local function has no lowering.");
 		var name = LocalFunctionName(symbol);
 		if (VariableNames(symbol).Contains(name))
 			Report(function, "local-function", $"The local function {symbol.Name} is {name} in the output, which is the name of a local or a parameter of its member.");
 		var captures = CheckCaptures(function, "local-function")
-			.Select(captured => captured switch
+			.SelectMany(captured => captured switch
 			{
-				ILocalSymbol local when IsBoxed(local) => new Capture(Rename(local.Name), LocalBox(local, function), false),
-				ILocalSymbol local => new Capture(LocalName(local), LocalType(local, function), IsHeld(local)),
-				IParameterSymbol { RefKind: RefKind.Out } parameter => new Capture(Rename(parameter.Name), BoxOf(parameter.Type, function), false),
-				_ => new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), IsHeld((IParameterSymbol)captured)),
+				ILocalSymbol local when IsBoxed(local) => [new Capture(Rename(local.Name), LocalBox(local, function), false)],
+				ILocalSymbol { Type: INamedTypeSymbol { IsTupleType: true } tuple } local => tuple.TupleElements.Select((element, index) => new Capture(ElementName(local, index), Map(element.Type, function), false)),
+				ILocalSymbol local => [new Capture(LocalName(local), LocalType(local, function), IsHeld(local))],
+				IParameterSymbol { RefKind: RefKind.Out } parameter => [new Capture(Rename(parameter.Name), BoxOf(parameter.Type, function), false)],
+				_ => (IEnumerable<Capture>)[new Capture(Rename(captured.Name), Map(((IParameterSymbol)captured).Type, function), IsHeld((IParameterSymbol)captured))],
 			})
 			.ToList();
 		var (returnsSpan, carried, tupleReturn, before, outer, isUnchecked) = (_returnsSpan, _carried, _tupleReturn, _before, _outer, _unchecked);
@@ -506,12 +511,26 @@ internal sealed partial class Lowerer
 
 		(_returnsSpan, _carried, _tupleReturn, _before, _outer, _unchecked) = (returnsSpan, carried, tupleReturn, before, outer, isUnchecked);
 		var isStatic = symbol.IsStatic || _model.GetEnclosingSymbol(function.SpanStart) is { } enclosing && EnclosingMember(enclosing).IsStatic;
-		return new LocalFunction(LocalFunctionName(symbol), parameters, returnType, body, captures, isStatic, PlaceOf(function));
+		return new LocalFunction(LocalFunctionName(symbol), parameters, returnType, body, captures, isStatic, PlaceOf(function))
+		{
+			TypeParameters = TypeParametersOf(symbol.TypeParameters, function),
+		};
 	}
+
+	/// <summary>Whether a type is a type parameter or is made of one, as <c>List&lt;T&gt;</c> and <c>T[]</c> are of <c>T</c>.</summary>
+	private static bool Mentions(ITypeSymbol type, ITypeParameterSymbol parameter) => type switch
+	{
+		ITypeParameterSymbol given => SymbolEqualityComparer.Default.Equals(given, parameter),
+		IArrayTypeSymbol array => Mentions(array.ElementType, parameter),
+		INamedTypeSymbol named => named.TypeArguments.Any(argument => Mentions(argument, parameter)),
+		_ => false,
+	};
 
 	/// <summary>
 	/// A local function's name in the output, in camel case as a method's is, so it does not hide a type. When a local or a
-	/// parameter of its member has that name, it is the name with Fn after it, as <c>positionFn</c>.
+	/// parameter of its member has that name, it is the name with Fn after it, as <c>positionFn</c>. A local function of the
+	/// member declared before it with the same name keeps it, and this one is the name with a number after it, from 2, as
+	/// <c>fits2</c>, so Java's methods of the two have names of their own.
 	/// </summary>
 	private string LocalFunctionName(IMethodSymbol function)
 	{
@@ -520,8 +539,18 @@ internal sealed partial class Lowerer
 		var name = Rename(Emitter.Camel(function.Name));
 		if (VariableNames(function).Contains(name))
 			name = Rename(Emitter.Camel(function.Name) + "Fn");
-		_localFunctionNames[function] = name;
-		return name;
+		var syntax = function.DeclaringSyntaxReferences[0].GetSyntax();
+		var member = syntax.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? syntax;
+		var model = Model(syntax.SyntaxTree);
+		var earlier = member.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
+			.Where(other => other.SpanStart < syntax.SpanStart && other.Identifier.Text == function.Name)
+			.Select(other => model.GetDeclaredSymbol(other)).OfType<IMethodSymbol>()
+			.Select(LocalFunctionName).ToHashSet(StringComparer.Ordinal);
+		var unique = name;
+		for (var i = 2; earlier.Contains(unique) || (unique != name && VariableNames(function).Contains(unique)); i++)
+			unique = name + i.ToString(CultureInfo.InvariantCulture);
+		_localFunctionNames[function] = unique;
+		return unique;
 	}
 
 	/// <summary>The names in the output of the locals and the parameters of the member around a local function.</summary>
@@ -535,21 +564,26 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function, a static method with a binding or a search of <see cref="IsSearchDelegate"/> as a delegate: a lambda of fresh parameters that calls it, which
+	/// A local function, a static method with a binding, a search of <see cref="IsSearchDelegate"/> or another instance
+	/// method with a binding as a delegate: a lambda of fresh parameters that calls it, which
 	/// every target writes as it writes a lambda, so Java's method of a local function takes its captures there. Null for a
 	/// generic method and one of a ref, out, span or tuple value.
 	/// </summary>
 	private Lambda? DelegateOf(ExpressionSyntax syntax, IMethodSymbol method, Func<List<Expr>, Expr> call)
 	{
-		if (method.IsGenericMethod || IsSpan(method.ReturnType) || IsTuple(method.ReturnType)
-			|| method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || IsSpan(parameter.Type) || IsTuple(parameter.Type))
-			|| _model.GetTypeInfo(syntax).ConvertedType is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } converted)
+		if (!IsDelegable(syntax, method) || _model.GetTypeInfo(syntax).ConvertedType is not INamedTypeSymbol { DelegateInvokeMethod: { } invoke } converted)
 			return null;
 		var parameters = invoke.Parameters.Select(parameter => new Parameter(Fresh("v"), Map(parameter.Type, syntax))).ToList();
 		var value = call([.. parameters.Select(parameter => (Expr)new Name(parameter.Identifier, parameter.Type))]);
 		Stmt body = invoke.ReturnsVoid ? new Evaluate(value) : new ReturnValue(value);
 		return new Lambda(parameters, Map(invoke.ReturnType, syntax), [body], Map(converted, syntax));
 	}
+
+	/// <summary>Whether <see cref="DelegateOf"/> makes a lambda of a method: one of no generic parameter and no ref, out, span or tuple value, that becomes a delegate.</summary>
+	private bool IsDelegable(ExpressionSyntax syntax, IMethodSymbol method) =>
+		!method.IsGenericMethod && !IsSpan(method.ReturnType) && !IsTuple(method.ReturnType)
+		&& !method.Parameters.Any(parameter => parameter.RefKind != RefKind.None || IsSpan(parameter.Type) || IsTuple(parameter.Type))
+		&& _model.GetTypeInfo(syntax).ConvertedType is INamedTypeSymbol { DelegateInvokeMethod: not null };
 
 	/// <summary>The member a symbol of a body is in: the method around its lambdas and local functions.</summary>
 	private static ISymbol EnclosingMember(ISymbol symbol)
@@ -561,7 +595,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The locals and parameters a lambda or a local function captures, after refusing those no target holds alike: a span,
-	/// a tuple local, a local that a for statement declares and a lambda captures, whose closure TypeScript and Dart make
+	/// a tuple local that changes, whose elements are locals of their own, a local that a for statement declares and a lambda captures, whose closure TypeScript and Dart make
 	/// anew each time round the loop, and a catch clause's exception that changes.
 	/// </summary>
 	private List<ISymbol> CheckCaptures(SyntaxNode function, string rule)
@@ -576,8 +610,10 @@ internal sealed partial class Lowerer
 				IParameterSymbol parameter => parameter.Type,
 				_ => null,
 			};
-			if (IsSpan(type) || (symbol is ILocalSymbol tupleLocal && IsTuple(type) && !IsBoxed(tupleLocal)))
-				Report(function, rule, $"{name} is a {(IsSpan(type) ? "span" : "tuple")}, which a lambda or a local function does not capture.");
+			if (IsSpan(type))
+				Report(function, rule, $"{name} is a span, which a lambda or a local function does not capture.");
+			else if (symbol is ILocalSymbol tupleLocal && IsTuple(type) && !IsBoxed(tupleLocal) && Changes(tupleLocal))
+				Report(function, rule, $"{name} is a tuple local that changes after it is declared, which a lambda or a local function does not capture. Read the tuple into a local that does not change first.");
 			else if (symbol is ILocalSymbol local && local.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Parent.Parent: ForStatementSyntax }
 				&& function is AnonymousFunctionExpressionSyntax)
 				Report(function, rule, $"{name} is a local of a for statement, which C# shares between the loop's rounds, and TypeScript and Dart make anew for each.");
@@ -627,7 +663,10 @@ internal sealed partial class Lowerer
 			.Any(function => function.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, variable)));
 	}
 
-	/// <summary>Whether a local or a parameter is written after it is declared: assigned, stepped, passed as ref or out, or declared without a value.</summary>
+	/// <summary>
+	/// Whether a local or a parameter is written after it is declared: assigned, stepped, passed as ref or out, or declared
+	/// without a value. A tuple local is written when one of its elements is.
+	/// </summary>
 	private bool Changes(ISymbol variable)
 	{
 		SyntaxNode member;
@@ -649,9 +688,12 @@ internal sealed partial class Lowerer
 		}
 
 		var model = Model(member.SyntaxTree);
+		// An element of a tuple local is a local of its own, so writing one changes the tuple.
+		var isTuple = variable is ILocalSymbol { Type.IsTupleType: true };
 		bool Is(ExpressionSyntax target) => Unwrap(target) switch
 		{
 			TupleExpressionSyntax tuple => tuple.Arguments.Any(argument => Is(argument.Expression)),
+			MemberAccessExpressionSyntax { Expression: var owner } when isTuple && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(owner).Symbol, variable) => true,
 			var other => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(other).Symbol, variable),
 		};
 		return member.DescendantNodes().Any(node => node switch
@@ -662,14 +704,5 @@ internal sealed partial class Lowerer
 			ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword } argument => Is(argument.Expression),
 			_ => false,
 		});
-	}
-
-	/// <summary>Refuses two local functions of one name in a member, whose methods Java would not tell apart.</summary>
-	private void RefuseRepeatedLocalFunctions(SyntaxNode? body)
-	{
-		if (body is null)
-			return;
-		foreach (var repeated in body.DescendantNodes().OfType<LocalFunctionStatementSyntax>().GroupBy(function => function.Identifier.Text).Where(group => group.Count() > 1))
-			Report(repeated.Skip(1).First(), "local-function", $"Two local functions of the member are named {repeated.Key}, and the output names each by its member and its name.");
 	}
 }

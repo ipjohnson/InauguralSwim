@@ -103,6 +103,8 @@ internal sealed partial class Lowerer
 			return null;
 		if (ReplacingFeature(member.ContainingType) is "linked_list" or "linked_list_node" && member is IMethodSymbol linked)
 			return LinkedListMember(linked, feature);
+		if (ReplacingFeature(member.ContainingType) == "utf8_encoding" && member is IMethodSymbol { Name: "GetString", Parameters: [{ Type: IArrayTypeSymbol }, _, _] })
+			return feature.GetMembers("GetStringOfRun").OfType<IMethodSymbol>().FirstOrDefault();
 		if (IsKeyedReplaced(member.ContainingType) && member is IMethodSymbol keyed)
 			return keyed.MethodKind == MethodKind.Constructor ? null : KeyedMember(keyed, feature);
 		return member switch

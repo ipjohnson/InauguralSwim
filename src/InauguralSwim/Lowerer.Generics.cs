@@ -12,9 +12,10 @@ namespace InauguralSwim;
 internal sealed partial class Lowerer
 {
 	/// <summary>
-	/// The type parameters of a declaration. A constraint is <c>class</c>, <c>notnull</c>, <c>struct</c> or one interface of
-	/// the sources. Variance, <c>unmanaged</c>, <c>new()</c>, a class, a type parameter or an interface of .NET as a
-	/// constraint, and two interfaces are refused with the rule <c>type</c>.
+	/// The type parameters of a declaration. A constraint is <c>class</c>, <c>notnull</c>, <c>struct</c>, or one interface
+	/// or one class of the sources, which each target writes as the type parameter's bound. Variance, <c>unmanaged</c>,
+	/// <c>new()</c>, a type parameter, an interface or a class of .NET as a constraint, and two types are refused with the
+	/// rule <c>type</c>.
 	/// </summary>
 	private List<TypeParameter> TypeParametersOf(IEnumerable<ITypeParameterSymbol> parameters, SyntaxNode at)
 	{
@@ -25,14 +26,14 @@ internal sealed partial class Lowerer
 			if (parameter.Variance != VarianceKind.None)
 				Report(place, "type", $"The type parameter {parameter.Name} is {(parameter.Variance == VarianceKind.Out ? "out" : "in")}. Java's generics have no variance, so a type parameter is invariant.");
 			if (parameter.HasUnmanagedTypeConstraint || parameter.HasConstructorConstraint || parameter.AllowsRefLikeType)
-				Report(place, "type", $"The type parameter {parameter.Name} is constrained to unmanaged, new() or allows ref struct. Its constraint is class, notnull, struct or one interface of the sources.");
+				Report(place, "type", $"The type parameter {parameter.Name} is constrained to unmanaged, new() or allows ref struct. Its constraint is class, notnull, struct, or one interface or one class of the sources.");
 			IrType? constraint = null;
 			foreach (var type in parameter.ConstraintTypes)
 			{
-				if (type is not INamedTypeSymbol { TypeKind: TypeKind.Interface } named || !IsSource(named) || IsNative(named) || DotNetOnly(named) is not null)
-					Report(place, "type", $"The type parameter {parameter.Name} is constrained to {Display(type)}. Its constraint is class, notnull, struct or one interface of the sources.");
+				if (type is not INamedTypeSymbol { TypeKind: TypeKind.Interface or TypeKind.Class } named || !IsSource(named) || IsNative(named) || DotNetOnly(named) is not null)
+					Report(place, "type", $"The type parameter {parameter.Name} is constrained to {Display(type)}. Its constraint is class, notnull, struct, or one interface or one class of the sources.");
 				else if (constraint is not null)
-					Report(place, "type", $"The type parameter {parameter.Name} has two interfaces as constraints, and Dart gives a type parameter one bound.");
+					Report(place, "type", $"The type parameter {parameter.Name} has two types as constraints, and Dart gives a type parameter one bound.");
 				else
 					constraint = Map(named, place);
 			}

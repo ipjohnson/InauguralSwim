@@ -391,7 +391,7 @@ public sealed partial class TranspileTests
 		("\tpublic static int[] Grow(int[][] all)\n\t{\n\t\tArray.Resize(ref all[0], 2);\n\t\treturn all[0];\n\t}", 9),
 		("\tpublic static void Check(Node? node)\n\t{\n\t\tfor (var i = 0; i < 1; ArgumentNullException.ThrowIfNull(node))\n\t\t\ti++;\n\t}", 9),
 		("\tpublic static void Check(double value) => ArgumentOutOfRangeException.ThrowIfNegative(value);", 7),
-		("\tpublic static void Check(int value, string name) => ArgumentOutOfRangeException.ThrowIfZero(value, name);", 7),
+		("\tpublic static void Check(int value) => ArgumentOutOfRangeException.ThrowIfZero(value, Name());\n\n\tprivate static string Name() => \"value\";", 7),
 		("\tpublic static void Check(string? text)\n\t{\n\t\tfor (var i = 0; i < 1; ArgumentException.ThrowIfNullOrEmpty(text))\n\t\t\ti++;\n\t}", 9),
 		("\tpublic static int Hash(string text)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.Add(text, StringComparer.OrdinalIgnoreCase);\n\t\treturn hash.ToHashCode();\n\t}", 10),
 		("\tpublic static int Hash(byte[] bytes)\n\t{\n\t\tvar hash = new HashCode();\n\t\thash.AddBytes(bytes);\n\t\treturn hash.ToHashCode();\n\t}", 10),

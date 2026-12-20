@@ -71,12 +71,15 @@
   `ThrowIfGreaterThanOrEqual`, `ThrowIfLessThan` and `ThrowIfLessThanOrEqual` test an int or a long. A double is refused
   with the rule `call`, because .NET tests its sign, so -0.0 is negative, and orders NaN below every number. The tested
   value is read into a local when it is not a name, and the name the exception gives is the argument's text or a
-  constant `paramName`. Of constants, whose result C# knows, the output writes nothing, or throws in `if (true)`, because
+  constant `paramName`. A `paramName` without a side effect that is not a constant, as a parameter that holds a name,
+  gives no name: the text is the exception's type alone. The subset reads no `Message` of an exception of .NET, so the
+  name is in the text only, and `ThrowIfNull` of `ArgumentNullException` gives no name in the same way. Of constants, whose result C# knows, the output writes nothing, or throws in `if (true)`, because
   tsc refuses a test of constants, as `!""`, and Java a statement after a `throw`. A call that is not a statement, and a
-  `paramName` that is not a constant, are refused with the rule `call`. Their cost is the test, as in .NET.
+  `paramName` with a side effect, are refused with the rule `call`. Their cost is the test, as in .NET.
 - **`Message` is read of an exception of the sources.** .NET writes its own text for its exceptions, which the targets
   do not, so `Message` of one of .NET is refused with the rule `exception`, a bound one's included: the text of a
-  `FormatException` that `int.Parse` throws differs between .NET and the targets.
+  `FormatException` that `int.Parse` throws differs between .NET and the targets. Throw and catch an exception of a
+  class of the sources where a message is read.
 - **A catch clause catches an exception of the sources, a bound exception of .NET, or every exception**, as `catch` and
   `catch (Exception)` do. TypeScript and Dart test the one exception they catch against each clause's type in C#'s
   order, and throw it again when none matches. Dart's `RangeError` extends `ArgumentError`, so a clause of
@@ -125,7 +128,9 @@ sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invok
 
 `Callbacks.cs` throws and catches an exception that declares no constructor, one whose primary constructor calls
 `base()` and one that calls `base(message, inner)`, and reads the message of each. Its probe
-`Callbacks.ProbeBaseMessages` gives .NET's results in every target.
+`Callbacks.ProbeBaseMessages` gives .NET's results in every target. `AppText.cs` throws from `ThrowIfNull` and
+`ThrowIfNullOrWhiteSpace` with a name a parameter holds, and its probe `AppText.ProbeThrownNames` gives .NET's results
+in every target.
 
 `tests/InauguralSwim.Tests/Samples/Lineages.cs` throws an exception of the sources that extends `NotSupportedException`,
 catches it by its class and by a catch of every exception, and reads its message, and the probe `Lineages.ProbeNotDrawn`

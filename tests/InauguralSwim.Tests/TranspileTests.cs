@@ -946,9 +946,17 @@ public sealed partial class TranspileTests
 
 				public static Counter Make() => new Counter();
 
-				public static Step Stepper() => Make().Next;
+				public static int Count()
+				{
+					var count = 0;
+					while (Use(Make().Next, count))
+						count++;
+					return count;
+				}
+
+				private static bool Use(Step step, int count) => step(count) < 3;
 			}
-			""", "expression", 9),
+			""", "expression", 12),
 		("""
 			internal enum Side
 			{

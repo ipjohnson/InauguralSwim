@@ -764,6 +764,11 @@
     "dart": { "feature": "bit_count" },
     "java": { "feature": "bit_count" }
   },
+  "M:System.String.CompareOrdinal(System.String,System.Int32,System.String,System.Int32,System.Int32)": {
+    "ts": { "feature": "string_compare_ordinal" },
+    "dart": { "feature": "string_compare_ordinal" },
+    "java": { "feature": "string_compare_ordinal" }
+  },
   "M:System.String.CompareOrdinal(System.String,System.String)": {
     "ts": { "feature": "string_compare_ordinal" },
     "dart": { "feature": "string_compare_ordinal" },
@@ -873,6 +878,26 @@
     "ts": { "template": "{this}.lastIndexOf(String.fromCharCode({0}), {1})" },
     "dart": { "template": "{this}.lastIndexOf(String.fromCharCode({0}), {1})" },
     "java": { "template": "{this}.lastIndexOf({0}, {1})" }
+  },
+  "M:System.String.PadLeft(System.Int32)": {
+    "ts": { "feature": "string_pad" },
+    "dart": { "feature": "string_pad" },
+    "java": { "feature": "string_pad" }
+  },
+  "M:System.String.PadLeft(System.Int32,System.Char)": {
+    "ts": { "feature": "string_pad" },
+    "dart": { "feature": "string_pad" },
+    "java": { "feature": "string_pad" }
+  },
+  "M:System.String.PadRight(System.Int32)": {
+    "ts": { "feature": "string_pad" },
+    "dart": { "feature": "string_pad" },
+    "java": { "feature": "string_pad" }
+  },
+  "M:System.String.PadRight(System.Int32,System.Char)": {
+    "ts": { "feature": "string_pad" },
+    "dart": { "feature": "string_pad" },
+    "java": { "feature": "string_pad" }
   },
   "M:System.String.Remove(System.Int32)": {
     "ts": { "feature": "string_remove" },
@@ -1038,6 +1063,16 @@
     "ts": { "template": "{this}.clear()" },
     "dart": { "template": "({this}..clear())" },
     "java": { "template": "{this}.delete(0, Integer.MAX_VALUE)" }
+  },
+  "M:System.Text.StringBuilder.Insert(System.Int32,System.Char)": {
+    "ts": { "feature": "string_builder_members" },
+    "dart": { "feature": "string_builder_members" },
+    "java": { "feature": "string_builder_members" }
+  },
+  "M:System.Text.StringBuilder.Insert(System.Int32,System.String)": {
+    "ts": { "feature": "string_builder_members" },
+    "dart": { "feature": "string_builder_members" },
+    "java": { "feature": "string_builder_members" }
   },
   "M:System.Text.StringBuilder.Remove(System.Int32,System.Int32)": {
     "ts": { "feature": "string_builder_members" },

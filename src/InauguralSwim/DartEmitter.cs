@@ -455,7 +455,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override void LocalFunctionStatement(LocalFunction function)
 	{
 		var body = LambdaBody(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void), out var isExpression);
-		var header = $"{TypeName(function.ReturnType)} {function.Identifier}({Parameters(function.Parameters)})";
+		var header = $"{TypeName(function.ReturnType)} {function.Identifier}{TypeParameters(function.TypeParameters)}({Parameters(function.Parameters)})";
 		Line(isExpression ? $"{header} => {body};" : $"{header} {body}");
 	}
 

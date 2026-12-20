@@ -105,6 +105,7 @@
   "string_ignore_case": { "needs": [], "sources": ["StringIgnoreCase.cs"] },
   "string_info": { "needs": [], "sources": ["StringInfo.cs", "StringInfo.Table.cs"] },
   "string_join": { "needs": [], "sources": ["StringJoin.cs"] },
+  "string_pad": { "needs": [], "sources": ["StringPad.cs"] },
   "string_reader": { "needs": [], "sources": ["StringReader.cs"] },
   "string_remove": { "needs": [], "sources": ["StringRemove.cs"] },
   "string_repeat": { "needs": [], "sources": ["StringRepeat.cs"] },

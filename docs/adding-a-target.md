@@ -47,8 +47,9 @@ constructor that another calls into a method that both call.
 
 `InterfaceTypes` and `BaseImportCycles` are what Dart and Java have and TypeScript does not. `CheckInterfaceTests` is
 selected without `InterfaceTypes`, because TypeScript erases an interface, and refuses a type test and `as` of one.
-`CheckBaseImports` is selected without `BaseImportCycles`, because a TypeScript module runs its imports first, and
-refuses a base class that names a class extending it, directly or through the types it names.
+`DerivedInBaseFiles` is selected without `BaseImportCycles`, because a TypeScript module runs its imports first, and
+gives a class whose base names it, directly or through the types it names, its base's file, where it is written after
+its base.
 
 `Tuples`, which TypeScript and Dart have and Java does not, selects `TuplesAsClasses` without it, which makes each shape
 of tuple a unit's methods return a class of the unit. `Coalesce`, which TypeScript and Dart have and Java does not,

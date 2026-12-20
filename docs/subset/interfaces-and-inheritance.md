@@ -50,9 +50,27 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   written: its body calls a method of `this` with its own parameters in their order, or reads a property of `this`, of
   the interface member's parameters and type, which is not private. That member implements the interface's in the
   output, and an override of it overrides it there, as a call through the interface reaches it in C#.
-- **A type with several constructors neither extends a class of the sources nor is extended by one** when `ts` or
-  `dart` is a target. They make such an object by one constructor and call another by name, which a base's or a derived
-  type's constructor does not call, and the rule `overload` refuses it.
+- **A type with several constructors extends a class of the sources, and a class extends it**, with its constructors
+  named in TypeScript and Dart as [Types, members and statements](types-members-and-statements.md) gives. A class that
+  such a type extends, and whose constructor takes a parameter, has its one constructor named too, as `new Tint(1)` is
+  `new Tint().ofInt(1)` and `Tint.ofInt(1)`, because TypeScript makes the type's object, and with it its base's, before
+  the named constructor runs. A base whose constructor takes no parameter keeps it. A name is `of`, the type's name
+  and the parameters' types, as `ofNamedTintInt`, where a class it extends has a constructor of the shorter name, so
+  no named constructor overrides another.
+
+  | C# | TypeScript | Dart |
+  |---|---|---|
+  | `: base(x)` of a named constructor, in a named constructor | `super.ofInt(x);`, the first statement | `: super.ofInt(x)` |
+  | `: base(x)` of a named constructor, in a type's one constructor | `super(); super.ofInt(x);` | `: super.ofInt(x)` |
+  | `: base()` of a constructor without a name, in a named constructor | nothing, because `new` ran it | nothing |
+  | `: base(message)` of an exception, in a named constructor | `this.message = message;` | `: message = message` |
+
+  A class without a constructor that extends a class with named ones has the constructor C# gives it, which calls the
+  base's without parameters. **The cost**: TypeScript runs a base's field initializers and a base's constructor without
+  parameters when `new` makes the object, before the arguments of a named constructor are evaluated, where C#
+  evaluates them first. When `ts` or `dart` is a target, the rule `overload` refuses a constructor whose name is a
+  constructor's, a method's or a field's of a class its type extends, and a class without a constructor whose base has
+  named constructors and none without parameters.
 - **`as` writes its operand twice**, so it has no side effect, or it is read into a local before the statement when it
   has one, as a call, where what the statement evaluates before it has no side effect. A pattern holds a value with a
   side effect in a local, as [Patterns](patterns.md) gives. A pattern's local is declared before the statement that holds the test, or
@@ -66,10 +84,14 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
 - **Java and TypeScript erase a type argument**, so `x is T`, `x as T` and a cast of a class or an interface of the
   sources to a type parameter `T` are refused with the rule `expression`, as SplashTheMusical's
   `(_engine ??= create()) as T` is.
-- **A base class does not name a class that extends it** when `ts` is a target, directly or through the types it names,
-  because TypeScript runs a module's imports before the module: the derived class's module would run while its base is
-  not defined. The rule `load` refuses it. A type named in an interface or a delegate only is imported as a type and
-  counts for nothing.
+- **A class whose base names it is in its base's file in TypeScript**, directly or through the types it names, as a
+  base's static method that makes an object of a class that extends it does. TypeScript runs a module's imports
+  before the module, so the class's own module would run while its base is not defined. `DerivedInBaseFiles` writes
+  the class after its base in the base's module, `Livery.ts` for `DarkLivery`, with a class that extends it and that
+  the base names too, and every file imports it from there. The unit's module exports each class by its name, so a
+  package that imports the unit is not changed. A native file imports such a class from its base's file. A type named
+  in an interface or a delegate only is imported as a type and counts for nothing. Dart and Java write each class in a
+  file of its own. **The cost** is none when the program runs.
 - **`IComparer<T>`, `IComparable<T>` and `IDisposable` of a class or a struct are not written**, when it implements
   their one method with a public method of its own, `Compare`, `CompareTo` or `Dispose`, which a call reaches as a
   method of the type. A value of the interface's type has no lowering. An object of such a class or struct is the
@@ -88,6 +110,12 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   interface reaches takes no `[TargetName]`, with the rule `target-name`, is not `[DotNetOnly]`, with the
   rule `dotnet-only`, and has no binding, with the rule `binding`. [Patterns](patterns.md) gives the patterns of
   `is` and of a switch.
+
+`tests/InauguralSwim.Tests/Samples/Liveries.cs` holds a base class whose static methods make objects of classes that
+extend it, one of them nested and one that extends another, a class with two constructors that extends a class without
+one, a class with two constructors whose base's constructor takes a parameter, a class with one constructor that
+extends it, and an exception with two constructors that an exception extends. The probes
+`Liveries.ProbeBaseNamesDerived` and `Liveries.ProbeConstructorsOfDerived` give .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/Members.cs` holds overrides of a virtual getter and of a virtual auto-property by
 auto-properties, an override of an override, an interface whose properties a class implements with auto-properties and

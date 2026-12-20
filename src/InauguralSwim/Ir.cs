@@ -761,8 +761,9 @@ internal sealed record ThisCall(TypeReference Owner, IReadOnlyList<string> Signa
 /// <summary>
 /// <c>: base(...)</c>, the first statement of a constructor of a class whose base is a class of the sources. A constructor
 /// that names no other calls its base's as C# does, with the defaults of its optional parameters.
+/// <see cref="Constructor"/> is the base constructor's <see cref="ConstructorDecl.Name"/>, as a <see cref="New"/>'s.
 /// </summary>
-internal sealed record BaseCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments) : Stmt;
+internal sealed record BaseCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments, string? Constructor = null) : Stmt;
 
 /// <summary>
 /// A parameter. <see cref="Held"/> is a parameter that a lambda or a local function captures and that changes, as a

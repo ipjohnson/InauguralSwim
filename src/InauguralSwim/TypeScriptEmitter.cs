@@ -18,6 +18,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	private string _emptyReturn = "return;";
 
+	/// <summary>Whether the member being written is a named constructor, a method that the object made by <c>new</c> runs.</summary>
+	private bool _inNamedConstructor;
+
 	/// <summary>
 	/// The identifiers the member being written names. TypeScript's noUnusedParameters and noUnusedLocals refuse a
 	/// parameter or a local that is never read, and a span that is lowered to three values may leave one of them unread.
@@ -308,7 +311,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			var self = declaration.Identifier + (declaration.TypeParameters.Count == 0 ? "" : $"<{string.Join(", ", declaration.TypeParameters.Select(parameter => parameter.Name))}>");
 			Open($"{constructor.Name}({Parameters(constructor.Parameters)}): {self}");
 			_emptyReturn = "return this;";
+			_inNamedConstructor = true;
 			Statements(constructor.Body);
+			_inNamedConstructor = false;
 			_emptyReturn = "return;";
 			if (constructor.Body is not [.., ReturnValue or Throw or ThrowValue])
 				Line("return this;");
@@ -637,6 +642,23 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	};
 
 	protected override string ThisCallText(ThisCall call) => $"this.{call.Constructor}({List(call.Arguments)})";
+
+	/// <summary>
+	/// A named constructor is a method, which the object runs after <c>new</c> made it and ran its base's constructor
+	/// without arguments. So a base's named constructor is called as the base's method, after <c>super()</c> in a
+	/// constructor, and in a named constructor a base's constructor without a name is not called again.
+	/// </summary>
+	protected override void BaseCallStatement(BaseCall call)
+	{
+		if (!_inNamedConstructor)
+			Line(call.Constructor is null ? BaseCallText(call) + ";" : "super();");
+		if (call.Constructor is { } name)
+			Line($"super.{name}({List(call.Arguments)});");
+	}
+
+	/// <summary>A named constructor of an exception writes the message that <c>new</c> left empty.</summary>
+	protected override string ExceptionCallText(ExceptionCall call) =>
+		_inNamedConstructor ? $"this.message = {Expression(call.Message)}" : base.ExceptionCallText(call);
 
 	protected override string TypeTestText(TypeTest test) => $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)}";
 

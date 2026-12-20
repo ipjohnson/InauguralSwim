@@ -539,10 +539,8 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A local function. It is not async. A generic one takes each type parameter in the type of a parameter, so every
-	/// target infers its type arguments from a call's. It captures what a lambda may, and returns a tuple as a method does.
-	/// One that returns a slice of one of its span parameters returns the packed number, as a method does, and the caller
-	/// takes the array from the argument. One that returns another span returns its array with it.
+	/// A local function, a static method with a binding, a search of <see cref="IsSearchDelegate"/> or another instance
+	/// method with a binding as a delegate: a lambda of fresh parameters that calls it, which
 	/// every target writes as it writes a lambda, so Java's method of a local function takes its captures there. Null for a
 	/// generic method and one of a ref, out, span or tuple value.
 	/// </summary>

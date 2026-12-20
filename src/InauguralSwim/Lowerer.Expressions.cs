@@ -670,6 +670,7 @@ internal sealed partial class Lowerer
 		RefuseVariance(info, syntax);
 		RefuseErasedArray(info, syntax);
 		result = ConvertToList(result, info, syntax);
+		RefuseSetConversion(info, syntax);
 		return Widen(result, info.ConvertedType, syntax);
 	}
 
@@ -729,7 +730,13 @@ internal sealed partial class Lowerer
 				return HoistedInitializer(creation);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } sorted && IsSorted(sorted.ContainingType):
 				return LowerNewSorted(creation, sorted);
+			case BaseObjectCreationExpressionSyntax { Initializer: not null } creation when ReplacedStructConstructor(creation) is not null:
+				return HoistedInitializer(creation);
+			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } writer && IsJsonWriterConstructor(writer):
+				return LowerNewJsonWriter(creation, writer);
 			case BaseObjectCreationExpressionSyntax creation when _model.GetSymbolInfo(creation).Symbol is IMethodSymbol dotNet && FeatureMember(dotNet) is IMethodSymbol constructor:
+				if (creation.Initializer is not null && IsJsonWriterOptions(dotNet.ContainingType))
+					return LowerJsonWriterOptionsInitializer(creation, constructor);
 				if (creation.Initializer is not null)
 					Report(creation, "initializer", $"A {dotNet.ContainingType.Name} is made without an initializer.");
 				return LowerNew(creation, constructor);
@@ -767,6 +774,9 @@ internal sealed partial class Lowerer
 				return new Binary(BinaryOp.NotEqual, LowerValue(test.Expression), new NullLiteral(new IrType(Kind.Object, Nullable: true)), false, IrType.Bool);
 			case IsPatternExpressionSyntax test:
 				return LowerPattern(test);
+			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax constant } test
+				when _model.GetSymbolInfo(constant).Symbol is IFieldSymbol { HasConstantValue: true } or ILocalSymbol { HasConstantValue: true }:
+				return LowerConstantIs(test.Left, constant);
 			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.IsExpression, Right: TypeSyntax type } test:
 				return LowerTypeTest(test.Left, type, test);
 			case BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression, Right: TypeSyntax type } test:
@@ -859,6 +869,8 @@ internal sealed partial class Lowerer
 		var holder = new Name(Fresh("c"), type);
 		before.Add(new Declare(holder.Identifier, type, null));
 		var test = LowerValue(conditional.Condition);
+		var outer = _outer;
+		_outer ??= before;
 		var branches = new[] { conditional.WhenTrue, conditional.WhenFalse }.Select(branch =>
 		{
 			var statements = new List<Stmt>();
@@ -867,7 +879,7 @@ internal sealed partial class Lowerer
 			statements.Add(new Evaluate(new Assign(holder, value, type)));
 			return new Block(statements);
 		}).ToList();
-		_before = before;
+		(_before, _outer) = (before, outer);
 		before.Add(new IfElse(test, branches[0], branches[1]));
 		return holder;
 	}
@@ -879,7 +891,8 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private T Branch<T>(ExpressionSyntax branch, List<Stmt> into, Func<ExpressionSyntax, T> lower)
 	{
-		var before = _before;
+		var (before, outer) = (_before, _outer);
+		_outer ??= _before;
 		_before = into;
 		_branches.Add(branch);
 		try
@@ -889,7 +902,7 @@ internal sealed partial class Lowerer
 		finally
 		{
 			_branches.Remove(branch);
-			_before = before;
+			(_before, _outer) = (before, outer);
 		}
 	}
 
@@ -928,7 +941,7 @@ internal sealed partial class Lowerer
 		var then = new List<Stmt>();
 		var right = Branch(binary.Right, then, LowerValue);
 		if (then.Count == 0)
-			return new Binary(op, left, right, false, IrType.Bool);
+			return op == BinaryOp.And ? And(left, right) : new Binary(op, left, right, false, IrType.Bool);
 		var held = new Name(Fresh("b"), IrType.Bool);
 		_before!.Add(new Declare(held.Identifier, IrType.Bool, left));
 		then.Add(new Evaluate(new Assign(held, right, IrType.Bool)));
@@ -939,6 +952,17 @@ internal sealed partial class Lowerer
 	/// <summary>Whether this creates an object of a class of the sources, with <c>new T(...)</c> or a target-typed <c>new(...)</c>.</summary>
 	private bool IsSourceCreation(BaseObjectCreationExpressionSyntax creation) =>
 		_model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && IsSource(constructor.ContainingType);
+
+	/// <summary>
+	/// The constructor of the feature's struct that a creation of a replaced struct calls, as <c>new JsonReaderOptions()</c>,
+	/// when its initializer is written as statements. <c>JsonWriterOptions</c> uses an expression so a static field can
+	/// hold the initialized options.
+	/// </summary>
+	private IMethodSymbol? ReplacedStructConstructor(BaseObjectCreationExpressionSyntax creation) =>
+		_model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+			&& IsReplacedStruct(constructor.ContainingType) && !IsJsonWriterOptions(constructor.ContainingType)
+			? FeatureMember(constructor) as IMethodSymbol
+			: null;
 
 	/// <summary>
 	/// The object a creation makes, without its initializer, with <paramref name="replaced"/>, the constructor of a feature's
@@ -1034,7 +1058,7 @@ internal sealed partial class Lowerer
 				return alias;
 			case IFieldSymbol { ContainingType.IsTupleType: true } element:
 				return TupleElement(syntax, element);
-			case ILocalSymbol local when IsTuple(local.Type) && syntax is ExpressionSyntax read:
+			case ILocalSymbol local when IsTuple(local.Type) && !IsBoxed(local) && syntax is ExpressionSyntax read:
 				return TupleOf(read);
 			case IParameterSymbol { Type: var type } when IsPrimaryParameter(symbol) && !InInitializer(syntax):
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
@@ -1347,7 +1371,7 @@ internal sealed partial class Lowerer
 		if (method.MethodKind == MethodKind.LocalFunction)
 			return new LocalCall(
 				LocalFunctionName(method), Arguments(invocation.ArgumentList, method, invocation),
-				IsSpan(method.ReturnType) ? IrType.Packed : IsTuple(method.ReturnType) ? IrType.Int : Map(method.ReturnType, invocation));
+				IsSpan(method.ReturnType) ? IrType.Packed : method.ReturnType is INamedTypeSymbol { IsTupleType: true } tuple ? TupleType(tuple, _unit.Name, invocation) : Map(method.ReturnType, invocation));
 		if (method is { Name: "ToArray", Parameters: [] } && IsListClass(method.ContainingType))
 			return LowerListToArray(invocation, method);
 		if (method is { Name: "ToArray", Parameters: [] } && IsSpan(method.ContainingType) && invocation.Expression is MemberAccessExpressionSyntax { Expression: var copied })
@@ -1370,6 +1394,8 @@ internal sealed partial class Lowerer
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)
 			return frozen;
+		if (IsArrayPool(method.ContainingType))
+			return LowerArrayPoolCall(invocation, method);
 		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
 			return queued;
 		if (LowerBufferWrite(invocation, method) is { } written)
@@ -1580,7 +1606,7 @@ internal sealed partial class Lowerer
 		var kind = Primitive(parameter.Type);
 		switch (parameter.ExplicitDefaultValue)
 		{
-			case null when IsReplacedStruct(parameter.Type):
+			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && _featureUnits.ContainsKey(UnitOf(made))):
 				return ZeroOrRefuse(parameter.Type, at);
 			case null:
 				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });
@@ -1628,7 +1654,7 @@ internal sealed partial class Lowerer
 				var local = (ILocalSymbol)_model.GetDeclaredSymbol(single)!;
 				if (_hoisted.Contains(local))
 					return OutLocal(local, value, generic);
-				Report(value, "out", "out var declares its local in a statement of a method's body, which the output declares it before.");
+				Report(value, "out", "out var declares its local in a statement of a body or in a lambda's expression, which the output declares it before.");
 				return Zero;
 			case DeclarationExpressionSyntax { Designation: DiscardDesignationSyntax }:
 			case IdentifierNameSyntax when _model.GetSymbolInfo(value).Symbol is IDiscardSymbol:
@@ -1645,28 +1671,21 @@ internal sealed partial class Lowerer
 				return new Name(Rename(outer.Name), BoxOf(outer.Type, value));
 		}
 
-		if (parameter.RefKind == RefKind.Ref)
-			return CopiedRef(value, parameter);
-		else
-			Report(value, "out", "An out argument is a local, an out or ref parameter of the method or a discard.");
-		return Zero;
+		return CopiedRef(value, parameter);
 	}
 
 	/// <summary>
-	/// The array of one element of a ref argument that is a field, an element of an array or a parameter passed by value,
-	/// none of which an array holds for its whole life. The place is read into the array before the statement, after the
+	/// The array of one element of an out or ref argument that is a field, an element of an array or a span or a parameter
+	/// passed by value, none of which an array holds for its whole life. The place is read into the array before the statement, after the
 	/// values that name it, as an object or an array and an index, are read into locals. The call is read into a local
 	/// before the statement too, in a <c>try</c> whose <c>finally</c> writes the array's element back to the place, as
 	/// <see cref="LowerWritingBack"/> gives.
 	/// </summary>
 	private Expr CopiedRef(ExpressionSyntax value, IParameterSymbol parameter)
 	{
-		var symbol = _model.GetSymbolInfo(value).Symbol;
-		var isPlace = symbol is IFieldSymbol or IParameterSymbol { RefKind: RefKind.None }
-			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is IArrayTypeSymbol);
-		if (!isPlace || IsPrimaryParameter(symbol!))
+		if (!IsCopiedPlace(value))
 		{
-			Report(value, "out", "A ref argument is a local, a parameter, a field or an element of an array.");
+			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a span, or a discard.");
 			return Zero;
 		}
 
@@ -1674,7 +1693,7 @@ internal sealed partial class Lowerer
 			|| (call.Expression is MemberAccessExpressionSyntax access && !IsQuiet(access.Expression))
 			|| call.ArgumentList.Arguments.Any(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && argument.Expression is not AnonymousFunctionExpressionSyntax && !IsQuiet(argument.Expression)))
 		{
-			Report(value, "out", "A ref argument of a field, an element or a parameter passed by value is copied into an array of one element before its call and back after it, so the call is read into a local before its statement, and its object and its other arguments have no side effect. Here that would change what runs first. Copy the place to a local, pass the local, and assign it back.");
+			Report(value, "out", "An out or ref argument of a field, an element or a parameter passed by value is copied into an array of one element before its call and back after it, so the call is read into a local before its statement, and its object and its other arguments have no side effect. Here that would change what runs first. Copy the place to a local, pass the local, and assign it back.");
 			return Zero;
 		}
 
@@ -1689,7 +1708,7 @@ internal sealed partial class Lowerer
 		};
 		if (place is not (FieldRef or Element or Name))
 		{
-			Report(value, "out", "A ref argument is a local, a parameter, a field or an element of an array.");
+			Report(value, "out", "An out or ref argument is a local, a parameter, a field, an element of an array or a span, or a discard.");
 			return Zero;
 		}
 
@@ -1699,6 +1718,18 @@ internal sealed partial class Lowerer
 		_before.Add(new Evaluate(new Assign(Unboxed(box), place, type.ElementType())));
 		_writeBacks.Add((place, box));
 		return box;
+	}
+
+	/// <summary>
+	/// Whether an out or ref argument is a place that <see cref="CopiedRef"/> copies: a field, an element of an array or a
+	/// span, or a parameter passed by value.
+	/// </summary>
+	private bool IsCopiedPlace(ExpressionSyntax value)
+	{
+		var symbol = _model.GetSymbolInfo(value).Symbol;
+		var isPlace = symbol is IFieldSymbol or IParameterSymbol { RefKind: RefKind.None }
+			|| (Unwrap(value) is ElementAccessExpressionSyntax element && _model.GetTypeInfo(element.Expression).Type is var type && (type is IArrayTypeSymbol || IsSpan(type)));
+		return isPlace && !IsPrimaryParameter(symbol);
 	}
 
 	/// <summary>What a void call that writes back its ref arguments leaves for its statement, which writes nothing more.</summary>
@@ -1910,8 +1941,8 @@ internal sealed partial class Lowerer
 
 		var type = Map(_model.GetTypeInfo(lambda).ConvertedType, lambda);
 		CheckCaptures(lambda, "lambda");
-		var (returnsSpan, tupleReturn, before) = (_returnsSpan, _tupleReturn, _before);
-		(_returnsSpan, _tupleReturn) = (false, null);
+		var (returnsSpan, tupleReturn, before, outer) = (_returnsSpan, _tupleReturn, _before, _outer);
+		(_returnsSpan, _tupleReturn, _outer) = (false, null, null);
 		var parameters = Parameters(symbol, lambda);
 		var returnType = Map(symbol.ReturnType, lambda);
 		var body = new List<Stmt>();
@@ -1926,13 +1957,15 @@ internal sealed partial class Lowerer
 		else
 		{
 			_before = body;
+			Hoist(lambda.ExpressionBody!, body, patterns: false);
+			HoistPatterns(lambda.ExpressionBody!, body);
 			if (symbol.ReturnsVoid)
 				LowerEffect(lambda.ExpressionBody!, body);
 			else
 				body.Add(new ReturnValue(IsOwned(lambda.ExpressionBody!) ? LowerValue(lambda.ExpressionBody!) : LowerCopy(lambda.ExpressionBody!)));
 		}
 
-		(_returnsSpan, _tupleReturn, _before) = (returnsSpan, tupleReturn, before);
+		(_returnsSpan, _tupleReturn, _before, _outer) = (returnsSpan, tupleReturn, before, outer);
 		return new Lambda(parameters, returnType, body, type);
 	}
 
@@ -1997,6 +2030,10 @@ internal sealed partial class Lowerer
 			Report(binary, "nullable", "An operator of a nullable value other than a test against null has no lowering. Read its Value first, or use ?? or GetValueOrDefault.");
 		if ((left.Type.Kind == Kind.String || right.Type.Kind == Kind.String) && op is not (BinaryOp.Equal or BinaryOp.NotEqual))
 			Report(binary, "expression", "An operator on strings other than ==, != and + has no lowering.");
+
+		// A pattern that matches every value, as var, is true.
+		if (op == BinaryOp.And)
+			return And(left, right);
 		return new Binary(op, left, right, Wraps(op, type), type);
 	}
 
@@ -2061,6 +2098,8 @@ internal sealed partial class Lowerer
 	/// <summary><paramref name="made"/> is the value when the statement around the assignment has lowered it already.</summary>
 	private Expr LowerAssignment(AssignmentExpressionSyntax assignment, Expr? made = null)
 	{
+		if (RefuseJsonWriterOptionsAssignment(assignment))
+			return Zero;
 		if (IsSpan(_model.GetTypeInfo(assignment.Left).Type))
 		{
 			Report(assignment, "span", "A span is assigned in a statement of its own.");

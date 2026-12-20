@@ -417,6 +417,8 @@ internal sealed partial class Lowerer
 					return child == loop.Expression;
 				case ArrowExpressionClauseSyntax arrow:
 					return arrow.Parent is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax;
+				case LambdaExpressionSyntax lambda:
+					return child == lambda.ExpressionBody;
 			}
 
 			var keeps = node switch
@@ -442,7 +444,8 @@ internal sealed partial class Lowerer
 				RangeExpressionSyntax => true,
 				ConditionalExpressionSyntax conditional => child == conditional.Condition,
 				BinaryExpressionSyntax binary => child == binary.Left
-					|| (!binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression) && IsQuiet(binary.Left)),
+					|| (!binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression)
+						&& (IsQuiet(binary.Left) || IsWrittenBack(binary.Left))),
 				AssignmentExpressionSyntax assignment => !assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
 					&& (child == assignment.Left || IsPure(assignment.Left) || assignment.Left is DeclarationExpressionSyntax),
 				_ => false,
@@ -480,6 +483,23 @@ internal sealed partial class Lowerer
 			return receiver is not null && IsQuiet(receiver);
 		return IsSpan(method.ReturnType) && IsSource(method) && (receiver is null || IsPure(receiver));
 	}
+
+	/// <summary>
+	/// Whether an operand is read into locals before the statement in its turn, so a call after it that is read into a local
+	/// keeps C#'s order: a call that writes back an out or ref argument, as <see cref="CopiedRef"/> gives, whose object and
+	/// other arguments are quiet, or <c>!</c> of one, or an operator that evaluates both of two such operands or quiet ones.
+	/// </summary>
+	private bool IsWrittenBack(ExpressionSyntax syntax) => Unwrap(syntax) switch
+	{
+		InvocationExpressionSyntax call => call.ArgumentList.Arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) && IsCopiedPlace(argument.Expression))
+			&& (call.Expression is not MemberAccessExpressionSyntax access || IsQuiet(access.Expression))
+			&& call.ArgumentList.Arguments.All(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || IsQuiet(argument.Expression)),
+		PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalNotExpression } not => IsWrittenBack(not.Operand),
+		BinaryExpressionSyntax binary when !binary.IsKind(SyntaxKind.LogicalAndExpression) && !binary.IsKind(SyntaxKind.LogicalOrExpression) && !binary.IsKind(SyntaxKind.CoalesceExpression)
+			&& !binary.IsKind(SyntaxKind.IsExpression) && !binary.IsKind(SyntaxKind.AsExpression) =>
+			(IsQuiet(binary.Left) || IsWrittenBack(binary.Left)) && (IsQuiet(binary.Right) || IsWrittenBack(binary.Right)),
+		_ => false,
+	};
 
 	/// <summary>An assignment of an object initializer that is quiet: of a field or an auto-property, which runs no code, to a quiet value.</summary>
 	private bool IsQuietMember(ExpressionSyntax syntax) =>

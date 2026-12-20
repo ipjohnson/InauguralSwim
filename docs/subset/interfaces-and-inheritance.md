@@ -62,13 +62,17 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   gives null in every target, because the output casts to a type that may be null where the operand may be.
 - **TypeScript erases an interface**, so when `ts` is a target `x is I`, `x as I` and a pattern of an interface are
   refused with the rule `expression`. A cast to an interface writes nothing there.
+- **Java and TypeScript erase a type argument**, so `x is T`, `x as T` and a cast of a class or an interface of the
+  sources to a type parameter `T` are refused with the rule `expression`, as SplashTheMusical's
+  `(_engine ??= create()) as T` is.
 - **A base class does not name a class that extends it** when `ts` is a target, directly or through the types it names,
   because TypeScript runs a module's imports before the module: the derived class's module would run while its base is
   not defined. The rule `load` refuses it. A type named in an interface or a delegate only is imported as a type and
   counts for nothing.
 - **`IComparer<T>`, `IComparable<T>` and `IDisposable` of a class or a struct are not written**, when it implements
   their one method with a public method of its own, `Compare`, `CompareTo` or `Dispose`, which a call reaches as a
-  method of the type. A value of the interface's type has no lowering.
+  method of the type. A value of the interface's type has no lowering. An object of such a class or struct is the
+  comparer of `Array.Sort`, as [Spans](spans.md#sort-indexof-resize-clone-and-empty) gives.
 - **What stays refused**, with the rule `member`: a static member of an interface, `static abstract` included; an
   explicit interface implementation that does not forward, because a type has one member of a name in the output; and
   an `abstract override`. With the rule `type`: a base class or an interface of .NET, such as `ArgumentException` or

@@ -1949,10 +1949,61 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (ListOfSpan(value) is { } list)
+		{
+			DeclareListSpan(local, variable, name, list, into);
+			return;
+		}
+
 		var span = SpanOf(value);
 		into.Add(new Declare(name + "_a", arrayType, span.Array));
 		into.Add(new Declare(name + "_o", IrType.Int, span.Offset));
 		into.Add(new Declare(name + "_n", IrType.Int, span.Count));
+	}
+
+	/// <summary>The list of <c>CollectionsMarshal.AsSpan(list)</c>, or null for another expression.</summary>
+	private ExpressionSyntax? ListOfSpan(ExpressionSyntax value) =>
+		Unwrap(value) is InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: var list }] } invocation
+		&& _model.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "AsSpan", ContainingType: { Name: "CollectionsMarshal", ContainingNamespace: { Name: "InteropServices", ContainingNamespace: { Name: "Runtime", ContainingNamespace.Name: "System" } } } }
+		&& IsListClass(_model.GetTypeInfo(list).Type)
+			? list
+			: null;
+
+	/// <summary>
+	/// A span local of <c>CollectionsMarshal.AsSpan(list)</c>, whose array is the list itself: <c>name_a</c> holds the list,
+	/// so the span reads and writes its elements from 0, and <c>name_n</c> its count. Every target's list has no array of its own
+	/// that a span can hold, so the local is read and written by index, its Length is read, and a foreach reads it, and it
+	/// is not assigned, passed or sliced, which <see cref="RefuseListSpanUses"/> checks.
+	/// </summary>
+	private void DeclareListSpan(ILocalSymbol local, VariableDeclaratorSyntax variable, string name, ExpressionSyntax list, List<Stmt> into)
+	{
+		RefuseListSpanUses(local, variable);
+		var lowered = LowerValue(list);
+		var type = lowered.Type with { Nullable = false };
+		var held = new Name(name + "_a", type);
+		into.Add(new Declare(held.Identifier, type, lowered.Type.Nullable ? new NonNull(lowered, type) : lowered));
+		into.Add(new Declare(name + "_n", IrType.Int, new Length(held)));
+		_listSpans[local] = type;
+	}
+
+	/// <summary>Refuses each use of a span local of a list other than an element, its Length and the collection of a foreach.</summary>
+	private void RefuseListSpanUses(ILocalSymbol local, VariableDeclaratorSyntax variable)
+	{
+		var member = variable.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AccessorDeclarationSyntax) ?? variable;
+		foreach (var use in member.DescendantNodes().OfType<IdentifierNameSyntax>().Where(name => SymbolEqualityComparer.Default.Equals(_model.GetSymbolInfo(name).Symbol, local)))
+		{
+			var allowed = use.Parent switch
+			{
+				ElementAccessExpressionSyntax element when element.Expression == use =>
+					element.ArgumentList.Arguments is [{ Expression: not RangeExpressionSyntax }]
+					&& element.Parent is not RefExpressionSyntax && element.Parent is not ArgumentSyntax { RefKindKeyword.RawKind: not (int)SyntaxKind.None },
+				MemberAccessExpressionSyntax { Name.Identifier.Text: "Length" } access => access.Expression == use,
+				ForEachStatementSyntax loop => loop.Expression == use,
+				_ => false,
+			};
+			if (!allowed)
+				Report(use, "span", $"{local.Name} is a span of a list, whose array in the output is the list, so it is read and written by index, its Length is read, and a foreach reads it.");
+		}
 	}
 
 	/// <summary>An expression whose value is not read: an assignment of an object with an initializer, or any value.</summary>

@@ -350,7 +350,8 @@ internal sealed partial class Lowerer
 		RefuseUnit(member.ContainingType, syntax);
 		var name = member is IMethodSymbol { MethodKind: MethodKind.Constructor } ? "new " + member.ContainingType.Name : member.Name;
 		List<Expr> values = receiver is null ? arguments : [receiver, .. arguments];
-		var inPlace = bound.Values.All(binding => binding.WritesInOrder(receiver is not null, arguments.Count));
+		// A value that a binding leaves out may be left out when it is a name or a constant, which does nothing when read.
+		var inPlace = bound.Values.All(binding => binding.WritesInOrder(receiver is not null, arguments.Count, slot => IsName(values[receiver is null ? slot : slot - Binding.This])));
 		if (!inPlace && values.Any(value => !IsName(value)))
 		{
 			if (_before is null || !Hoists(syntax))
@@ -416,7 +417,7 @@ internal sealed partial class Lowerer
 				case ForEachStatementSyntax loop:
 					return child == loop.Expression;
 				case ArrowExpressionClauseSyntax arrow:
-					return arrow.Parent is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax;
+					return arrow.Parent is BaseMethodDeclarationSyntax or BasePropertyDeclarationSyntax or AccessorDeclarationSyntax or LocalFunctionStatementSyntax;
 				case LambdaExpressionSyntax lambda:
 					return child == lambda.ExpressionBody;
 			}
@@ -436,6 +437,7 @@ internal sealed partial class Lowerer
 				WithExpressionSyntax with => child == with.Expression || IsQuiet(with.Expression),
 				IsPatternExpressionSyntax test => child == test.Expression,
 				SwitchExpressionSyntax switching => child == switching.GoverningExpression,
+				ConditionalAccessExpressionSyntax conditional => child == conditional.Expression,
 				VariableDeclarationSyntax declaration => declaration.Parent is LocalDeclarationStatementSyntax,
 				MemberAccessExpressionSyntax access => child == access.Expression,
 				BaseArgumentListSyntax list => list.Arguments.TakeWhile(argument => argument != child).All(argument => IsQuiet(argument.Expression)),
@@ -461,12 +463,13 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Whether an expression that a statement evaluates before a call leaves nothing that reading the call into locals before
 	/// the statement could change: it has no side effect, as <see cref="IsPure"/> gives, it is a collection expression of
-	/// such values, or it is <c>AsSpan</c> or <c>Trim</c> of such a value or a slice of one, or a call of the sources that
-	/// returns a span, which is read into locals before the statement in its turn.
+	/// such values, or it is <c>AsSpan</c> or <c>Trim</c> of such a value or a slice of one, a call of the sources that
+	/// returns a span, which is read into locals before the statement in its turn, <c>Math.Min</c> or <c>Math.Max</c> of
+	/// such values, which never throw, or an argument that <see cref="CallArguments"/> read into a local before the statement.
 	/// </summary>
 	private bool IsQuiet(ExpressionSyntax syntax)
 	{
-		if (IsPure(syntax))
+		if (IsPure(syntax) || _heldArguments.Contains(syntax))
 			return true;
 
 		// A new collection of quiet elements is made the same whether it is made before or after the call.
@@ -480,6 +483,8 @@ internal sealed partial class Lowerer
 			|| !invocation.ArgumentList.Arguments.All(argument => argument.RefKindKeyword.IsKind(SyntaxKind.None) && IsPure(argument.Expression)))
 			return false;
 		var receiver = invocation.Expression is MemberAccessExpressionSyntax access ? access.Expression : null;
+		if (method.Name is "Min" or "Max" && IsSystemType(method.ContainingType, "Math"))
+			return true;
 		if (method.Name is "AsSpan" or "Trim" or "TrimStart" or "TrimEnd" && IsSystemType(method.ContainingType, "MemoryExtensions"))
 			return receiver is not null && IsQuiet(receiver);
 		return IsSpan(method.ReturnType) && IsSource(method) && (receiver is null || IsPure(receiver));

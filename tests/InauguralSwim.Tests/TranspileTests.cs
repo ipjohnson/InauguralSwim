@@ -531,6 +531,7 @@ public sealed partial class TranspileTests
 		("public static void Order(List<(int, double)> values) => values.Sort();", "call", 3),
 		("public static void Order(List<string> values) => values.Sort(StringComparer.OrdinalIgnoreCase);", "call", 3),
 		("public static void Order(List<string?> values) => values.Sort(StringComparer.Ordinal);", "call", 3),
+		("private sealed class ByLength : IComparer<string>\n\t{\n\t\tpublic int Compare(string? x, string? y) => (x?.Length ?? 0) - (y?.Length ?? 0);\n\t}\n\n\tpublic static void Order(List<string> values) => values.Sort(new ByLength());", "call", 8),
 		("public static List<long> Join(SortedSet<int> a) => [.. a];", "expression", 3),
 		("public static List<int> Join(ReadOnlySpan<char> a) => [.. a];", "expression", 3),
 		("private static readonly List<int> Shared = [1];", "static-state", 3),
@@ -546,22 +547,6 @@ public sealed partial class TranspileTests
 				return true;
 			}
 			""", "out", 3),
-		("""
-			public static ReadOnlySpan<char> Pass(ReadOnlySpan<char> text, out ReadOnlySpan<char> rest)
-			{
-				rest = text;
-				return rest;
-			}
-			""", "span-return", 3),
-		("""
-			public static ReadOnlySpan<char> Pass(ReadOnlySpan<char> text)
-			{
-				var rest = text;
-				Take(out rest);
-				return rest;
-			}
-			public static void Take(out ReadOnlySpan<char> rest) => rest = "x";
-			""", "span-return", 3),
 		("""
 			public static bool Get(out int value) => Take(1, out value);
 			public static bool Take<T>(T given, out T value)
@@ -583,10 +568,6 @@ public sealed partial class TranspileTests
 				return false;
 			}
 			""", "out", 5),
-		("""
-			public static int Pick(int a, int b) => a - b;
-			public static int Use() => Pick(b: 1, a: 2);
-			""", "call", 4),
 		("public static int Calls { get; set; }", "static-state", 3),
 		("""
 			private static readonly int count = 1;
@@ -627,14 +608,13 @@ public sealed partial class TranspileTests
 		("public static string Joined(object[] parts) => string.Concat(parts);", "call", 3),
 		("public static string Joined(string[] parts) => new System.Text.StringBuilder().AppendJoin(',', parts).ToString();", "call", 3),
 		("public static string Shown(int value) => $\"{value:x2} {(short)value:X}\";", "format", 3),
-		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
+		("public static int Cut(System.Text.StringBuilder text) => text.Length--;", "binding", 3),
 		("""
 			public static void Size(string? text)
 			{
 				var size = text?.Length;
 			}
 			""", "expression", 5),
-		("public static int Size(string?[] texts, int at) => texts[at++]?.Length ?? 0;", "expression", 3),
 		("public static int? First(int[]? values) => values?[0];", "expression", 3),
 		("public static int Size(string?[]? texts, int at) => texts?[at++]?.Length ?? 0;", "expression", 3),
 		("public static int Size(string?[]? texts, int[] sizes) => texts?[0]?.Length ?? sizes[Next()];\n\tpublic static int Next() => 0;", "expression", 3),
@@ -684,12 +664,12 @@ public sealed partial class TranspileTests
 			""", "switch", 11),
 		("public static int Pick(int value) => value switch { 1 => 2, 2 => 3 };", "switch", 3),
 		("public static int Pick(int value) => value switch { 1 => 2, _ when value > 0 => 3 };", "switch", 3),
-		("public static int Pick(int[] values) => values switch { [1] => 2, _ => 3 };", "expression", 3),
+		("public static int Pick(int[] values) => values switch { [1, .. var rest] => rest.Length, _ => 3 };", "expression", 3),
 		("public static long[] Copy(long[] values) => [.. values];", "expression", 3),
 		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int[] values, bool given)\n\t{\n\t\twhile (given && Sum([.. values]) > 0)\n\t\t\tgiven = false;\n\t}", "span", 6),
 		("public static int Sum(ReadOnlySpan<int> values) => values.Length;\n\tpublic static void Use(int count)\n\t{\n\t\twhile (Sum(stackalloc int[count]) > 0)\n\t\t\tcount--;\n\t}", "span", 6),
 		("private static readonly int[] Table = [1, Environment.ProcessorCount];", "expression", 3),
-		("public static bool Pair(int[] values) => values is [1, 2];", "expression", 3),
+		("public sealed class Bag\n\t{\n\t\tpublic int Count => 1;\n\t\tpublic int this[int index] => index;\n\t}\n\tpublic static bool Pair(Bag bag) => bag is [1];", "expression", 8),
 		("public static bool Any(int[]? values) => values?.Length > 0;", "expression", 3),
 		("public static bool Normal(double value) => double.IsNormal(value);", "call", 3),
 		("public static int Broken() => missing;", "csharp", 3),
@@ -739,32 +719,6 @@ public sealed partial class TranspileTests
 			}
 			""", "span", 7),
 		("""
-			public static ReadOnlySpan<char> Pick(ReadOnlySpan<char> left, ReadOnlySpan<char> right, bool first)
-			{
-				if (first)
-					return left;
-				return right;
-			}
-			""", "span-return", 3),
-		("""
-			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
-			public static void Use(ReadOnlySpan<char> text, bool given)
-			{
-				while (given && Rest(text).Length > 0)
-					given = false;
-			}
-			""", "span-return", 6),
-		("""
-			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
-			public static int Use(ReadOnlySpan<char> text)
-			{
-				var count = 0;
-				while (Rest(text).Length > count)
-					count++;
-				return count;
-			}
-			""", "span-return", 7),
-		("""
 			public static int Use(Span<long> values)
 			{
 				Span<long> scratch = stackalloc long[] { 1, 2 };
@@ -775,7 +729,6 @@ public sealed partial class TranspileTests
 		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
 		("public static int Size(string text) => text.AsMemory(^1).Length;", "call", 3),
 		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
-		("public static bool Starts(ReadOnlySpan<double> values, ReadOnlySpan<double> head) => values.StartsWith(head);", "call", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
 		("public static bool Write(Span<char> buffer, int n) => buffer.TryWrite(System.Globalization.CultureInfo.CurrentCulture, $\"{n}\", out _);", "culture", 3),
 		("""
@@ -786,11 +739,6 @@ public sealed partial class TranspileTests
 					at[0] = 0;
 			}
 			""", "span", 6),
-		("""
-			public static ReadOnlySpan<char> Rest(ReadOnlySpan<char> text) => text.Slice(1);
-			public static int Next(int[] at) => at[0]++;
-			public static string Use(ReadOnlySpan<char> text, int[] at) => $"{Next(at)}{Rest(text)}";
-			""", "span-return", 5),
 	];
 
 	[VerifyTest]
@@ -806,19 +754,6 @@ public sealed partial class TranspileTests
 
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
-		("""
-			internal sealed class Sample
-			{
-				private readonly int[] _values = new int[4];
-
-				public int Use()
-				{
-					return Head().Length;
-
-					ReadOnlySpan<int> Head() => _values.AsSpan(1);
-				}
-			}
-			""", "span-return", 9),
 		("""
 			internal sealed class Sample
 			{
@@ -846,7 +781,7 @@ public sealed partial class TranspileTests
 					return first;
 				}
 			}
-			""", "expression", 7),
+			""", "expression", 11),
 		("""
 			internal sealed class Cells
 			{
@@ -962,20 +897,6 @@ public sealed partial class TranspileTests
 			}
 			""", "static-state", 3),
 		("""
-			internal sealed class Cells
-			{
-				private readonly int[] _values = new int[4];
-
-				public int this[int at]
-				{
-					get => _values[at];
-					set => _values[at] = value;
-				}
-
-				public int Fill() => this[0] = 3;
-			}
-			""", "expression", 11),
-		("""
 			internal class Cells
 			{
 				public virtual int this[int at] => at;
@@ -995,22 +916,6 @@ public sealed partial class TranspileTests
 			internal sealed class Tree
 			{
 				private readonly int[] _values = new int[4];
-
-				public Span<int> Low => _values.AsSpan(1, 2);
-
-				public int Use()
-				{
-					var count = 0;
-					while (Low[^1] > count)
-						count++;
-					return count;
-				}
-			}
-			""", "span-return", 10),
-		("""
-			internal sealed class Tree
-			{
-				private readonly int[] _values = new int[4];
 				private int _start;
 
 				public Span<int> Low => _values.AsSpan(Next(), 2);
@@ -1026,14 +931,6 @@ public sealed partial class TranspileTests
 				}
 			}
 			""", "span-return", 13),
-		("""
-			internal static class Sample
-			{
-				private static readonly int Start = 3;
-
-				private static ReadOnlySpan<int> Table => new int[] { Start, 2 };
-			}
-			""", "span-return", 5),
 		("""
 			internal delegate int Step(int value);
 
@@ -1238,6 +1135,18 @@ public sealed partial class TranspileTests
 		("internal sealed class Box(int value)\n{\n\tpublic int Value => value;\n\n\tpublic int _value => 1;\n}\n", "member", 1),
 		("internal struct Counter\n{\n\tpublic int Count;\n\n\tpublic static Counter Reset(ref Counter counter) => counter with { Count = 0 };\n}\n", "record", 5),
 		("internal static class Sample\n{\n\tpublic static int Count(IEnumerable<IReadOnlyList<int>> rows) => 0;\n\n\tpublic static int Rows(List<int[]> rows) => Count(rows);\n}\n", "type", 5),
+		(StructSample("public static int Reset(Counter[] counters)\n\t{\n\t\tref var counter = ref counters[0];\n\t\tcounter = default;\n\t\treturn counter.Count;\n\t}"), "struct-copy", 11),
+		("internal sealed class Sample\n{\n\tprivate int _count;\n\n\tpublic int Bump()\n\t{\n\t\tref var count = ref _count;\n\t\treturn ++count;\n\t}\n}\n", "expression", 7),
+		("[System.Runtime.CompilerServices.InlineArray(4)]\ninternal struct Four\n{\n\tprivate int _element;\n}\n\ninternal sealed class Sample\n{\n\tprivate Four _four;\n\n\tpublic int First()\n\t{\n\t\tvar copy = _four;\n\t\treturn copy[0];\n\t}\n}\n", "struct-copy", 13),
+		("[System.Runtime.CompilerServices.InlineArray(4)]\ninternal struct Four\n{\n\tprivate int _element;\n}\n\ninternal record struct Held(int Size)\n{\n\tpublic Four Values;\n}\n", "struct-copy", 9),
+		("[System.Runtime.CompilerServices.InlineArray(4)]\ninternal struct Four\n{\n\tprivate int _element;\n}\n\ninternal struct Holder\n{\n\tpublic Four Values;\n}\n\ninternal static class Sample\n{\n\tpublic static int First(Holder holder)\n\t{\n\t\tvar copy = holder;\n\t\treturn copy.Values[0];\n\t}\n}\n", "struct-copy", 16),
+		(StructSample("public static int Reset(Counter[] counters, Counter other)\n\t{\n\t\tref var counter = ref counters[0];\n\t\tcounters[1] = other;\n\t\treturn counter.Count;\n\t}"), "struct-copy", 11),
+		("internal static class Sample\n{\n\tpublic static int Sum(int[,] grid)\n\t{\n\t\tvar sum = 0;\n\t\tforeach (var cell in grid)\n\t\t\tsum += cell;\n\t\treturn sum;\n\t}\n}\n", "statement", 6),
+		("internal static class Sample\n{\n\tpublic static long Half(long value) => value >>> 1;\n}\n", "expression", 3),
+		("internal static class Sample\n{\n\tpublic static int Size()\n\t{\n\t\t(string Name, int Size) entry = default;\n\t\treturn entry.Size;\n\t}\n}\n", "tuple", 5),
+		("internal static class Sample\n{\n\tprivate static int Pair(int a, int b) => a - b;\n\n\tpublic static int Count(int[] values)\n\t{\n\t\tvar i = 0;\n\t\twhile (Pair(b: values[i++], a: values[i++]) > 0)\n\t\t{\n\t\t}\n\n\t\treturn i;\n\t}\n}\n", "call", 8),
+		("internal sealed class Slots\n{\n\tprivate readonly int[] _values = new int[2];\n\n\tpublic int this[int at]\n\t{\n\t\tget => _values[at];\n\t\tset => _values[at] = value;\n\t}\n\n\tpublic int Fill(int n)\n\t{\n\t\twhile ((this[0] = n--) > 0)\n\t\t{\n\t\t}\n\n\t\treturn n;\n\t}\n}\n", "expression", 13),
+		("internal sealed class Sample\n{\n\tpublic static int Count(List<int>[] lists, int at)\n\t{\n\t\twhile ((lists[at++]?.Count ?? 0) > 0)\n\t\t{\n\t\t}\n\n\t\treturn at;\n\t}\n}\n", "expression", 5),
 		("internal sealed record Point(int X);\n\ninternal static class Sample\n{\n\tpublic static bool Drop(List<Point> points) => points.Remove(new Point(1));\n}\n", "call", 5),
 	];
 

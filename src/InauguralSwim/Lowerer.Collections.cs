@@ -492,7 +492,14 @@ internal sealed partial class Lowerer
 				return Zero;
 			}
 
-			compare = ComparerComparison(comparer, element, comparison);
+			// The target's own sort orders the elements that a comparer of the sources finds equal otherwise than .NET's.
+			if (SourceCompare(_model.GetTypeInfo(comparer).Type, element) is not null)
+			{
+				Report(comparer, "call", $"Sort of a List<{Display(element)}> by a comparer of the sources has no lowering, because the target's own sort orders the elements it finds equal otherwise than .NET's. Sort an array of them with Array.Sort.");
+				return Zero;
+			}
+
+			compare = ComparerComparison(comparer, element, comparison, invocation, [((MemberAccessExpressionSyntax)invocation.Expression).Expression]);
 			if (compare is null)
 				return Zero;
 		}

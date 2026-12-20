@@ -77,10 +77,11 @@ internal sealed record Binding(IReadOnlyList<Segment> Segments, string? Import, 
 
 	/// <summary>
 	/// Whether the template writes the receiver, when the call has one, and each argument once, in C#'s order. A call of a
-	/// member of a feature of C# does, as any call does.
+	/// member of a feature of C# does, as any call does. A slot that <paramref name="leftOut"/> gives may be left out.
 	/// </summary>
-	public bool WritesInOrder(bool hasThis, int arguments) =>
-		Call is not null || Slots.SequenceEqual(hasThis ? Enumerable.Range(This, arguments + 1) : Enumerable.Range(0, arguments));
+	public bool WritesInOrder(bool hasThis, int arguments, Func<int, bool>? leftOut = null) =>
+		Call is not null
+		|| Slots.SequenceEqual((hasThis ? Enumerable.Range(This, arguments + 1) : Enumerable.Range(0, arguments)).Where(slot => leftOut is null || !leftOut(slot) || Slots.Contains(slot)));
 
 	/// <summary>
 	/// Reads a template: <c>{this}</c> is the receiver, <c>{0}</c>, <c>{1}</c> are the arguments, and <c>{{</c> and

@@ -40,6 +40,10 @@ internal sealed partial class Lowerer(
 	/// <summary>Whether the method being lowered overrides <c>Equals(object)</c>, whose parameter is the one <c>object</c> of the subset.</summary>
 	private bool _inEqualsOverride;
 	private readonly Dictionary<ILocalSymbol, bool> _boxedLocals = new(SymbolEqualityComparer.Default);
+	private readonly Dictionary<IParameterSymbol, bool> _boxedValueSpans = new(SymbolEqualityComparer.Default);
+
+	// The span parameters passed by value that the method's body copies into their boxes before its first statement.
+	private readonly List<(string Name, ITypeSymbol Type, SyntaxNode At)> _spanParameterBoxes = [];
 	private readonly Dictionary<ILocalSymbol, bool> _genericOutLocals = new(SymbolEqualityComparer.Default);
 
 	// The names of the locals that the output names apart from another local of their name.
@@ -1231,6 +1235,16 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
+			if (IsBoxedValueSpan(parameter))
+			{
+				var array = SpanArray(parameter.Type, at);
+				parameters.Add(new Parameter(name + "_v_a", array));
+				parameters.Add(new Parameter(name + "_v_o", IrType.Int));
+				parameters.Add(new Parameter(name + "_v_n", IrType.Int));
+				_spanParameterBoxes.Add((name, parameter.Type, at));
+				continue;
+			}
+
 			if (IsSpan(parameter.Type))
 			{
 				if (parameter.HasExplicitDefaultValue)
@@ -1268,6 +1282,45 @@ internal sealed partial class Lowerer(
 
 	/// <summary>Whether a parameter is an <c>out</c> or <c>ref</c> span, which is the three arrays of <see cref="SpanBoxes"/>.</summary>
 	private static bool IsBoxedSpan(IParameterSymbol parameter) => IsSpan(parameter.Type) && parameter.RefKind is RefKind.Out or RefKind.Ref;
+
+	/// <summary>
+	/// Whether a span parameter of a method, passed by value, is one the method passes on by <c>ref</c> or as <c>out</c>.
+	/// Its three parts come in under the names of <c>_v</c>, and the body copies them into the three arrays of
+	/// <see cref="SpanBoxes"/> before its first statement, which the parameter is for the rest of the method.
+	/// </summary>
+	private bool IsBoxedValueSpan(IParameterSymbol parameter)
+	{
+		if (!IsSpan(parameter.Type) || parameter.RefKind != RefKind.None || parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary } method)
+			return false;
+		if (_boxedValueSpans.TryGetValue(parameter, out var boxed))
+			return boxed;
+		boxed = method.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).Any(declaration =>
+		{
+			var model = Model(declaration.SyntaxTree);
+			return declaration.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.RawKind is (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword
+				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, parameter));
+		});
+		_boxedValueSpans[parameter] = boxed;
+		return boxed;
+	}
+
+	/// <summary>The statements that copy each span parameter passed by value that <see cref="IsBoxedValueSpan"/> into its boxes.</summary>
+	private List<Stmt> SpanParameterBoxes()
+	{
+		var into = new List<Stmt>();
+		foreach (var (name, type, at) in _spanParameterBoxes)
+		{
+			DeclareSpanBoxes(name, type, at, into);
+			var boxes = SpanBoxes(name, type, at);
+			var array = SpanArray(type, at);
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Array), new Name(name + "_v_a", array), array)));
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Offset), new Name(name + "_v_o", IrType.Int), IrType.Int)));
+			into.Add(new Evaluate(new Assign(Unboxed((Name)boxes.Count), new Name(name + "_v_n", IrType.Int), IrType.Int)));
+		}
+
+		_spanParameterBoxes.Clear();
+		return into;
+	}
 
 	/// <summary>
 	/// The array of one element that holds the value of an <c>out</c> parameter or of a local passed as one, and of a
@@ -1393,9 +1446,13 @@ internal sealed partial class Lowerer(
 		_before = null;
 		_catches.Clear();
 		RefuseRepeatedLocalFunctions(block);
+		var statements = SpanParameterBoxes();
 		if (block is not null)
-			return LowerBlock(block.Statements, 0);
-		var statements = new List<Stmt>();
+		{
+			statements.AddRange(LowerBlock(block.Statements, 0));
+			return statements;
+		}
+
 		if (arrow is null)
 			return statements;
 		Hoist(arrow, statements);

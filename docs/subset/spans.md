@@ -57,7 +57,9 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   parameter is three arrays of one element, which the callee reads and writes at index 0, and a span local passed as
   out or by ref is the three arrays for its whole life, as
   [Types, members and statements](types-members-and-statements.md) gives. So `css = css[(close + 1)..];` in
-  `Block(ref ReadOnlySpan<char> css)` moves the caller's span. **The cost** is the three arrays of each such local.
+  `Block(ref ReadOnlySpan<char> css)` moves the caller's span. A span parameter passed by value that its method passes
+  on by ref is copied into three arrays at the start of the method. **The cost** is the three arrays of each such local
+  and parameter.
 - **A span is assigned in a statement of its own, or as the body of a member that returns nothing**, as
   `private Lexer(ReadOnlySpan<char> source) => _source = source;`. The new offset and length are read into locals
   before the three parts are written, because the value may be a slice of the target. An assignment inside another

@@ -192,8 +192,10 @@
   or by ref is the three for its whole life, and `out var v` and `out _` declare or make the three as they do one array.
   A ref span's caller writes the three before the call, as a span local's assignment does, and reads what the callee
   wrote after it, as `Block(ref css)` that takes a block off the front of `css`. An out or ref span parameter passes its
-  three on by `ref` or as `out`. An out or ref argument of a span is a local, such a parameter or a discard, and a span
-  field or an element is refused with the rule `out`. Each read of
+  three on by `ref` or as `out`. A span parameter passed by value that its method passes on by `ref` or as `out` comes
+  in as three values named with `_v`, as `css_v_a`, which the method copies into its three arrays before its first
+  statement. An out or ref argument of a span is a local, a span parameter of a method or a discard. A span field, an
+  element and such a parameter of a lambda, a local function or a constructor are refused with the rule `out`. Each read of
   the span reads index 0 of each, and its array is not null there, because C# assigns an out value before it is read. An
   assignment reads the new offset and length before it writes the three, as a span local's does. A method that returns
   a span does not return its out span parameter or a span local passed as out, which is refused with the rule

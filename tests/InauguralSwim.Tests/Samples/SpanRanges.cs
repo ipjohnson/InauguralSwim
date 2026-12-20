@@ -271,6 +271,20 @@ internal static class SpanRanges
 		return true;
 	}
 
+	/// <summary>The blocks of a text, which a span parameter passed by value passes on by ref, so Block moves it.</summary>
+	private static int Rules(ReadOnlySpan<char> css)
+	{
+		var count = 0;
+		while (!css.IsEmpty)
+		{
+			if (!Block(ref css))
+				return -count - 1;
+			count++;
+		}
+
+		return count;
+	}
+
 	/// <summary>Writes a char through a ref span and moves the span past it.</summary>
 	private static void Put(ref Span<char> room, char c)
 	{
@@ -289,6 +303,7 @@ internal static class SpanRanges
 			sum = Mix(sum, Hash(read));
 		sum = Mix(sum, Hash(part));
 		var css = text.AsSpan();
+		sum = Mix(sum, Rules(text));
 		sum = Mix(sum, Blocks(ref css));
 		sum = Mix(sum, Hash(css));
 		var chars = new char[4];

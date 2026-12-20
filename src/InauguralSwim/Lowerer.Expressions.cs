@@ -86,6 +86,8 @@ internal sealed partial class Lowerer
 				return Unboxed(SpanBoxes(Rename(local.Name), type!, syntax));
 			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref } parameter:
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
+			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
+				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
@@ -595,6 +597,8 @@ internal sealed partial class Lowerer
 		switch (symbol)
 		{
 			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref }:
+				return new Root(RootKind.Unknown);
+			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
 				return new Root(RootKind.Unknown);
 			case IParameterSymbol parameter when IsSpan(parameter.Type):
 				return IsParameterOf(parameter, model.GetDeclaredSymbol(member)) ? new Root(RootKind.Parameter, parameter.Ordinal) : new Root(RootKind.Unknown);
@@ -1850,9 +1854,11 @@ internal sealed partial class Lowerer
 				return SpanBoxes(Rename(local.Name), local.Type, value);
 			case IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref } outer:
 				return SpanBoxes(Rename(outer.Name), outer.Type, value);
+			case IParameterSymbol outer when IsBoxedValueSpan(outer):
+				return SpanBoxes(Rename(outer.Name), outer.Type, value);
 		}
 
-		Report(value, "out", "An out or ref argument of a span is a local, an out or ref span parameter of the method, or a discard.");
+		Report(value, "out", "An out or ref argument of a span is a local, a span parameter of a method, or a discard. A span field, an element and a parameter of a lambda or a local function are not.");
 		return SpanBoxes("", parameter.Type, value);
 
 		static Expr NewOf(Expr box) => new NewArray(new Literal(1, IrType.Int), box.Type);

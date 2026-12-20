@@ -16,7 +16,7 @@ and the file compiles in C# 7.3 and later, so any library references it:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Annotations" Version="0.3.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Annotations" Version="0.4.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 

@@ -13,16 +13,12 @@
 # When the total reaches 0, the project is built as the header of tests/stm/run.sh says, and this file is deleted.
 call 95
 exception 5
-expression 25
-initializer 2
+expression 13
 key 3
-list 3
-load 18
 member 7
 object 4
-overload 9
-record 1
+overload 5
 span 1
 static-state 1
 type 16
-total 190
+total 150

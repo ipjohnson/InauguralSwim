@@ -176,7 +176,7 @@ internal static class StringBuilding
 		options.Seed = 4000000000;
 		uint seed = options.Seed ?? 0;
 		sum = Mix(sum, (int)(seed % 1000));
-		SeedOptions? missing = null;
+		var missing = seed > 0 ? null : options;
 		return Mix(sum, (int)(missing?.Seed ?? 5));
 	}
 

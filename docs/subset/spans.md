@@ -468,6 +468,7 @@ every target.
 | `Array.Sort(slots, 0, n, SlotOrder.Instance)` of an `IComparer<Slot>` of the sources | `ArraySort.sortTSpanComparison<Slot>(slots, 0, n, (a: Slot, b: Slot): number => SlotOrder.Instance.compare(a, b))` | the same, with `(Slot a, Slot b) => ...` | `ArraySort.<Slot>sort(slots, 0, n, (a, b) -> SlotOrder.Instance.compare(a, b))` |
 | `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
+| `Array.LastIndexOf(a, v)`, `Array.LastIndexOf(a, v, i)`, `Array.LastIndexOf(a, v, i, n)` | `ArrayIndexOf.lastIndexOfCharArrayChar(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.lastIndexOf(a, v)` |
 | `Array.IndexOf(nodes, null)`, `Array.IndexOf(nodes, v, i)` of objects | `ArrayIndexOf.findIndexTArrayPredicate<Node>(nodes, (e: Node \| null): boolean => e === null)` | `ArrayIndexOf.findIndexTArrayPredicate<Node>(nodes, (Node? e) => identical(e, null))` | `ArrayIndexOf.<Node>findIndex(nodes, (e) -> e == null)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
 | `s.BinarySearch(v)` of a span of int, byte, sbyte, short, ushort or char | `ArrayBinarySearch.searchSpanIntSpanInt(a, o, n, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.searchSpan(a, o, n, v)` |
@@ -502,7 +503,9 @@ every target.
   keys with their items, and its probe `Enumerables.ProbeEnumerables` gives .NET's result in every target.
   `Samples/LayoutCalls.cs` sorts a run and a whole array of record structs by an `IComparer<T>` of the sources, with
   ties, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
-- **`IndexOf` finds an int, a double, a char or a string** by its type's `Equals`, so NaN finds NaN and 0.0 finds -0.0.
+- **`IndexOf` and `LastIndexOf` find an int, a double, a char, a string or a bool** by its type's `Equals`, so NaN finds
+  NaN and 0.0 finds -0.0. `LastIndexOf` searches back from its start, and of an empty array takes the start -1 or 0
+  and the count 0, as .NET's does.
   `Array.IndexOf` of an array of a class of the sources that is not a record and does not override `Equals` finds the
   same object, or null, as .NET's `Equals` of object does: `FindIndex` of the feature with a lambda of whether each
   element is the value. The value is read once, into a local before the statement unless it is a constant, a local or

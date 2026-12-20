@@ -173,10 +173,13 @@ internal sealed partial class Lowerer
 	/// a field of such a reference does.
 	/// </summary>
 	private TupleNew? TupleZero(INamedTypeSymbol tuple, SyntaxNode at) =>
-		tuple.TupleElements.All(element => Primitive(element.Type) is not (Kind.Object or Kind.String) || IsNullable(element.Type) || IsSourceStruct(element.Type)
-			|| element.Type.NullableAnnotation == NullableAnnotation.Annotated)
+		tuple.TupleElements.All(element => HoldsZero(element.Type))
 			? new TupleNew([.. tuple.TupleElements.Select(element => AbsentOf(element.Type, at))], TupleType(tuple, _unit.Name, at))
 			: null;
+
+	/// <summary>Whether an element of a tuple holds its zero in the output: a value, a struct, or a reference that may be null.</summary>
+	private static bool HoldsZero(ITypeSymbol type) =>
+		Primitive(type) is not (Kind.Object or Kind.String) || IsNullable(type) || IsSourceStruct(type) || type.NullableAnnotation == NullableAnnotation.Annotated;
 
 	/// <summary>
 	/// A tuple local, which is a local for each element, and not the local of a pattern that holds a tuple object or a
@@ -1129,6 +1132,8 @@ internal sealed partial class Lowerer
 		var operand = LowerValue(cast.Expression);
 		if (LowerObjectCast(cast, operand) is { } converted)
 			return converted;
+		if (LowerListCast(cast, operand) is { } list)
+			return list;
 		if (LowerDecimalCast(cast, operand) is { } decimalCast)
 			return decimalCast;
 		if (NullableValue(castType) is { } nullable)

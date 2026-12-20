@@ -11,20 +11,20 @@
 # writes them from a run at the pin and keeps these comments.
 #
 # When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
-binding 4
-call 173
+binding 2
+call 152
 exception 5
-expression 198
+expression 80
 hash 5
 initializer 20
-key 7
+key 6
 local-function 4
-member 24
+member 21
 nullable 3
 object 4
 record 14
-span 108
-span-return 33
+span 21
+span-return 30
 statement 3
-type 109
-total 714
+type 69
+total 439

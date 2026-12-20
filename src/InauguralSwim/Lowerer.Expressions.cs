@@ -374,7 +374,7 @@ internal sealed partial class Lowerer
 
 	private static bool IsPure(ExpressionSyntax syntax) => syntax switch
 	{
-		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax => true,
+		LiteralExpressionSyntax or IdentifierNameSyntax or ThisExpressionSyntax or PredefinedTypeSyntax or FieldExpressionSyntax => true,
 		ParenthesizedExpressionSyntax inner => IsPure(inner.Expression),
 		MemberAccessExpressionSyntax access => IsPure(access.Expression),
 		MemberBindingExpressionSyntax => true,
@@ -651,7 +651,7 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
-		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast && result.Type.Nullable && !result.Type.IsNullableValue
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
 			&& (info.Nullability.FlowState == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))))
 			result = new NonNull(result, result.Type with { Nullable = false });
 		if (result is Name or FieldRef or Call or Invoke or Element { Array.Type.Kind: Kind.List } or Intrinsic { Function: IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryGetValueOrDefault }
@@ -706,7 +706,7 @@ internal sealed partial class Lowerer
 				return new ThisRef(TypeOf(syntax));
 			case BaseExpressionSyntax:
 				return new BaseRef(TypeOf(syntax));
-			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax:
+			case IdentifierNameSyntax or GenericNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax or FieldExpressionSyntax:
 				return LowerName(syntax);
 			case ConditionalAccessExpressionSyntax access:
 				return LowerConditionalAccess(access, null);
@@ -1004,6 +1004,8 @@ internal sealed partial class Lowerer
 
 	private Expr LowerName(ExpressionSyntax syntax)
 	{
+		if (syntax is FieldExpressionSyntax && _model.GetSymbolInfo(syntax).Symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol backed })
+			return new FieldRef(backed.IsStatic ? null : This(), Owner(backed.ContainingType, syntax), BackingName(backed), Map(BackingType(backed), syntax));
 		if (syntax is MemberAccessExpressionSyntax { Name.Identifier.Text: var member } access)
 		{
 			var receiver = _model.GetTypeInfo(access.Expression).Type;
@@ -1064,12 +1066,15 @@ internal sealed partial class Lowerer
 				return new FieldRef(This(), Owner(_type, syntax), CaptureName((IParameterSymbol)symbol), Map(type, syntax));
 			case ILocalSymbol local when IsBoxed(local):
 				return Unboxed(new Name(Rename(symbol.Name), LocalBox(local, syntax)));
+			case ILocalSymbol { DeclaringSyntaxReferences: [var caught] } local when caught.GetSyntax() is CatchDeclarationSyntax && IsSystemException(local.Type):
+				Report(syntax, "exception", $"{local.Name} is the exception a catch clause of Exception catches, which is read only to throw it again, because each target catches an exception of its own there.");
+				return Zero;
 			case ILocalSymbol local:
 				return new Name(LocalName(local), LocalType(local, syntax)) { Held = IsHeld(local) };
 			case IParameterSymbol { Type: var type } parameter when IsBoxedParameter(parameter):
 				return Unboxed(new Name(Rename(symbol.Name), BoxOf(type, syntax)));
-			case IParameterSymbol { Type: var type }:
-				return new Name(Rename(symbol.Name), Map(type, syntax));
+			case IParameterSymbol { Type: var type } parameter:
+				return new Name(Rename(symbol.Name), Map(type, syntax)) { Held = IsHeld(parameter) };
 			case IFieldSymbol field when IsSource(field):
 				return new FieldRef(field.IsStatic ? null : FieldTarget(Receiver(syntax)), Owner(field.ContainingType, syntax), field.Name, Map(field.Type, syntax));
 			case IPropertySymbol property when IsSource(property):
@@ -1349,6 +1354,10 @@ internal sealed partial class Lowerer
 		if (method.Name == "Equals" && invocation is { Expression: MemberAccessExpressionSyntax { Expression: var compared }, ArgumentList.Arguments: [{ Expression: var other }] }
 			&& _model.GetTypeInfo(compared).Type is { } owner && IsValueType(owner) && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(other).Type, owner))
 			return ValueEquality(compared, other, equal: true, invocation);
+		if (method is { Name: "Equals", IsStatic: true, ContainingType.SpecialType: SpecialType.System_Object } && invocation.ArgumentList.Arguments is [{ Expression: var first }, { Expression: var second }]
+			&& _model.GetTypeInfo(first).Type is { } equated && (IsValueType(equated) || OverridesEquals(equated))
+			&& SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(second).Type?.WithNullableAnnotation(NullableAnnotation.NotAnnotated), equated.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))
+			return ValueEquality(first, second, equal: true, invocation);
 		if (method is { IsImplicitlyDeclared: true, ContainingType.IsRecord: true })
 		{
 			Report(invocation, "record", $"{method.Name} of a record is written by C#, and has no lowering. A record is compared with ==, != and Equals.");
@@ -1394,6 +1403,8 @@ internal sealed partial class Lowerer
 			return LowerGetValueOrDefault(invocation, method);
 		if (LowerFrozen(invocation, method) is { } frozen)
 			return frozen;
+		if (LowerAtomic(invocation, method) is { } atomic)
+			return atomic;
 		if (IsArrayPool(method.ContainingType))
 			return LowerArrayPoolCall(invocation, method);
 		if ((IsReplaced(method.ContainingType) || IsReplacedStruct(method.ContainingType) || IsSearchValues(method.ContainingType)) && LowerReplacedCall(invocation, method) is { } queued)
@@ -2080,6 +2091,10 @@ internal sealed partial class Lowerer
 	{
 		syntax = Unwrap(syntax);
 		var target = syntax is ElementAccessExpressionSyntax element ? LowerElement(element) : LowerName(syntax);
+
+		// A property without a setter is written only where C# writes its field, in its type's constructors.
+		if (target is Call { IsGetter: true } getter && _model.GetSymbolInfo(syntax).Symbol is IPropertySymbol { SetMethod: null } property && IsSource(property) && IsBacked(property))
+			target = new FieldRef(FieldTarget(getter.Target), getter.Owner, BackingName(property), getter.Type);
 		if (target is BoundCall)
 			Report(syntax, "binding", "A property with a binding is read, and an assignment to it has no lowering.");
 		else if (target is TupleItem)

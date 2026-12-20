@@ -385,6 +385,12 @@ internal enum IntrinsicKind
 	/// whether the text is a number: the arguments of <see cref="DoubleParse"/>, then the array.
 	/// </summary>
 	DoubleTryParse,
+
+	/// <summary>
+	/// <c>RuntimeHelpers.GetHashCode</c>, the hash of an object's identity, which is the same for each call on one object:
+	/// the object.
+	/// </summary>
+	IdentityHash,
 }
 
 internal abstract record Expr(IrType Type);
@@ -397,8 +403,8 @@ internal sealed record NullLiteral(IrType Type) : Expr(Type);
 internal sealed record NonNull(Expr Operand, IrType Type) : Expr(Type);
 
 /// <summary>
-/// A local or a parameter. <see cref="Held"/> is a local that a lambda or a local function captures and that changes
-/// after it is declared, which a target whose lambdas capture no local that changes holds in an array of one element.
+/// A local or a parameter. <see cref="Held"/> is a local or a parameter that a lambda or a local function captures and
+/// that changes, which a target whose lambdas capture no local that changes holds in an array of one element.
 /// </summary>
 internal sealed record Name(string Identifier, IrType Type) : Expr(Type)
 {
@@ -550,7 +556,43 @@ internal sealed record MessageOf(Expr Exception) : Expr(IrType.String);
 /// </summary>
 internal sealed record ThrowExpr(Stmt Thrown, IrType Type) : Expr(Type);
 
+/// <summary>What an <see cref="Atomic"/> does to its location.</summary>
+internal enum AtomicOp
+{
+	/// <summary><c>Volatile.Read</c> and <c>Interlocked.Read</c>, which give the location's value.</summary>
+	Read,
+
+	/// <summary><c>Volatile.Write</c>, which writes the value and gives nothing.</summary>
+	Write,
+
+	/// <summary><c>Interlocked.Exchange</c>, which writes the value and gives the one it replaced.</summary>
+	Exchange,
+
+	/// <summary>
+	/// <c>Interlocked.CompareExchange</c>, which writes the value when the location holds the comparand, a reference by
+	/// its identity, and gives the value it held.
+	/// </summary>
+	CompareExchange,
+
+	/// <summary><c>Interlocked.Add</c>, <c>Increment</c> and <c>Decrement</c>, which add the value and give the sum.</summary>
+	Add,
+}
+
+/// <summary>
+/// <c>Volatile</c> or <c>Interlocked</c> of a location, a <see cref="FieldRef"/> of <c>this</c> or of a type, or an
+/// <see cref="Element"/> of an array. <see cref="Values"/> are the value written or added, then the comparand. Its type
+/// is the location's, or void for <see cref="AtomicOp.Write"/>. <see cref="AtomicsAsPlain"/> writes it as plain reads
+/// and writes for a target whose code runs on one thread.
+/// </summary>
+internal sealed record Atomic(AtomicOp Op, Expr Location, IReadOnlyList<Expr> Values, IrType Type) : Expr(Type);
+
 internal abstract record Stmt;
+
+/// <summary>
+/// <c>lock (x) { }</c>: <see cref="Body"/>, which runs while the thread holds <see cref="Monitor"/>.
+/// <see cref="AtomicsAsPlain"/> writes it as its body for a target whose code runs on one thread.
+/// </summary>
+internal sealed record LockStatement(Expr Monitor, IReadOnlyList<Stmt> Body) : Stmt;
 
 /// <summary>
 /// A local. <see cref="Held"/> is where a local is declared that a lambda or a local function captures and that changes
@@ -664,7 +706,20 @@ internal sealed record ThisCall(TypeReference Owner, IReadOnlyList<string> Signa
 /// </summary>
 internal sealed record BaseCall(TypeReference Owner, IReadOnlyList<string> Signature, IReadOnlyList<Expr> Arguments) : Stmt;
 
-internal sealed record Parameter(string Identifier, IrType Type);
+/// <summary>
+/// A parameter. <see cref="Held"/> is a parameter that a lambda or a local function captures and that changes, as a
+/// <see cref="Name"/> that is held, and is null for any other parameter.
+/// </summary>
+internal sealed record Parameter(string Identifier, IrType Type)
+{
+	public HeldParameter? Held { get; init; }
+}
+
+/// <summary>
+/// What a target whose lambdas capture no local that changes needs of a held parameter: <see cref="Identifier"/>, the name
+/// it gives the parameter, whose own name is then a local that holds it, and <see cref="Place"/>, where it is declared.
+/// </summary>
+internal sealed record HeldParameter(string Identifier, Place Place);
 
 /// <summary>A field. <see cref="Place"/> is where it is declared in the C#, which is null for a field a pass adds.</summary>
 internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer, Place? Place = null);
@@ -688,6 +743,9 @@ internal sealed record MethodDecl(
 
 	/// <summary>The type parameters of a generic method.</summary>
 	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
+
+	/// <summary>A getter that a pass made of a field, which keeps the field's name, so a read of the field reads it.</summary>
+	public bool IsField { get; init; }
 }
 
 /// <summary>
@@ -715,6 +773,12 @@ internal enum ObjectMember
 
 	/// <summary><c>GetHashCode()</c>, which TypeScript and Java name <c>hashCode</c> and Dart <c>getHashCode</c>.</summary>
 	GetHashCode,
+
+	/// <summary>
+	/// <c>Equals(T)</c> of a record or a readonly struct <c>T</c>, which every target names <c>equals</c>, and which the
+	/// type's equality calls in place of the comparison of its fields.
+	/// </summary>
+	EqualsOfType,
 }
 
 /// <summary>What a class may be extended or made as.</summary>

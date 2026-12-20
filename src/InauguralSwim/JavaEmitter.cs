@@ -47,7 +47,15 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	internal static IEnumerable<string> Features(References references) =>
 		references.Features(TargetKey, FeatureOf, null)
 			.Concat(references.ThrowsInExpressions ? [Feature.ThrowExpression] : [])
+			.Concat(references.WritesAtomics ? [Feature.Atomics] : [])
+			.Concat(references.Written.Any(WritesWideFunction) ? [Feature.Functions] : [])
 			.Distinct(StringComparer.Ordinal);
+
+	/// <summary>Whether a type is or holds a Func or an Action of more than two parameters, which the feature functions declares.</summary>
+	private static bool WritesWideFunction(IrType type) =>
+		(type.Kind == Kind.Function && type.Reference is { } function && function.Arguments.Count > (function.Name == "Func" ? 3 : function.Name == "Action" ? 2 : int.MaxValue))
+		|| (type.Elements ?? []).Any(WritesWideFunction)
+		|| (type.Reference?.Arguments ?? []).Any(WritesWideFunction);
 
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
@@ -97,17 +105,19 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	};
 
 	/// <summary>
-	/// The interface of Java's own that a delegate of .NET is, and its method. Its type arguments are those of the
-	/// delegate, in their order.
+	/// The interface of Java's own that a delegate of .NET is, and its method, or one of the feature functions for a Func or
+	/// an Action of more than two parameters. Its type arguments are those of the delegate, in their order.
 	/// </summary>
 	private static (string Interface, string Method) Function(TypeReference function) => (function.Name, function.Arguments.Count) switch
 	{
 		("Func", 1) => ("java.util.function.Supplier", "get"),
 		("Func", 2) => ("java.util.function.Function", "apply"),
-		("Func", _) => ("java.util.function.BiFunction", "apply"),
+		("Func", 3) => ("java.util.function.BiFunction", "apply"),
+		("Func", var count) => ($"{JavaTarget.FeatureClass(Feature.Functions)}.Func{count - 1}", "invoke"),
 		("Action", 0) => ("Runnable", "run"),
 		("Action", 1) => ("java.util.function.Consumer", "accept"),
-		("Action", _) => ("java.util.function.BiConsumer", "accept"),
+		("Action", 2) => ("java.util.function.BiConsumer", "accept"),
+		("Action", var count) => ($"{JavaTarget.FeatureClass(Feature.Functions)}.Action{count}", "invoke"),
 		("Predicate", _) => ("java.util.function.Predicate", "test"),
 		_ => ("java.util.Comparator", "compare"),
 	};
@@ -206,14 +216,16 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			ClassKind.Abstract => "abstract ",
 			_ => "final ",
 		};
-		// An exception of the sources is unchecked, as every exception of C# is, and serializable, as Throwable is.
+		// An exception of the sources is unchecked, as every exception of C# is, and serializable, as Throwable is. Its fields
+		// are transient, because a type of the sources is not serializable.
 		var extends = declaration.Base is { } extended ? " extends " + ReferenceText(extended) : declaration.IsException ? " extends RuntimeException" : "";
 		Open($"public {modifier}class {declaration.Identifier}{TypeParameters(declaration.TypeParameters)}{extends}{(implemented.Length > 0 ? " implements " + implemented : "")}");
 		if (declaration.IsException)
 			Line("private static final long serialVersionUID = 1L;");
 		foreach (var field in declaration.Fields)
 		{
-			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "");
+			var modifiers = (field.IsPrivate ? "private " : "public ") + (field.IsStatic ? "static " : "") + (field.IsStatic && field.IsReadOnly ? "final " : "")
+				+ (declaration.IsException && !field.IsStatic ? "transient " : "");
 			var value = field.Initializer is null ? "" : " = " + Expression(field.Initializer);
 			Line($"{modifiers}{TypeName(field.Type)} {field.Identifier}{value};");
 		}
@@ -240,7 +252,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			var modifiers = (method.IsPrivate ? "private " : "public ") + (method.IsStatic ? "static " : "") + (method.IsAbstract ? "abstract " : "")
 				+ (method.TypeParameters.Count > 0 ? TypeParameters(method.TypeParameters) + " " : "");
 			Line();
-			if (method.IsOverride || method.Overrides != ObjectMember.None)
+			if (method.IsOverride || method.Overrides is ObjectMember.Equals or ObjectMember.GetHashCode)
 				Line("@Override");
 			if (method.IsAbstract)
 			{
@@ -296,8 +308,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");
-		Line($"return other instanceof {name} that{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+		Line(declaration.Methods.FirstOrDefault(method => method.Overrides == ObjectMember.EqualsOfType) is { } own
+			? $"return other instanceof {name} that && this.{own.Identifier}(that);"
+			: $"return other instanceof {name} that{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
 		Close();
+		if (declaration.Methods.Any(method => method.Overrides == ObjectMember.GetHashCode))
+			return;
 		Line();
 		Line("@Override");
 		Open("public int hashCode()");
@@ -410,6 +426,47 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		}
 
 		Close();
+	}
+
+	protected override void Lock(LockStatement locked)
+	{
+		Open($"synchronized ({Expression(locked.Monitor)})");
+		Statements(locked.Body);
+		Close();
+	}
+
+	/// <summary>
+	/// A call of the feature atomics: of the array and the index of an element, or of a getter and a setter of a field, each
+	/// a lambda that reads only <c>this</c> or the field's class, then the values. The method's name ends in the type of a
+	/// value that Java does not box, as <c>readLong</c>.
+	/// </summary>
+	protected override string AtomicText(Atomic atomic)
+	{
+		var kind = atomic.Location.Type.Kind switch
+		{
+			Kind.Int => "Int",
+			Kind.Long => "Long",
+			Kind.Bool => "Boolean",
+			Kind.Double => "Double",
+			_ => "",
+		};
+		var method = atomic.Op switch
+		{
+			AtomicOp.Read => "read",
+			AtomicOp.Write => "write",
+			AtomicOp.Exchange => "exchange",
+			AtomicOp.CompareExchange => "compareExchange",
+			_ => "add",
+		} + kind;
+		List<string> arguments = atomic.Location is Element element
+			? [Expression(element.Array), Expression(element.Index)]
+			: atomic.Op == AtomicOp.Write
+				? [$"held$ -> {Expression(atomic.Location)} = held$"]
+				: atomic.Op == AtomicOp.Read
+					? [$"() -> {Expression(atomic.Location)}"]
+					: [$"() -> {Expression(atomic.Location)}", $"held$ -> {Expression(atomic.Location)} = held$"];
+		arguments.AddRange(atomic.Values.Select(Expression));
+		return $"{JavaTarget.FeatureClass(Feature.Atomics)}.{method}({string.Join(", ", arguments)})";
 	}
 
 	protected override string MessageText(MessageOf message) => Operand(message.Exception) + ".getMessage()";
@@ -659,6 +716,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.DictionaryGetValueOrDefault => $"{Operand(intrinsic.Arguments[0])}.getOrDefault({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryCopy => $"new {MapName(intrinsic.Type)}({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.IdentityHash => $"System.identityHashCode({arguments})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keySet()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",
 

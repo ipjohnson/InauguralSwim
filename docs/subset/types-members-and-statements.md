@@ -57,11 +57,15 @@
 | a switch expression | conditionals | conditionals | conditionals |
 | `_ = Take(x);`, `_ = box.Size;` of an auto-property, `_ = f ? A() : B();` | `take(x);`, `box.size;`, `if (f) { a(); } else { b(); }` | the same | `take(x);`, `int t1_discard = box.size;`, the same `if` |
 | a getter with a body | `get name()` | `get name` | `name()` |
+| `virtual int Size { get; }`, `string Text { get => field ??= Make(); private set; }` | `private _size: number = 0;`, `get size()`; `private _text: string \| null = null;`, `get text()`, `set text(value)` | `int _size = 0;`, `int get size`; `String? _text = null;`, `String get text`, `set text(String value)` | `private int _size;`, `size()`; `private String _text;`, `text()`, `setText(String value)` |
 | a method `Name` | `name` | `name` | `name` |
 | a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](exceptions.md) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
+| `RuntimeHelpers.GetHashCode(a)` | `identityHash(a)` of the feature `identity_hash` | `identityHashCode(a)` | `System.identityHashCode(a)` |
+| `LazyInitializer.EnsureInitialized(ref _x, () => Make())` | `(this._x = this._x ?? this.make())` | the same | `(this._x = (this._x != null) ? this._x : this.make())` |
+| `Enum.GetValues<Tone>()` of an enum of the sources | `new Int32Array([1, 5, 9])` | `Int32List.fromList([1, 5, 9])` | `new int[] {1, 5, 9}` |
 
 - **`&`, `|` and `^` of bools evaluate both sides, the left first, and give a bool**, and so do `&=`, `|=` and `^=`.
   Dart and Java have them. TypeScript's give a number, and tsc refuses them on bools, so `BoolOperatorsAsLogical`
@@ -76,6 +80,19 @@
 - **`object.ReferenceEquals` compares objects of classes, interfaces, delegates and arrays**, and null. Dart writes
   `identical`, because its `==` of a record compares the fields. A string, a value and a type parameter are refused with
   the rule `call`, because no target keeps the identity of a string or a value as .NET does.
+- **`RuntimeHelpers.GetHashCode` hashes the identity of an object** of a class, an interface, a delegate, an array or a
+  list, and is the same for each call on one object. The hash is the target's, as .NET's differs from run to run.
+  TypeScript has none of its own, so the feature `identity_hash` gives each object the next number on its first call
+  and keeps it in a `WeakMap`. Dart's hash of null is its own, where .NET's and the others' is 0. A string, `object`, a
+  value and a type parameter are refused with the rule `call`, as for `object.ReferenceEquals`. **The cost** in
+  TypeScript is a lookup in the `WeakMap`, and an entry for each object hashed.
+- **`LazyInitializer.EnsureInitialized(ref x, factory)` is `x = x ?? factory()`**, which gives `x`. A lambda without
+  parameters whose body is an expression is that expression, so it runs only when `x` is null. The subset has no
+  threads, so the value is made once, as .NET makes it when one thread reads `x`. The target is read and written, so it
+  has no side effect, and a factory that is a lambda with a block body is refused, with the rule `call`. It costs what
+  `??` costs.
+- **`Enum.GetValues<T>()` of an enum of the sources is a new array of its values**, in the order of the values as
+  unsigned numbers, as .NET gives them, with a value of two names twice. It costs the array, as in .NET.
 - **A `ref struct` is one object in the output**, where .NET has none. It is a struct that is not readonly, which the
   output copies where C# copies it, as [Records and structs](records-and-structs.md) gives. Pass it by `ref` to copy
   nothing.
@@ -112,7 +129,20 @@
   may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
   refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
   beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
-- **A property with a setter has a body in both accessors.** TypeScript and Dart write an accessor pair, and an
+- **A property is a private field with a getter and a setter over it** when a call through its base or its interface
+  reaches it, or when it is not an auto-property and one of its accessors reads `field` or has no body. So a virtual or
+  overriding auto-property, one that implements an interface's property, `{ get => field ??= Make(); private set; }`
+  and `{ get; init => field = Check(value); }` are each a getter, and a setter when the property has `set` or `init`,
+  which Java calls as the interface's or the base's methods. An accessor without a body reads or writes the field,
+  `field` is the field, and the property's initializer is the field's. The field is the property's name in camel case
+  after an underscore, `_size`, and the number of the overridden properties that have such fields, `_size1`, so an
+  override's is not its base's. It is not another member's name in the output, of the type or of a base, and a derived
+  type's field does not take it, which the rule `member` refuses. A constructor's assignment to such a property
+  without a setter writes the field, as C# writes it. The field of a property of a reference type without an
+  initializer whose accessor tests `field` with `??` or `??=` may be null, as C# holds it. **The cost** is a call of the
+  getter or the setter where .NET's JIT inlines an auto-property's, and a JIT may inline it too. It was not measured.
+- **A property with a setter has a body in both accessors**, or is a field with a getter and a setter as the item
+  before says. TypeScript and Dart write an accessor pair, and an
   assignment, a compound assignment and `++` of the property are written as C# has them. Java has no properties, so
   the setter is the method `set` and the property's name. An assignment to the property is then a statement of its own
   or a part of a `for` statement's header, because the method gives no value. When `java` is a target, a compound
@@ -153,8 +183,9 @@
   branch's object is made inside the `if`. It is lowered where an object with an initializer is read into a local
   before its statement, and refused with the rule `initializer` elsewhere.
 - **`new(...)` takes its type from C#**, and is written as `new Foo(...)` is. An object of a class of the sources is
-  made in any expression, an argument, a member's target and an instance field's initializer included. A static
-  field's value still names no other type of its unit, as the rule `load` holds.
+  made in any expression, an argument, a member's target and an instance field's initializer included, and so is a
+  static field's, which TypeScript makes on its first read when it names another type of its unit, as
+  [Units](units.md) gives.
 - **A named argument is written in the order of the parameters**, so the output, which has no names, evaluates the
   arguments in C#'s order. A named argument may skip an optional parameter. The value of each optional parameter that a
   call leaves out is written as a literal, as C# compiles it. A default is a constant: a number, a char, a bool, a
@@ -246,9 +277,10 @@
   refused. **The cost** is one array of one element in every target each time such a local is declared and for each
   discard, where .NET passes a reference. A JIT may remove the array when it inlines the call, and that was not
   measured.
-- **A nested type is a type of its own** in every target, named with the names of the types around it joined, as
-  `AccountEntry` for `Account.Entry`, in a file of its own. It reads the private members of the types around it, so a
-  type with nested types writes its private members as public. Its name is its own within its unit, as every type's
+- **A nested type or delegate is a type of its own** in every target, named with the names of the types around it
+  joined, as `AccountEntry` for `Account.Entry`, in a file of its own. When a type of the unit that is not nested has
+  that name, the names are joined with an underscore, `Account_Entry`. It reads the private members of the types around
+  it, so a type with nested types writes its private members as public. Its name is its own within its unit, as every type's
   is.
 - **A reference that may be null is typed so in TypeScript and Dart.** Where C#'s flow analysis knows it is not null,
   both write `!`, because Dart does not promote a field after a null check. C# types a `var` local as one that may be
@@ -368,3 +400,8 @@ element, conditionals and switch expressions of calls, a delegate, and reads and
 end and from the end, of a call's array, with bounds of calls and in `?[]`, writes the originals after and reads the
 slices. It reads indexes that choose between the start and the end, as `part[atStart ? 0 : ^1]`, and `^1` of a value
 C# is told is not null, as `a![^1]`. The probe `Ranges.Probe` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Callbacks.cs` hashes an object by its identity, makes a field on its first read
+through `LazyInitializer.EnsureInitialized`, and reads `Enum.GetValues` of an enum whose values are out of order. Its
+probes `Callbacks.ProbeIdentityHashes`, `Callbacks.ProbeEnsureInitialized` and `Callbacks.ProbeEnumValues` give .NET's
+results in every target.

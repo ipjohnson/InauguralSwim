@@ -318,7 +318,12 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			return;
 		Line();
 		Line("@override");
-		Line(method.Overrides == ObjectMember.Equals ? $"bool operator ==(Object other) => {method.Identifier}(other);" : $"int get hashCode => {method.Identifier}();");
+		Line(method.Overrides switch
+		{
+			ObjectMember.Equals => $"bool operator ==(Object other) => {method.Identifier}(other);",
+			ObjectMember.EqualsOfType => $"bool operator ==(Object other) => other is {TypeName(method.Parameters[0].Type with { Nullable = false })} && {method.Identifier}(other);",
+			_ => $"int get hashCode => {method.Identifier}();",
+		});
 	}
 
 	/// <summary>
@@ -349,11 +354,17 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		Close();
 		if (!declaration.IsValue)
 			return;
-		Line();
-		Line("@override");
-		Open("bool operator ==(Object other)");
-		Line($"return other is {name}{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
-		Close();
+		if (!declaration.Methods.Any(method => method.Overrides == ObjectMember.EqualsOfType))
+		{
+			Line();
+			Line("@override");
+			Open("bool operator ==(Object other)");
+			Line($"return other is {name}{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+			Close();
+		}
+
+		if (declaration.Methods.Any(method => method.Overrides == ObjectMember.GetHashCode))
+			return;
 		Line();
 		Line("@override");
 		var values = fields.Select(field => "this." + field.Identifier).ToList();
@@ -625,6 +636,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.DictionaryGetValueOrDefault => $"dictionaryGetValueOrDefault<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryTryGetValue => $"dictionaryTryGetValue<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionaryCopy => $"{TypeName(intrinsic.Type)}.of({Expression(intrinsic.Arguments[0])})",
+			IntrinsicKind.IdentityHash => $"identityHashCode({arguments})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values",
 			IntrinsicKind.DictionaryPairs => $"dictionaryPairs<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",

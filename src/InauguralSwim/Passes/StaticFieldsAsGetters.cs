@@ -1,0 +1,113 @@
+namespace InauguralSwim;
+
+/// <summary>
+/// Makes each static field whose value names another type of its unit a static getter that makes the value on its first
+/// read, for a target without lazy static fields. TypeScript makes a class's static fields when the class's module runs,
+/// and a module of the unit that it imports may not have run yet, as when two modules import each other. A static field
+/// whose value reads such a field of its own class is a getter too. The value is in the private static field
+/// <c>&lt;name&gt;_v</c>, which holds null until it is made where its type has no zero, and <c>&lt;name&gt;_m</c> says
+/// whether it is made. The getter sets <c>&lt;name&gt;_m</c> before it makes the value, so a value that reads its own
+/// field reads it unmade, as .NET reads a static field that is not yet made as its zero. A type of another unit, which
+/// runs before the unit, makes no field a getter.
+/// </summary>
+internal sealed class StaticFieldsAsGetters : Pass
+{
+	public override string Name => "static-fields-as-getters";
+
+	public override bool Selects(Profile profile) => !profile.LazyStaticFields;
+
+	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems) =>
+		[.. units.Select(unit => unit with { Classes = [.. unit.Classes.Select(declaration => Rewrite(unit.Unit, declaration, problems))] })];
+
+	private static ClassDecl Rewrite(string unit, ClassDecl declaration, List<Problem> problems)
+	{
+		var owner = new TypeReference(declaration.Identifier, unit, false, IsValue: declaration.IsValue, IsStruct: declaration.IsStruct);
+		var lazy = new HashSet<string>(StringComparer.Ordinal);
+		var statics = declaration.Fields.Where(field => field.IsStatic && field.Initializer is { } value && value is not Literal).ToList();
+		foreach (var field in statics.Where(field => Named.Of(field.Initializer!).Types.Any(type => type.Unit == unit && type.Name != declaration.Identifier)))
+			lazy.Add(field.Identifier);
+		bool added;
+		do
+		{
+			added = false;
+			foreach (var field in statics.Where(field => !lazy.Contains(field.Identifier)))
+			{
+				if (Named.Of(field.Initializer!).Fields.Any(read => read.Owner.Unit == unit && read.Owner.Name == declaration.Identifier && read.Target is null && lazy.Contains(read.Field)))
+					added = lazy.Add(field.Identifier) || added;
+			}
+		}
+		while (added);
+
+		if (lazy.Count == 0)
+			return declaration;
+		var taken = declaration.Fields.Select(field => field.Identifier).Concat(declaration.Methods.Select(method => method.Identifier)).ToHashSet(StringComparer.Ordinal);
+		var fields = new List<FieldDecl>();
+		var getters = new List<MethodDecl>();
+		foreach (var field in declaration.Fields)
+		{
+			if (!lazy.Contains(field.Identifier))
+			{
+				fields.Add(field);
+				continue;
+			}
+
+			var (value, made) = (field.Identifier + "_v", field.Identifier + "_m");
+			if (taken.Contains(value) || taken.Contains(made))
+			{
+				if (field.Place is { } place)
+					problems.Add(Refuse(place, "load", $"The static field {field.Identifier} is made on its first read, from the fields {value} and {made}, and {declaration.Identifier} has a member of one of those names."));
+				fields.Add(field);
+				continue;
+			}
+
+			// The value holds null until it is made, where its type has no zero, because tsc takes no ! on a static field.
+			var held = field.Type.IsPrimitive || field.Type.Nullable ? field.Type : field.Type with { Nullable = true };
+			var valueRef = new FieldRef(null, owner, value, held);
+			var madeRef = new FieldRef(null, owner, made, IrType.Bool);
+			fields.Add(new FieldDecl(value, held, true, false, true, null, field.Place));
+			fields.Add(new FieldDecl(made, IrType.Bool, true, false, true, new Literal(false, IrType.Bool), field.Place));
+			getters.Add(new MethodDecl(
+				field.Identifier, [], field.Type, true, field.IsPrivate, true,
+				[
+					new IfElse(
+						new Unary(UnaryOp.Not, madeRef, false, IrType.Bool),
+						new Block([new Evaluate(new Assign(madeRef, new Literal(true, IrType.Bool), IrType.Bool)), new Evaluate(new Assign(valueRef, field.Initializer!, field.Type))]),
+						null),
+					new ReturnValue(held == field.Type ? valueRef : new NonNull(valueRef, field.Type)),
+				],
+				Place: field.Place)
+			{
+				IsField = true,
+			});
+		}
+
+		return declaration with { Fields = fields, Methods = [.. getters, .. declaration.Methods] };
+	}
+
+	/// <summary>The types and the static fields a value names.</summary>
+	private sealed class Named : Rewriter
+	{
+		public List<TypeReference> Types { get; } = [];
+
+		public List<FieldRef> Fields { get; } = [];
+
+		public static Named Of(Expr value)
+		{
+			var named = new Named();
+			named.Expression(value);
+			return named;
+		}
+
+		public override TypeReference Rewrite(TypeReference reference)
+		{
+			Types.Add(reference);
+			return base.Rewrite(reference);
+		}
+
+		public override Expr Rewrite(FieldRef node)
+		{
+			Fields.Add(node);
+			return base.Rewrite(node);
+		}
+	}
+}

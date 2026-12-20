@@ -4,7 +4,7 @@ namespace InauguralSwim;
 /// Writes <c>a ?? b</c> as <c>a != null ? a : b</c>, for a target without <c>??</c>, as Java has none. The conditional
 /// reads the left twice, so the left has no side effect and its value does not change between the reads: a local, a
 /// parameter, <c>this</c>, a constant, a field, a property, a length or an element of those, a dictionary's
-/// <c>GetValueOrDefault</c> of those, or a <c>?.</c> of those. A
+/// <c>GetValueOrDefault</c> of those, <c>Volatile.Read</c> of a field or an element of those, or a <c>?.</c> of those. A
 /// left that is not is kept, and the emitter writes it once, as Java's <c>Objects.requireNonNullElse(a, b)</c>, which
 /// evaluates the right first, so the right is such a value too and is not null. A right that throws a new exception made
 /// of constants is kept too, and the emitter writes <c>Objects.requireNonNullElseGet</c> with a lambda that throws it,
@@ -38,6 +38,7 @@ internal sealed class CoalesceAsConditional : Pass
 		Conditional conditional => IsPure(conditional.Test) && IsPure(conditional.WhenTrue) && IsPure(conditional.WhenFalse),
 		Intrinsic { Function: IntrinsicKind.DictionaryGetValueOrDefault } lookup => lookup.Arguments.All(IsPure),
 		TupleNew tuple => tuple.Elements.All(IsPure),
+		Atomic { Op: AtomicOp.Read } read => IsPure(read.Location),
 		_ => false,
 	};
 

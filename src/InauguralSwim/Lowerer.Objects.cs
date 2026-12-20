@@ -34,8 +34,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Refuses a value converted to <c>object</c> that an object does not hold, as <see cref="IsHeldByObject"/> says. A
-	/// hole of an interpolated string and an operand of a string's <c>+</c> convert to object in C#, and the output writes
-	/// their text.
+	/// hole of an interpolated string and an operand of a string's <c>+</c> or <c>+=</c> convert to object in C#, and the
+	/// output writes their text. The argument of <c>a.Equals(b)</c> of a record or a readonly struct of its own type
+	/// converts to object too, and the output compares the two by their fields.
 	/// </summary>
 	private void RefuseBoxing(TypeInfo info, ExpressionSyntax syntax)
 	{
@@ -45,7 +46,10 @@ internal sealed partial class Lowerer
 		while (parent is ParenthesizedExpressionSyntax)
 			parent = parent.Parent;
 		if (parent is InterpolationSyntax
-			|| (parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } add && _model.GetTypeInfo(add).Type?.SpecialType == SpecialType.System_String))
+			|| (parent is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AddExpression } add && _model.GetTypeInfo(add).Type?.SpecialType == SpecialType.System_String)
+			|| (parent is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.AddAssignmentExpression } addTo && _model.GetTypeInfo(addTo.Left).Type?.SpecialType == SpecialType.System_String)
+			|| (parent is ArgumentSyntax { Parent: ArgumentListSyntax { Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.Text: "Equals", Expression: var compared } } } }
+				&& IsValueType(info.Type) && SymbolEqualityComparer.Default.Equals(_model.GetTypeInfo(compared).Type, info.Type)))
 			return;
 		Report(
 			syntax, "object",

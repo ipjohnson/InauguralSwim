@@ -35,6 +35,10 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "SortedDictionary", Arity: 2 } sorted when IsCollectionsGeneric(sorted) => "sorted_dictionary",
 		INamedTypeSymbol { Name: "Encoding" or "UTF8Encoding", Arity: 0, ContainingType: null } encoding when IsSystemText(encoding) => "utf8_encoding",
 		INamedTypeSymbol { Name: "Ascii", Arity: 0, ContainingType: null } ascii when IsSystemText(ascii) => "ascii",
+		INamedTypeSymbol { Name: "CancellationTokenSource", Arity: 0, ContainingType: null } source when IsSystemThreading(source) => "cancellation_token_source",
+		INamedTypeSymbol { Name: "Lock", Arity: 0, ContainingType: null } held when IsSystemThreading(held) => "lock",
+		INamedTypeSymbol { Name: "OperationCanceledException" } canceled when IsSystemType(canceled, "OperationCanceledException") => "operation_canceled_exception",
+		INamedTypeSymbol { Name: "TimeProvider" } clock when IsSystemType(clock, "TimeProvider") => "time_provider",
 		INamedTypeSymbol { Name: "JsonDocument", Arity: 0, ContainingType: null } document when IsSystemTextJson(document) => "json_document",
 		INamedTypeSymbol { Name: "Stream" or "MemoryStream", Arity: 0 } stream when InNamespace(stream, "System.IO") => "memory_stream",
 		INamedTypeSymbol { Name: "TextWriter" or "StringWriter", Arity: 0 } writer when InNamespace(writer, "System.IO") => "string_writer",
@@ -46,6 +50,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>Whether a type of .NET, not nested in another, is of the namespace of the full name, as <c>System.IO</c>.</summary>
 	private static bool InNamespace(INamedTypeSymbol type, string name) => type.ContainingType is null && type.ContainingNamespace?.ToDisplayString() == name;
+
+	private static bool IsSystemThreading(INamedTypeSymbol type) =>
+		type.ContainingNamespace is { Name: "Threading", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
 	private static bool IsSystemBuffers(INamedTypeSymbol type) =>
 		type is { ContainingType: null, ContainingNamespace: { Name: "Buffers", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
@@ -72,7 +79,9 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// The member of the feature's class that replaces a member of a replaced type, the one of its name and kind, and of its
 	/// parameters where the class declares more than one method of the name, or null for a member of another type and for
-	/// one the class does not declare, which is refused as a member of .NET.
+	/// one the class does not declare, which is refused as a member of .NET. A constructor is a public one of the call's
+	/// parameters, or of the call's count alone when the class is generic, as <c>Queue(int)</c> of <c>Queue&lt;T&gt;</c>.
+	/// So <c>new CancellationTokenSource(500)</c>, whose feature takes only a TimeSpan, is refused.
 	/// </summary>
 	private ISymbol? FeatureMember(ISymbol member)
 	{
@@ -88,8 +97,9 @@ internal sealed partial class Lowerer
 			return LinkedListMember(linked, feature);
 		return member switch
 		{
-			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.Where(made => made.Parameters.Length == constructor.Parameters.Length).ToList() is [var made] ? made
-				: feature.InstanceConstructors.FirstOrDefault(made => SameParameters(made, constructor, feature)),
+			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.Where(made => made.DeclaredAccessibility == Accessibility.Public && made.Parameters.Length == constructor.Parameters.Length).ToList() is [var made]
+				&& (feature.Arity > 0 || SameParameters(made, constructor, feature)) ? made
+				: feature.InstanceConstructors.FirstOrDefault(made => made.DeclaredAccessibility == Accessibility.Public && SameParameters(made, constructor, feature)),
 			IMethodSymbol method => feature.GetMembers(method.Name).OfType<IMethodSymbol>().ToList() is [var only] ? Fits(only, method) ? only : null
 				: feature.GetMembers(method.Name).OfType<IMethodSymbol>().FirstOrDefault(candidate => candidate.IsStatic == method.IsStatic && SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } property => feature.GetMembers(property.Name).OfType<IPropertySymbol>().FirstOrDefault(),

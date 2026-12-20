@@ -24,7 +24,7 @@ internal sealed class ReadsAsLocals : Pass
 		public override Stmt Rewrite(Evaluate node)
 		{
 			var value = Expression(node.Expression);
-			return value is Call or BoundCall or Intrinsic or Assign or CompoundAssign or Step or New or Invoke or LocalCall
+			return value is Call or BoundCall or Intrinsic or Assign or CompoundAssign or Step or New or Invoke or LocalCall or Atomic
 				? new Evaluate(value)
 				: new Declare($"t{++_locals}_discard", value.Type, value);
 		}

@@ -97,6 +97,13 @@ internal sealed record Profile
 	public required bool ValueStatements { get; init; }
 
 	/// <summary>
+	/// Code runs on several threads that share objects, as Java's does, so <c>Volatile</c>, <c>Interlocked</c> and
+	/// <c>lock</c> are written with the language's own synchronization. Without it, as in TypeScript and Dart, whose code of
+	/// one worker or isolate runs on one thread, each of the first two is a plain read or write and a lock is its body.
+	/// </summary>
+	public required bool Threads { get; init; }
+
+	/// <summary>
 	/// A static field's value is made after the types it names are defined, as in Dart, whose static fields are made on
 	/// their first read, and on the JVM, which initializes a class on its first use. Without it, as in TypeScript, whose
 	/// class makes its static fields when its module runs, a module of the unit that the class's module imports may not

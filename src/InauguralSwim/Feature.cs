@@ -62,6 +62,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>An array of a type parameter or of a generic type, which Java makes with an unchecked cast.</summary>
 	public const string GenericArray = "generic_array";
 
+	/// <summary><c>Volatile</c> and <c>Interlocked</c> of a field or an element, which Java writes in a synchronized block.</summary>
+	public const string Atomics = "atomics";
+
 	/// <summary>The call that throws in the place of a throw expression, which Java has not.</summary>
 	public const string ThrowExpression = "throw_expression";
 

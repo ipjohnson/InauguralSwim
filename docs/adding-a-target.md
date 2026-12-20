@@ -77,6 +77,11 @@ intrinsic that the emitter writes with `GenericArray.of` of the feature `generic
 `ValueStatements`, which TypeScript and Dart have and Java does not, selects `ReadsAsLocals` without it, which makes a
 statement that only reads a value, as `_ = box.Size;` gives, the declaration of a local that holds the value.
 
+`Threads`, which Java has and TypeScript and Dart do not, selects `AtomicsAsPlain` without it, which writes each
+`Volatile` and `Interlocked` of a field or an element as plain reads and writes and each `lock` as its body, because the
+code of one worker or isolate runs on one thread. A target with it writes each in its own synchronization, as Java's
+emitter writes `Atomics` of the feature `atomics` and `synchronized`.
+
 `LazyStaticFields`, which Dart and Java have and TypeScript does not, selects `StaticFieldsAsGetters` without it, which
 makes a static field whose value names another type of its unit a static getter that makes the value on its first
 read, because a TypeScript module that the class's module imports may not have run when the class is defined.

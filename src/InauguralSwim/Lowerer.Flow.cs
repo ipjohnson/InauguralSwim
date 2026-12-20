@@ -46,6 +46,9 @@ internal sealed partial class Lowerer
 		return IsSystemException(at);
 	}
 
+	/// <summary>Whether a type is an exception of .NET that the class of a feature replaces, as <c>OperationCanceledException</c>.</summary>
+	private static bool IsReplacedException(ITypeSymbol? type) => IsReplaced(type) && IsException(type);
+
 	/// <summary>Whether a type is <c>Exception</c> or derives from it.</summary>
 	private static bool IsException(ITypeSymbol? type)
 	{
@@ -147,7 +150,7 @@ internal sealed partial class Lowerer
 		}
 
 		var type = _model.GetTypeInfo(value).Type;
-		if (Unwrap(value) is BaseObjectCreationExpressionSyntax creation && type is not null && !IsSource(type)
+		if (Unwrap(value) is BaseObjectCreationExpressionSyntax creation && type is not null && !IsSource(type) && !IsReplaced(type)
 			&& !(_model.GetSymbolInfo(creation).Symbol is IMethodSymbol constructor && bindings.Of(constructor) is not null))
 		{
 			var message = type.Name;
@@ -157,7 +160,7 @@ internal sealed partial class Lowerer
 			return;
 		}
 
-		if (!IsSourceException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
+		if (!IsSourceException(type) && !IsReplacedException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
 		{
 			Report(value, "exception", $"A throw throws an exception of a class of the sources, a new exception of .NET or one a catch clause caught. {type?.ToDisplayString() ?? "This"} has no lowering.");
 			return;
@@ -208,7 +211,7 @@ internal sealed partial class Lowerer
 			var identifier = caught;
 			if (type is not null && !IsSystemException(type))
 			{
-				if (!IsSourceException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
+				if (!IsSourceException(type) && !IsReplacedException(type) && !(IsException(type) && bindings.TypeOf(type) is not null))
 				{
 					Report(clause.Declaration!.Type, "exception", $"A catch clause catches an exception of a class of the sources, a bound exception of .NET or every exception. {type.ToDisplayString()} has no lowering.");
 					continue;

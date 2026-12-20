@@ -56,6 +56,9 @@
   expression of the right side, so the front end reads it from the right side as the value of a local,
   `var t = right;`, where the deconstruction starts. A test before the deconstruction or in its right side makes a
   value not null there, as `label` of `if (label != null) { (n, s) = Join(i => label + ids[i], 3); }`.
+  A value of a struct is never null, so `var (a, b) = (points[i], points[i + 1]);` of an array of a readonly struct,
+  which holds null until it is written as [Types, members and statements](types-members-and-statements.md) gives,
+  declares `let a: PathPoint = points[i]!;` in TypeScript and `PathPoint a = points[i]!;` in Dart.
 - **A deconstruction of a positional record of the sources reads its properties**, as `var (start, end) = stretch;`,
   which C#'s Deconstruct of a positional record writes. The record is held in a local, `t1_r`, and each value is the
   property of its parameter. The Deconstruct that a type declares is refused with the rule `tuple`.
@@ -131,4 +134,7 @@ strings that a test makes not null or that are null in the right sides of decons
 expression body of a void method, and its probe `DeconstructedLambdas.ProbeDeconstructedLambdas` gives .NET's result
 in every target. `Samples/ElementWrites.cs` copies tuples of a list and a tuple local with a with
 expression whose values are not in the tuple's order, and its probe `ElementWrites.ProbeWith` gives .NET's result in
+every target. `Samples/StructElementTuples.cs` reads elements of an array and of a list of a readonly
+record struct into locals, deconstructs them from tuple literals into new locals and into locals it has, and passes them
+on. Its probes `StructElementTuples.ProbeStructElementTuples` and `ProbeFilledStructElements` give .NET's results in
 every target.

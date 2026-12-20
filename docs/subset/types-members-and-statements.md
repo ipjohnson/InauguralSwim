@@ -464,7 +464,9 @@
   class or interface of the sources and of tuples, and arrays of those arrays**, made with `new T[n]`, with their
   elements, with `Array.Empty`, with `ToArray` of a list or by `Array.Resize`.
   An array of a readonly struct holds null until it is written, where .NET holds the zero struct, as a field of a struct
-  does in [Records and structs](records-and-structs.md). An array of a struct that is not readonly holds a new zero struct
+  does in [Records and structs](records-and-structs.md). A read of an element is asserted with `!` in TypeScript and
+  Dart, because a struct is never null in C#: `let a: PathPoint = points[i]!;` and `PathPoint a = points[i]!;`, an element
+  of a tuple literal that a deconstruction reads included. An array of a struct that is not readonly holds a new zero struct
   in each element, as that section gives. An array of two dimensions is the class of a feature, as [Lists](lists.md)
   gives. An array of arrays is the target's own:
 

@@ -73,6 +73,8 @@ internal static class TokenKinds
 
 	private static int? Count(int index) => index == 0 ? null : index + 2;
 
+	private static bool? Flag(int index) => index == 0 ? null : index == 1;
+
 	private static string Error(int line, Lexeme token) => $"Parse error on line {line}: got '{token.Kind}'";
 
 	public static int ProbeEnumText()
@@ -102,7 +104,7 @@ internal static class TokenKinds
 		var sum = 0;
 		double tenth = 0.1, third = 1.0 / 3, huge = 1e40, zero = -0.0;
 		var odd = 16777217;
-		sum = Mix(sum, $"{(double)(float)tenth} {Wide((float)third)} {(double)(float)odd} {(double)(float)huge} {(double)(float)zero} {(double)(float)double.NaN}");
+		sum = Mix(sum, $"{(double)(float)tenth} {Wide((float)third)} {(double)(float)odd} {(double.IsPositiveInfinity((double)(float)huge) ? 1 : 0)} {(double)(float)zero} {(double)(float)double.NaN}");
 		var (width, height) = Size(1, 0.2);
 		sum = Mix(sum, $"{width} {height}");
 		var digits = new char[6];
@@ -115,7 +117,7 @@ internal static class TokenKinds
 
 		sum = Mix(sum, new string(digits));
 		var wide = 70000u;
-		sum = Mix(sum, (char)(wide + 65));
+		sum = Mix(sum, unchecked((char)(wide + 65)));
 		var length = (Func<string, int>)(text => text.Length * 2);
 		sum = Mix(sum, length("abc"));
 		var total = 0;
@@ -184,10 +186,11 @@ internal static class TokenKinds
 			}
 		}
 
-		bool? flag = null;
-		sum = Mix(sum, flag == true ? 1 : flag == false ? 2 : 3);
-		flag = false;
-		sum = Mix(sum, flag == true ? 1 : flag == false ? 2 : 3);
+		for (var i = 0; i < 3; i++)
+		{
+			var flag = Flag(i);
+			sum = Mix(sum, flag == true ? 1 : flag == false ? 2 : 3);
+		}
 		const string escaped = "\\u00e9\\uFFFF";
 		sum = Mix(sum, ushort.Parse(escaped.AsSpan(2, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));
 		sum = Mix(sum, (char)ushort.Parse(escaped.AsSpan(8, 4), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture));

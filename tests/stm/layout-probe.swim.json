@@ -1,0 +1,27 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout"] },
+    {
+      "name": "dread",
+      "uses": ["layout"],
+      "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/DeathRattleDazzle"]
+    },
+    {
+      "name": "probe",
+      "uses": ["layout", "dread"],
+      "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/Probe"]
+    }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-layout/ts", "name": "stm-layout-probe", "version": "1.0.0" },
+    "dart": { "out": "../../.artifacts/stm-layout/dart", "name": "stm_layout_probe", "version": "1.0.0" },
+    "java": {
+      "out": "../../.artifacts/stm-layout/java",
+      "package": "stm",
+      "name": "SplashTheMusical layout probe",
+      "version": "1.0.0",
+      "groupId": "stm",
+      "artifactId": "stm-layout-probe"
+    }
+  }
+}

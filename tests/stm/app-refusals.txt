@@ -2,25 +2,23 @@
 # tests/stm/app.swim.json, at the commit of tests/stm/commit.txt. Each line is a rule and its count, and the last line
 # is the total.
 #
-# The unit uses layout, whose problems tests/stm/layout-refusals.txt counts. It leaves out Services.cs, which registers
-# STM with Microsoft.Extensions.DependencyInjection, a package the transpiler does not reference.
+# The unit uses layout, which tests/stm/run.sh builds and holds to no problem. It leaves out Services.cs, which
+# registers STM with Microsoft.Extensions.DependencyInjection, a package the transpiler does not reference.
 #
 # The total is a ceiling. tests/stm/run.sh fails when the total is over its line, and passes when it is under. It shows
 # each rule's count over or under its line, which does not fail. A pull request that widens the subset need not edit
 # this file. A pull request that moves the pin, or chooses to lower the lines, runs tests/stm/run.sh --write, which
 # writes them from a run at the pin and keeps these comments.
 #
-# When the total reaches 0, tests/stm/run.sh can build the project with swim build, and this file is deleted.
-call 94
-coalesce 1877
+# When the total reaches 0, the project is built as the header of tests/stm/run.sh says, and this file is deleted.
+call 95
 exception 5
-expression 24
+expression 13
 key 3
-lambda 3
-list 3
-load 18
 member 7
 object 4
-overload 9
+overload 5
+span 1
+static-state 1
 type 16
-total 2063
+total 150

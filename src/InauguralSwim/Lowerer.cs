@@ -326,7 +326,11 @@ internal sealed partial class Lowerer(
 			problems.Add(problem);
 	}
 
-	private static string Rename(string name) => Reserved.Contains(name) ? name + "_" : name;
+	/// <summary>
+	/// A local's or a parameter's name in the output, with a <c>_</c> after a word a target reserves. A keyword of C#, which
+	/// C# names only as <c>@class</c>, is one, because each target reserves most of them.
+	/// </summary>
+	private static string Rename(string name) => Reserved.Contains(name) || SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? name + "_" : name;
 
 	/// <summary>A local's name in the output, which is its own name unless another local of the statement has it.</summary>
 	private string LocalName(ILocalSymbol local) => _localNames.GetValueOrDefault(local) ?? Rename(local.Name);
@@ -2106,7 +2110,10 @@ internal sealed partial class Lowerer(
 			var lowered = value is null ? zero : LowerCopy(value);
 			if (variable.Parent is VariableDeclarationSyntax { Type.IsVar: true } && !Lowers(local.Type) && problems.Count > reported)
 				return;
-			into.Add(new Declare(name, LocalType(local, variable), lowered) { Held = IsHeld(local) ? PlaceOf(variable) : null });
+			var localType = LocalType(local, variable);
+			if (localType.Nullable && lowered is NonNull { Operand: Element element } && ReadsArrayElement(value!))
+				lowered = element;
+			into.Add(new Declare(name, localType, lowered) { Held = IsHeld(local) ? PlaceOf(variable) : null });
 			return;
 		}
 
@@ -2910,7 +2917,7 @@ internal sealed partial class Lowerer(
 					INamedTypeSymbol span when IsSpan(span) => span.TypeArgumentNullableAnnotations[0] == NullableAnnotation.Annotated,
 					_ => false,
 				},
-				VariableDeclaratorSyntax { Initializer.Value: { } value } => MaybeNull(value),
+				VariableDeclaratorSyntax { Initializer.Value: { } value } => MaybeNull(value) || ReadsArrayElement(value),
 				_ => true,
 			};
 			var member = declaration.Ancestors().FirstOrDefault(node => node is MemberDeclarationSyntax or AnonymousFunctionExpressionSyntax) ?? declaration;
@@ -2923,6 +2930,14 @@ internal sealed partial class Lowerer(
 	}
 
 	private bool MaybeNull(ExpressionSyntax value) => FlowState(value) != NullableFlowState.NotNull;
+
+	/// <summary>
+	/// Whether a value reads an element of an array of a reference type, which holds null until it is written though C#
+	/// annotates it not null, as an element of <c>new int[n][]</c>.
+	/// </summary>
+	private bool ReadsArrayElement(ExpressionSyntax value) =>
+		Unwrap(value) is ElementAccessExpressionSyntax access
+		&& _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol { ElementType.IsReferenceType: true };
 
 	// The speculative model of the right side of each deconstruction, and that right side in it.
 	private readonly Dictionary<AssignmentExpressionSyntax, (SemanticModel Model, ExpressionSyntax Right)?> _deconstructed = [];

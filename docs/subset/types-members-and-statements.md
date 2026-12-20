@@ -14,7 +14,7 @@
 | `new(1)`, target-typed | as `new Foo(1)` | as `Foo(1)` | as `new Foo(1)` |
 | `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };`, `Use(new Foo { X = 2 })` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;`, `let t1_new = new Foo(); t1_new.x = 2; use(t1_new);` | the same | the same |
 | `int X { get; set; }`, `{ get; init; }`, `{ get; private set; }` | a field `x: number` | a field `int x` | a field `public int x` |
-| `int X { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `late final int x` | `public int x` |
+| `int X { get; }`, `string S { get; }` | `readonly x: number`, or `x: number` in a type with several constructors | `int x = 0`, `late final String s` | `public int x` |
 | `Graph G { get; private set; } = null!;`, `private Foo _f = null!;` | `g!: Graph`, `private _f!: Foo` | `late Graph g`, `late Foo _f` | `public Graph g`, `private Foo _f` |
 | a property with a getter and a setter with bodies | `get x()`, `set x(value)` | `get x`, `set x(int value)` | `x()`, `setX(int value)` |
 | `f.X = 2` of such a property | `f.x = 2` | `f.x = 2` | `f.setX(2)` |
@@ -70,6 +70,8 @@
 | `virtual int Size { get; }`, `string Text { get => field ??= Make(); private set; }` | `private _size: number = 0;`, `get size()`; `private _text: string \| null = null;`, `get text()`, `set text(value)` | `int _size = 0;`, `int get size`; `String? _text = null;`, `String get text`, `set text(String value)` | `private int _size;`, `size()`; `private String _text;`, `text()`, `setText(String value)` |
 | a method `Name` | `name` | `name` | `name` |
 | a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
+| a local or a parameter whose name a target reserves, such as `function`, or a keyword of C#, such as `@class` | `function_`, `class_` | the same | the same |
+| a static method named as an instance member of Dart's `Object`, such as `static string ToString(int value)` | `toString` | `toString_` | `toString` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](exceptions.md) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
@@ -183,6 +185,11 @@
   may write, because C# has checked who writes it. A static auto-property with a setter is global mutable state and is
   refused with the rule `static-state`. The field's name is not another member's in the output, as a field `balance`
   beside `Balance` would be, and the rule `member` refuses it. It costs nothing.
+- **A readonly field or a property with `get` only that has no initializer holds C#'s default** until a constructor
+  assigns it, and a constructor may leave it unassigned. Dart writes one whose type has a default, a number, a `bool` or
+  a nullable type, as a field with that default, `int x = 0`, because a `late final` field throws when it is read
+  unassigned. It writes one of another type `late final`, which C#'s nullable analysis has checked is assigned.
+  `UnassignedFields.Probe` gives .NET's result in every target.
 - **An instance field or property initialized with `null!` has no initializer**, because C# holds that it is set
   before it is read. TypeScript writes a definite assignment, `g!: Graph`, Dart writes `late Graph g`, and Java a field
   without a value. A read before the field is set gives `undefined` in TypeScript and throws `LateInitializationError`
@@ -254,10 +261,11 @@
   inline array and arrays of two dimensions, logging the order of an assignment's parts. Its probes
   `RefElements.ProbeAssigned`, `ProbeStructElements`, `ProbeRefLocals`, `ProbeInlineArray` and `ProbeTwoDimensions` give
   .NET's results in every target. `tests/InauguralSwim.Tests/Samples/ExpressionForms.cs` reads `default` of tuples,
-  `>>>`, `field`, a void `?.` member, StringBuilder and ArgumentException made with a value, and logs the order of the
-  objects of `?.` and `as`, an indexer's assignment whose value is read and named arguments out of order. Its probes
-  `ExpressionForms.ProbeDefaults`, `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeVoidConditional`, `ProbeMade`,
-  `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target. `Samples/ElementWrites.cs` writes
+  `>>>`, `field`, locals and parameters named by keywords of C#, a static `ToString`, a void `?.` member, StringBuilder
+  and ArgumentException made with a value, and logs the order of the objects of `?.` and `as`, an indexer's assignment
+  whose value is read and named arguments out of order. Its probes `ExpressionForms.ProbeDefaults`,
+  `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeKeywordNames`, `ProbeStaticObjectNames`, `ProbeVoidConditional`,
+  `ProbeMade`, `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target. `Samples/ElementWrites.cs` writes
   compound assignments of elements of lists at an `out` local and at a local that a lambda changes, with expressions
   assigned to `runs[^1]`, `??=` of an indexer of the sources and static readonly arrays made with a spread, and its
   probes `ElementWrites.ProbeHeldIndexes`, `ProbeWith`, `ProbeIndexerCoalesce` and `ProbeSpreadFields` give .NET's
@@ -505,7 +513,11 @@ gives .NET's results in every target.
   `expression`.
 
 - **An array of arrays holds null until its elements are written**, as .NET's does, so a read of one is asserted with `!`
-  where C# knows it is not null. It costs nothing more than the arrays it holds.
+  where C# knows it is not null. A local declared with `var` from an element of an array of a reference type, as
+  `var row = rows[i];` of a `new int[n][]` or of a `string[]`, may be null in the output and takes the element without
+  `!`, because C# stores the null there and Dart's `!` throws on it. A later read of the local is asserted where C# knows
+  it is not null. `JaggedElements.ProbeNullRows` gives .NET's result in every target. It costs nothing more than the
+  arrays it holds, and a check of each read of such a local in Dart.
 - **An array of lists, of a generic type or of a type parameter constrained to `class` holds null until it is
   written**, as .NET's does. A new array of a count, `Array.Resize` and `Array.Clear` of an array of a type parameter
   that is not constrained to `class` are refused with the rule `expression`, because .NET holds `default` of the type

@@ -62,6 +62,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
 		IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => Feature.GenericArray,
+		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
@@ -128,6 +129,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		Kind.Double => "Double",
 		Kind.Bool => "Boolean",
+		Kind.Char => "Character",
 		_ => "Integer",
 	};
 
@@ -508,6 +510,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		{
 			Kind.Double => ".doubleValue()",
 			Kind.Bool => ".booleanValue()",
+			Kind.Char => ".charValue()",
 			_ => ".intValue()",
 		}
 		: Expression(nonNull.Operand);
@@ -752,6 +755,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.Fill =>
 				$"java.util.Arrays.fill({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])}, {Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Copy => $"System.arraycopy({arguments})",
+			IntrinsicKind.CopyValue => $"{JavaTarget.FeatureClass(Feature.StructValue)}.copyValue({arguments})",
+			IntrinsicKind.CopyValues => $"{JavaTarget.FeatureClass(Feature.StructValue)}.copyValues({arguments})",
 			IntrinsicKind.Chars => Operand(intrinsic.Arguments[0]) + ".toCharArray()",
 			IntrinsicKind.StringOf => $"new String({arguments})",
 			IntrinsicKind.EmptyArray when FeatureOf(intrinsic) is not null => $"{JavaTarget.FeatureClass(Feature.ArrayEmpty)}.EMPTY_{Suffix(intrinsic.Type.Element)}",

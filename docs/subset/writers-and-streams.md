@@ -114,13 +114,22 @@ which of the two it is.
 | `ArrayPool<int>.Shared.Rent(n)` | `new Int32Array(ArrayPool.rentLength(n))` | `Int32List(ArrayPool.rentLength(n))` | `new int[ArrayPool.rentLength(n)]` |
 | `ArrayPool<T>.Shared.Rent(n)` | a new array of `T` of `ArrayPool.rentLength(n)` | the same | the same, through the feature `generic_array` |
 | `ArrayPool<int>.Shared.Return(a)`, `Return(a, true)` | nothing, or the arguments' effects | the same | the same |
+| `RuntimeHelpers.IsReferenceOrContainsReferences<Tally>()` | `true` | the same | the same |
 
 - **The output keeps no pool.** `Rent` makes a new array of the length .NET's shared pool gives: none for 0, the least
   power of two from 16 to 2^30 that holds the length asked, and the length asked past 2^30. A negative length throws
   `ArgumentOutOfRangeException`. **The cost** is an allocation per `Rent`, where .NET reuses the arrays it is given back.
 - **A rented array's elements are zero or null**, where .NET's may hold what an earlier renter wrote. A renter reads no
   element before it writes it, so `Rent` of a type parameter is not refused as `new T[n]` is.
-- **`Return` does nothing**, so it does not throw for an array the pool did not give, where .NET's does.
+- **`Return` does nothing**, so it does not throw for an array the pool did not give, where .NET's does. Its
+  `clearArray` of `RuntimeHelpers.IsReferenceOrContainsReferences<T>()` is not read, as it has no effect.
+- **`RuntimeHelpers.IsReferenceOrContainsReferences<T>()` of a type that C# knows is the constant .NET gives**: true
+  for a reference type and a struct with a field that holds one, and false for a number, a char, a bool, an enum and a
+  struct of them. Of a type parameter it depends on the type argument, which TypeScript and Java erase, so it is refused
+  with the rule `call` but as the `clearArray` of `Return`. A pooled list that clears the elements past its count only
+  when its type argument holds references clears them always, which changes no element it reads.
+  `Samples/StructArguments.cs` rents and returns arrays of a type parameter and asks the five kinds of type, and its
+  probe `StructArguments.Probe` gives .NET's results in every target.
 
 ## What stays refused
 

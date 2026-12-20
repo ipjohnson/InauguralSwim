@@ -112,6 +112,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Copy => Feature.ArrayCopy,
+		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.Chars => Feature.StringChars,
 		IntrinsicKind.StringOf => Feature.StringFromChars,
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element != Kind.UInt => Feature.ArrayEmpty,
@@ -136,6 +137,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => DoubleParseFunction(intrinsic),
 		IntrinsicKind.IdentityHash => "identityHash",
 		IntrinsicKind.Copy => "arrayCopy",
+		IntrinsicKind.CopyValue => "copyValue",
+		IntrinsicKind.CopyValues => "copyValues",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
 		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : intrinsic.Type.Element == Kind.UInt ? null : "emptyList",
@@ -328,7 +331,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// The members of a value type: <c>equals</c>, which compares the instance fields as C# compares a record's, and
 	/// <c>copy</c>, which a with expression calls, and which copies the fields without running a constructor. A struct
 	/// that is not readonly has <c>copy</c> only, which the output calls where C# copies it. A field that holds such a
-	/// struct is copied too.
+	/// struct is copied too. Such a struct that a type parameter may hold has the getter of the mark of the feature
+	/// struct_value, which tells it from another object.
 	/// </summary>
 	private void ValueMembers(ClassDecl declaration)
 	{
@@ -343,6 +347,14 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		}
 
 		var structs = fields.Where(HoldsStruct).Select(field => $"{field.Identifier}: this.{field.Identifier}.copy()").ToList();
+		if (declaration.Interfaces.Any(implemented => implemented.Feature == Feature.StructValue))
+		{
+			Line();
+			Open("get [StructValue.mark](): true");
+			Line("return true;");
+			Close();
+		}
+
 		Line();
 		Open($"copy(): {SelfType(declaration)}");
 		Line($"return Object.assign(Object.create({name}.prototype) as {SelfType(declaration)}, this{(structs.Count == 0 ? "" : $", {{ {string.Join(", ", structs)} }}")});");
@@ -680,7 +692,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
-			IntrinsicKind.Copy or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.Copy or IntrinsicKind.CopyValue or IntrinsicKind.CopyValues or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.UInt => "new Uint32Array(0)",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.slice()",

@@ -593,11 +593,13 @@ public sealed partial class TranspileTests
 			""", "member", 3),
 		("private static int _calls;", "static-state", 3),
 		("public static string Show(float value) => \"x\" + value;", "format", 3),
-		("public static string Show(double value) => value.ToString(\"F2\");", "format", 3),
-		("public static string Show(double value) => value.ToString(\"0.##\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
-		("public static string Show(double value) => $\"{value:R}\";", "format", 3),
+		("public static string Show(double value) => value.ToString(\"N2\");", "format", 3),
+		("public static string Show(double value) => value.ToString(\"0.00\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
+		("public static string Show(double value, string format) => value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
+		("public static string Show(double value) => value.ToString(\"G0\", System.Globalization.CultureInfo.InvariantCulture);", "format", 3),
+		("public static string Show(double value) => $\"{value:F2}\";", "format", 3),
 		("public static string Show(double value) => value.ToString(System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
-		("public static string Show(int value) => $\"{value:D2}\";", "format", 3),
+		("public static string Show(int value) => $\"{value:N0}\";", "format", 3),
 		("public static string Show(int value) => $\"{value,5}\";", "format", 3),
 		("public static string Show(object value) => \"x\" + value;", "expression", 3),
 		("public static bool Starts(string text) => text.StartsWith(\"a\");", "culture", 3),
@@ -614,7 +616,10 @@ public sealed partial class TranspileTests
 		("public static int Capacity(System.Text.StringBuilder text) => text.Capacity;", "member", 3),
 		("public static int Read(string text) => int.Parse(text, System.Globalization.CultureInfo.CurrentCulture);", "culture", 3),
 		("public static string Upper(string text) => text.ToUpper();", "call", 3),
-		("public static string Joined(string a, string b) => string.Join(\",\", a, b);", "call", 3),
+		("public static string Joined(int a, int b) => string.Join(\",\", a, b);", "call", 3),
+		("public static string Joined(object[] parts) => string.Concat(parts);", "call", 3),
+		("public static string Joined(string[] parts) => new System.Text.StringBuilder().AppendJoin(',', parts).ToString();", "call", 3),
+		("public static string Shown(int value) => $\"{value:x2} {(short)value:X}\";", "format", 3),
 		("public static void Reset(System.Text.StringBuilder text) => text.Length = 0;", "binding", 3),
 		("""
 			public static void Size(string? text)
@@ -857,7 +862,7 @@ public sealed partial class TranspileTests
 			{
 				private readonly Cell[] _cells = new Cell[2];
 
-				public ref Cell this[int at] => ref _cells[at];
+				public ref readonly Cell this[int at] => ref _cells[at];
 			}
 			""", "member", 10),
 		("""
@@ -1190,7 +1195,6 @@ public sealed partial class TranspileTests
 			}
 			""", "target-name", 3),
 		(StructSample("public static T Keep<T>(T value)\n\t\twhere T : struct\n\t{\n\t\tvar kept = value;\n\t\treturn kept;\n\t}"), "struct-copy", 11),
-		(StructSample("public static T Same<T>(T value) => value;\n\n\tpublic static int Count() => Same(new Counter()).Count;"), "struct-copy", 10),
 		(StructSample("public static void Fill(Counter[] counters) => Array.Fill(counters, new Counter());"), "struct-copy", 8),
 		(StructSample("public static Counter[] Listed(List<Counter> counters) => counters.ToArray();"), "struct-copy", 8),
 		(StructSample("public static Counter[] Make() => new Counter[2];", "\n\n\tpublic Counter() => Count = 1;"), "struct", 10),

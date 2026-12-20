@@ -92,7 +92,7 @@
   with the rule `object`, because TypeScript holds every number as one, so the test `o is double` is `typeof o ===
   "number"` only while an object holds no other number, and because a struct converts by a copy the output does not
   make. A value of a type parameter is held when its constraints make it a reference type, as `where T : class` or a
-  class, and is refused with the rule `object` otherwise, because it may be an int. An int in an interpolated string or in a string's `+` converts to `object` in C# and is not refused for it.
+  class, and is refused with the rule `object` otherwise, because it may be an int. An int in an interpolated string, in a string's `+` or in `string.Concat` converts to `object` in C# and is not refused for it.
 - **An object is tested for a string, a bool, a double, or a class or an interface of the sources** by `is`, `as`, a
   cast, a type pattern and a switch on it, and a declaration pattern's local of a string, a bool or a double is read as
   the cast of the object, so the object is a local or a parameter that does not change, as for any pattern's local of
@@ -192,8 +192,10 @@
   or a ref, and one that gives a span and has a setter are refused with the rule `member`, and an element of one with
   `^n` or a range, as before.
 - **An indexer that gives a ref, as `readonly ref T this[int i] => ref _items[i];`, is read only.** Its `getItem`
-  returns the element's value, which is what a read of the element gives in C#. Its element is not a struct that is
-  not readonly, which C# changes in place through the ref, or it is refused with the rule `member`. An assignment, a
+  returns the element's value, which is what a read of the element gives in C#. Of a struct that is not readonly the
+  value is the element's object, so `s[i].Count++` changes the element as C# changes it through the ref, and a copy of
+  `s[i]`, as `var t = s[i];`, copies the struct, as it copies the value of any member that gives a ref. Such an indexer
+  that gives a `ref readonly`, whose struct C# copies before it calls a member, is refused with the rule `member`. An assignment, a
   step or a compound assignment of its element is refused with the rule `expression`, as of an indexer without a
   setter, and so are `ref s[i]` and an argument passed by `ref`, `out` or `in`. `??=` of an
   element and an assignment whose value is read are refused with the rule `expression`, and a type with another member

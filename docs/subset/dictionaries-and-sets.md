@@ -61,6 +61,7 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 | `l.TryGetValue(span, out var v)`, `l[span]`, `l.ContainsKey(span)`, `l.Contains(span)` of a span of a string | `dictionaryTryGetValue(l, stringFromChars(a, o, n), v, 0)` of the feature `string_from_chars`, `dictionaryGet(l, …)`, `l.has(…)`, `l.has(…)` | the same with `String.fromCharCodes(a, o, o + n)` | the same with `new String(a, o, n)` |
 | `l.TryGetValue(span, out var actual, out var v)` of a dictionary, `l.TryGetValue(span, out var actual)` of a set | `let t1_f: boolean = dictionaryTryGetValue(l, k, v, 0); actual[0] = t1_f ? k : null;` before the statement, and `t1_f` | the same | the same |
 | `HashCode.Combine(x, name)` | `HashCodeCombine.combineIntInt(x, HashCodeCombine.hashString(name))` of the feature `hash_code_combine` | the same | `HashCodeCombine.combine(x, HashCodeCombine.hash(name))` |
+| `HashCode.Combine(colors, radius)` of a `record Colors(string Back, string Fore)` and a `double?` | `HashCodeCombine.combineIntInt(HashCodeCombine.combineIntInt(HashCodeCombine.hashString(colors.back), HashCodeCombine.hashString(colors.fore)), (radius === null) ? 0 : HashCodeCombine.hashDouble(radius!))` | the same | the same, with `combine` and `hash` |
 | `var h = new HashCode();`, `HashCode h = default;` | `let h: HashCode = new HashCode();` of the feature `hash_code` | `HashCode h = HashCode();` | `HashCode h = new HashCode();` |
 | `h.Add(x)`, `h.Add(name, StringComparer.Ordinal)`, `h.ToHashCode()` | `h.add(x)`, `h.add(HashCodeCombine.hashString(name))`, `h.toHashCode()` | the same | `h.add(x)`, `h.add(HashCodeCombine.hash(name))`, `h.toHashCode()` |
 | `Add(ref h, v)`, `var c = h;` | `add(h, v)`, `let c: HashCode = h.copy();` | the same | the same |
@@ -116,9 +117,13 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   last words of a short input, from the seed 0. An int, a char and an enum are their own hash, a bool 1 or 0, and a uint its bits. A string is hashed by its
   UTF-16 units and is 0 when it is null, a long as .NET's `GetHashCode` of a long, and a double as an odd integer times a
   power of 2, which is the same for -0.0 and 0.0 and for every NaN. An object of a class of the sources that overrides
-  `GetHashCode` is its `GetHashCode`. A record, a struct, an object that keeps object's `GetHashCode`, an interface, a
-  type parameter, an object that may be null and a nullable value are refused with the rule `hash`, because their hash
-  is the target's own. **The cost** is a call of the feature for each value that is not an int, and a loop over a
+  `GetHashCode` is its `GetHashCode`. A record of the sources is `Combine` of the hash of each field its equality
+  compares, eight at a time, from its first base record on, so records that are equal hash alike: each field is a public
+  or internal field or auto-property, read by that member, and a value of these kinds. A value that may be null hashes
+  to 0 when it is null, as .NET's does, so it is read twice and is a value without a side effect, as a local, a
+  parameter or a member of one. A struct, an object that keeps object's `GetHashCode`, an interface, a type parameter, a
+  record with a private field, a getter with a body or its own `GetHashCode`, a record that holds itself, and a value
+  that may be null and has a side effect are refused with the rule `hash`, because their hash is the target's own. **The cost** is a call of the feature for each value that is not an int, and a loop over a
   string's units or over a double's powers of 2. `GetHashCode` of a record and a struct is refused with the rule `record`.
 - **`HashCode` as a value is the struct `HashCode` of the feature `hash_code`**, C# of the subset in
   `src/InauguralSwim/Runtime/csharp/HashCode.cs`, which every target writes as `hash_code.ts`, `hash_code.dart` and
@@ -282,6 +287,8 @@ keyed by a record, by tuples of a string and an enum, of doubles and of a string
 overrides `Equals` and `GetHashCode`, and a set of a readonly record struct with NaN and -0.0. It finds each by an equal
 new key and enumerates each, and the probe `TranspileProbe.ProbeValueKeyed` gives .NET's results in every target. Its `Hashes` calls
 `HashCode.Combine` of each kind of value, and the probe `TranspileProbe.ProbeValueKeyHashes` gives the feature's results on .NET in every target.
+`Samples/StructArguments.cs` combines two records, one with a nullable double and a record that may be null, and its
+probe `StructArguments.Probe` gives .NET's results in every target.
 
 `tests/InauguralSwim.Tests/Samples/Lookups.cs` reads dictionaries with `GetValueOrDefault` with and without a default,
 of ints, of lists, of strings that may be null and of tuple keys, adds with `TryAdd`, makes dictionaries and sets with a

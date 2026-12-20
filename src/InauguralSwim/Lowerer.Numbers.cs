@@ -193,22 +193,30 @@ internal sealed partial class Lowerer
 			CheckFixed(method, provider, given[provider.Ordinal], invocation);
 		var format = given[0];
 		var text = format is null ? "" : _model.GetConstantValue(format) is { HasValue: true, Value: var known } ? known as string ?? "" : null;
-		var digits = 0;
-		if (text is null || (text.Length > 0 && ("DdXx".IndexOf(text[0], StringComparison.Ordinal) < 0 || text.Length > 3
-			|| (text.Length > 1 && !int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out digits)))))
-		{
-			Report(
-				(SyntaxNode?)format ?? invocation, "format",
-				"int.ToString takes a constant format of D or X, in either case, with a count of digits up to 99. Another format has no lowering.");
-			return Zero;
-		}
+		if (text is not null && IntFormatText(Receiver(invocation.Expression), text, invocation) is { } formatted)
+			return formatted;
+		Report(
+			(SyntaxNode?)format ?? invocation, "format",
+			"int.ToString takes a constant format of D or X, in either case, with a count of digits up to 99. Another format has no lowering.");
+		return Zero;
+	}
 
+	/// <summary>
+	/// The text of an int with a format of <c>D</c> or <c>X</c>, either case, and a count of digits up to 99, or an empty
+	/// one, which calls the feature number_format. Null for another format.
+	/// </summary>
+	private Expr? IntFormatText(Expr value, string text, SyntaxNode at)
+	{
+		var digits = 0;
+		if (text.Length > 0 && ("DdXx".IndexOf(text[0], StringComparison.Ordinal) < 0 || text.Length > 3
+			|| (text.Length > 1 && !int.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out digits))))
+			return null;
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var value = Receiver(invocation.Expression);
+		var stringType = Compilation.GetSpecialType(SpecialType.System_String);
 		var count = new Literal(digits, IrType.Int);
 		return text is ['X' or 'x', ..]
-			? FeatureMethod(NumberFormatFeature, "int.ToString", "ToHex", method.ReturnType, [intType, intType, Compilation.GetSpecialType(SpecialType.System_Boolean)], [value, count, new Literal(text[0] == 'X', IrType.Bool)], invocation)
-			: FeatureMethod(NumberFormatFeature, "int.ToString", "ToDecimal", method.ReturnType, [intType, intType], [value, count], invocation);
+			? FeatureMethod(NumberFormatFeature, "int.ToString", "ToHex", stringType, [intType, intType, Compilation.GetSpecialType(SpecialType.System_Boolean)], [value, count, new Literal(text[0] == 'X', IrType.Bool)], at)
+			: FeatureMethod(NumberFormatFeature, "int.ToString", "ToDecimal", stringType, [intType, intType], [value, count], at);
 	}
 
 	/// <summary>

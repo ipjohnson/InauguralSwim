@@ -69,7 +69,6 @@ internal sealed partial class Lowerer
 	{
 		if (!type.IsGenericType)
 			return [];
-		RefuseStructArguments(type.TypeParameters, type.TypeArguments, at);
 		return [.. type.TypeArguments.Select(argument => Map(argument, at))];
 	}
 

@@ -341,6 +341,7 @@ every target.
 | `Array.Sort(keys, items)` of double keys, `keys.Sort(items)` of spans of long keys, with int items | `ArraySort.sortDoubleSpanIntSpanBool(a, o, n, b, p, m, false)`, `ArraySort.sortLongSpanIntSpanBool(..., true)` | the same | `ArraySort.sort(a, o, n, b, p, m, false)` |
 | `Array.IndexOf(a, v)`, `Array.IndexOf(a, v, i)`, `Array.IndexOf(a, v, i, n)` | `ArrayIndexOf.indexOfIntArrayInt(a, v)` of the feature `array_index_of`, C# | the same | `ArrayIndexOf.indexOf(a, v)` |
 | `Array.BinarySearch(a, v)`, `Array.BinarySearch(a, i, n, v)`, `Array.BinarySearch(names, name, StringComparer.Ordinal)` | `ArrayBinarySearch.binarySearchIntArrayInt(a, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.binarySearch(a, v)` |
+| `s.BinarySearch(v)` of a span of int, byte, sbyte, short, ushort or char | `ArrayBinarySearch.searchSpanIntSpanInt(a, o, n, v)` of the feature `array_binary_search`, C# | the same | `ArrayBinarySearch.searchSpan(a, o, n, v)` |
 | `s.IndexOf(v)` of a span of int, byte, sbyte, short, ushort, double, char or string | `SpanIndexOf.indexOfCharSpanChar(a, o, n, v)` of the feature `span_index_of`, C# | the same | `SpanIndexOf.indexOf(a, o, n, v)` |
 | `s.Contains(v)` of a span of the same elements except char | `SpanIndexOf.indexOfStringSpanString(a, o, n, v) >= 0` | the same | `SpanIndexOf.indexOf(a, o, n, v) >= 0` |
 | `s.StartsWith(t)`, `s.EndsWith(t)`, `s.SequenceEqual(t)` of spans of int, byte, sbyte, short or ushort | `SpanSequence.startsWith(a, o, n, b, p, m)` of the feature `span_sequence`, C# | the same | the same |
@@ -382,8 +383,12 @@ every target.
   or `char` by their order, whole or a run of it, and an array of strings with `StringComparer.Ordinal`, which
   orders null first. A start or a length below 0 throws `ArgumentOutOfRangeException`, and a run past the end
   `ArgumentException`, as .NET's do. Strings without a comparer are ordered by the current culture, so they are refused
-  with the rule `call`, as are another comparer, an array of another type and `BinarySearch` of a list or a span.
-  `CSharpFeatureTests` holds it to .NET's index for random sorted arrays and every run.
+  with the rule `call`, as are another comparer, an array of another type and `BinarySearch` of a list.
+  `BinarySearch` of a span is `MemoryExtensions.BinarySearch` of a value of its element, which gives the index in the
+  span in the same steps. It searches a span of `int`, `byte`, `sbyte`, `short`, `ushort` or `char`, each of which but
+  `char` is an array of ints in every target. A comparer, an `IComparable<T>` of another type and a span of another
+  element are refused with the rule `call`. `CSharpFeatureTests` holds it to .NET's index for random sorted arrays, every
+  run and the span of each run.
 - **`Resize` is a statement of its own, of a local, a parameter, or a field of this, of a type, of a local or of a
   parameter**, which the output reads more than once. It throws `ArgumentOutOfRangeException` for a negative size, makes a new array of null when C#'s
   flow says the array may be null, and makes a new array and copies the first elements only when the length differs, so
@@ -399,4 +404,5 @@ every target.
 `Samples/FrameworkCalls.cs` calls each row of these tables but `ToArray`, and the members of `Math`, `double`, `char`
 and `string.CompareOrdinal` above. The probe `TranspileProbe.ProbeCalls` holds every target to .NET's bits of each.
 `Samples/ByteBuffers.cs` calls `ToArray` of a span of bytes and of a slice, and its probe `ByteBuffers.Probe` gives
-.NET's results in every target.
+.NET's results in every target. `Samples/StructArguments.cs` calls `BinarySearch` of a span of ints and of a span of
+chars, and its probe `StructArguments.Probe` gives .NET's results in every target.

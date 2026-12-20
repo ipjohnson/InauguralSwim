@@ -364,10 +364,10 @@ internal sealed partial class Lowerer(
 	private static bool IsBigInteger(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { Name: "BigInteger", ContainingNamespace: { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
-	/// <summary>The type of an <c>int?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
+	/// <summary>The type of an <c>int?</c>, a <c>uint?</c>, a <c>char?</c>, a <c>double?</c> or a <c>bool?</c>, or null for any other type.</summary>
 	private static Kind? NullableValue(ITypeSymbol? type) =>
 		type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var value] }
-		&& Primitive(value) is var kind && kind is Kind.Int or Kind.Double or Kind.Bool
+		&& Primitive(value) is var kind && kind is Kind.Int or Kind.UInt or Kind.Char or Kind.Double or Kind.Bool
 			? kind
 			: null;
 
@@ -695,7 +695,7 @@ internal sealed partial class Lowerer(
 			IsException = isException,
 			Kind = KindOf(symbol),
 			Base = extended,
-			Interfaces = interfaces,
+			Interfaces = IsStructArgument(symbol) ? [.. interfaces, StructValueMark] : interfaces,
 			Place = PlaceOf(parts[0]),
 			TypeParameters = TypeParametersOf(symbol.TypeParameters, parts[0]),
 			IsValue = IsValueType(symbol),
@@ -1352,12 +1352,13 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// Whether an indexer of the sources is one that <see cref="LowerIndexer"/> writes as methods. One that returns a ref
-	/// is read only, as the value of its element, so its element is not a struct that is not readonly, which C# would
-	/// change in place through the ref. One that returns a span is read only, and returns it as a method does.
+	/// is read only, as the value of its element. Of a struct that is not readonly the value is the element's object, which
+	/// C# changes in place through the ref, and which a copy of the value copies, so it does not return a ref readonly,
+	/// whose struct C# copies before it calls a member. One that returns a span is read only, and returns it as a method does.
 	/// </summary>
 	private static bool IsLoweredIndexer(IPropertySymbol indexer) =>
 		indexer is { IsAbstract: false, IsVirtual: false, IsOverride: false, GetMethod: not null }
-		&& (indexer is { ReturnsByRef: false, ReturnsByRefReadonly: false } || (indexer.SetMethod is null && !IsCopiedStruct(indexer.Type)))
+		&& (indexer is { ReturnsByRef: false, ReturnsByRefReadonly: false } || (indexer.SetMethod is null && (indexer.ReturnsByRef || !IsCopiedStruct(indexer.Type))))
 		&& !IsNative(indexer.ContainingType) && (!IsSpan(indexer.Type) || indexer is { SetMethod: null, ReturnsByRef: false, ReturnsByRefReadonly: false })
 		&& indexer.Parameters.All(parameter => parameter.RefKind == RefKind.None && !IsSpan(parameter.Type));
 

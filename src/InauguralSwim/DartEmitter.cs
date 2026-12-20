@@ -105,6 +105,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Chars => Feature.StringChars,
+		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
@@ -633,6 +634,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Copy =>
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.Chars => $"chars({arguments})",
+			IntrinsicKind.CopyValue => $"copyValue({arguments})",
+			IntrinsicKind.CopyValues => $"copyValues({arguments})",
 			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
 			IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => "empty" + Suffix(intrinsic.Type.Element),
 			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.UInt => "Uint32List(0)",

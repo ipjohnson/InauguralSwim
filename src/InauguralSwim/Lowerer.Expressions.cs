@@ -1080,6 +1080,11 @@ internal sealed partial class Lowerer
 					return wrapped;
 				Report(syntax, "local-function", "A local function of a generic parameter or a ref, out, span or tuple value is called, and a delegate of one has no lowering. Write a lambda.");
 				return Zero;
+			case IPropertySymbol { Name: "ProcessorCount" } count when IsSystemType(count.ContainingType, "Environment") && bindings.Of(count) is null:
+				Report(
+					syntax, "member",
+					"Environment.ProcessorCount is the count of processors of the host, which .NET and each target's host count differently, so no target gives .NET's value. Pass the count in, or use a constant.");
+				return Zero;
 			case IPropertySymbol property when bindings.Of(property) is { } bound:
 				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
 			case IMethodSymbol { IsStatic: true } method when bindings.Of(method) is { } bound
@@ -1313,9 +1318,9 @@ internal sealed partial class Lowerer
 	{
 		var list = receiver as INamedTypeSymbol is { Name: "List" } named ? named : null;
 		var item = receiver is IArrayTypeSymbol array ? array.ElementType : list?.TypeArguments[0];
-		if (item is not null && IsCopiedStruct(item))
+		if (item is not null && IsCopiedElement(item))
 		{
-			Report(element, "struct-copy", $"A range of a collection of the struct {item.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			Report(element, "struct-copy", $"A range of a collection of {StructText(item)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
 			return Zero;
 		}
 
@@ -1495,8 +1500,6 @@ internal sealed partial class Lowerer
 
 	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type)
 	{
-		if (method.IsGenericMethod)
-			RefuseStructArguments(method.TypeParameters, method.TypeArguments, invocation);
 		var receiver = method.IsStatic ? null : Receiving(invocation.Expression, Receiver(invocation.Expression), method);
 		return new(receiver, Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation), false, type, Signature(method))
 		{
@@ -1868,9 +1871,9 @@ internal sealed partial class Lowerer
 		var receiverType = receiver is null ? null : _model.GetTypeInfo(receiver).Type;
 		var isArrayClass = method.ContainingType is { Name: "Array", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 		if ((isArrayClass || receiverType is IArrayTypeSymbol) && method.Name is "Fill" or "Clear" or "Copy" or "CopyTo"
-			&& (arguments.Count > 0 ? arguments[0] : receiver) is { } first && _model.GetTypeInfo(first).Type is IArrayTypeSymbol { ElementType: var element } && IsCopiedStruct(element))
+			&& (arguments.Count > 0 ? arguments[0] : receiver) is { } first && _model.GetTypeInfo(first).Type is IArrayTypeSymbol { ElementType: var element } && IsCopiedElement(element))
 		{
-			Report(invocation, "struct-copy", $"{method.Name} of an array of the struct {element.Name} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+			Report(invocation, "struct-copy", $"{method.Name} of an array of {StructText(element)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
 			return Zero;
 		}
 
@@ -1879,8 +1882,13 @@ internal sealed partial class Lowerer
 		{
 			switch (method.Name, arguments.Count)
 			{
+				case ("Fill", 1) when IsSpan(receiverType) && MayHoldStruct(SpanElement(receiverType)):
+					Report(invocation, "struct-copy", $"Fill of a span of {StructText(SpanElement(receiverType)!)} has no lowering. Each element is an object of its own in the output, so write a loop that copies each.");
+					return Zero;
 				case ("Fill", 1) when IsSpan(receiverType):
 					return Fill(SpanOf(receiver), arguments[0]);
+				case ("CopyTo", 1) when MayHoldStruct(SpanElement(receiverType)):
+					return CopyValues(SpanOf(receiver), SpanOf(arguments[0]));
 				case ("Clear", 0) when IsSpan(receiverType):
 					return Fill(SpanOf(receiver), null);
 				case ("CopyTo", 1):
@@ -1947,6 +1955,18 @@ internal sealed partial class Lowerer
 		};
 		return new Intrinsic(IntrinsicKind.Fill, [target.Array, target.Offset, target.Count, written], IrType.Void);
 	}
+
+	/// <summary>The element of a span or an array, or null of another type.</summary>
+	private static ITypeSymbol? SpanElement(ITypeSymbol? type) => type switch
+	{
+		IArrayTypeSymbol array => array.ElementType,
+		INamedTypeSymbol { TypeArguments: [var element] } named when IsSpan(named) => element,
+		_ => null,
+	};
+
+	/// <summary>Copies the whole source to the start of the target, with a copy of each struct that a type parameter holds.</summary>
+	private static Intrinsic CopyValues(Triple source, Triple target) =>
+		new(IntrinsicKind.CopyValues, [source.Array, source.Offset, target.Array, target.Offset, source.Count], IrType.Void);
 
 	/// <summary>Copies the whole source to the start of the target.</summary>
 	private static Intrinsic Copy(Triple source, Triple target) =>

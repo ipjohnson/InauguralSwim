@@ -28,6 +28,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `List<TimeSpan> l = [.. times];` of a `SortedSet<TimeSpan>`, `[.. lanes.Values]` of a `SortedDictionary<int, Lane>` | `[...times.items]`, `[...lanes.valueItems]` | the same | `.addAll(times.items())`, `.addAll(lanes.valueItems())` |
 | `int[] c = [.. l, 1];`, `Racer[] r = [.. l];` | `Int32Array.from([...l, 1])`, `[...l].slice()` | `Int32List.fromList(<int>[...l, 1])`, `List<Racer?>.of(<Racer?>[...l], growable: false)` | as `ToArray` of the `ListSpread`'s list |
 | `new List<int>(other)` | `Array.from(other)` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
+| `new List<int>(other) { 1, x }` | `[...other, 1, x]` | `<int>[...other, 1, x]` | `new ListSpread<Integer>().addAll(other).add(1).add(x).toList()` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
 | `ImmutableArray<int> a = [1, x];`, `a.Length`, `a.IsEmpty` | `[1, x]`, `a.length`, `a.length === 0` | `<int>[1, x]`, `a.length`, `a.isEmpty` | as a list, `a.size()`, `a.isEmpty()` |
 | `var b = ImmutableArray.CreateBuilder<int>();`, `CreateBuilder<int>(n)`, `b.Add(v)`, `b.Count`, `b.Clear()`, `b.ToImmutable()` | `let b: number[] = [];`, `[]`, `b.push(v)`, `b.length`, `b.length = 0`, `Array.from(b)` | `List<int> b = <int>[];`, `<int>[]`, `b.add(v)`, `b.length`, `b.clear()`, `List.of(b)` | `java.util.List<Integer> b = new java.util.ArrayList<Integer>();`, `new java.util.ArrayList<Integer>(n)`, `b.add(v)`, `b.size()`, `b.clear()`, `new java.util.ArrayList<>(b)` |
@@ -230,7 +231,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   before the rest of the statement, as in C#, and Java makes the list with the local. TypeScript does not declare the
   local, which nothing it writes reads, and evaluates the capacity as a statement of its own. Where a local before the
   statement would change what runs first, as in a loop's condition, the rule `expression` refuses it.
-  `new List<T>(other)` copies the list.
+  `new List<T>(other)` copies the list. `new List<T>(other) { a, b }` copies it and then adds the initializer's
+  values, as the collection expression `[.. other, a, b]` does, under its rules of a spread.
 - **`Capacity` is set and never read.** `l.Capacity = n` calls `SetCapacity` of the feature `list_members`, which
   keeps nothing, because no target's list has a capacity, and throws `ArgumentOutOfRangeException` where .NET's setter
   does, below the count. A read of the `Capacity` of a list, a dictionary, a set or a `StringBuilder`, a compound

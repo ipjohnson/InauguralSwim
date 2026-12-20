@@ -172,45 +172,8 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
-			var spread = (SpreadElementSyntax)item;
-			if (DictionarySpread(spread.Expression, element) is { } part)
-			{
-				elements.Add(new Intrinsic(IntrinsicKind.Spread, [part], part.Type));
-				continue;
-			}
-
-			if (SortedSpread(spread.Expression, element) is { } sorted)
-			{
-				elements.Add(new Intrinsic(IntrinsicKind.Spread, [sorted], sorted.Type));
-				continue;
-			}
-
-			var spreadType = _model.GetTypeInfo(spread.Expression).Type;
-			Expr items;
-			if (IsSpan(spreadType) && ((INamedTypeSymbol)spreadType!).TypeArguments[0] is var spanElement && KeepsElements(spanElement, element))
-			{
-				var span = SpanOf(spread.Expression);
-				items = new Intrinsic(IntrinsicKind.CopyOfRange, [span.Array, span.Offset, span.Count], span.Array.Type with { Nullable = false });
-			}
-			else if (ElementOf(spreadType) is { } spreadElement && KeepsElements(spreadElement, element))
-			{
-				items = LowerValue(spread.Expression);
-				if (items.Type.Nullable)
-					items = new NonNull(items, items.Type with { Nullable = false });
-			}
-			else
-			{
-				Report(
-					spread, "expression",
-					$"A spread is of a list, a set, an array, a span, a sorted set, or the keys or the values of a dictionary, whose elements are of {Display(element)}, the collection's element type, or of a class of the sources that derives from it or implements it.");
-				continue;
-			}
-
-			// An array of objects or strings holds null in the output's type, so its spread is its view as a list of the
-			// collection's element type, as C# types its elements.
-			if (items.Type.Kind == Kind.Array && items.Type.ElementType().Nullable && !type.ElementType().Nullable)
-				items = new Intrinsic(IntrinsicKind.ArrayAsList, [items], IrType.ListOf(type.ElementType()));
-			elements.Add(new Intrinsic(IntrinsicKind.Spread, [items], items.Type));
+			if (SpreadOf(((SpreadElementSyntax)item).Expression, item, element, type) is { } spread)
+				elements.Add(spread);
 		}
 
 		if (copied)
@@ -218,6 +181,61 @@ internal sealed partial class Lowerer
 		return type.Kind == Kind.Array
 			? new Intrinsic(IntrinsicKind.ListToArray, [new ArrayLiteral(elements, IrType.ListOf(type.ElementType()))], type)
 			: new ArrayLiteral(elements, type);
+	}
+
+	/// <summary>
+	/// The spread of <paramref name="expression"/> into a collection of <paramref name="type"/>, whose elements are of
+	/// <paramref name="element"/>, as <see cref="LowerSpreadData"/> gives it, or null when it is refused.
+	/// </summary>
+	private Intrinsic? SpreadOf(ExpressionSyntax expression, SyntaxNode at, ITypeSymbol element, IrType type)
+	{
+		if (DictionarySpread(expression, element) is { } part)
+			return new Intrinsic(IntrinsicKind.Spread, [part], part.Type);
+		if (SortedSpread(expression, element) is { } sorted)
+			return new Intrinsic(IntrinsicKind.Spread, [sorted], sorted.Type);
+		var spreadType = _model.GetTypeInfo(expression).Type;
+		Expr items;
+		if (IsSpan(spreadType) && ((INamedTypeSymbol)spreadType!).TypeArguments[0] is var spanElement && KeepsElements(spanElement, element))
+		{
+			var span = SpanOf(expression);
+			items = new Intrinsic(IntrinsicKind.CopyOfRange, [span.Array, span.Offset, span.Count], span.Array.Type with { Nullable = false });
+		}
+		else if (ElementOf(spreadType) is { } spreadElement && KeepsElements(spreadElement, element))
+		{
+			items = LowerValue(expression);
+			if (items.Type.Nullable)
+				items = new NonNull(items, items.Type with { Nullable = false });
+		}
+		else
+		{
+			Report(
+				at, "expression",
+				$"A spread is of a list, a set, an array, a span, a sorted set, or the keys or the values of a dictionary, whose elements are of {Display(element)}, the collection's element type, or of a class of the sources that derives from it or implements it.");
+			return null;
+		}
+
+		// An array of objects or strings holds null in the output's type, so its spread is its view as a list of the
+		// collection's element type, as C# types its elements.
+		if (items.Type.Kind == Kind.Array && items.Type.ElementType().Nullable && !type.ElementType().Nullable)
+			items = new Intrinsic(IntrinsicKind.ArrayAsList, [items], IrType.ListOf(type.ElementType()));
+		return new Intrinsic(IntrinsicKind.Spread, [items], items.Type);
+	}
+
+	/// <summary>
+	/// <c>new List&lt;T&gt;(items) { a, b }</c>, a list that copies a collection and then adds the values of its initializer,
+	/// which is the list <c>[.. items, a, b]</c>, made in the same order.
+	/// </summary>
+	private Expr LowerListCopy(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor, ExpressionSyntax items, InitializerExpressionSyntax initializer)
+	{
+		var type = TypeOf(creation) with { Nullable = false };
+		var element = constructor.ContainingType.TypeArguments[0];
+		if (IsCopiedElement(element))
+		{
+			Report(creation, "struct-copy", $"A copy of a list of {Display(element)} shares its structs with the collection it reads in the output, where C# copies them. Add the copies in a loop.");
+			return Zero;
+		}
+
+		return SpreadOf(items, items, element, type) is { } spread ? new ArrayLiteral([spread, .. Added(initializer).Select(LowerCopy)], type) : Zero;
 	}
 
 	/// <summary>

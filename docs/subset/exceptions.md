@@ -4,6 +4,7 @@
 |---|---|---|---|
 | `class Failure : Exception`, `: base(message)` | `class Failure extends Error`, `super(message);` | `class Failure implements Exception` with `final String message;`, `: message = message` | `class Failure extends RuntimeException`, `super(message);` |
 | `: base()`, no `: base`, no constructor | `super("Exception of type 'Space.Failure' was thrown.");` | `: message = "Exception of type 'Space.Failure' was thrown."` | `super("Exception of type 'Space.Failure' was thrown.");` |
+| `class NotDrawn(string kind) : NotSupportedException($"{kind} is not drawn.")` | `class NotDrawn extends Error`, `super(...)` | `class NotDrawn implements Exception`, `: message = ...` | `class NotDrawn extends RuntimeException`, `super(...)` |
 | `: base(message, inner)`, a parameter `Exception inner` | `super(message);`, `inner: unknown` | `: message = message`, `Object inner` | `super(message);`, `RuntimeException inner` |
 | `failure.Message` | `failure.message` | `failure.message` | `failure.getMessage()` |
 | `throw new Failure("x")`, `throw failure;` | `throw new Failure("x");` | `throw Failure("x");` | `throw new Failure("x");` |
@@ -32,7 +33,11 @@
   the inner exception is not kept, because the subset reads no inner exception. `Exception` as the type of a
   parameter, a field or a local is the target's type of every exception it throws: `unknown`, which a catch clause
   of TypeScript gives, `Object` in Dart and `RuntimeException` in Java. When `ts` or `dart` is a target, it has one
-  constructor, which the rule `overload` holds, as for a class that extends another. A member whose name in the
+  constructor, which the rule `overload` holds, as for a class that extends another. A class of the sources may extend
+  an exception of .NET that is not bound or replaced and derives from none that is, as `NotSupportedException`, as it
+  extends `Exception`, because only a catch of every exception catches that exception of .NET, as below. Its
+  constructor calls `base(message)` or `base(message, inner)`, and `base()` and a class without a constructor are
+  refused with the rule `exception`, because .NET's message of `base()` is that exception's own text. A member whose name in the
   output is one of the target's exception, as `message`, `name`, `stack` or `getMessage`, is refused with the rule
   `exception`. Java writes `serialVersionUID`, because `Throwable` is serializable, and each instance field `transient`,
   because a type of the sources is not. It costs nothing.
@@ -121,3 +126,7 @@ sbyte casts, steps and compound assignments that wrap, and `Invoke` and `?.Invok
 `Callbacks.cs` throws and catches an exception that declares no constructor, one whose primary constructor calls
 `base()` and one that calls `base(message, inner)`, and reads the message of each. Its probe
 `Callbacks.ProbeBaseMessages` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Lineages.cs` throws an exception of the sources that extends `NotSupportedException`,
+catches it by its class and by a catch of every exception, and reads its message, and the probe `Lineages.ProbeNotDrawn`
+gives .NET's results in every target.

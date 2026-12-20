@@ -340,29 +340,40 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	{
 		var name = declaration.Identifier;
 		var fields = ValueFields(declaration);
+		var extendsRecord = declaration.ComparesClass && declaration.Base is not null;
 		if (declaration.Constructors.Count == 0)
 		{
 			Line();
 			Line($"{name}();");
 		}
 
+		// A record that extends a record copies its base's fields in the base's _copy.
 		Line();
-		Open($"{name}._copy({SelfType(declaration)} other)");
+		Open($"{name}._copy({SelfType(declaration)} other){(extendsRecord ? " : super._copy(other)" : "")}");
 		foreach (var field in fields.Where(field => !(field.IsReadOnly && field.Initializer is not null)))
 			Line($"this.{field.Identifier} = other.{field.Identifier}{(HoldsStruct(field) ? ".copy()" : "")};");
 		Close();
 		Line();
-		Open($"{SelfType(declaration)} copy()");
-		Line($"return {SelfType(declaration)}._copy(this);");
-		Close();
+		if (declaration.Kind == ClassKind.Abstract)
+		{
+			Line($"{SelfType(declaration)} copy();");
+		}
+		else
+		{
+			Open($"{SelfType(declaration)} copy()");
+			Line($"return {SelfType(declaration)}._copy(this);");
+			Close();
+		}
+
 		if (!declaration.IsValue)
 			return;
 		if (!declaration.Methods.Any(method => method.Overrides == ObjectMember.EqualsOfType))
 		{
+			var test = extendsRecord ? $"super == other && other is {name}" : declaration.ComparesClass ? $"other.runtimeType == runtimeType && other is {name}" : $"other is {name}";
 			Line();
 			Line("@override");
 			Open("bool operator ==(Object other)");
-			Line($"return other is {name}{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
+			Line($"return {test}{string.Concat(fields.Select(field => " && " + FieldEquals(field)))};");
 			Close();
 		}
 
@@ -370,7 +381,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			return;
 		Line();
 		Line("@override");
-		var values = fields.Select(field => "this." + field.Identifier).ToList();
+		var values = (extendsRecord ? ["super.hashCode"] : new List<string>()).Concat(fields.Select(field => "this." + field.Identifier)).ToList();
 		Line(values.Count switch
 		{
 			0 => "int get hashCode => 0;",

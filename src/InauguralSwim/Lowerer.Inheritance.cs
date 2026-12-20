@@ -28,9 +28,10 @@ internal sealed partial class Lowerer
 	private (TypeReference? Base, List<TypeReference> Interfaces) Hierarchy(INamedTypeSymbol symbol, IReadOnlyList<TypeDeclarationSyntax> parts)
 	{
 		var at = (SyntaxNode?)parts.Select(part => part.BaseList).FirstOrDefault(list => list is not null) ?? parts[0];
-		// A class that extends Exception is an exception of each target, which IsException marks.
+		// A class that extends Exception, or an exception of .NET that IsBaseException gives, is an exception of each target,
+		// which IsException marks.
 		TypeReference? extended = null;
-		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType } && !IsSystemException(baseType))
+		if (symbol is { TypeKind: TypeKind.Class, BaseType: { SpecialType: not SpecialType.System_Object } baseType } && !IsBaseException(baseType))
 			extended = Inherited(baseType, at, "class");
 		// A type that implements IEquatable of itself has its Equals as a method of its own, which a call reaches without the
 		// interface, and C# writes it for a record. IDisposable is what using calls Dispose of, and IComparer<T> and
@@ -188,10 +189,21 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private static bool OverridesSource(ISymbol member) => member switch
 	{
-		IMethodSymbol { OverriddenMethod: { } overridden } => IsSource(overridden),
+		IMethodSymbol { OverriddenMethod: { } overridden } => OutputOverridden(overridden) is { } declared && IsSource(declared),
 		IPropertySymbol { OverriddenProperty: { } overridden } => IsSource(overridden),
 		_ => false,
 	};
+
+	/// <summary>
+	/// The method that an override overrides in the output: the overridden one, or the one it overrides in its turn when C#
+	/// wrote it for a record, as a record's <c>ToString</c>, which the output does not declare.
+	/// </summary>
+	private static IMethodSymbol? OutputOverridden(IMethodSymbol? overridden)
+	{
+		while (overridden is { IsImplicitlyDeclared: true })
+			overridden = overridden.OverriddenMethod;
+		return overridden;
+	}
 
 	private static bool Implements(ISymbol member) =>
 		member.ContainingType is { } type

@@ -6,6 +6,18 @@ namespace InauguralSwim.Tests;
 /// </summary>
 public sealed partial class TranspileTests
 {
+	/// <summary>A static field's value that reads values into locals is what a private static method of its type returns.</summary>
+	[VerifyTest]
+	public void AStaticFieldsValueThatReadsLocalsIsWhatAMethodReturns()
+	{
+		var result = Transpile([new SourceFile("Sample.cs", "internal static class Sample\n{\n\tprivate static readonly bool Big = Next() is > 3 and < 9;\n\n\tpublic static int Next() => 4;\n}\n")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("private static readonly Big: boolean = Sample.makeBig();");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("private static makeBig(): boolean {");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("private static final boolean Big = Sample.makeBig();");
+	}
+
 	[VerifyTest]
 	public void LocalFunctionsAndCapturedLocalsAreRewrittenOnlyForATargetWithoutThem()
 	{
@@ -393,16 +405,6 @@ public sealed partial class TranspileTests
 		("internal sealed class Box\n{\n\tpublic string Name { get; set; } = \"\";\n\n\tpublic static bool Pick(Box box) => box is { Name: { Length: > 1 } };\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(string text)\n\t{\n\t\tif (text is var held)\n\t\t\theld = \"x\";\n\t\treturn text.Length;\n\t}\n}\n", "expression", 5),
 		("internal static class Sample\n{\n\tpublic static int Pick(int value)\n\t{\n\t\tif (value is > 0 and var positive)\n\t\t\treturn ++positive;\n\t\treturn 0;\n\t}\n}\n", "expression", 5),
-		("""
-			internal sealed class Box
-			{
-				public int Size { get; set; }
-
-				public static readonly Box Shared = new();
-
-				public static readonly int Width = Shared.Size is > 0 and var size ? size : 0;
-			}
-			""", "expression", 7),
 	];
 
 	/// <summary>A try whose catch clause is <paramref name="clause"/>, on line 9.</summary>

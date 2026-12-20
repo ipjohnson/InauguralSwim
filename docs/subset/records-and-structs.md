@@ -17,10 +17,11 @@
 
 - **A record, a record struct and a readonly struct are compared by their instance fields**, as C# compares a record's
   and .NET's `ValueType.Equals` a struct's. A double equals itself when both are NaN, and -0.0 equals 0.0. A string is
-  compared by its characters, a field of a record or a readonly struct by its own fields, and any other object by its
-  reference. Dart and Java hash the same fields, so the objects are keys of the targets' own maps. A record compared
-  with `==` is not null, because the output calls `equals` on it, and a record compared with null is compared as a
-  reference. A record may implement interfaces of the sources.
+  compared by its characters, a field of a record or a readonly struct by its own fields, a field of a tuple or a
+  KeyValuePair by its elements, as [Tuples](tuples.md) gives, and any other object by its reference. Dart and Java hash
+  the same fields, so the objects are keys of the targets' own maps. A record compared with `==` is not null, because
+  the output calls `equals` on it, and a record compared with null is compared as a reference. A record may implement
+  interfaces of the sources.
 - **A record's or a readonly struct's own `Equals(T)` and `GetHashCode()` are its equality**, declared together, in place
   of the comparison and the hash of its fields. TypeScript's `equals` and `hashCode` are the methods, which the feature
   `value_keys` calls, Dart's `==` is `other is T && equals(other)` and its `hashCode` calls `getHashCode`, and Java's

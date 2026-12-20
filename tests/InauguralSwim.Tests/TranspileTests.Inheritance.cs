@@ -98,8 +98,8 @@ public sealed partial class TranspileTests
 		java[$"{javaSamples}/HeavyTally.java"].Should().Contain("\tpublic int twice(int by) {");
 
 		// An explicit implementation that forwards to a method of its name is not written.
-		ts["src/samples/Piece.ts"].Should().Contain("export abstract class Piece implements IRanked {");
-		ts["src/samples/Piece.ts"].Should().Contain("\trank(seed: number): number {\n\t\treturn seed + this.size;\n\t}");
+		ts["src/samples/Slab.ts"].Should().Contain("export abstract class Slab implements IRanked {");
+		ts["src/samples/Slab.ts"].Should().Contain("\trank(seed: number): number {\n\t\treturn seed + this.size;\n\t}");
 
 		// field is the property's field, which may be null until ??= assigns it.
 		ts["src/samples/LazyText.ts"].Should().Contain("\tprivate _text: string | null = null;\n");
@@ -135,7 +135,6 @@ public sealed partial class TranspileTests
 	[Row("internal class Base\n{\n\t[InauguralSwim.TargetName(\"other\")]\n\tpublic virtual int Size() => 1;\n}\n", "target-name", 3)]
 	[Row("internal class Base\n{\n\t[InauguralSwim.DotNetOnly]\n\tpublic virtual int Size() => 1;\n}\n", "dotnet-only", 3)]
 	[Row("internal sealed class Box\n{\n\tpublic int A { get; set; }\n\n\tpublic static bool Big(Box box) => box is { A: { } };\n}\n", "expression", 5)]
-	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n\tpublic int A { get; set; }\n}\n\ninternal delegate bool Test(Box box);\n\ninternal static class Sample\n{\n\tpublic static Test Make() => box => box is Tin tin && tin.A > 1;\n}\n", "expression", 14)]
 	[Row("internal class Box\n{\n}\n\ninternal sealed class Tin : Box\n{\n}\n\ninternal static class Sample\n{\n\tpublic static Tin? Pick(Box[] boxes, int at) => boxes[at++] as Tin;\n}\n", "expression", 11)]
 	public void AConstructOfInheritanceOutsideTheSubsetIsRefusedInItsFile(string source, string rule, int line)
 	{

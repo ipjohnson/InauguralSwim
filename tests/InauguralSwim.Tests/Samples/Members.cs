@@ -19,7 +19,7 @@ internal interface IRanked
 }
 
 /// <summary>A base with a virtual getter, a virtual auto-property and the virtual method an explicit implementation calls.</summary>
-internal abstract class Piece : IRanked
+internal abstract class Slab : IRanked
 {
 	internal virtual int Size => 1;
 
@@ -31,7 +31,7 @@ internal abstract class Piece : IRanked
 }
 
 /// <summary>Overrides of a virtual getter by an auto-property its constructor assigns, of an auto-property and of the method.</summary>
-internal sealed class Brick : Piece
+internal sealed class Brick : Slab
 {
 	public Brick(int size)
 	{
@@ -46,12 +46,12 @@ internal sealed class Brick : Piece
 }
 
 /// <summary>An override of an auto-property by an auto-property, which a derived class overrides in turn.</summary>
-internal class Stone : Piece
+internal class Stone : Slab
 {
 	public override string Kind { get; } = "stone";
 }
 
-internal sealed class Pebble : Stone
+internal sealed class Grain : Stone
 {
 	public override string Kind => base.Kind + "!";
 }
@@ -207,10 +207,10 @@ internal static class Members
 	{
 		IRanked ranked = new Brick(3);
 		var sum = ranked.Rank(2);
-		Piece piece = new Brick(4);
+		Slab piece = new Brick(4);
 		sum = Mix(sum, piece.Size);
 		sum = Mix(sum, piece.Kind.Length);
-		Piece pebble = new Pebble();
+		Slab pebble = new Grain();
 		sum = Mix(sum, pebble.Kind.Length);
 		sum = Mix(sum, new Stone().Kind.Length);
 		return Mix(sum, ((IRanked)pebble).Rank(5));

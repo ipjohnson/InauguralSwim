@@ -27,10 +27,12 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Whether an object may hold a value of the type: a reference, a string, a double or a bool, or a nullable double or
 	/// bool. TypeScript holds every number as one, so an object holds no number but the double, which its test then tells
-	/// apart. A struct converts to an object by a copy, which the output does not make.
+	/// apart. A struct converts to an object by a copy, which the output does not make. A type parameter is held only when
+	/// its constraints make it a reference type, because another may be an int.
 	/// </summary>
-	private static bool IsHeldByObject(ITypeSymbol type) =>
-		!type.IsValueType || type is ITypeParameterSymbol { HasValueTypeConstraint: false } || ObjectTestOf(type) is not null || NullableValue(type) is Kind.Double or Kind.Bool;
+	private static bool IsHeldByObject(ITypeSymbol type) => type is ITypeParameterSymbol
+		? type.IsReferenceType
+		: !type.IsValueType || ObjectTestOf(type) is not null || NullableValue(type) is Kind.Double or Kind.Bool;
 
 	/// <summary>
 	/// Refuses a value converted to <c>object</c> that an object does not hold, as <see cref="IsHeldByObject"/> says. A

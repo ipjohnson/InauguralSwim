@@ -87,7 +87,8 @@
   dictionary. A value of another type converted to `object`, as an int, a long, a char, an enum or a struct, is refused
   with the rule `object`, because TypeScript holds every number as one, so the test `o is double` is `typeof o ===
   "number"` only while an object holds no other number, and because a struct converts by a copy the output does not
-  make. An int in an interpolated string or in a string's `+` converts to `object` in C# and is not refused for it.
+  make. A value of a type parameter is held when its constraints make it a reference type, as `where T : class` or a
+  class, and is refused with the rule `object` otherwise, because it may be an int. An int in an interpolated string or in a string's `+` converts to `object` in C# and is not refused for it.
 - **An object is tested for a string, a bool, a double, or a class or an interface of the sources** by `is`, `as`, a
   cast, a type pattern and a switch on it, and a declaration pattern's local of a string, a bool or a double is read as
   the cast of the object, so the object is a local or a parameter that does not change, as for any pattern's local of

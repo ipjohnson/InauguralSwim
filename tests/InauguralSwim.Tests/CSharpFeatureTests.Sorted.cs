@@ -8,7 +8,7 @@ public sealed partial class CSharpFeatureTests
 {
 	/// <summary>
 	/// The feature sorted_set gives what SortedSet&lt;int&gt; gives for runs of random Add, Remove, Contains and Clear, with
-	/// its Count and its elements in order after each.
+	/// its Count and its elements in order after each, by At and by Items.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSortedSetGivesWhatSortedSetGives()
@@ -32,8 +32,8 @@ public sealed partial class CSharpFeatureTests
 				var held = new List<int>();
 				for (var i = 0; i < actual.Count; i++)
 					held.Add(actual.At(i));
-				var wanted = $"{want} {expected.Count}: {string.Join(',', expected)}";
-				var gotten = $"{got} {actual.Count}: {string.Join(',', held)}";
+				var wanted = $"{want} {expected.Count}: {string.Join(',', expected)} {string.Join(',', expected)}";
+				var gotten = $"{got} {actual.Count}: {string.Join(',', held)} {string.Join(',', actual.Items)}";
 				if (gotten != wanted)
 					differ.Add($"Seed {seed}, step {step}: the feature gives {gotten}, and SortedSet gives {wanted}.");
 			}
@@ -44,8 +44,8 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature sorted_dictionary gives what SortedDictionary&lt;(int, int), int&gt; gives for runs of random writes and
-	/// reads of the indexer, Add, ContainsKey, TryGetValue, Remove and Clear, with its Count and its pairs in order after
-	/// each, and throws KeyNotFoundException and ArgumentException where SortedDictionary does.
+	/// reads of the indexer, Add, ContainsKey, TryGetValue, Remove and Clear, with its Count, its pairs in order and its keys
+	/// and its values by KeyItems and ValueItems after each, and throws KeyNotFoundException and ArgumentException where SortedDictionary does.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureSortedDictionaryGivesWhatSortedDictionaryGives()
@@ -73,8 +73,8 @@ public sealed partial class CSharpFeatureTests
 				var held = new List<string>();
 				for (var i = 0; i < actual.Count; i++)
 					held.Add($"{actual.KeyAt(i)}={actual.ValueAt(i)}");
-				var wanted = $"{want} {expected.Count}: {string.Join(',', expected.Select(pair => $"{pair.Key}={pair.Value}"))}";
-				var gotten = $"{got} {actual.Count}: {string.Join(',', held)}";
+				var wanted = $"{want} {expected.Count}: {string.Join(',', expected.Select(pair => $"{pair.Key}={pair.Value}"))} {string.Join(',', expected.Keys)} {string.Join(',', expected.Values)}";
+				var gotten = $"{got} {actual.Count}: {string.Join(',', held)} {string.Join(',', actual.KeyItems)} {string.Join(',', actual.ValueItems)}";
 				if (gotten != wanted)
 					differ.Add($"Seed {seed}, step {step}: the feature gives {gotten}, and SortedDictionary gives {wanted}.");
 			}

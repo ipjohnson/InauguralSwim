@@ -6,8 +6,9 @@ namespace InauguralSwim;
 /// <summary>
 /// The front end's part for <c>Queue&lt;T&gt;</c>, <c>Stack&lt;T&gt;</c>, <c>LinkedList&lt;T&gt;</c>,
 /// <c>LinkedListNode&lt;T&gt;</c>, <c>ArrayBufferWriter&lt;byte&gt;</c>, <c>Encoding</c>, <c>UTF8Encoding</c>,
-/// <c>Ascii</c> and <c>JsonDocument</c>. Their runtime classes replace these types, their constructors and their members
-/// in every target. This part also lowers <c>foreach</c> over a queue, a stack or a linked list.
+/// <c>Ascii</c>, <c>JsonDocument</c>, <c>StringInfo</c> and <c>TextElementEnumerator</c>. Their runtime classes replace
+/// these types, their constructors and their members in every target. This part also lowers <c>foreach</c> over a queue,
+/// a stack or a linked list.
 /// Streams, text readers and writers, <c>Utf8JsonWriter</c> and <c>JavaScriptEncoder</c> use the same replacement.
 /// </summary>
 internal sealed partial class Lowerer
@@ -45,6 +46,8 @@ internal sealed partial class Lowerer
 		INamedTypeSymbol { Name: "TextReader" or "StringReader", Arity: 0 } reader when InNamespace(reader, "System.IO") => "string_reader",
 		INamedTypeSymbol { Name: "Utf8JsonWriter", Arity: 0 } json when IsSystemTextJson(json) => "utf8_json_writer",
 		INamedTypeSymbol { Name: "JavaScriptEncoder", Arity: 0 } encoder when InNamespace(encoder, "System.Text.Encodings.Web") => "java_script_encoder",
+		INamedTypeSymbol { Name: "StringInfo", Arity: 0 } info when InNamespace(info, "System.Globalization") => "string_info",
+		INamedTypeSymbol { Name: "TextElementEnumerator", Arity: 0 } elements when InNamespace(elements, "System.Globalization") => "text_element_enumerator",
 		_ => null,
 	};
 

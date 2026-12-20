@@ -32,6 +32,7 @@ public sealed partial class CSharpFeatureTests
 				("InsertRange", (list, _) => Run(() => list.InsertRange(index, [bound, bound + 1]))),
 				("InsertRange itself", (list, _) => Run(() => list.InsertRange(index, list))),
 				("Reverse", (list, _) => Run(() => list.Reverse(index, count))),
+				("Capacity", (list, _) => (list.Capacity = count).ToString(Invariant)),
 			};
 			var features = new Func<List<int>, List<int>, string>[]
 			{
@@ -43,6 +44,7 @@ public sealed partial class CSharpFeatureTests
 				(list, _) => Run(() => ListMembers.InsertRange(list, index, [bound, bound + 1])),
 				(list, _) => Run(() => ListMembers.InsertRange(list, index, list)),
 				(list, _) => Run(() => ListMembers.Reverse(list, index, count)),
+				(list, _) => ListMembers.SetCapacity(list, count).ToString(Invariant),
 			};
 			for (var i = 0; i < cases.Length; i++)
 			{

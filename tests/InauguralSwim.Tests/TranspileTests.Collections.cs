@@ -59,6 +59,45 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A capacity with a side effect, the setter of Capacity, spreads of a span and of a sorted set, and Sort by the default
+	/// comparer, as docs/subset/lists.md gives their lowering to each target.
+	/// </summary>
+	[VerifyTest]
+	public void ACapacityWithASideEffectRunsBeforeItsStatementAndSortTakesTheDefaultComparison()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/Gathering.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/gathering.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/Gathering.java"];
+
+		// The capacity is a local before the statement, which TypeScript does not declare, because nothing it writes reads it.
+		ts.Should().Contain("\t\tMath.max(0, first.length - 5);\n\t\tlet empty: string[] = [];");
+		Regex.IsMatch(dart, @"int t\d+_c = math\.max\(0, first\.length - 5\);\n\t\tList<String> empty = <String>\[\];").Should().BeTrue(dart);
+		Regex.IsMatch(java, @"int (t\d+_c) = Math\.max\(0, first\.size\(\) - 5\);\n\t\tjava\.util\.List<String> empty = new java\.util\.ArrayList<String>\(\1\);").Should().BeTrue(java);
+		Regex.IsMatch(ts, @"\t\tGathering\.logged\(log, 4\);\n\t\tlet counts: Map<string, number> = new Map<string, number>\(\);").Should().BeTrue(ts);
+
+		// Capacity is set through the feature list_members.
+		ts.Should().Contain("ListMembers.setCapacity<number>(first, Gathering.logged(log, 8));");
+		java.Should().Contain("int given = ListMembers.<Integer>setCapacity(first, first.size() + 1);");
+
+		// TypeScript asserts the type of a list literal of tuples that slice() or a spread reads, which give it no context.
+		ts.Should().Contain("Gathering.named(\"-head\", ([[\"refX\", \"9\"], ...common] as ([string, string] | null)[]).slice());");
+		ts.Should().Contain("[...([[\"id\", 61, null], [\"lang\", 126, \"en\"]] as ([string, number, string | null])[])]");
+
+		// A span is spread as a copy of its range, and a sorted set from its items.
+		ts.Should().Contain("...sizes_a.slice(sizes_o, sizes_o + sizes_n)");
+		java.Should().Contain(".addAll(java.util.Arrays.copyOfRange(sizes_a, sizes_o, sizes_o + sizes_n))");
+		dart.Should().Contain("<TimeSpan>[...times.items, TimeSpan.fromTicks(1)]");
+		java.Should().Contain(".addAll(lanes.valueItems())");
+
+		// Sort() is the target's sort with .NET's default comparison, and Sort(StringComparer.Ordinal) with CompareOrdinal.
+		Regex.IsMatch(ts, @"times\.sort\(\(t\d+_a: TimeSpan, t\d+_b: TimeSpan\): number => t\d+_a\.compareTo\(t\d+_b\)\);").Should().BeTrue(ts);
+		Regex.IsMatch(java, @"names\.sort\(\(t\d+_a, t\d+_b\) -> StringCompareOrdinal\.compareOrdinal\(t\d+_a, t\d+_b\)\);").Should().BeTrue(java);
+	}
+
+	/// <summary>
 	/// An array as a list and a list as a list of a base type of its elements, as docs/subset/lists.md gives their lowering to each
 	/// target: the array itself in TypeScript and Dart, a view of it in Java, and the list itself or a read-only view.
 	/// </summary>
@@ -400,7 +439,7 @@ public sealed partial class TranspileTests
 		("public static bool Take(Dictionary<string, int> counts) => counts.GetAlternateLookup<ReadOnlySpan<char>>().Remove(\"a\", out _, out _);", "call", 1),
 		("public static bool Has(Dictionary<string, int> counts) => counts.GetAlternateLookup<ReadOnlySpan<char>>().ContainsKey(key: \"a\");", "call", 1),
 		("public static void Find(Dictionary<string, int> counts)\n\t{\n\t\twhile (counts.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(\"a\", out var key, out _))\n\t\t\tcounts.Remove(key);\n\t}", "call", 3),
-		("public static Dictionary<string, int> Sized(int n) => new Dictionary<string, int>(n++);", "expression", 1),
+		("public static int Sized(int n)\n\t{\n\t\tvar i = 0;\n\t\twhile (new Dictionary<string, int>(n++).Count > i)\n\t\t\ti++;\n\t\treturn i;\n\t}", "expression", 4),
 		("public static HashSet<int> Sized() => new HashSet<int>(4) { { 1 } };", "initializer", 1),
 		("public static int Total(HashSet<int> values) => Sum(values);\n\tpublic static int Sum(IEnumerable<int> items) => 0;", "type", 1),
 		("public static List<Mutable> Part(List<Mutable> values) => values.GetRange(0, 1);", "struct-copy", 1),

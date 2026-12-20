@@ -1133,6 +1133,9 @@ internal sealed partial class Lowerer
 					syntax, "member",
 					"Environment.ProcessorCount is the count of processors of the host, which .NET and each target's host count differently, so no target gives .NET's value. Pass the count in, or use a constant.");
 				return Zero;
+			case IPropertySymbol { Name: "Capacity" } capacity when !IsSource(capacity) && bindings.Of(capacity) is null:
+				RefuseCapacity(syntax, capacity);
+				return Zero;
 			case IPropertySymbol property when bindings.Of(property) is { } bound:
 				return LowerBound(syntax, property, property.IsStatic ? null : Receiver(syntax), [], bound, Map(property.Type, syntax));
 			case IMethodSymbol { IsStatic: true } method when bindings.Of(method) is { } bound
@@ -1578,6 +1581,8 @@ internal sealed partial class Lowerer
 			return LowerSpanToArray(invocation, copied, method.ContainingType.TypeArguments[0]);
 		if (LowerListValueSearch(invocation, method) is { } search)
 			return search;
+		if (LowerListSort(invocation, method) is { } sorted)
+			return sorted;
 		if (RefuseListSearch(invocation, method) || RefuseListCall(invocation, method))
 			return Zero;
 		if (LowerAlternateLookup(invocation, method) is { } alternate)
@@ -2439,6 +2444,8 @@ internal sealed partial class Lowerer
 	{
 		if (RefuseJsonWriterOptionsAssignment(assignment))
 			return Zero;
+		if (LowerCapacityWrite(assignment) is { } capacity)
+			return capacity;
 		if (IsSpan(_model.GetTypeInfo(assignment.Left).Type))
 		{
 			Report(assignment, "span", "A span is assigned in a statement of its own.");

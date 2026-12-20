@@ -123,6 +123,17 @@ internal static class ListMembers
 		}
 	}
 
+	/// <summary>
+	/// The setter of <c>Capacity</c>, which keeps nothing, because a target's list has no capacity that code reads. It
+	/// throws where .NET's does, below the count, and gives the capacity, as the assignment does.
+	/// </summary>
+	public static int SetCapacity<T>(List<T> list, int capacity)
+	{
+		if (capacity < list.Count)
+			throw new ArgumentOutOfRangeException(nameof(capacity));
+		return capacity;
+	}
+
 	private static void CheckRange<T>(List<T> list, int index, int count)
 	{
 		if (index < 0)

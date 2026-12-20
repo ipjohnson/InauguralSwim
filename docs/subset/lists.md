@@ -19,9 +19,13 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `IReadOnlyList<Shape> l = circles;` of a `List<Circle>` | `circles` | `circles` | `ListViews.<Shape>readOnly(circles)` |
 | `new List<int>()`, `List<int> l = [];` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>()` |
 | `new List<int>(n)` | `[]` | `<int>[]` | `new java.util.ArrayList<Integer>(n)` |
+| `var l = new List<int>(Size());` | `Owner.size();`, then `let l: number[] = [];` | `int t1_c = Owner.size();`, then `List<int> l = <int>[];` | `int t1_c = Owner.size();`, then `new java.util.ArrayList<Integer>(t1_c)` |
+| `l.Capacity = n` | `ListMembers.setCapacity<number>(l, n)` of the feature `list_members` | the same | `ListMembers.<Integer>setCapacity(l, n)` |
 | `List<int> l = [1, x];` | `[1, x]` | `<int>[1, x]` | `new java.util.ArrayList<Integer>(java.util.Arrays.<Integer>asList(1, x))` |
 | `new List<int> { 1, x }`, `new List<int>(n) { 1, x }` | `[1, x]` | `<int>[1, x]` | as `[1, x]` |
 | `List<int> l = [0, .. a, 4, .. b];` of a list, a set or an array | `[0, ...a, 4, ...b]` | `<int>[0, ...a, 4, ...b]` | `new ListSpread<Integer>().add(0).addAll(a).add(4).addAll(b).toList()` of the feature `list_spread` |
+| `List<int> l = [.. s];` of a span | `[...s_a.slice(s_o, s_o + s_n)]` | `<int>[...s_a.sublist(s_o, s_o + s_n)]` | `new ListSpread<Integer>().addAll(java.util.Arrays.copyOfRange(s_a, s_o, s_o + s_n)).toList()` |
+| `List<TimeSpan> l = [.. times];` of a `SortedSet<TimeSpan>`, `[.. lanes.Values]` of a `SortedDictionary<int, Lane>` | `[...times.items]`, `[...lanes.valueItems]` | the same | `.addAll(times.items())`, `.addAll(lanes.valueItems())` |
 | `int[] c = [.. l, 1];`, `Racer[] r = [.. l];` | `Int32Array.from([...l, 1])`, `[...l].slice()` | `Int32List.fromList(<int>[...l, 1])`, `List<Racer?>.of(<Racer?>[...l], growable: false)` | as `ToArray` of the `ListSpread`'s list |
 | `new List<int>(other)` | `Array.from(other)` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |
@@ -42,6 +46,8 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `l.Reverse()` | `l.reverse()` | `listReverse(l)` of the feature `list_reverse` | `java.util.Collections.reverse(l)` |
 | `l.Sort((a, b) => a - b)`, `l.Sort(Compare)` | `l.sort((a: number, b: number): number => a - b)`, `l.sort(Owner.compare)` | `l.sort(...)` | `l.sort(...)`, `l.sort(Owner::compare)` |
 | `l.Sort()` of ints | `l.sort((a, b) => a - b)` | `l.sort()` | `l.sort(null)` |
+| `l.Sort()` of TimeSpans, longs, chars, bools or tuples of those and ints | `l.sort((a: TimeSpan, b: TimeSpan): number => a.compareTo(b))`, of a tuple the order of its first element that differs | the same | the same |
+| `names.Sort(StringComparer.Ordinal)` | `names.sort((a: string, b: string): number => StringCompareOrdinal.compareOrdinal(a, b))` of the feature `string_compare_ordinal` | the same | the same |
 | `l.Exists(p)`, `l.TrueForAll(p)` | `l.some(p)`, `l.every(p)` | `l.any(p)`, `l.every(p)` | `l.stream().anyMatch(p)`, `l.stream().allMatch(p)` |
 | `l.FindIndex(p)` | `l.findIndex(p)` | `l.indexWhere(p)` | `ListMembers.<Integer>findIndex(l, p)` of the feature `list_members` |
 | `l.FindAll(p)` | `l.filter(p)` | `l.where(p).toList()` | `l.stream().filter(p).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new))` |
@@ -127,7 +133,15 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `[a, b]` does, so it is written as `[a, b]` is. An element that is itself an initializer, as `{ { a } }`, is refused
   with the rule `initializer`.
 - **A spread adds the elements of a list, a set or an array in order**, of the collection's element type, or of a list
-  type of it, as `List<T>` in `IReadOnlyList<T>`. TypeScript and Dart write their own spread. Java has none, so the
+  type of it, as `List<T>` in `IReadOnlyList<T>`. The elements may be tuples that C# names otherwise, as
+  `(string, string)` in a collection of `(string Name, string Value)`, and objects of a class of the sources that
+  derives from the collection's element type or implements it, as rods in a `List<IMeasured>`, because each is the same
+  value in the collection, as it is in a list that C# converts to a list of the element type. A span is spread as a copy of its range, as
+  `ToArray` copies it. A sorted set, and the keys and the values of a sorted dictionary, are spread from the list the
+  feature's class holds them in, in the order of the keys, as [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md)
+  gives. TypeScript and Dart write their own spread. TypeScript asserts the type of a list literal of tuples that a
+  spread or the copy of an array reads, as `([["refX", "9"], ...common] as [string, string][]).slice()`, because there
+  it has no type to give each tuple, and would widen it to an array. Java has none, so the
   feature `list_spread` adds each element and copies each collection where Java evaluates it, and boxes the elements
   of an array of ints, longs, doubles, chars or bools. C# leaves it open whether a spread is read before or after
   the elements after it are evaluated, and the output reads it in its place. An array of strings or objects holds null
@@ -145,8 +159,17 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   `GetRange`, `RemoveRange` and `Reverse` throw `ArgumentOutOfRangeException` or `ArgumentException` where .NET does.
   `InsertRange` copies what it inserts first, so a list may insert itself. **The cost** in Java is a stream for each
   `Exists`, `TrueForAll`, `FindAll` and `ConvertAll`, which was not measured.
-- **`Sort()` without a comparison takes a list of ints**, which every target orders as .NET does. Another element type
-  is refused with the rule `call`, because each target orders doubles, strings and objects by another comparer.
+- **`Sort()` without a comparison orders as .NET's default comparer does.** A list of ints is the target's own sort. A
+  list of shorts, ushorts, bytes, uints, longs, chars, bools or TimeSpans, or of tuples of those and ints, is `Sort`
+  with the comparison of .NET's default comparer, the one a [sorted set](sorted-sets-and-dictionaries.md) orders by: -1,
+  0 or 1 of a number or a char, false before true, a TimeSpan by its ticks, and a tuple by its first element that
+  differs. Each of these comparisons finds two elements equal only when they are the same value. So the order .NET's
+  introsort, which is not stable, gives elements that compare equal cannot be seen, and the target's own sort gives
+  .NET's list. A double is refused with the rule `call`, because -0.0 equals 0.0 and NaN equals NaN, which the targets
+  do not move as .NET does. A string is refused, because .NET's default comparer of strings is the current culture's, so
+  no string's order is known before it runs. `Sort(StringComparer.Ordinal)` of strings is `Sort` with the comparison of
+  `CompareOrdinal`, which orders by UTF-16 units and finds two strings equal only when they are the same. A list of
+  strings that may be null and another comparer are refused with the rule `call`.
 - **`Find` and `FindLast` take a list of objects**, whose default where nothing matches is null. Of a list of values they
   are refused with the rule `call`. `Find`, `FindLast`, `FindAll`, `GetRange`, `InsertRange` and `ConvertAll` of a list of structs that are not
   readonly are refused with the rule `struct-copy`, because C# copies the structs into what they give and the output
@@ -154,11 +177,20 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 - **`Count` is read in a property pattern**, as `points is not { Count: >= 2 } pts`, by its binding. A property pattern
   reads any property with a binding so, and the `Count` of a dictionary or a set as its size.
 - **`foreach` deconstructs the elements of a list or an array** of positional records, each local read from the
-  property of its parameter, as `foreach (var (name, length) in legs)`, and of tuples, as a set's are. An array of
-  tuples is refused with the rule `type`, so its loop does not run. A deconstruction is not nested, and
+  property of its parameter, as `foreach (var (name, length) in legs)`, and of tuples, as a set's are. A deconstruction is not nested, and
   a record's own `Deconstruct` that C# did not write is refused with the rule `statement`.
-- **A capacity is Java's only**, so TypeScript and Dart leave it out, and it has no side effect, or the rule `expression`
-  refuses it. `new List<T>(other)` copies the list.
+- **A capacity is Java's only**, so TypeScript and Dart leave it out. A capacity with a side effect, as
+  `new List<int>(Size())` or `new List<int>(show ? 9 : 0)`, is read into a local before the statement, where it runs
+  before the rest of the statement, as in C#, and Java makes the list with the local. TypeScript does not declare the
+  local, which nothing it writes reads, and evaluates the capacity as a statement of its own. Where a local before the
+  statement would change what runs first, as in a loop's condition, the rule `expression` refuses it.
+  `new List<T>(other)` copies the list.
+- **`Capacity` is set and never read.** `l.Capacity = n` calls `SetCapacity` of the feature `list_members`, which
+  keeps nothing, because no target's list has a capacity, and throws `ArgumentOutOfRangeException` where .NET's setter
+  does, below the count. A read of the `Capacity` of a list, a dictionary, a set or a `StringBuilder`, a compound
+  assignment of one, and a write of one that is not a list's, is refused with the rule `member`: it is the room .NET has allocated, which grows by .NET's own
+  steps, so no target gives .NET's value. Count what it holds instead, as `Count` or `Length`, or leave the code that
+  reads it out of the targets with `[DotNetOnly]`.
 - **`^n` of an index is the length less n**, of a list, an array, a string or a span, and of the start or the end of a
   range of a span, an array or a string, as `span[1..^1]`. A conditional of a `System.Index`, as `a[c ? 0 : ^1]`, is the
   conditional of each branch's position, `a[c ? 0 : a.length - 1]`. The output reads the collection twice, so it has no
@@ -204,11 +236,15 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   to `IEnumerable<IEnumerable<int>>`, because each target's inner array is not its list; a set or a dictionary
   converted to `ICollection<T>` or `IReadOnlyCollection<T>`, which the output writes as its list; and the other
   collections of .NET. With the rule `call`: a member without a binding, by its name, such as
-  `BinarySearch` and `Sort(IComparer<T>)`, `Sort()` of elements other than ints, `Find` of values, and `ToArray` of a list of chars or bools,
+  `BinarySearch`, `Sort(IComparer<T>)` of a comparer other than `StringComparer.Ordinal`, `Sort()` of doubles, strings and
+  other elements that `Sort()` does not take, `Find` of values, and `ToArray` of a list of chars or bools,
   because Java has no stream of them. With the rule `initializer`: a list's initializer of an indexer, as
   `new List<int> { [0] = 1 }`. With the rule `static-state`: a static field of a list type other than
-  `ImmutableArray<T>` and `ReadOnlyCollection<T>`, which is global mutable state. With the rule `expression`: a spread of another type, as of a dictionary or of a list of another element type,
-  and a collection expression with a spread of another collection than a list, a set or an array. With the rule
+  `ImmutableArray<T>` and `ReadOnlyCollection<T>`, which is global mutable state. With the rule `expression`: a spread of
+  another type, as of a dictionary's pairs into a list of tuples or of a list of ints into a list of longs, a collection
+  expression with a spread of another collection than a list, a set, an array, a span, a sorted set or the keys or the
+  values of a dictionary, and a capacity with a side effect where a local before the statement would change what runs
+  first. With the rule `member`: a read of `Capacity`. With the rule
   `linq`: LINQ over a list, as [Refused](refused.md) gives.
 
 `tests/InauguralSwim.Tests/Samples/ListWork.cs` fills, sorts with a comparison, searches and enumerates lists of ints and
@@ -229,4 +265,8 @@ of a switch expression and records that hold one, and the probe `TranspileProbe.
 lists, sets and arrays with spreads of lists, sets and arrays, with collection initializers of lists, sets and
 dictionaries, assigns objects with initializers to elements of an array, a list and a dictionary and from a
 conditional's branches, and makes spans of collection expressions, constant strings and static tables, and the
-probe `TranspileProbe.ProbeGatherings` gives .NET's results in every target.
+probe `TranspileProbe.ProbeGatherings` gives .NET's results in every target. `Samples/Gathering.cs` makes lists,
+dictionaries and sets with capacities that log when they run, sets `Capacity` and catches its throw, spreads tuples
+named otherwise, rods into a list of their interface, spans of ints, rods and strings, a sorted set of TimeSpans and a
+sorted dictionary's keys and values, and sorts lists of TimeSpans, tuples, longs and chars with `Sort()` and of strings
+with `Sort(StringComparer.Ordinal)`, and its probe `Gathering.ProbeGathering` gives .NET's results in every target.

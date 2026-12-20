@@ -233,7 +233,8 @@
   out remainder is the feature `big_integer_div_rem`, C#, whose out value is an array of one element. An array of
   BigIntegers, a BigInteger in a string's interpolation, its text with a format, and its other members are refused.
   **The cost** of a BigInteger is each target's own. It was not measured.
-- **`float`, `decimal`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`. `nint.Size` and
+- **`float`, `nint` and `nuint` are refused** with the rule `type`, and so is a `long?`. A `decimal` is the struct of
+  the feature `decimal`, as [decimal](#decimal) gives, and a ulong as a decimal is refused with the rule `expression`. `nint.Size` and
   `nuint.Size` are 8, as .NET gives them on the 64-bit hosts it and the targets run on, which the sample
   `SmallMembers.Probe` holds.
 - **An array of longs is a `BigInt64Array` in TypeScript, a `List<int>` in Dart and a `long[]` in Java.** Dart has
@@ -282,3 +283,74 @@ patterns and `==`. It reads code points from surrogate pairs with `ConvertToUtf3
 `ConvertFromUtf32`, and catches the exceptions of a surrogate, of ints that are not code points and of pairs that are
 not surrogates. The probes `CharClasses.ProbeCharTests` and `CharClasses.ProbeCodePoints` give .NET's results in every
 target.
+
+## decimal
+
+`decimal` is the readonly struct `Decimal` of the feature `decimal`, C# of the subset in
+`src/InauguralSwim/Runtime/csharp/Decimal.cs`, which every target writes as `decimal.ts`, `decimal.dart` and
+`Decimal.java` in its runtime. It holds .NET's value: a coefficient of up to 96 bits, a scale of 0 to 28 places and a
+sign, so `1.50m` keeps its two places and `-0m` is a value of its own. Each member is the struct's member of its name
+and parameters, and each operator, which C# calls built in, is the struct's static method named after the operator's
+name in .NET, as for [TimeSpan](timespan.md).
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `decimal`, `decimal?` | `Decimal`, `Decimal \| null` | `Decimal`, `Decimal?` | `Decimal` |
+| `1.50m`, `decimal.MaxValue`, a `const decimal` | `new Decimal().ofIntIntIntIntIntBool(150, 0, 0, 0, 2, false)`, the coefficient in parts of nine digits, the scale and the sign | `Decimal.ofIntIntIntIntIntBool(150, 0, 0, 0, 2, false)` | `new Decimal(150, 0, 0, 0, 2, false)` |
+| an int or a char as a decimal, a long as a decimal, `(decimal)i` | `new Decimal().ofInt(i)`, `new Decimal().ofLong(l)`, and a constant as above | `Decimal.ofInt(i)`, `Decimal.ofLong(l)` | `new Decimal(i)`, `new Decimal(l)` |
+| `(long)d`, `(int)d` | `Decimal.toInt64(d)`, `Decimal.toInt32(d)` | the same | the same |
+| `a + b`, `a - b`, `a * b`, `a / b`, `-a`, `a += b` | `Decimal.addition(a, b)`, `subtraction`, `multiply`, `division`, `Decimal.unaryNegation(a)`, `a = Decimal.addition(a, b)` | the same | the same |
+| `a < b`, `a <= b`, `a > b`, `a >= b`, `a == b`, `a != b`, `a.Equals(b)` | `Decimal.lessThan(a, b)` and so on, `Decimal.equality(a, b)`, `Decimal.inequality(a, b)` | the same | the same |
+| `d is 1.5m`, `d is > 0m`, `case 0m:` | `Decimal.equality(d, ...)`, `Decimal.greaterThan(d, ...)` | the same | the same |
+| `decimal.Round(d)`, `decimal.Round(d, n)` | `Decimal.roundDecimal(d)`, `Decimal.roundDecimalInt(d, n)` | the same | `Decimal.round(d)`, `Decimal.round(d, n)` |
+| `decimal.Round(d, mode)`, `decimal.Round(d, n, mode)` | `Decimal.roundIn(d, 0, 1)`, `Decimal.roundIn(d, n, 1)` of `MidpointRounding.AwayFromZero`, whose value is 1 | the same | the same |
+| `decimal.Floor(d)`, `Ceiling(d)`, `Truncate(d)`, `Negate(d)`, `Compare(a, b)`, `a.CompareTo(b)` | `Decimal.floor(d)` and so on, `a.compareTo(b)` | the same | the same |
+| `decimal.TryParse(s, style, CultureInfo.InvariantCulture, out var d)`, of a string or a span | `Decimal.tryParseStringIntOutDecimal(s, 32, d)`, `Decimal.tryParseCharSpanIntOutDecimal(a, o, n, 32, d)`, an out value as an array of one | the same | `Decimal.tryParse(...)` |
+| `decimal.Parse(s, style, CultureInfo.InvariantCulture)` | `Decimal.parseStringInt(s, 32)` | the same | `Decimal.parse(s, 32)` |
+| `d.ToString()`, `d.ToString(CultureInfo.InvariantCulture)`, `d.ToString("G", ...)` | `d.toUtf16String()` | the same | the same |
+| `d.ToString("0.#######", CultureInfo.InvariantCulture)`, `"0"`, `"0.00##"` | `d.toStringPlaces(0, 7)`, the least and the most places | the same | the same |
+| `default`, `new decimal[n]` | `new Decimal()`, `Decimal.newArray(n)` | `Decimal()`, the same | `new Decimal()`, the same |
+
+- **Each result, text and exception is .NET's.** `+`, `-` and `*` are exact while the coefficient fits in 96 bits and
+  the scale in 28, and drop the fewest places past that with a tie rounded to even, as .NET's `ScaleResult` does. `/`
+  divides at the dividend's scale less the divisor's, then at up to nine more places at a time while a remainder is
+  left, rounds a last remainder to even and takes off the trailing zeros of a quotient that had one, as .NET's
+  `VarDecDiv` does, so `1m / 4m` is `0.25` and `1m / 3m * 3m` is `0.9999999999999999999999999999`. A value that
+  cancels has the sign .NET gives it, and a product of zero or one past 47 places of coefficients of 32 bits is `0`,
+  as .NET's is. A result past 96 bits at scale 0 throws `OverflowException`, and a division by zero throws
+  `DivideByZeroException`, which are thrown as [Exceptions](exceptions.md) gives another exception of .NET. `Round`
+  drops places in each `MidpointRounding` and keeps the sign of a value that rounds to zero, and a count of places
+  outside 0 to 28 throws `ArgumentOutOfRangeException`. `(long)d` and `(int)d` truncate and throw `OverflowException`
+  out of range. `CSharpFeatureTests` holds each to `System.Decimal`'s bits over edges and random values.
+- **`Parse` and `TryParse` are .NET's with the invariant culture and a constant style** of `AllowLeadingWhite`,
+  `AllowTrailingWhite`, `AllowLeadingSign` and `AllowDecimalPoint`: white space before a sign, one sign, the digits with
+  one point, white space after them and `'\0'` past that. Each digit is taken while it fits in 96 bits and 28 places,
+  and the first one left rounds to even by the digits after it, as .NET's `NumberToDecimal` does. A malformed text
+  throws `FormatException` with .NET's message, and a value past 96 bits `OverflowException`.
+- **`ToString` writes the invariant culture's text**: every digit of the coefficient with its places, and `-` before a
+  value that is not zero, also without a culture, as a double's `ToString()` does. The custom format `0`, or `0.` then
+  zeros then `#`s, rounds half away from zero to the most places and leaves out the places past the zeros that end in
+  zeros, with no sign before a value that rounds to zero, as .NET's does.
+- **A decimal is a readonly struct of the sources**, as [Records and structs](records-and-structs.md) gives, whose own
+  `Equals` and `GetHashCode` compare the value, so `1.5m` and `1.50m` are one key of a dictionary or a set and a record
+  of either is equal, as in .NET. Its zero is `0m` of scale 0, which `default`, a field without a value and each element
+  of `new decimal[n]` hold.
+- **The cost**: each decimal is an object, each operation makes arrays of the decimal digits of its operands and
+  works digit by digit, and a constant is a constructor call where it is read. That was not timed. The struct holds no
+  long, so a decimal costs no bigint in TypeScript and runs in Dart on the web, but for the conversion from a long and
+  `decimal.GetBits`.
+- **What stays refused.** With the rule `call`: a member the struct does not declare, as `decimal.Max`, `Parse` with
+  `NumberStyles.Number`, the default, or another style, a `MidpointRounding` that is not a constant, and `GetHashCode`,
+  whose value is not .NET's. With the rule `culture`: `Parse` without a culture or with another one. With the rule
+  `format`: `ToString` with another format, as `"F2"`, and a decimal in a string. With the rule `expression`: `%`, `++`,
+  `--`, and a cast between a decimal and a double or another integer. With the rule `nullable`: an operator of a
+  `decimal?`.
+
+`Samples/Decimals.cs` reads durations as SplashTheMusical's `AnimationGrammar.TryDuration` does, parsing a span with
+`AllowDecimalPoint`, multiplying by a constant of ticks, rounding away from zero, comparing with a long and casting to
+one, and writes them back as its `ExactSeconds` does, dividing a long by a constant and writing `0.#######`. It adds,
+subtracts, multiplies, divides, negates and compound-assigns decimals with ints and longs, orders and compares them by
+operators, `Equals`, `CompareTo` and patterns of constants, and rounds them with each mode and count of places. It
+writes their text with and without a format, parses texts it takes and refuses, holds them in a record, a list, an
+array, a nullable local and a dictionary, and catches the overflows of a sum, a product, a quotient and casts, and a
+division by zero. The probe `Decimals.Probe` gives .NET's results in every target.

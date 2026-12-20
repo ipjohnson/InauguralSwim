@@ -41,6 +41,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `string.Join(t, parts)`, `string.Join(c, parts)`, of an array or a list, `string.Join(c, a, b, c)`, `string.Join(c, builders)` of a list of `StringBuilder` | `StringJoin.Join(t, parts)`, `StringJoin.Join(c, [a, b, c])` and `StringJoin.JoinBuilders(c, builders)` of the feature `string_join`, C# | the same | the same |
 | `s.Replace(a, b)`, `s.Replace(a, b, StringComparison.Ordinal)`, `s.Replace(c, d)` | `StringReplace` of the feature `string_replace`, C# | the same | the same |
 | `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
+| `StringInfo.GetTextElementEnumerator(s)`, and `MoveNext()`, `ElementIndex` and `GetTextElement()` of its `TextElementEnumerator`, `StringInfo.GetNextTextElementLength(s)` | `StringInfo.GetTextElementEnumerator(s)` and `StringInfo.GetNextTextElementLength(s)` of the feature `string_info`, and `TextElementEnumerator` of the feature `text_element_enumerator`, C# | the same | the same |
 | `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)`, `span.ToLowerInvariant(destination)` of spans of chars | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
 | `string.IsNullOrWhiteSpace(s)` | `CharIsWhiteSpace.isNullOrWhiteSpace(s)` of the feature `char_is_white_space`, C# | the same | the same |
@@ -251,6 +252,25 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   runs of four ints, about 6 KB, made once when the class is loaded. A char of ASCII maps by one test, and another char
   by a binary search of about 8 steps. A string's mapping makes an array of its length, and a new string when a unit
   changes. That was not timed.
+- **A text element is .NET 10's extended grapheme cluster**, as `StringInfo.GetTextElementEnumerator(s)` and
+  `StringInfo.GetNextTextElementLength(s)` give it, by the rules of Unicode's UAX #29 that .NET 10 takes and the
+  grapheme-break property of Unicode 16.0, which .NET 10 holds. A run of Prepend joins what follows it unless that is a
+  control, CR LF is one element, a control is one alone, Hangul's jamo join into syllables, pictographs join over ZWJ
+  after their Extend, regional indicators join in pairs, and Extend, ZWJ and SpacingMark join what is before them.
+  .NET 10 has no rule GB9c of Indic conjuncts, so `क्षि` is two elements, and it reads a surrogate that is not in a pair
+  as U+FFFD, whose property is Other. No target's own segmentation is .NET's: TypeScript's `Intl.Segmenter` follows the
+  engine's ICU, which takes GB9c, Java's `BreakIterator.getCharacterInstance` follows the JDK's version of Unicode, and
+  Dart's core libraries have none. So every target writes the features `string_info` and `text_element_enumerator`, whose table `tools/GenerateGraphemeBreaks.cs` writes
+  from the property .NET reads. `ElementIndex` and `GetTextElement()` throw `InvalidOperationException` before the
+  first `MoveNext()` and after the last, as .NET's do. Another member, as `GetNextTextElement`,
+  `ParseCombiningCharacters`, an overload from an index, and `Current` and `Reset` of the enumerator, is refused with
+  the rule `call`, or `member` for a property, and `new StringInfo(s)` with the rule `expression`. `CSharpFeatureTests` holds the features to
+  .NET for every code point beside a code point of each property and between pictographs and ZWJ, and for random
+  strings of combining marks, emoji ZWJ sequences, regional indicators and Hangul. The sample `TextElements` holds them
+  in every target. **The cost:** the table is 2123 runs of an int each, about 8 KB, made once when the class is loaded.
+  A char of Latin-1 reads its property from an array, and another char by a binary search of about 11 steps, a few
+  times for each code point of an element. `GetTextElement()` makes a new string at each call, where .NET keeps the
+  one it made. That was not timed.
 - **`string.Join` writes a separator or an element that is null as empty**, which TypeScript's, Dart's and Java's own
   joins do not all do, so every target writes the feature `string_join`. Its array or its list of strings is passed
   whole. Strings given one by one, which C# passes as a span of params, are an array of them. A list of `StringBuilder`

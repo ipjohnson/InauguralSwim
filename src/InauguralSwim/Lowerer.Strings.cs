@@ -14,9 +14,9 @@ internal sealed partial class Lowerer
 	private const string StringRepeatFeature = "string_repeat";
 	private const string StringBuilderMembersFeature = "string_builder_members";
 
-	/// <summary>The text of the rule <c>format</c>, which refuses the text of a float or a decimal.</summary>
+	/// <summary>The text of the rule <c>format</c>, which refuses the text of a float or a decimal in a string.</summary>
 	private const string FloatText =
-		"The text of a float or a decimal differs between .NET and the targets, so it has no lowering. Write the value as a double, whose text the subset takes.";
+		"The text of a float or a decimal in a string differs between .NET and the targets, so it has no lowering. Write a float as a double, whose text the subset takes, and a decimal with ToString(CultureInfo.InvariantCulture).";
 
 	private const string DoubleToStringFeature = "double_to_string";
 	private const string DoubleFormatFeature = "double_format";

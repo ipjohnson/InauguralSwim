@@ -61,19 +61,39 @@ internal sealed partial class Lowerer
 	private IrType MapList(INamedTypeSymbol list, bool nullable, SyntaxNode at) => IrType.ListOf(Map(list.TypeArguments[0], at), nullable);
 
 	/// <summary>
-	/// <c>new List&lt;T&gt;()</c>, an empty list, and <c>new List&lt;T&gt;(capacity)</c>, which only Java keeps, so the
-	/// capacity has no side effect. A collection initializer, as <c>new List&lt;T&gt; { a, b }</c>, adds its values in
-	/// order, as the collection expression <c>[a, b]</c> does.
+	/// <c>new List&lt;T&gt;()</c>, an empty list, and <c>new List&lt;T&gt;(capacity)</c>, which only Java keeps. A capacity
+	/// with a side effect is read into a local before the statement, as <see cref="Capacity"/> gives. A collection
+	/// initializer, as <c>new List&lt;T&gt; { a, b }</c>, adds its values in order, as the collection expression
+	/// <c>[a, b]</c> does.
 	/// </summary>
 	private Expr LowerNewList(BaseObjectCreationExpressionSyntax creation, IMethodSymbol constructor)
 	{
 		var type = TypeOf(creation) with { Nullable = false };
-		var capacity = constructor.Parameters.Length == 1 && creation.ArgumentList is { Arguments: [{ Expression: var given }] } ? given : null;
-		if (capacity is not null && !IsPure(capacity))
-			Report(capacity, "expression", "TypeScript and Dart make a list without its capacity, so the capacity has no side effect.");
+		var capacity = constructor.Parameters.Length == 1 && creation.ArgumentList is { Arguments: [{ Expression: var given }] } ? Capacity(given, "list") : null;
 		if (creation.Initializer is { } initializer)
 			return new ArrayLiteral([.. Added(initializer).Select(LowerCopy)], type);
-		return capacity is null ? new ArrayLiteral([], type) : new NewArray(LowerValue(capacity), type);
+		return capacity is null ? new ArrayLiteral([], type) : new NewArray(capacity, type);
+	}
+
+	/// <summary>
+	/// The capacity a list, a dictionary or a set is made with. The targets make a collection without it, but Java's list,
+	/// so a capacity with a side effect is read into a local before the statement, where it runs in C#'s order, and the
+	/// collection is made with the local. The rule <c>expression</c> refuses one where that would change what runs first.
+	/// </summary>
+	private Expr Capacity(ExpressionSyntax capacity, string collection)
+	{
+		var value = LowerValue(capacity);
+		if (IsPure(capacity))
+			return value;
+		if (_before is null || !Hoists(capacity))
+		{
+			Report(capacity, "expression", $"The capacity of a {collection} with a side effect is read into a local before its statement, because the targets make it without its capacity, and here that would change what runs first. Read it into a local first.");
+			return value;
+		}
+
+		var held = new Name(Fresh("c"), IrType.Int);
+		_before.Add(new Declare(held.Identifier, IrType.Int, value));
+		return held;
 	}
 
 	/// <summary>The values a collection initializer of a list or a set adds, each with one Add. Another initializer is refused.</summary>
@@ -137,15 +157,32 @@ internal sealed partial class Lowerer
 				continue;
 			}
 
-			if (ElementOf(_model.GetTypeInfo(spread.Expression).Type) is not { } spreadElement || !IsSameInOutput(spreadElement, element))
+			if (SortedSpread(spread.Expression, element) is { } sorted)
 			{
-				Report(spread, "expression", $"A spread is of a list, a set or an array of {Display(element)}, the collection's element type.");
+				elements.Add(new Intrinsic(IntrinsicKind.Spread, [sorted], sorted.Type));
 				continue;
 			}
 
-			var items = LowerValue(spread.Expression);
-			if (items.Type.Nullable)
-				items = new NonNull(items, items.Type with { Nullable = false });
+			var spreadType = _model.GetTypeInfo(spread.Expression).Type;
+			Expr items;
+			if (IsSpan(spreadType) && ((INamedTypeSymbol)spreadType!).TypeArguments[0] is var spanElement && KeepsElements(spanElement, element))
+			{
+				var span = SpanOf(spread.Expression);
+				items = new Intrinsic(IntrinsicKind.CopyOfRange, [span.Array, span.Offset, span.Count], span.Array.Type with { Nullable = false });
+			}
+			else if (ElementOf(spreadType) is { } spreadElement && KeepsElements(spreadElement, element))
+			{
+				items = LowerValue(spread.Expression);
+				if (items.Type.Nullable)
+					items = new NonNull(items, items.Type with { Nullable = false });
+			}
+			else
+			{
+				Report(
+					spread, "expression",
+					$"A spread is of a list, a set, an array, a span, a sorted set, or the keys or the values of a dictionary, whose elements are of {Display(element)}, the collection's element type, or of a class of the sources that derives from it or implements it.");
+				continue;
+			}
 
 			// An array of objects or strings holds null in the output's type, so its spread is its view as a list of the
 			// collection's element type, as C# types its elements.
@@ -159,10 +196,25 @@ internal sealed partial class Lowerer
 			: new ArrayLiteral(elements, type);
 	}
 
-	/// <summary>Whether two types are one type, or lists of one type in the output, as <c>List&lt;T&gt;</c> and <c>IReadOnlyList&lt;T&gt;</c> are.</summary>
-	private static bool IsSameInOutput(ITypeSymbol first, ITypeSymbol second) =>
-		SymbolEqualityComparer.Default.Equals(first, second)
-		|| (first is INamedTypeSymbol { Arity: 1 } one && second is INamedTypeSymbol { Arity: 1 } other && IsList(one) && IsList(other) && IsSameInOutput(one.TypeArguments[0], other.TypeArguments[0]));
+	/// <summary>
+	/// What a spread of a sorted set, or of the keys or the values of a sorted dictionary, adds to a collection of
+	/// <paramref name="element"/>: the list the feature's class holds them in, in the order of the keys. Null for another
+	/// spread.
+	/// </summary>
+	private Expr? SortedSpread(ExpressionSyntax spread, ITypeSymbol element)
+	{
+		var (owner, name) = Unwrap(spread) is MemberAccessExpressionSyntax { Name.Identifier.Text: "Keys" or "Values" } access && IsSortedDictionary(_model.GetTypeInfo(access.Expression).Type)
+			? (access.Expression, access.Name.Identifier.Text == "Keys" ? "KeyItems" : "ValueItems")
+			: (spread, "Items");
+		if (_model.GetTypeInfo(owner).Type is not INamedTypeSymbol collection || !IsSorted(collection) || (name == "Items") == IsSortedDictionary(collection)
+			|| FeatureClass(collection) is not { } feature || feature.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault() is not { } items
+			|| !KeepsElements(((INamedTypeSymbol)items.Type).TypeArguments[0], element))
+			return null;
+		var read = LowerValue(owner);
+		if (read.Type.Nullable)
+			read = new NonNull(read, read.Type with { Nullable = false });
+		return Member(read, items, spread);
+	}
 
 	/// <summary>The element type of a list, a set or an array, or null for another type.</summary>
 	private static ITypeSymbol? ElementOf(ITypeSymbol? type) => type switch
@@ -346,14 +398,53 @@ internal sealed partial class Lowerer
 			test = new Binary(BinaryOp.And, new Binary(BinaryOp.NotEqual, each, new NullLiteral(type), false, IrType.Bool), test, false, IrType.Bool);
 		var predicate = Compilation.GetTypeByMetadataName("System.Predicate`1")!.Construct(element);
 		var match = new Lambda([new Parameter(each.Identifier, type)], IrType.Bool, [new ReturnValue(test)], Map(predicate, invocation));
-		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName("list_members"), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
-		var findIndex = feature.GetMembers("FindIndex").OfType<IMethodSymbol>().First();
-		Expr found = new Call(null, new TypeReference(Joined(feature), "list_members", false, Feature: "list_members"), findIndex.Name, [list, match], false, IrType.Int, Signature(findIndex))
-		{
-			TypeArguments = [type],
-		};
+		var found = ListMembersCall("FindIndex", [list, match], type);
 		return method.Name == "IndexOf" ? found : new Binary(BinaryOp.GreaterOrEqual, found, Zero, false, IrType.Bool);
 	}
+
+	/// <summary>A call of the generic method of the feature list_members of a name, of the list's element type, which gives an int.</summary>
+	private Call ListMembersCall(string name, List<Expr> arguments, IrType element)
+	{
+		var feature = compilations.Features.GetSymbolsWithName(Feature.ClassName("list_members"), SymbolFilter.Type).OfType<INamedTypeSymbol>().First(found => found.ContainingType is null);
+		var method = feature.GetMembers(name).OfType<IMethodSymbol>().First();
+		return new Call(null, new TypeReference(Joined(feature), "list_members", false, Feature: "list_members"), method.Name, arguments, false, IrType.Int, Signature(method))
+		{
+			TypeArguments = [element],
+		};
+	}
+
+	/// <summary>
+	/// <c>list.Capacity = value</c>, a call of <c>SetCapacity</c> of the feature list_members, which keeps nothing and throws
+	/// where .NET's setter does, and gives the value, as the assignment does. A compound assignment reads the capacity, and
+	/// the capacity of another collection or of a StringBuilder has no setter of the feature, so <see cref="RefuseCapacity"/>
+	/// refuses them. Null for an assignment of another target.
+	/// </summary>
+	private Expr? LowerCapacityWrite(AssignmentExpressionSyntax assignment)
+	{
+		if (Unwrap(assignment.Left) is not MemberAccessExpressionSyntax access || _model.GetSymbolInfo(access).Symbol is not IPropertySymbol { Name: "Capacity" } property
+			|| IsSource(property) || bindings.Of(property) is not null)
+			return null;
+		if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || !IsListClass(property.ContainingType))
+		{
+			RefuseCapacity(assignment.Left, property);
+			return Zero;
+		}
+
+		var list = LowerValue(access.Expression);
+		if (list.Type.Nullable)
+			list = new NonNull(list, list.Type with { Nullable = false });
+		return ListMembersCall("SetCapacity", [list, LowerValue(assignment.Right)], Map(property.ContainingType.TypeArguments[0], assignment));
+	}
+
+	/// <summary>
+	/// Refuses a read of the <c>Capacity</c> of a collection or a <c>StringBuilder</c> of .NET, which is the room .NET has
+	/// allocated. It grows by .NET's own steps, and no target's list, map or builder has one, so no target gives .NET's value.
+	/// </summary>
+	private void RefuseCapacity(SyntaxNode at, IPropertySymbol capacity) =>
+		Report(
+			at, "member",
+			$"{capacity.ContainingType.Name}.Capacity is the room .NET has allocated, which grows by .NET's own steps, and no target has one, so no target gives .NET's value. "
+			+ "Count what it holds instead, as Count or Length, or leave the code that reads it out of the targets with [DotNetOnly].");
 
 	/// <summary>
 	/// Refuses Contains, IndexOf and Remove of a list of doubles, of tuples, of a value type of the sources or of a class
@@ -374,9 +465,55 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// <c>list.Sort()</c> of an element that <see cref="IsListSortKey"/> takes but an int, as <c>Sort</c> with the comparison
+	/// of .NET's default comparer of it, and <c>list.Sort(comparer)</c> of strings by <c>StringComparer.Ordinal</c>, as
+	/// <c>Sort</c> with the comparison of <c>CompareOrdinal</c>. The list's binding of <c>Sort(Comparison&lt;T&gt;)</c> writes
+	/// the target's own sort. Each comparison finds two elements equal only when they are the same value, so the order that
+	/// .NET's sort, which is not stable, gives elements that compare equal cannot be seen. Null for another call.
+	/// </summary>
+	private Expr? LowerListSort(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method.Name != "Sort" || !IsListClass(method.ContainingType) || invocation.Expression is not MemberAccessExpressionSyntax)
+			return null;
+		var list = method.ContainingType;
+		var element = list.TypeArguments[0];
+		var comparison = Compilation.GetTypeByMetadataName("System.Comparison`1")!.Construct(element);
+		Lambda? compare;
+		if (method.Parameters is [] && Primitive(element) != Kind.Int && IsListSortKey(element))
+		{
+			compare = SortedComparison(element, comparison, invocation);
+		}
+		else if (method.Parameters is [{ Type.Name: "IComparer" }] && invocation.ArgumentList.Arguments is [{ Expression: var comparer }])
+		{
+			if (element.NullableAnnotation == NullableAnnotation.Annotated)
+			{
+				Report(invocation, "call", $"Sort of a List<{Display(element)}?> by a comparer has no lowering, because the comparison the output writes takes no null.");
+				return Zero;
+			}
+
+			compare = ComparerComparison(comparer, element, comparison);
+			if (compare is null)
+				return Zero;
+		}
+		else
+		{
+			return null;
+		}
+
+		var sort = list.GetMembers("Sort").OfType<IMethodSymbol>().First(candidate => candidate.Parameters is [{ Type: INamedTypeSymbol { Name: "Comparison" } }]);
+		if (bindings.Of(sort) is not { } bound)
+		{
+			Report(invocation, "call", "Sort of a list calls its Sort with a comparison, which has no binding.");
+			return Zero;
+		}
+
+		return LowerBound(invocation, sort, Receiver(invocation.Expression), [compare], bound, IrType.Void);
+	}
+
+	/// <summary>
 	/// Refuses the members of a list whose binding the element type does not suit: <c>Sort()</c> of elements other than
-	/// ints, which .NET orders by its default comparer and no target's own sort orders a double's NaN, a string or a record
-	/// as it does; <c>Find</c> and <c>FindLast</c> of elements that are not objects, whose default .NET gives where nothing matches; and
+	/// ints that <see cref="LowerListSort"/> does not take, which .NET orders by its default comparer and no target's own sort
+	/// orders a double's NaN and -0.0, a string or a record as it does; <c>Find</c> and <c>FindLast</c> of elements that are not objects, whose default .NET gives where nothing matches; and
 	/// <c>Find</c>, <c>FindLast</c>, <c>FindAll</c>, <c>GetRange</c>, <c>InsertRange</c> and <c>ConvertAll</c> of structs that are not
 	/// readonly, which C# copies into what they give and the output shares.
 	/// </summary>
@@ -387,7 +524,11 @@ internal sealed partial class Lowerer
 		var element = method.ContainingType.TypeArguments[0];
 		if (method is { Name: "Sort", Parameters: [] } && Primitive(element) != Kind.Int)
 		{
-			Report(invocation, "call", $"Sort() of a List<{Display(element)}> has no lowering, because each target orders it by another comparer. Pass a comparison, as Sort((a, b) => a.CompareTo(b)).");
+			Report(
+				invocation, "call",
+				element.SpecialType == SpecialType.System_String
+					? "Sort() of a List<string> orders the strings by the current culture, which no target does. Pass StringComparer.Ordinal, as Sort(StringComparer.Ordinal)."
+					: $"Sort() of a List<{Display(element)}> has no lowering, because .NET orders it by a comparer that the targets do not share, or moves elements that compare equal and differ, as -0.0 and 0.0, where the targets do not. Pass a comparison, as Sort((a, b) => a.CompareTo(b)).");
 			return true;
 		}
 

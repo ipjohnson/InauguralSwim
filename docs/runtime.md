@@ -61,10 +61,11 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `char_is_ascii`, C# | `char.IsAscii`, `IsAsciiDigit`, `IsAsciiHexDigit`, `IsAsciiLetter`, `IsAsciiLetterLower`, `IsAsciiLetterUpper`, `IsAsciiLetterOrDigit` | `char_is_ascii.ts`: `CharIsAscii` | `char_is_ascii.dart`: `CharIsAscii` | `CharIsAscii.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` and `string.IsNullOrWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
 | `char_memory`, C# | `ReadOnlyMemory<char>` of a string, a readonly struct over a copy of the run's chars and its length | `char_memory.ts`: `CharMemory` | `char_memory.dart`: `CharMemory` | `CharMemory.java` |
-| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite` and `Overlaps` | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
+| `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite`, `Overlaps`, `Split` and `SplitAny` into ranges, and the test of a constant string pattern | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
 | `char_surrogate`, C# | `char.IsSurrogate`, `IsHighSurrogate`, `IsLowSurrogate`, `ConvertToUtf32` and `ConvertFromUtf32` | `char_surrogate.ts`: `CharSurrogate` | `char_surrogate.dart`: `CharSurrogate` | `CharSurrogate.java` |
 | `clock` | the monotonic clock of `TimeProvider.System` | `clock.ts`: `clockTimestamp`, which reads `performance.now()` | `clock.dart`: `clockTimestamp`, which reads a `Stopwatch` | none, `System.nanoTime()` |
 | `date_time_offset`, C# | `DateTimeOffset` of UTC, which `TimeProvider.GetUtcNow` and `FromUnixTimeMilliseconds` make | `date_time_offset.ts`: `DateTimeOffset` | `date_time_offset.dart`: `DateTimeOffset` | `DateTimeOffset.java` |
+| `decimal`, C# | `decimal`, a readonly struct over the coefficient's digits in four ints of nine, its scale and its sign, with .NET's arithmetic, rounding, parse, text and exceptions | `decimal.ts`: `Decimal` | `decimal.dart`: `Decimal` | `Decimal.java` |
 | `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds, and `TryAdd` | `dictionary_add.ts`: `dictionaryAdd`, `dictionaryTryAdd` | `dictionary_add.dart`: `dictionaryAdd`, `dictionaryTryAdd` | `DictionaryAdd.java` |
 | `dictionary_get` | the indexer of `Dictionary<TKey, TValue>`, which throws for a missing key | `dictionary_get.ts`: `dictionaryGet` | `dictionary_get.dart`: `dictionaryGet` | `DictionaryGet.java` |
 | `dictionary_get_value_or_default` | `GetValueOrDefault` of a dictionary | `dictionary_get_value_or_default.ts`: `dictionaryGetValueOrDefault`, and `dictionaryGetOrNull` of a default of null | `dictionary_get_value_or_default.dart`: `dictionaryGetValueOrDefault`, and none, `d[k]`, of a default of null | none, `getOrDefault` and `get` |
@@ -99,7 +100,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `linked_list`, C# | `LinkedList<T>`, nodes linked both ways | `linked_list.ts`: `LinkedList` | `linked_list.dart`: `LinkedList` | `LinkedList.java` |
 | `linked_list_node`, C# | `LinkedListNode<T>`, a node of a `LinkedList<T>` | `linked_list_node.ts`: `LinkedListNode` | `linked_list_node.dart`: `LinkedListNode` | `LinkedListNode.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
-| `list_members`, C# | `List<T>.Find`, `FindLast`, `FindIndex`, `Remove`, `RemoveAll`, `GetRange`, `RemoveRange`, `InsertRange` and `Reverse(int, int)` | `list_members.ts`: `ListMembers`, but `findIndex` | `list_members.dart`: `ListMembers`, but `indexWhere` and `remove` | `ListMembers.java` |
+| `list_members`, C# | `List<T>.Find`, `FindLast`, `FindIndex`, `Remove`, `RemoveAll`, `GetRange`, `RemoveRange`, `InsertRange`, `Reverse(int, int)` and the setter of `Capacity` | `list_members.ts`: `ListMembers`, but `findIndex` | `list_members.dart`: `ListMembers`, but `indexWhere` and `remove` | `ListMembers.java` |
 | `list_reverse` | `List<T>.Reverse` | none, `reverse` | `list_reverse.dart`: `listReverse` | none, `Collections.reverse` |
 | `list_spread` | a collection expression with a spread, as `[a, .. items]` | none, `[a, ...items]` | none, `[a, ...items]` | `ListSpread.java`: `ListSpread`, whose calls add each element and copy each collection or array in order, because Java has no spread |
 | `list_views` | an array converted to a list type, and a list converted by variance to a list of a base type of its elements | none, the array or the list itself | none, the list itself or `cast` | `ListViews.java`: `ListViews.of`, a view of an array, and `ListViews.readOnly`, a read-only view of a list, because Java's array is not a list and its generics have no variance |
@@ -133,6 +134,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_compare_ordinal`, C# | `string.CompareOrdinal` | `string_compare_ordinal.ts`: `StringCompareOrdinal` | `string_compare_ordinal.dart`: `StringCompareOrdinal` | `StringCompareOrdinal.java` |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars` | none, `String.fromCharCodes` | none, `new String` |
 | `string_ignore_case`, C# | `Equals`, `StartsWith`, `EndsWith`, `IndexOf` and `Contains` of strings with `StringComparison.OrdinalIgnoreCase` | `string_ignore_case.ts`: `StringIgnoreCase` | `string_ignore_case.dart`: `StringIgnoreCase` | `StringIgnoreCase.java` |
+| `string_info`, C# | `StringInfo.GetTextElementEnumerator` and `GetNextTextElementLength` of a string, by a table of .NET 10's grapheme-break property that `tools/GenerateGraphemeBreaks.cs` writes | `string_info.ts`: `StringInfo` | `string_info.dart`: `StringInfo` | `StringInfo.java` |
 | `string_join`, C# | `string.Join` of an array, a list or strings one by one, `string.Join` of a list of builders, and `string.Concat` of an array or a list | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
 | `string_reader`, C# | `StringReader` and `TextReader` | `string_reader.ts`: `StringReader` | `string_reader.dart`: `StringReader` | `StringReader.java` |
 | `string_remove`, C# | `string.Remove` | `string_remove.ts`: `StringRemove` | `string_remove.dart`: `StringRemove` | `StringRemove.java` |
@@ -143,6 +145,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_trim`, C# | `string.Trim`, `TrimStart` and `TrimEnd` | `string_trim.ts`: `StringTrim` | `string_trim.dart`: `StringTrim` | `StringTrim.java` |
 | `string_writer`, C# | `StringWriter` and `TextWriter`, a StringBuilder | `string_writer.ts`: `StringWriter` | `string_writer.dart`: `StringWriter` | `StringWriter.java` |
 | `struct_value` | the copy of a value of a type parameter that a struct that is not readonly is the type argument of, and the mark of such a struct | `struct_value.ts`: `StructValue`, `copyValue`, `copyValues` | `struct_value.dart`: `StructValue`, `copyValue`, `copyValues` | `StructValue.java` |
+| `text_element_enumerator`, C# | `TextElementEnumerator` of `StringInfo.GetTextElementEnumerator`: `MoveNext`, `ElementIndex` and `GetTextElement` | `text_element_enumerator.ts`: `TextElementEnumerator` | `text_element_enumerator.dart`: `TextElementEnumerator` | `TextElementEnumerator.java` |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `time_provider`, C# | `TimeProvider` and `TimeProvider.System`, which reads the feature `clock` and each target's UTC time | `time_provider.ts`: `TimeProvider` | `time_provider.dart`: `TimeProvider` | `TimeProvider.java` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |
@@ -210,7 +213,8 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 `SortedDictionary<TKey, TValue>`, `Samples/Durations.cs` a `TimeSpan`, `Samples/Utf8Text.cs` `Encoding.UTF8`, `Ascii`
 and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
 `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
-`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/ByteBuffers.cs` an
+`char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/SpanRanges.cs` the `Split` of
+`char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/ByteBuffers.cs` an
 `ArrayBufferWriter<byte>`, `Samples/Shorts.cs` the reads of `BinaryPrimitives`, `Samples/JsonReading.cs` a
 `Utf8JsonReader` and a `JsonDocument`, and `Samples/JsonWriting.cs` a `Utf8JsonWriter`, a `TextWriter`, a
 `TextReader`, streams and `ArrayPool<T>`. Every target runs them and gives

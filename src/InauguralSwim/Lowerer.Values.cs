@@ -945,12 +945,21 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A value widened as C# widens it implicitly: an int or a char to a long, a uint or a double, a uint to a long or a
-	/// double, a long to a double, a uint and a constant int to a ulong, a ulong to a double, and an int, a long, a uint
-	/// or a ulong to a BigInteger. A constant is widened where it is written.
+	/// double, a long to a double, a uint and a constant int to a ulong, a ulong to a double, an int, a long, a uint or a
+	/// ulong to a BigInteger, and an int, a char, a uint or a long to a decimal. A constant is widened where it is written.
 	/// </summary>
 	private Expr Widen(Expr value, ITypeSymbol? converted, SyntaxNode at)
 	{
-		var target = Primitive(converted is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var inner] } ? inner : converted);
+		var unwrapped = converted is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var inner] } ? inner : converted;
+		if (IsDecimal(unwrapped) && value.Type.Kind is Kind.Int or Kind.Char or Kind.UInt or Kind.Long)
+			return WidenToDecimal(value, at);
+		if (IsDecimal(unwrapped) && value.Type.Kind == Kind.ULong)
+		{
+			Report(at, "expression", "A ulong as a decimal has no lowering. A decimal is made from an int or a long, a constant, or decimal.Parse.");
+			return value;
+		}
+
+		var target = Primitive(unwrapped);
 		Conversion? conversion = (value.Type.Kind, target) switch
 		{
 			(Kind.Int or Kind.Char, Kind.Double) => Conversion.IntToDouble,
@@ -1052,6 +1061,8 @@ internal sealed partial class Lowerer
 		var operand = LowerValue(cast.Expression);
 		if (LowerObjectCast(cast, operand) is { } converted)
 			return converted;
+		if (LowerDecimalCast(cast, operand) is { } decimalCast)
+			return decimalCast;
 		var castType = _model.GetTypeInfo(cast).Type;
 		if (NullableValue(castType) is { } nullable)
 		{

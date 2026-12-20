@@ -87,6 +87,12 @@ internal sealed class SortedDictionary<TKey, TValue>
 	/// <summary>The value of the key at an index in the order of the comparison, which <c>foreach</c> reads.</summary>
 	public TValue ValueAt(int index) => _values[index];
 
+	/// <summary>The keys in their order, which a spread of <c>Keys</c> copies.</summary>
+	public IReadOnlyList<TKey> KeyItems => _keys;
+
+	/// <summary>The values in the order of their keys, which a spread of <c>Values</c> copies.</summary>
+	public IReadOnlyList<TValue> ValueItems => _values;
+
 	/// <summary>The index of a key, or the complement of the index it goes at.</summary>
 	private int Find(TKey key)
 	{

@@ -6,7 +6,8 @@ namespace InauguralSwim;
 
 /// <summary>
 /// The front end's part for the structs of .NET that a struct of a feature of C# of the subset replaces in every target:
-/// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>System.Text.Rune</c>,
+/// <c>System.TimeSpan</c>, which the readonly struct of the feature <c>time_span</c> replaces, <c>decimal</c>, which the
+/// readonly struct of the feature <c>decimal</c> replaces, <c>System.Text.Rune</c>,
 /// which the readonly struct of the feature <c>rune</c> replaces, <c>System.HashCode</c>, which the struct of the
 /// feature <c>hash_code</c> replaces, which is not readonly and is copied where C# copies it,
 /// <c>System.ReadOnlyMemory&lt;char&gt;</c>, which the readonly struct of the feature <c>char_memory</c> replaces,
@@ -25,6 +26,7 @@ internal sealed partial class Lowerer
 	private static string? ReplacingStructFeature(ITypeSymbol? type) => type switch
 	{
 		INamedTypeSymbol { Name: "TimeSpan", Arity: 0, ContainingType: null, ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } => "time_span",
+		INamedTypeSymbol { SpecialType: SpecialType.System_Decimal } => DecimalFeature,
 		INamedTypeSymbol { Name: "Rune", Arity: 0, ContainingType: null } rune when IsSystemText(rune) => "rune",
 		INamedTypeSymbol { Name: "HashCode" } hashCode when IsSystemType(hashCode, "HashCode") => "hash_code",
 		INamedTypeSymbol { Name: "ReadOnlyMemory", TypeArguments: [{ SpecialType: SpecialType.System_Char }] } memory when IsSystemType(memory, "ReadOnlyMemory") => "char_memory",
@@ -50,6 +52,53 @@ internal sealed partial class Lowerer
 	private static bool IsSystemTextJson(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Json", ContainingNamespace: { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
+	/// <summary>
+	/// The run of a span or an array that a <c>Range</c> value gives, as <c>text[parts[i]]</c>: its offset is the range's
+	/// <c>OffsetIn</c> of the span's length, and its length is the range's <c>LengthIn</c> of it, which throw for a range
+	/// outside the span, as .NET's <c>GetOffsetAndLength</c> does. A range with a side effect is read into a local before the statement,
+	/// because the output writes it twice, and elsewhere it is refused with the rule <c>span</c>.
+	/// </summary>
+	private Triple SliceByRange(Triple span, ExpressionSyntax range)
+	{
+		var type = _model.GetTypeInfo(range).Type!;
+		if (StructFeature(type) is not { } feature)
+		{
+			MapReplacedStruct(type, range);
+			return span;
+		}
+
+		var value = LowerValue(range);
+		if (!IsPure(range))
+		{
+			if (_before is null || !Hoists(range))
+			{
+				Report(range, "span", "A range with a side effect is read into a local before its statement, because the output writes it twice, and here that would change what runs first.");
+			}
+			else
+			{
+				var held = new Name(Fresh("r"), value.Type);
+				_before.Add(new Declare(held.Identifier, held.Type, value));
+				value = held;
+			}
+		}
+
+		var offset = feature.GetMembers("OffsetIn").OfType<IMethodSymbol>().First();
+		var count = feature.GetMembers("LengthIn").OfType<IMethodSymbol>().First();
+		return new Triple(
+			span.Array,
+			Add(span.Offset, new Call(value, Owner(feature, range), offset.Name, [span.Count], false, IrType.Int, Signature(offset))),
+			new Call(value, Owner(feature, range), count.Name, [span.Count], false, IrType.Int, Signature(count)));
+	}
+
+	/// <summary>A new array of a replaced struct of <paramref name="size"/> elements, each its zero, as the feature's <c>NewArray</c> makes them.</summary>
+	private Expr? NewReplacedStructArray(ITypeSymbol element, Expr size, SyntaxNode at, IrType type)
+	{
+		if (StructFeature(element) is not { } feature)
+			return null;
+		var method = feature.GetMembers("NewArray").OfType<IMethodSymbol>().First();
+		return new Call(null, Owner(feature, at), method.Name, [size], false, type, Signature(method));
+	}
+
 	private static bool IsSystemText(INamedTypeSymbol type) =>
 		type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } };
 
@@ -72,7 +121,7 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// The member of the feature's struct that replaces a member of a replaced struct: the one of its name, its parameters and
 	/// whether it is static, a public constructor of its parameters, a property for a field such as <c>Zero</c>, the static
-	/// method named after an operator, as <c>Addition</c> of <c>op_Addition</c>, and <c>ToUtf16String</c> of <c>ToString</c>,
+	/// method named after an operator, as <c>Addition</c> of <c>op_Addition</c>, a built-in one of decimal too, and <c>ToUtf16String</c> of <c>ToString</c>,
 	/// which a readonly struct of the subset does not declare. Null for one the struct does not declare, which is refused as
 	/// a member of .NET.
 	/// </summary>
@@ -80,7 +129,7 @@ internal sealed partial class Lowerer
 	{
 		var name = member switch
 		{
-			IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } => member.Name["op_".Length..],
+			IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator or MethodKind.BuiltinOperator } => member.Name["op_".Length..],
 			IMethodSymbol { Name: "ToString", Parameters: [] } => "ToUtf16String",
 			_ => member.Name,
 		};
@@ -89,7 +138,7 @@ internal sealed partial class Lowerer
 		{
 			IMethodSymbol { MethodKind: MethodKind.Constructor } constructor => feature.InstanceConstructors.FirstOrDefault(candidate =>
 				candidate.DeclaredAccessibility == Accessibility.Public && SameParameters(candidate, constructor, feature)),
-			IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.UserDefinedOperator } method => candidates.OfType<IMethodSymbol>().FirstOrDefault(candidate => SameParameters(candidate, method, feature)),
+			IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.UserDefinedOperator or MethodKind.BuiltinOperator } method => candidates.OfType<IMethodSymbol>().FirstOrDefault(candidate => SameParameters(candidate, method, feature)),
 			IPropertySymbol { IsIndexer: false } or IFieldSymbol { IsConst: false } => candidates.OfType<IPropertySymbol>().FirstOrDefault(),
 			_ => null,
 		};
@@ -155,9 +204,15 @@ internal sealed partial class Lowerer
 		return new Call(null, Owner(feature, at), method.Name, [.. arguments], false, Map(method.ReturnType, at), Signature(method));
 	}
 
-	/// <summary>The user-defined operator of a replaced struct that an expression calls, or null for any other.</summary>
+	/// <summary>
+	/// The user-defined operator of a replaced struct that an expression calls, or an operator of decimal, which C# calls
+	/// built in, or null for any other.
+	/// </summary>
 	private IMethodSymbol? StructOperator(ExpressionSyntax syntax) =>
-		_model.GetSymbolInfo(syntax).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator } op && IsReplacedStruct(op.ContainingType) ? op : null;
+		_model.GetSymbolInfo(syntax).Symbol is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator or MethodKind.BuiltinOperator } op
+		&& (op.MethodKind == MethodKind.UserDefinedOperator ? IsReplacedStruct(op.ContainingType) : IsDecimal(op.ContainingType))
+			? op
+			: null;
 
 	/// <summary><c>t += d</c> or <c>t -= d</c> of a replaced struct, as <c>t = Addition(t, d)</c>, whose target is written twice.</summary>
 	private Expr LowerStructCompound(AssignmentExpressionSyntax assignment, IMethodSymbol op, Expr target, Place? place)

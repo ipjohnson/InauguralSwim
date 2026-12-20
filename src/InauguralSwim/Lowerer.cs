@@ -1692,7 +1692,6 @@ internal sealed partial class Lowerer(
 		_hoisted.Clear();
 		_before = null;
 		_catches.Clear();
-		RefuseRepeatedLocalFunctions(block);
 		var statements = SpanParameterBoxes();
 		if (block is not null)
 		{

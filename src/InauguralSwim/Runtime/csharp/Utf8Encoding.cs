@@ -4,7 +4,9 @@ namespace InauguralSwim.Features;
 /// <c>System.Text.Encoding.UTF8</c> and <c>System.Text.UTF8Encoding</c> as .NET has them. The encoder writes a lone
 /// surrogate as U+FFFD, and the decoder writes U+FFFD for each maximal part of an invalid sequence, as the Unicode
 /// Standard recommends and .NET does. An encoding made to throw on invalid bytes throws EncoderFallbackException for a lone
-/// surrogate and DecoderFallbackException for an invalid sequence instead. Each result is .NET's.
+/// surrogate and DecoderFallbackException for an invalid sequence instead. <c>Encoding.ASCII</c> is an encoding of this
+/// class too, which writes each char past U+007F as the byte of '?' and reads each byte past 0x7F as '?'. Each result is
+/// .NET's.
 /// </summary>
 internal sealed class Utf8Encoding
 {
@@ -12,6 +14,7 @@ internal sealed class Utf8Encoding
 
 	private readonly bool _emitsIdentifier;
 	private readonly bool _throwsOnInvalid;
+	private readonly bool _ascii;
 
 	public Utf8Encoding()
 		: this(false, false)
@@ -24,13 +27,22 @@ internal sealed class Utf8Encoding
 	}
 
 	public Utf8Encoding(bool encoderShouldEmitUTF8Identifier, bool throwOnInvalidBytes)
+		: this(encoderShouldEmitUTF8Identifier, throwOnInvalidBytes, false)
+	{
+	}
+
+	private Utf8Encoding(bool encoderShouldEmitUTF8Identifier, bool throwOnInvalidBytes, bool ascii)
 	{
 		_emitsIdentifier = encoderShouldEmitUTF8Identifier;
 		_throwsOnInvalid = throwOnInvalidBytes;
+		_ascii = ascii;
 	}
 
 	/// <summary><c>Encoding.UTF8</c>, which writes the byte order mark as its preamble and replaces what is invalid.</summary>
 	public static Utf8Encoding UTF8 => new(true, false);
+
+	/// <summary><c>Encoding.ASCII</c>, which has no preamble and replaces what is not ASCII with '?'.</summary>
+	public static Utf8Encoding ASCII => new(false, false, true);
 
 	/// <summary>The byte order mark, or no bytes for an encoding made without it.</summary>
 	public byte[] GetPreamble() => _emitsIdentifier ? new byte[] { 0xEF, 0xBB, 0xBF } : new byte[0];
@@ -39,7 +51,7 @@ internal sealed class Utf8Encoding
 	{
 		if (charCount < 0)
 			throw new ArgumentOutOfRangeException(nameof(charCount));
-		var count = ((long)charCount + 1) * 3;
+		var count = ((long)charCount + 1) * (_ascii ? 1 : 3);
 		if (count > int.MaxValue)
 			throw new ArgumentOutOfRangeException(nameof(charCount));
 		return (int)count;
@@ -47,9 +59,9 @@ internal sealed class Utf8Encoding
 
 	public int GetMaxCharCount(int byteCount)
 	{
-		if (byteCount < 0 || byteCount == int.MaxValue)
+		if (byteCount < 0 || (byteCount == int.MaxValue && !_ascii))
 			throw new ArgumentOutOfRangeException(nameof(byteCount));
-		return byteCount + 1;
+		return _ascii ? byteCount : byteCount + 1;
 	}
 
 	public int GetByteCount(string s) => ByteCount(s, int.MaxValue);
@@ -75,11 +87,31 @@ internal sealed class Utf8Encoding
 	public string GetString(ReadOnlySpan<byte> bytes) => Decode(bytes);
 
 	/// <summary>
+	/// <c>GetString(bytes, index, count)</c>, the text of a run of the bytes, which throws when the run is not in the array.
+	/// A span is an array, an offset and a count in the output, so this overload has a name of its own.
+	/// </summary>
+	public string GetStringOfRun(byte[] bytes, int index, int count)
+	{
+		if (index < 0 || count < 0)
+			throw new ArgumentOutOfRangeException(index < 0 ? nameof(index) : nameof(count));
+		if (index > bytes.Length - count)
+			throw new ArgumentOutOfRangeException(nameof(bytes));
+		return Decode(bytes.AsSpan(index, count));
+	}
+
+	/// <summary>
 	/// The count of the chars' bytes, which throws ArgumentException at the first char past the room, or a lone surrogate's
 	/// exception first where the encoding throws, in the order .NET meets them.
 	/// </summary>
 	private int ByteCount(ReadOnlySpan<char> chars, int room)
 	{
+		if (_ascii)
+		{
+			if (chars.Length > room)
+				throw new ArgumentException("The output byte buffer is too small to contain the encoded data.");
+			return chars.Length;
+		}
+
 		var count = 0;
 		var i = 0;
 		while (i < chars.Length)
@@ -111,6 +143,13 @@ internal sealed class Utf8Encoding
 
 	private int Encode(ReadOnlySpan<char> chars, Span<byte> bytes)
 	{
+		if (_ascii)
+		{
+			for (var k = 0; k < chars.Length; k++)
+				bytes[k] = chars[k] <= 0x7F ? (byte)chars[k] : (byte)'?';
+			return chars.Length;
+		}
+
 		var at = 0;
 		var i = 0;
 		while (i < chars.Length)
@@ -161,6 +200,13 @@ internal sealed class Utf8Encoding
 	private string Decode(ReadOnlySpan<byte> bytes)
 	{
 		var chars = new char[bytes.Length];
+		if (_ascii)
+		{
+			for (var k = 0; k < bytes.Length; k++)
+				chars[k] = bytes[k] <= 0x7F ? (char)bytes[k] : '?';
+			return new string(chars);
+		}
+
 		var written = 0;
 		var i = 0;
 		while (i < bytes.Length)

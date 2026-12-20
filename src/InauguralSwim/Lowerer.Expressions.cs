@@ -1133,8 +1133,12 @@ internal sealed partial class Lowerer
 			case IMethodSymbol { IsStatic: true } method when bindings.Of(method) is { } bound
 				&& DelegateOf(syntax, method, arguments => LowerBound(syntax, method, null, arguments, bound, Map(method.ReturnType, syntax))) is { } made:
 				return made;
+			case IMethodSymbol { IsStatic: false } method when bindings.Of(method) is { } bound && syntax is MemberAccessExpressionSyntax && IsDelegable(syntax, method):
+				return DelegateTarget(syntax, everyObject: true) is { } target
+					? DelegateOf(syntax, method, arguments => LowerBound(syntax, method, target, arguments, bound, Map(method.ReturnType, syntax)))!
+					: Zero;
 			case IMethodSymbol method when bindings.Of(method) is not null:
-				Report(syntax, "binding", $"{method.Name} has a binding, so it is called, or made a delegate when it is static.");
+				Report(syntax, "binding", $"{method.Name} has a binding, so it is called, or made a delegate of a method of no generic parameter and no ref, out, span or tuple value. Write a lambda.");
 				return Zero;
 			case ILocalSymbol local when _aliases.TryGetValue(local, out var alias):
 				return alias;
@@ -1167,7 +1171,9 @@ internal sealed partial class Lowerer
 				else if (method.IsGenericMethod)
 					Report(syntax, "expression", $"The generic method {method.Name} as a delegate has no lowering. A lambda that calls it is one.");
 				else if (!method.IsStatic && syntax is MemberAccessExpressionSyntax { Expression: var receiver } && !IsPure(receiver))
-					Report(syntax, "expression", "TypeScript writes the object of a method that becomes a delegate twice, so it has no side effect.");
+					return DelegateTarget(syntax, everyObject: false) is { } sourceTarget
+						? new MethodReference(sourceTarget, Owner(method.ContainingType, syntax), method.Name, Map(_model.GetTypeInfo(syntax).ConvertedType, syntax), Signature(method))
+						: Zero;
 				return new MethodReference(
 					method.IsStatic ? null : Receiver(syntax), Owner(method.ContainingType, syntax), method.Name, Map(_model.GetTypeInfo(syntax).ConvertedType, syntax),
 					Signature(method));
@@ -1178,6 +1184,33 @@ internal sealed partial class Lowerer
 		else if (syntax is not MemberAccessExpressionSyntax { Expression: var value } || !RefuseTypeOf(value, syntax))
 			Report(syntax, "member", $"{symbol?.ToDisplayString() ?? syntax.ToString()} has no lowering.");
 		return Zero;
+	}
+
+	/// <summary>
+	/// The object of a method that becomes a delegate, which C# reads once, where it makes the delegate. TypeScript writes
+	/// the object of a method of the sources twice, and the lambda of a method with a binding reads it where the delegate
+	/// is called, so an object with a side effect, and with <paramref name="everyObject"/> one other than <c>this</c> or a
+	/// local or a parameter that does not change, is read into a local before the statement. Null, after a problem, where
+	/// that would change what runs first.
+	/// </summary>
+	private Expr? DelegateTarget(ExpressionSyntax syntax, bool everyObject)
+	{
+		var receiver = Receiver(syntax);
+		var given = ((MemberAccessExpressionSyntax)syntax).Expression;
+		if (receiver is ThisRef || (everyObject && _model.GetSymbolInfo(given).Symbol is ILocalSymbol or IParameterSymbol && IsName(receiver)
+			&& !Changes(_model.GetSymbolInfo(given).Symbol!)))
+			return receiver;
+		if (_before is null || !Hoists(syntax))
+		{
+			Report(
+				syntax, "expression",
+				"C# reads the object of a method that becomes a delegate once, where it makes the delegate, so the output reads it into a local before its statement, and here that would change what runs first. Read the object into a local first.");
+			return null;
+		}
+
+		var held = new Name(Fresh("d"), receiver.Type);
+		_before.Add(new Declare(held.Identifier, held.Type, receiver));
+		return held;
 	}
 
 	/// <summary>The value an out or ref parameter or a local passed as one holds, the one element of its array.</summary>

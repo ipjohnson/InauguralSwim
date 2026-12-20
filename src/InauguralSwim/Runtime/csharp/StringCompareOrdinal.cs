@@ -1,10 +1,11 @@
 namespace InauguralSwim.Features;
 
 /// <summary>
-/// <c>string.CompareOrdinal</c> of two strings as .NET has it, which gives more than a sign: null is less than every
-/// string, and otherwise the difference of the first UTF-16 units that differ, or of the lengths. .NET reads the units in
-/// pairs, so it reads the unit after the shorter string's end as 0 when that string's length is odd or under 2, and two
-/// strings that differ only in length can give the difference of a unit: "" against "\0a" gives -97.
+/// <c>string.CompareOrdinal</c> of two strings, and of a run of each, as .NET has it. Two strings give more than a sign:
+/// null is less than every string, and otherwise the difference of the first UTF-16 units that differ, or of the lengths.
+/// .NET reads the units in pairs, so it reads the unit after the shorter string's end as 0 when that string's length is
+/// odd or under 2, and two strings that differ only in length can give the difference of a unit: "" against "\0a" gives
+/// -97.
 /// </summary>
 internal static class StringCompareOrdinal
 {
@@ -32,6 +33,34 @@ internal static class StringCompareOrdinal
 		}
 
 		return strA.Length - strB.Length;
+	}
+
+	/// <summary>
+	/// <c>string.CompareOrdinal</c> of a run of each string, of at most <paramref name="length"/> units from each index:
+	/// null is less than every string, and otherwise the difference of the first units that differ, or of the runs'
+	/// lengths. A negative length or index, or an index past the end of its string, throws, as .NET does.
+	/// </summary>
+	public static int CompareOrdinal(string? strA, int indexA, string? strB, int indexB, int length)
+	{
+		if (strA is null || strB is null)
+			return strA is null ? (strB is null ? 0 : -1) : 1;
+		if (length < 0)
+			throw new ArgumentOutOfRangeException(nameof(length));
+		if (indexA < 0 || indexB < 0)
+			throw new ArgumentOutOfRangeException(indexA < 0 ? nameof(indexA) : nameof(indexB));
+		var lengthA = Math.Min(length, strA.Length - indexA);
+		var lengthB = Math.Min(length, strB.Length - indexB);
+		if (lengthA < 0 || lengthB < 0)
+			throw new ArgumentOutOfRangeException(lengthA < 0 ? nameof(indexA) : nameof(indexB));
+		var shorter = Math.Min(lengthA, lengthB);
+		for (var i = 0; i < shorter; i++)
+		{
+			var difference = strA[indexA + i] - strB[indexB + i];
+			if (difference != 0)
+				return difference;
+		}
+
+		return lengthA - lengthB;
 	}
 
 	/// <summary>The unit at an index, which is 0 past the end, as .NET reads its terminator and the padding after it.</summary>

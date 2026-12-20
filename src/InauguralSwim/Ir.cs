@@ -102,8 +102,8 @@ internal sealed record TypeReference(
 }
 
 /// <summary>
-/// A type parameter of a class, an interface, a method or a delegate, with its <see cref="Constraint"/>, an interface of
-/// the sources, or null.
+/// A type parameter of a class, an interface, a method, a local function or a delegate, with its
+/// <see cref="Constraint"/>, an interface or a class of the sources, or null.
 /// </summary>
 internal sealed record TypeParameter(string Name, IrType? Constraint);
 
@@ -729,7 +729,11 @@ internal sealed record ExceptionCall(Expr Message) : Stmt;
 /// reads no member of <c>this</c>: a static local function, or one in a static member.
 /// </summary>
 internal sealed record LocalFunction(
-	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IReadOnlyList<Capture> Captures, bool IsStatic, Place Place) : Stmt;
+	string Identifier, IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IReadOnlyList<Capture> Captures, bool IsStatic, Place Place) : Stmt
+{
+	/// <summary>The type parameters of a generic local function, which each target infers from the arguments of a call.</summary>
+	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
+}
 
 /// <summary>A local or a parameter that a local function captures, which is <see cref="Held"/> as its <see cref="Name"/> is.</summary>
 internal sealed record Capture(string Identifier, IrType Type, bool Held);

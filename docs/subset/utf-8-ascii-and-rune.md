@@ -11,8 +11,10 @@ more than one of the name. The encoder is C# and not each target's own, because 
 |---|---|---|---|
 | `Encoding`, `UTF8Encoding` | `Utf8Encoding` | the same | the same |
 | `Encoding.UTF8`, `new UTF8Encoding(false, true)` | `Utf8Encoding.uTF8`, `new Utf8Encoding().ofBoolBool(false, true)` | `Utf8Encoding.uTF8`, `Utf8Encoding.ofBoolBool(false, true)` | `Utf8Encoding.uTF8()`, `new Utf8Encoding(false, true)` |
+| `Encoding.ASCII` | `Utf8Encoding.aSCII` | the same | `Utf8Encoding.aSCII()` |
 | `e.GetBytes(text)`, `e.GetBytes(chars, bytes)` | `e.getBytesString(text)`, `e.getBytesCharSpanByteSpan(c_a, c_o, c_n, b_a, b_o, b_n)` | the same | `e.getBytes(text)`, `e.getBytes(c_a, c_o, c_n, b_a, b_o, b_n)` |
 | `e.GetString(bytes)`, `e.GetString(span)` | `e.getStringByteArray(bytes)`, `e.getStringByteSpan(a, o, n)` | the same | `e.getString(bytes)`, `e.getString(a, o, n)` |
+| `e.GetString(bytes, i, n)` | `e.getStringOfRun(bytes, i, n)` | the same | the same |
 | `e.GetByteCount(text)`, `e.GetMaxByteCount(n)`, `e.GetMaxCharCount(n)`, `e.GetPreamble()` | `e.getByteCountString(text)`, `e.getMaxByteCount(n)`, `e.getMaxCharCount(n)`, `e.getPreamble()` | the same | `e.getByteCount(text)` and so on |
 | `catch (DecoderFallbackException)`, `catch (EncoderFallbackException)` | `DecoderFallbackException`, `EncoderFallbackException` of the feature `exceptions` | the same | `Exceptions.DecoderFallbackException`, `Exceptions.EncoderFallbackException` of the feature `exceptions` |
 | `Ascii.IsValid(text)`, `Ascii.IsValid(bytes)`, `Ascii.IsValid(c)` | `Ascii.isValidCharSpan(chars(text), 0, text.length)`, `Ascii.isValidByteSpan(a, o, n)`, `Ascii.isValidChar(c)` | the same | `Ascii.isValid(...)` |
@@ -32,7 +34,13 @@ more than one of the name. The encoder is C# and not each target's own, because 
   `EncoderFallbackException` for a lone surrogate. Each is bound in the built-in binding file to a class of the feature
   `exceptions` that extends the target's `ArgumentException`, as .NET's do, so a catch of either catches it and so does a
   catch of `ArgumentException`. Java nests them in the class `Exceptions`, because a Java file holds one public class.
-- **`Encoding.UTF8` and `new UTF8Encoding(...)` make an object each time**, which holds whether it throws and whether its
+- **`Encoding.ASCII` is an object of the same class** made to write each char past U+007F as the byte of `?` and to
+  read each byte past 0x7F as `?`, as .NET's replacement fallback for ASCII does, a surrogate pair as two `?`. It has no
+  preamble, `GetByteCount` is the text's length, `GetMaxByteCount(n)` is `n + 1` and `GetMaxCharCount(n)` is `n`.
+- **`GetString(bytes, i, n)` is the method `GetStringOfRun`**, because a span is an array, an offset and a count in the
+  output, so `GetString` of a span and of a run of an array take the same types. It throws
+  `ArgumentOutOfRangeException` for a run out of the array, as .NET does.
+- **`Encoding.UTF8`, `Encoding.ASCII` and `new UTF8Encoding(...)` make an object each time**, which holds whether it throws and whether its
   preamble is the byte order mark, so the feature makes no state at load. **The cost** is an allocation for each, where
   .NET shares `Encoding.UTF8`.
 - **`Ascii`'s results are .NET's**: `FromUtf16` and `ToUtf16` copy up to the first char that is not ASCII or the end
@@ -49,9 +57,8 @@ more than one of the name. The encoder is C# and not each target's own, because 
   `EnumeratedAt` of the feature `rune` gives the rune of a surrogate pair, `Rune.ReplacementChar` for a surrogate that
   is not in a pair and the rune of any other char, as .NET's enumerator does, and the index moves past the rune before
   the body, so a `continue` moves on. **The cost** is an allocation for each rune, as above.
-- **What stays refused.** With the rule `member` or `call`: a member the features do not declare, as `Encoding.ASCII`,
-  `Encoding.Unicode`, `GetString(byte[], int, int)`, whose parameters in the output are those of `GetString` of a span,
-  so it is written `GetString(bytes.AsSpan(i, n))`, `GetChars`, `GetDecoder`, `Rune.DecodeFromUtf16` and the overloads
+- **What stays refused.** With the rule `member` or `call`: a member the features do not declare, as
+  `Encoding.Unicode`, `Encoding.Latin1`, `GetChars`, `GetDecoder`, `Rune.DecodeFromUtf16` and the overloads
   of `Ascii` of bytes and chars together, as `Ascii.Equals(bytes, chars)`. With the rule `type`: `string.EnumerateRunes`
   outside a `foreach`, whose enumerator has no lowering. With the rule `static-state`: a static field of an encoding. With the rule
   `expression`: a conversion to a Rune, as `(Rune)c`, and a Rune in a string, as `$"{rune}"`, which is written
@@ -64,3 +71,6 @@ with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. 
 `ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target. `Samples/Enumerables.cs` loops over
 `EnumerateRunes` of a string with a surrogate pair and a lone surrogate, and its probe `Enumerables.ProbeEnumerables`
 gives .NET's result in every target. `CSharpFeatureTests` holds `EnumeratedAt` to `EnumerateRunes`.
+`Samples/AppText.cs` encodes a text with an accent and an astral char with `Encoding.ASCII`, decodes it, decodes a
+slice of a span of bytes with `Encoding.ASCII` and a run of an array with `Encoding.UTF8`, and its probe
+`AppText.ProbeAsciiEncoding` gives .NET's results in every target.

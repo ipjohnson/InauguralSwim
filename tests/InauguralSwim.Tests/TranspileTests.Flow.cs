@@ -276,12 +276,25 @@ public sealed partial class TranspileTests
 			{
 				public static int Pick(int value)
 				{
-					return Same(value);
+					return Made<int>().Count + value;
 
-					static T Same<T>(T item) => item;
+					static List<T> Made<T>() => [];
 				}
 			}
 			""", "local-function", 7),
+		("""
+			internal static class Sample
+			{
+				public static int Pick(int value)
+				{
+					var pair = (value, 2);
+					pair.Item1++;
+					return Sum();
+
+					int Sum() => pair.Item1 + pair.Item2;
+				}
+			}
+			""", "local-function", 9),
 		("""
 			internal delegate int Step(ref int value);
 
@@ -295,7 +308,22 @@ public sealed partial class TranspileTests
 				}
 			}
 			""", "local-function", 7),
-		("internal static class Sample\n{\n\tpublic static Func<string> Pick(string text) => text.Trim;\n}\n", "binding", 3),
+		("""
+			internal static class Sample
+			{
+				public static int Pick(string text)
+				{
+					var count = 0;
+					while (Use(Made(text).Trim, count))
+						count++;
+					return count;
+				}
+
+				private static string Made(string text) => text + " ";
+
+				private static bool Use(Func<string> read, int count) => read().Length > count;
+			}
+			""", "expression", 6),
 		("""
 			internal static class Sample
 			{
@@ -322,26 +350,6 @@ public sealed partial class TranspileTests
 				}
 			}
 			""", "local-function", 7),
-		("""
-			internal static class Sample
-			{
-				public static int Pick(int value)
-				{
-					if (value > 0)
-					{
-						return One();
-
-						static int One() => 1;
-					}
-					else
-					{
-						return One();
-
-						static int One() => 2;
-					}
-				}
-			}
-			""", "local-function", 15),
 		("""
 			internal static class Sample
 			{

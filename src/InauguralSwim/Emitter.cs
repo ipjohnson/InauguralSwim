@@ -80,7 +80,7 @@ internal abstract class Emitter
 		? declaration.Identifier
 		: $"{declaration.Identifier}<{string.Join(", ", declaration.TypeParameters.Select(parameter => parameter.Name))}>";
 
-	/// <summary>The type parameters of a declaration in angle brackets, each with the interface it extends, or nothing.</summary>
+	/// <summary>The type parameters of a declaration in angle brackets, each with the interface or the class it extends, or nothing.</summary>
 	protected string TypeParameters(IReadOnlyList<TypeParameter> parameters) => parameters.Count == 0
 		? ""
 		: "<" + string.Join(", ", parameters.Select(parameter => parameter.Constraint is { } constraint ? $"{parameter.Name} extends {TypeName(constraint)}" : parameter.Name)) + ">";

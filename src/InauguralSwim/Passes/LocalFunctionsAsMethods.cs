@@ -83,7 +83,10 @@ internal sealed class LocalFunctionsAsMethods : Pass
 				true,
 				false,
 				Statements(entry.Function.Body),
-				Place: entry.Function.Place)).ToList();
+				Place: entry.Function.Place)
+			{
+				TypeParameters = entry.Function.TypeParameters,
+			}).ToList();
 
 		protected override List<Stmt> Statements(IEnumerable<Stmt> statements) => base.Statements(statements.Where(statement => statement is not LocalFunction));
 

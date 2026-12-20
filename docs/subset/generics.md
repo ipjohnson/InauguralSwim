@@ -44,13 +44,14 @@ type parameter is a type parameter in each, and the output writes each type argu
   once, as Java's arithmetic on the box would. A value that no statement reads takes no cast.
 - **Each type argument is written**, on each created object and each call of a generic method, as C# gives or infers
   it, so no target infers another. It costs nothing.
-- **A constraint is `class`, `notnull`, `struct` or one interface of the sources**, alone or with each other. The
-  interface is the bound in every target. `class`, `notnull` and `struct` write nothing. `class` lets `default` be null
+- **A constraint is `class`, `notnull`, `struct`, or one interface or one class of the sources**, alone or with each
+  other. The interface or the class is the bound in every target, as `T extends MermaidDocument`. `class`, `notnull` and `struct` write nothing. `class` lets `default` be null
   and `T?` hold null. A parameter of `T?` without `class` is `T | null` in TypeScript and `T?` in Dart too, because it
   takes .NET's default of `T`, which is null for a type argument of a reference type, as the value a feature's
-  `TryGetValue` writes for a missing key takes it. Dart gives a type parameter one bound, so two interfaces are refused. `unmanaged`, `new()`,
-  `allows ref struct`, a class, a type parameter and an interface of .NET as a constraint are refused with the rule
-  `type`.
+  `TryGetValue` writes for a missing key takes it. Dart gives a type parameter one bound, so two interfaces, or a class
+  and an interface, are refused. `unmanaged`, `new()`, `allows ref struct`, a type parameter, and an interface or a class
+  of .NET as a constraint are refused with the rule `type`. A local function's type parameters take the same
+  constraints, as [Local functions and lambdas](local-functions-and-lambdas.md) gives.
 - **A struct may be generic**, as `struct GrownList<T>` is, and so may a struct that is not readonly, whose `copy`
   makes one of the same type arguments. A generic record and a generic ref struct are refused with the rule `type`.
 - **An array of an int, a long, a uint, a double, a char, a bool or an enum is not passed as an array of a type
@@ -105,6 +106,9 @@ type parameter is a type parameter in each, and the output writes each type argu
 `Samples/Callbacks.cs` calls a `Func` of three and of four parameters and an `Action` of three, passes one to a method,
 and folds an array with a delegate nested in a class. Its probes `Callbacks.ProbeWideFunctions` and
 `Callbacks.ProbeNestedDelegate` give .NET's results in every target.
+
+`Samples/AppText.cs` holds a generic method and a generic class whose type parameters are constrained to a class of
+the sources, and its probe `AppText.ProbeClassConstraints` gives .NET's results in every target.
 
 `Samples/StructArguments.cs` holds a struct that is not readonly in a pooled list of a type parameter, which adds it,
 adds a span of it, grows, gives a ref to an element, gives an element's value and makes a list of it, and its probe

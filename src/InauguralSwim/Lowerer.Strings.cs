@@ -107,8 +107,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A part of a string: a string, a char, an int, a long, a bool or a span of chars, whose text every target writes as .NET does,
-	/// or a double, whose text is the feature double_to_string's. An enum's text is the name of its value, which the targets
-	/// do not keep.
+	/// or a double, whose text is the feature double_to_string's. A <c>StringBuilder</c> and an object of a class, a struct
+	/// or a record of the sources that declares <c>ToString()</c> are the text their <c>ToString()</c> gives. An enum's text
+	/// is the name of its value, which the targets do not keep.
 	/// </summary>
 	private Expr Part(ExpressionSyntax value)
 	{
@@ -125,9 +126,52 @@ internal sealed partial class Lowerer
 			return LowerValue(value);
 		else if (type is not null && IsCharSpan(type))
 			return SpanText(value) ?? StringOfSpan(value);
+		else if (TextOf(value, type) is { } text)
+			return text;
 		else
-			Report(value, "expression", $"A part of a string is a string, a char, an int, a long, a bool, a double or a span of chars. The text of {type?.ToDisplayString() ?? "this value"} has no lowering.");
+			Report(
+				value, "expression",
+				$"A part of a string is a string, a char, an int, a long, a bool, a double, a span of chars, a StringBuilder, or an object of a class, a struct or a record of the sources that declares ToString(). The text of {type?.ToDisplayString() ?? "this value"} has no lowering. Declare ToString() on the type, or write the text the part gives.");
 		return new Literal("", IrType.String);
+	}
+
+	/// <summary>
+	/// The text of a part that is a <c>StringBuilder</c> or an object of a type of the sources that declares or inherits a
+	/// <c>ToString()</c> written in the sources, as a call of that <c>ToString()</c>. C# writes no text for null, so a part that may
+	/// be null is <c>value == null ? "" : value.ToString()</c>, which reads it twice, so it has no side effect. Null for
+	/// another type, which the caller refuses.
+	/// </summary>
+	private Expr? TextOf(ExpressionSyntax value, ITypeSymbol? type)
+	{
+		IMethodSymbol? toString = null;
+		if (IsStringBuilder(type))
+		{
+			toString = type!.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(method => method.Parameters.Length == 0);
+			if (toString is null || bindings.Of(toString) is null)
+				return null;
+		}
+		else
+		{
+			for (var at = type as INamedTypeSymbol; at is not null && IsSource(at) && toString is null; at = at.BaseType)
+				toString = at.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(method => method is { Parameters: [], IsStatic: false });
+			// A record's own ToString(), which C# writes, prints its members, as no target does.
+			if (toString is null or { IsImplicitlyDeclared: true } || type is INamedTypeSymbol { TypeKind: TypeKind.Interface })
+				return null;
+		}
+
+		var mayBeNull = !type!.IsValueType && _model.GetTypeInfo(value).Nullability.FlowState == NullableFlowState.MaybeNull;
+		if (mayBeNull && !IsPure(value))
+		{
+			Report(value, "expression", $"A part of a string that may be null is written twice in the output, as value == null ? \"\" : value.ToString(), so it has no side effect. Read {type.Name} into a local first.");
+			return new Literal("", IrType.String);
+		}
+
+		var receiver = LowerValue(value);
+		var target = receiver.Type.Nullable ? new NonNull(receiver, receiver.Type with { Nullable = false }) : receiver;
+		Expr text = bindings.Of(toString) is { } bound
+			? LowerBound(value, toString, target, [], bound, IrType.String)
+			: new Call(target, Owner(toString.ContainingType, value), toString.Name, [], false, IrType.String, Signature(toString));
+		return mayBeNull ? new Conditional(Equal(receiver, new NullLiteral(receiver.Type with { Nullable = true })), new Literal("", IrType.String), text, IrType.String) : text;
 	}
 
 	/// <summary>The text of a double as .NET writes it with <c>ToString()</c>, a call of the feature double_to_string.</summary>
@@ -452,6 +496,8 @@ internal sealed partial class Lowerer
 			return LowerStringHash(invocation, method);
 		if (method.Name == "Create" && method.IsStatic)
 			return LowerStringCreate(invocation, method);
+		if (method is { Name: "ToCharArray", Parameters: [] })
+			return new Intrinsic(IntrinsicKind.Chars, [Receiver(invocation.Expression)], IrType.ArrayOf(Kind.Char));
 		if (method.Name == "Split")
 			return LowerSplit(invocation, method);
 		if (method is { Name: "Trim" or "TrimStart" or "TrimEnd", Parameters: [{ Type: var chars }] } && IsCharSpan(chars))
@@ -514,14 +560,38 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// <c>Split</c> of a char, of chars or of a string with <c>StringSplitOptions</c>, as the method <c>Split</c> of the
-	/// feature string_split, or <c>SplitOnText</c> of a string, that takes the text, the separator, and whether the options
-	/// remove empty parts and trim them.
+	/// <c>Split</c> of a char, of chars or of a string with <c>StringSplitOptions</c>, and of chars given one by one or as an
+	/// array without options, as the method <c>Split</c> of the feature string_split, or <c>SplitOnText</c> of a string,
+	/// that takes the text, the separator, and whether the options remove empty parts and trim them.
 	/// Null for <c>Split(c)</c> with <c>StringSplitOptions.None</c>, which a binding writes, and for an overload without
 	/// options, which the caller refuses.
 	/// </summary>
 	private Expr? LowerSplit(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
+		var flag = Compilation.GetSpecialType(SpecialType.System_Boolean);
+		if (method.Parameters is [{ IsParams: true, Type: var separators }] && (separators is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Char } || IsCharSpan(separators)))
+		{
+			var chars = Compilation.CreateArrayTypeSymbol(Compilation.GetSpecialType(SpecialType.System_Char));
+			var parts = invocation.ArgumentList.Arguments;
+			Expr array;
+			if (parts is [{ NameColon: null, Expression: var whole }] && _model.GetTypeInfo(whole).ConvertedType is IArrayTypeSymbol)
+			{
+				array = LowerValue(whole);
+			}
+			else if (parts.All(argument => argument.NameColon is null && _model.GetTypeInfo(argument.Expression).ConvertedType?.SpecialType == SpecialType.System_Char))
+			{
+				array = new ArrayLiteral([.. parts.Select(argument => LowerValue(argument.Expression))], Map(chars, invocation));
+			}
+			else
+			{
+				Report(invocation, "call", "string.Split takes its separator chars one by one or as an array, without names. A span of them has no lowering.");
+				return Zero;
+			}
+
+			List<Expr> split = [Receiver(invocation.Expression), array, new Literal(false, IrType.Bool), new Literal(false, IrType.Bool)];
+			return FeatureMethod(StringSplitFeature, "string.Split", "Split", method.ReturnType, [method.ContainingType, chars, flag, flag], split, invocation);
+		}
+
 		if (method.Parameters is not [var separator, var options] || FixedOf(options) != Fixed.SplitOptions)
 			return null;
 		var arguments = invocation.ArgumentList.Arguments;
@@ -537,7 +607,6 @@ internal sealed partial class Lowerer
 
 		if (flags == 0 && separator.Type.SpecialType == SpecialType.System_Char)
 			return null;
-		var flag = Compilation.GetSpecialType(SpecialType.System_Boolean);
 		List<Expr> values =
 		[
 			Receiver(invocation.Expression), LowerValue(arguments[0].Expression),

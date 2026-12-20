@@ -119,6 +119,56 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The feature string_builder_members gives StringBuilder's Insert of a char and of a string, null and empty included, at
+	/// each index in and out of the text, with .NET's text and its ArgumentException.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureStringBuilderMembersGivesInsert()
+	{
+		var differ = new List<string>();
+		foreach (var text in BuiltTexts)
+		{
+			for (var index = -1; index <= text.Length + 1; index++)
+			{
+				if (TextOrThrown(() => StringBuilderMembers.Insert(new StringBuilder(text), index, '#').ToString()) != TextOrThrown(() => new StringBuilder(text).Insert(index, '#').ToString()))
+					differ.Add($"Insert(\"{text}\", {index}, '#')");
+				foreach (var value in new[] { "xy", "", null })
+				{
+					if (TextOrThrown(() => StringBuilderMembers.Insert(new StringBuilder(text), index, value).ToString()) != TextOrThrown(() => new StringBuilder(text).Insert(index, value).ToString()))
+						differ.Add($"Insert(\"{text}\", {index}, \"{value}\")");
+				}
+			}
+		}
+
+		differ.Should().BeEmpty();
+		var builder = new StringBuilder("ab");
+		ReferenceEquals(StringBuilderMembers.Insert(builder, 1, 'x'), builder).Should().BeTrue();
+	}
+
+	/// <summary>The feature string_pad gives string.PadLeft and string.PadRight of each width, with a space and with a char, and ArgumentException for a negative width.</summary>
+	[VerifyTest]
+	public void TheFeatureStringPadGivesPadLeftAndPadRight()
+	{
+		var differ = new List<string>();
+		foreach (var text in BuiltTexts)
+		{
+			for (var width = -1; width <= text.Length + 3; width++)
+			{
+				if (TextOrThrown(() => StringPad.PadLeft(text, width)) != TextOrThrown(() => text.PadLeft(width)))
+					differ.Add($"PadLeft(\"{text}\", {width})");
+				if (TextOrThrown(() => StringPad.PadLeft(text, width, '0')) != TextOrThrown(() => text.PadLeft(width, '0')))
+					differ.Add($"PadLeft(\"{text}\", {width}, '0')");
+				if (TextOrThrown(() => StringPad.PadRight(text, width)) != TextOrThrown(() => text.PadRight(width)))
+					differ.Add($"PadRight(\"{text}\", {width})");
+				if (TextOrThrown(() => StringPad.PadRight(text, width, '.')) != TextOrThrown(() => text.PadRight(width, '.')))
+					differ.Add($"PadRight(\"{text}\", {width}, '.')");
+			}
+		}
+
+		differ.Should().BeEmpty();
+	}
+
+	/// <summary>
 	/// The feature invariant_case gives MemoryExtensions.ToLowerInvariant and ToUpperInvariant of a span into another, and
 	/// -1 when the destination is shorter.
 	/// </summary>

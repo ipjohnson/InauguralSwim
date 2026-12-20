@@ -1064,12 +1064,9 @@ internal sealed partial class Lowerer
 		var nameParameter = method.Parameters.FirstOrDefault(parameter => parameter.Name == "paramName");
 		string? name = argumentValue.ToString();
 		if (nameParameter is not null && given.TryGetValue(nameParameter, out var nameValue))
-			name = _model.GetConstantValue(nameValue) is { HasValue: true, Value: string text } ? text : null;
+			name = ThrownName(nameValue, display);
 		if (name is null)
-		{
-			Report(given[nameParameter!], "call", $"The name that {display} gives is a constant.");
 			return;
-		}
 
 		var argumentException = Compilation.GetTypeByMetadataName("System.ArgumentException")!;
 		var outOfRange = Compilation.GetTypeByMetadataName("System.ArgumentOutOfRangeException")!;
@@ -1077,7 +1074,7 @@ internal sealed partial class Lowerer
 		{
 			// tsc refuses a test of constants, as !"", and Java a statement after a throw, so the output throws in an if of true.
 			var error = thrown == "ArgumentOutOfRangeException" ? outOfRange : thrown == "ArgumentNullException" ? Compilation.GetTypeByMetadataName("System.ArgumentNullException")! : argumentException;
-			into.Add(new IfElse(new Literal(true, IrType.Bool), new Throw($"{thrown}: {name}", BoundError(error)), null));
+			into.Add(new IfElse(new Literal(true, IrType.Bool), new Throw(Named(thrown, name), BoundError(error)), null));
 			return;
 		}
 
@@ -1091,7 +1088,7 @@ internal sealed partial class Lowerer
 			var nullException = Compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
 			into.Add(new IfElse(
 				new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool),
-				new Throw("ArgumentNullException: " + name, BoundError(nullException)),
+				new Throw(Named("ArgumentNullException", name), BoundError(nullException)),
 				null));
 			var tested = Compilation.GetSpecialType(SpecialType.System_String).GetMembers(stringTest).OfType<IMethodSymbol>().First(candidate => candidate.Parameters.Length == 1);
 			if (bindings.Of(tested) is not { } bound)
@@ -1100,13 +1097,13 @@ internal sealed partial class Lowerer
 				return;
 			}
 
-			into.Add(new IfElse(LowerBound(invocation, tested, null, [value], bound, IrType.Bool), new Throw("ArgumentException: " + name, BoundError(argumentException)), null));
+			into.Add(new IfElse(LowerBound(invocation, tested, null, [value], bound, IrType.Bool), new Throw(Named("ArgumentException", name), BoundError(argumentException)), null));
 			return;
 		}
 
 		var kind = type.SpecialType == SpecialType.System_Int64 ? IrType.Long : IrType.Int;
 		Expr other = test.Other ? Widen(LowerValue(given[method.Parameters[1]]), type, given[method.Parameters[1]]) : kind == IrType.Long ? new Literal(0L, IrType.Long) : Zero;
-		into.Add(new IfElse(new Binary(test.Op, value, other, false, IrType.Bool), new Throw("ArgumentOutOfRangeException: " + name, BoundError(outOfRange)), null));
+		into.Add(new IfElse(new Binary(test.Op, value, other, false, IrType.Bool), new Throw(Named("ArgumentOutOfRangeException", name), BoundError(outOfRange)), null));
 	}
 
 	private bool IsConstant(ExpressionSyntax value) => _model.GetConstantValue(value).HasValue;
@@ -1149,6 +1146,24 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
+	/// The parameter's name that a ThrowIf method gives, which the text of its throw names: a constant, or no name for a
+	/// value without a side effect, as a parameter that holds the name. The subset reads no message of an exception of .NET,
+	/// so the name is in the text only. Null, after a problem, for a value with a side effect.
+	/// </summary>
+	private string? ThrownName(ExpressionSyntax name, string display)
+	{
+		if (_model.GetConstantValue(name) is { HasValue: true, Value: string text })
+			return text;
+		if (IsPure(name))
+			return "";
+		Report(name, "call", $"The name that {display} gives is a constant, or a value without a side effect, as a parameter. Read it into a local first.");
+		return null;
+	}
+
+	/// <summary>The text of an exception of .NET that a ThrowIf method throws: its type, and the parameter's name when it has one.</summary>
+	private static string Named(string thrown, string name) => name.Length == 0 ? thrown : $"{thrown}: {name}";
+
+	/// <summary>
 	/// <c>ArgumentNullException.ThrowIfNull(x)</c>, which throws ArgumentNullException as <see cref="LowerThrow"/> throws a
 	/// new exception of .NET, with the text of the argument that C# gives as the parameter's name.
 	/// </summary>
@@ -1170,12 +1185,9 @@ internal sealed partial class Lowerer
 		}
 
 		var named = arguments.FirstOrDefault(given => given != arguments.First(first => first.Expression == argument))?.Expression;
-		var name = named is null ? argument.ToString() : _model.GetConstantValue(named) is { HasValue: true, Value: string text } ? text : null;
+		var name = named is null ? argument.ToString() : ThrownName(named, "ArgumentNullException.ThrowIfNull");
 		if (name is null)
-		{
-			Report(named!, "call", "The name that ArgumentNullException.ThrowIfNull gives is a constant.");
 			return;
-		}
 
 		var value = LowerValue(argument);
 		if (!IsName(value))
@@ -1183,7 +1195,7 @@ internal sealed partial class Lowerer
 		var thrown = Compilation.GetTypeByMetadataName("System.ArgumentNullException")!;
 		into.Add(new IfElse(
 			new Binary(BinaryOp.Equal, value, new NullLiteral(value.Type with { Nullable = true }), false, IrType.Bool),
-			new Throw("ArgumentNullException: " + name, BoundError(thrown)),
+			new Throw(Named("ArgumentNullException", name), BoundError(thrown)),
 			null));
 	}
 }

@@ -7,6 +7,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `a + b`, `$"{a}:{b}"`, `s += x` | a template literal: `` `${a}:${b}` `` | an interpolated string: `"${a}:${b}"` | `a + ":" + b` |
+| `$"{builder}"` of a `StringBuilder`, `$"{x}"` of an object whose type of the sources declares `ToString()`, `$"{n}"` of one that may be null | `` `${builder.toString()}` ``, `` `${x.toString()}` ``, `` `${(n === null) ? "" : n!.toString()}` `` | the same, with `==` | `builder.toString()`, `x.toString()`, `((n == null) ? "" : n.toString())` |
 | a char in a string | `${String.fromCharCode(c)}` | `${String.fromCharCode(c)}` | `c` |
 | a bool in a string | `${b ? "True" : "False"}` | the same | `(b ? "True" : "False")` |
 | a long in a string | `${l}` | `${l}` | `l` |
@@ -38,9 +39,12 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `s.Trim()`, `s.Trim(c)`, `s.Trim(c1, c2)`, `s.Trim([c1, c2])`, `s.Trim(chars)`, and `TrimStart` and `TrimEnd` of each | `StringTrim` of the feature `string_trim`, C# | the same | the same |
 | `s.Split(c)` | `s.split(String.fromCharCode(c))` | the same | `StringSplit` of the feature `string_split`, C# |
 | `s.Split(c, options)`, `s.Split([c1, c2], options)`, `s.Split((char[]?)null, options)`, `s.Split(t, options)` | `StringSplit` of the feature `string_split`, C#, with whether the options remove empty parts and trim them | the same | the same |
+| `s.Split(c1, c2)`, `s.Split(chars)`, `s.Split()` | `StringSplit.Split(s, [c1, c2], false, false)` of the feature `string_split`, C# | the same | the same |
+| `s.ToCharArray()` | `chars(s)` of the feature `string_chars` | the same | `s.toCharArray()` |
+| `s.PadLeft(n)`, `s.PadLeft(n, c)`, `s.PadRight(n)`, `s.PadRight(n, c)` | `StringPad` of the feature `string_pad`, C# | the same | the same |
 | `string.Join(t, parts)`, `string.Join(c, parts)`, of an array or a list, `string.Join(c, a, b, c)`, `string.Join(c, builders)` of a list of `StringBuilder` | `StringJoin.Join(t, parts)`, `StringJoin.Join(c, [a, b, c])` and `StringJoin.JoinBuilders(c, builders)` of the feature `string_join`, C# | the same | the same |
 | `s.Replace(a, b)`, `s.Replace(a, b, StringComparison.Ordinal)`, `s.Replace(c, d)` | `StringReplace` of the feature `string_replace`, C# | the same | the same |
-| `string.CompareOrdinal(a, b)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
+| `string.CompareOrdinal(a, b)`, `string.CompareOrdinal(a, i, b, j, n)` | `StringCompareOrdinal` of the feature `string_compare_ordinal`, C# | the same | the same |
 | `StringInfo.GetTextElementEnumerator(s)`, and `MoveNext()`, `ElementIndex` and `GetTextElement()` of its `TextElementEnumerator`, `StringInfo.GetNextTextElementLength(s)` | `StringInfo.GetTextElementEnumerator(s)` and `StringInfo.GetNextTextElementLength(s)` of the feature `string_info`, and `TextElementEnumerator` of the feature `text_element_enumerator`, C# | the same | the same |
 | `s.ToUpperInvariant()`, `s.ToLowerInvariant()`, `char.ToUpperInvariant(c)`, `char.ToLowerInvariant(c)`, `span.ToLowerInvariant(destination)` of spans of chars | `InvariantCase` of the feature `invariant_case`, C# | the same | the same |
 | `string.IsNullOrEmpty(s)` | `!s` | `(s ?? "").isEmpty` | `java.util.Objects.requireNonNullElse(s, "").isEmpty()` |
@@ -63,7 +67,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `b.Append(other)` of a `StringBuilder` | `b.append(other?.toString() ?? null)` | `(b..write(other ?? ""))` | `b.append(java.util.Objects.<CharSequence>requireNonNullElse(other, ""))` |
 | `b.Clear()` | `b.clear()` | `(b..clear())` | `b.delete(0, Integer.MAX_VALUE)` |
 | `b.Append(CultureInfo.InvariantCulture, $"{n}")`, `FormattableString.Invariant($"{n}")` | `` b.append(`${n}`) ``, `` `${n}` `` | `(b..write("${n}"))`, `"${n}"` | `b.append("" + n)`, `"" + n` |
-| `b.Append(s, i, n)`, `b.AppendJoin(c, list)`, `b.AppendJoin(t, list)`, `b.Remove(i, n)`, `b.Replace(t, u)`, `b.Replace(c, d)` | `StringBuilderMembers.Append(b, s, i, n)` and so on, of the feature `string_builder_members`, C# | the same | the same |
+| `b.Append(s, i, n)`, `b.AppendJoin(c, list)`, `b.AppendJoin(t, list)`, `b.Insert(i, c)`, `b.Insert(i, s)`, `b.Remove(i, n)`, `b.Replace(t, u)`, `b.Replace(c, d)` | `StringBuilderMembers.Append(b, s, i, n)` and so on, of the feature `string_builder_members`, C# | the same | the same |
 | `b.ToString(i, n)` | `StringBuilderMembers.Substring(b, i, n)` of the feature `string_builder_members`, C# | the same | the same |
 | `b[i]`, `b[^1]` | `b.charCodeAt(i)`, `b.charCodeAt(b.length - 1)` | `b.toString().codeUnitAt(i)` | `b.charAt(i)` |
 | `b.Length`, `b.ToString()` | `b.length`, `b.toString()` | the same | `b.length()`, `b.toString()` |
@@ -83,7 +87,12 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   `-` before a negative one, or `R` or `G` of a double, which is the double's text. Another format, as `{d:F2}` or
   `{i:N0}` of an int, and a format of a short or an sbyte, whose `X` writes 16 or 8 bits, are refused with the rule
   `format`. An enum's text is the name of its value,
-  which the targets do not keep, so an enum in a string is refused with the rule `expression`, and so is an object.
+  which the targets do not keep, so an enum in a string is refused with the rule `expression`. A `StringBuilder` is the
+  text its `ToString()` gives. An object of a class, a struct or a record of the sources is the text of the `ToString()`
+  its type or a base of the sources declares, and C# writes no text for one that is null, so a part that may be null is
+  `x == null ? "" : x.ToString()`. That reads it twice, so it has no side effect, or it is refused with the rule
+  `expression`. A record whose `ToString()` C# writes, which prints its members, an interface and another object are
+  refused with the rule `expression`.
   `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
   strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
 - **A double's text is .NET's in the invariant culture**: `ToString()`, with `CultureInfo.InvariantCulture`, with the
@@ -222,6 +231,10 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   surrogate pair makes two strings of two chars. That was not timed.
 - **`Split` of one char with `StringSplitOptions.None`** keeps every empty part, as .NET does. Java's own split takes a
   regular expression and drops the empty parts at the end, so Java writes the feature `string_split`.
+- **`Split` of chars one by one or of an array of them, without options,** calls the feature `string_split` with
+  neither option, so `text.Split(',', ';')` keeps every empty part, and `text.Split()` of no chars splits on .NET's white
+  space. .NET 10 takes chars one by one as a span of params, which the output makes an array. A span of chars given
+  whole is refused with the rule `call`.
 - **`Split` with `RemoveEmptyEntries`, `TrimEntries` or both, or of chars or of a string,** calls the feature
   `string_split` in every target. `TrimEntries` trims each part of .NET's white space, and `RemoveEmptyEntries` then
   leaves out each part that is empty. Chars that are null or none, as `Split((char[]?)null, options)`, split on .NET's
@@ -236,6 +249,13 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 - **`string.CompareOrdinal` gives .NET's number**, not only its sign: null before every string, the difference of the
   first UTF-16 units that differ, and otherwise the difference of the lengths. .NET compares the units in pairs, reading
   0 past the shorter string's end, so `""` against `"\0a"` gives -97, and the feature does the same.
+  `string.CompareOrdinal(a, i, b, j, n)` compares a run of at most `n` units of each from its index, and gives the
+  difference of the first units that differ or of the runs' lengths. A negative index or length, or an index past the
+  end of its string, throws `ArgumentOutOfRangeException`, as .NET does.
+- **`ToCharArray()` is a new array of the string's UTF-16 units**, as `AsSpan` copies one for a span. An overload of a
+  run is refused as a member of .NET.
+- **`PadLeft` and `PadRight` call the feature `string_pad`**: the text with the char, or a space, before or after it
+  until it is the total width long. A text that long or longer is itself, and a negative width throws.
 - **`ToUpperInvariant` and `ToLowerInvariant` map by a table of Unicode 17.0.0**, the simple case mappings of its
   UnicodeData.txt, which the feature `invariant_case` holds. U+0131 stays itself in upper case and U+0130 in lower case,
   as in .NET. A string's mapping maps a surrogate pair as its code point, as U+10428 to U+10400, and keeps a lone
@@ -381,6 +401,10 @@ and `uint?`, parses doubles with each style SplashTheMusical's parsers pass, and
 at the halfway points, and its probes `StringBuilding.ProbeRepeatedStrings`, `ProbeStringSearches`,
 `ProbeConcatsAndJoins`, `ProbeFormattedHoles`, `ProbeBuilderMembers`, `ProbeNullableCharsAndUInts`,
 `ProbeParsedStyles` and `ProbeDoubleFormats` give .NET's results in every target.
+`Samples/AppText.cs` calls the members SplashTheMusical's app uses: `ToCharArray`, `Split` of chars one by one and of
+none, `PadLeft` and `PadRight`, `CompareOrdinal` of runs, `StringBuilder.Insert`, and a `StringBuilder`, an object with
+a `ToString()` of its own or of its base, a record struct with one and null as parts of a string. The probes
+`AppText.ProbeAppStringMembers` and `AppText.ProbeAppTextParts` give .NET's results in every target.
 `Samples/ConditionalIndexes.cs` reads `?[]` of arrays, lists, strings, dictionaries and indexers of the sources of one
 and two indexes, of null and of values: alone, from the end, as an argument, on the left of `??`, and in chains with
 `?.`, another `?[]` and an index. The probe `ConditionalIndexes.Probe` gives .NET's results in every target.

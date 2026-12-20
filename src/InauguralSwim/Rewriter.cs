@@ -144,6 +144,7 @@ internal abstract class Rewriter
 
 	public virtual Stmt Rewrite(LocalFunction node) => node with
 	{
+		TypeParameters = TypeParameters(node.TypeParameters),
 		Parameters = Parameters(node.Parameters),
 		ReturnType = Rewrite(node.ReturnType),
 		Body = Statements(node.Body),

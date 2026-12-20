@@ -81,6 +81,50 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// <c>Encoding.ASCII</c> of the feature utf8_encoding gives the bytes, the counts and the text Encoding.ASCII gives, with
+	/// '?' for each char and each byte past 0x7F, and throws where it throws. <c>GetString</c> of a run of an array gives
+	/// the text of Encoding.UTF8 and Encoding.ASCII, and throws for a run out of the array.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureUtf8EncodingGivesWhatEncodingAsciiGives()
+	{
+		var differ = new List<string>();
+		var (ascii, feature, utf8) = (Encoding.ASCII, Utf8.ASCII, Utf8.UTF8);
+		foreach (var text in Utf8Texts())
+		{
+			var shown = Shown(text);
+			CompareText(differ, $"GetBytes({shown})", () => System.Convert.ToHexString(ascii.GetBytes(text)), () => System.Convert.ToHexString(feature.GetBytes(text)));
+			CompareText(differ, $"GetByteCount({shown})", () => ascii.GetByteCount(text), () => feature.GetByteCount(text));
+			foreach (var room in new[] { 0, 3, 1000 })
+				CompareText(differ, $"GetBytes({shown}, {room})", () => IntoBytes(text, room, ascii.GetBytes), () => IntoBytes(text, room, feature.GetBytes));
+		}
+
+		foreach (var bytes in Utf8Sequences().Take(5000))
+		{
+			var shown = System.Convert.ToHexString(bytes);
+			CompareText(differ, $"GetString({shown})", () => Shown(ascii.GetString(bytes)), () => Shown(feature.GetString(bytes)));
+			CompareText(differ, $"GetString(span {shown})", () => Shown(ascii.GetString(bytes.AsSpan(1))), () => Shown(feature.GetString(bytes.AsSpan(1))));
+			foreach (var (index, count) in new[] { (0, bytes.Length), (1, bytes.Length - 1), (0, 1), (-1, 1), (0, -1), (1, bytes.Length) })
+			{
+				CompareText(differ, $"GetString({shown}, {index}, {count})", () => Shown(ascii.GetString(bytes, index, count)), () => Shown(feature.GetStringOfRun(bytes, index, count)));
+				CompareText(differ, $"UTF8 GetString({shown}, {index}, {count})", () => Shown(Encoding.UTF8.GetString(bytes, index, count)), () => Shown(utf8.GetStringOfRun(bytes, index, count)));
+			}
+
+			if (differ.Count > 20)
+				break;
+		}
+
+		foreach (var count in new[] { -1, 0, 1, int.MaxValue - 1, int.MaxValue })
+		{
+			CompareText(differ, $"GetMaxByteCount({count})", () => ascii.GetMaxByteCount(count), () => feature.GetMaxByteCount(count));
+			CompareText(differ, $"GetMaxCharCount({count})", () => ascii.GetMaxCharCount(count), () => feature.GetMaxCharCount(count));
+		}
+
+		CompareText(differ, "ASCII.GetPreamble()", () => System.Convert.ToHexString(ascii.GetPreamble()), () => System.Convert.ToHexString(feature.GetPreamble()));
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
 	/// The feature ascii gives what System.Text.Ascii gives for IsValid of chars, bytes, a char and a byte, FromUtf16 and
 	/// ToUtf16 into destinations of each length, with their status and their count, and EqualsIgnoreCase of pairs of texts
 	/// of letters of both cases, other ASCII and other chars.

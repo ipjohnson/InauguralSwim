@@ -172,6 +172,49 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The feature string_compare_ordinal gives string.CompareOrdinal of a run of each string, for null, for each index in and
+	/// out of the strings and each length, and throws ArgumentOutOfRangeException where it throws.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureStringCompareOrdinalGivesCompareOrdinalOfRuns()
+	{
+		string?[] texts = [null, "", "a", "ab", "abc", "b\uFFFF", "a\0b", "\0a"];
+		var differ = new List<string>();
+		foreach (var first in texts)
+		{
+			foreach (var second in texts)
+			{
+				for (var indexA = -1; indexA <= 4; indexA++)
+				{
+					for (var indexB = -1; indexB <= 4; indexB++)
+					{
+						for (var length = -1; length <= 4; length++)
+						{
+							var (want, got) = (Compared(() => string.CompareOrdinal(first, indexA, second, indexB, length)), Compared(() => StringCompareOrdinal.CompareOrdinal(first, indexA, second, indexB, length)));
+							if (want != got)
+								differ.Add($"CompareOrdinal({Show(first)}, {indexA}, {Show(second)}, {indexB}, {length}) is {got}, and string.CompareOrdinal gives {want}.");
+						}
+					}
+				}
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+
+		static string Compared(Func<int> compare)
+		{
+			try
+			{
+				return compare().ToString(System.Globalization.CultureInfo.InvariantCulture);
+			}
+			catch (ArgumentOutOfRangeException)
+			{
+				return "ArgumentOutOfRangeException";
+			}
+		}
+	}
+
+	/// <summary>
 	/// The feature char_is_ascii gives IsAscii, IsAsciiDigit, IsAsciiHexDigit, IsAsciiLetter, IsAsciiLetterLower,
 	/// IsAsciiLetterUpper and IsAsciiLetterOrDigit for each UTF-16 unit.
 	/// </summary>

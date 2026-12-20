@@ -175,6 +175,7 @@ internal sealed class References : Rewriter
 
 	public override Stmt Rewrite(LocalFunction node)
 	{
+		Write(node.TypeParameters);
 		Write(node.Parameters);
 		Write(node.ReturnType);
 		return base.Rewrite(node);

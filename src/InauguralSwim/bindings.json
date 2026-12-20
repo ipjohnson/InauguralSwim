@@ -949,6 +949,11 @@
     "dart": { "template": "StringBuffer({0} ?? \"\")" },
     "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }
   },
+  "M:System.Text.StringBuilder.#ctor(System.String,System.Int32)": {
+    "ts": { "template": "new StringBuilder().append({0})", "feature": "string_builder" },
+    "dart": { "template": "StringBuffer({0} ?? \"\")" },
+    "java": { "template": "new StringBuilder(java.util.Objects.toString({0}, \"\"))" }
+  },
   "M:System.Text.StringBuilder.Append(System.Char)": {
     "ts": { "template": "{this}.append(String.fromCharCode({0}))" },
     "dart": { "template": "({this}..writeCharCode({0}))" },

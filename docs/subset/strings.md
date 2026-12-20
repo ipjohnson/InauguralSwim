@@ -56,7 +56,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `new string(c, n)` | `StringRepeat.Repeat(c, n)` of the feature `string_repeat`, C# | the same | the same |
 | `s[i..j]`, `s[..j]`, `s[i..]`, `s[1..^1]` | `s.substring(i, j)`, `s.substring(0, j)`, `s.substring(i, s.length)`, `s.substring(1, s.length - 1)` | the same | `s.substring(i, j)` and so on, with `s.length()` |
 | `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
-| `new StringBuilder(s)` | `new StringBuilder().append(s)` | `StringBuffer(s ?? "")` | `new StringBuilder(java.util.Objects.toString(s, ""))` |
+| `new StringBuilder(text)`, `new StringBuilder(text, capacity)` | `new StringBuilder().append(text)` | `StringBuffer(text ?? "")` | `new StringBuilder(java.util.Objects.toString(text, ""))` |
 | `b.Append(s)`, `b.Append(c)`, `b.Append(i)` | `b.append(s)` | `(b..write(s ?? ""))`, `(b..writeCharCode(c))`, `(b..write(i))` | `b.append(java.util.Objects.toString(s, ""))`, `b.append(c)`, `b.append(i)` |
 | `b.Append(span)` | `b.append(text)` of the span's text, as `b.Append(s)` | the same | the same |
 | `b.Append(c, n)` | `StringBuilderAppend` of the feature `string_builder_append`, C# | the same | the same |
@@ -336,12 +336,13 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 - **`new string` of chars copies the run once**, as .NET does. TypeScript reads it 4096 units at a time with
   `String.fromCharCode`, and a lone surrogate stays as it is in every target.
 - **A switch over a string compares ordinally**, and a case may be `null`.
-- **`a?.b` is `a == null ? null : a.b`** in every target, so `a` is written twice and has no side effect, and the
-  transpiler refuses one that may with the rule `expression`. `?.` reads a field, a property, a method's value or the
+- **`a?.b` is `a == null ? null : a.b`** in every target, so `a` is written twice. An `a` with a side effect, as a call,
+  is read into a local before the statement, where what the statement evaluates before it has no side effect, and
+  refused with the rule `expression` elsewhere. `?.` reads a field, a property, a method's value or the
   `Length` of a string or an array. A `?.` that gives a struct, as `text?.Length`, is the left of `??`, and then the two
   are one conditional, `text == null ? 0 : text.length`. So is a `?.` whose member C# knows is not null, as
   `text?.Trim() ?? ""`. A `?.` that calls a method that returns nothing is a statement of its own, `if (a != null)
-  a.M();`.
+  a.M();`, or the body of a member that returns nothing, as `void Add(string s) => _lines?.Add(s);`.
 - **`a?[i]` is `a == null ? null : a[i]`**, with the element access that `a[i]` has: an element of an array or a list,
   a char of a string, the value of a dictionary's key, which throws for a missing key as `d[k]` does, and a call of the
   getter of an indexer of the sources, of one index or more. An index from the end, `a?[^1]`, reads the length of `a`.

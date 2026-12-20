@@ -98,10 +98,9 @@ public static class Transpiler
 		var lowered = lowerer.Lower();
 		var csharp = LowerFeatures(lowerer, lowered, targets.Count > 0 ? targets : Target.All, features);
 		CheckTypeNames(lowered, csharp, null, problems);
-		if (problems.Count > 0)
-			return new TranspileResult(problems, files);
 
-		// Two targets may take one pass, and its refusal is reported once.
+		// The passes take the tree when the front end refused a construct, which it lowers as an int, so a run reports the
+		// refusals of both. Two targets may take one pass, and its refusal is reported once.
 		var rewritten = targets.ToDictionary(target => target.Name, target => target.Rewrite([.. lowered, .. csharp], problems));
 		bindings.Check([.. targets.Select(target => target.Name)], problems);
 		if (problems.Count > 0)

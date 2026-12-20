@@ -1347,6 +1347,49 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
+	public void APassRefusesAMemberWhenTheFrontEndRefusesAnotherAndNothingIsWritten()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"""
+			internal enum Side
+			{
+				North,
+			}
+
+			internal sealed class Sample
+			{
+				public Sample(int value)
+				{
+				}
+
+				public Sample(Side side)
+				{
+				}
+			}
+
+			internal sealed class Log
+			{
+				static Log()
+				{
+				}
+			}
+
+			""");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], Target.All);
+
+		result.Files.Should().BeEmpty();
+		result.Problems.Should().Equal(
+		[
+			new Problem("Sample.cs", 19, "member", "A type has no static constructor."),
+			new Problem(
+				"Sample.cs", 12, "overload",
+				"Two constructors of Sample take the same types in the output, where an enum is an int, and a target with constructor overloads cannot tell them apart."),
+		]);
+	}
+
+	[VerifyTest]
 	public void AConstructorNamedAsAMethodIsRefusedOnceAndOnlyForTheTargetsThatNameIt()
 	{
 		var source = new SourceFile(

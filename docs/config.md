@@ -218,6 +218,11 @@ swim runtime --target <name> --out <folder> [--name <name>] [--version <version>
 - `swim check` writes nothing. It checks the units for each target `swim.json` lists, because a target may refuse
   what another writes, and with no targets it checks only what every target refuses. It prints nothing when the units
   are in the subset.
+- A run prints the problems of the front end, which lowers the C#, and those of each target's passes together. The
+  passes take the units when the front end refuses a construct, which it lowers as an int, so a pass may refuse a
+  member beside a refused one, or a member that holds a refused construct. A source that does not compile, a binding
+  file's problem and a unit's problem stop the run before the front end, and it prints only those. A target's native
+  folder is checked only when nothing else is refused.
 - On a problem both print each one as `file:line: rule: text` and exit with 1, and `swim build` writes nothing. A
   problem of `swim.json` has the rule `config`, and the line 0 unless the file is not JSON. A problem has no column, so
   two problems of one line and rule print the same line, which is printed once.

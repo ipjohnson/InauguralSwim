@@ -10,6 +10,7 @@
     <Project Path="src/InauguralSwim/InauguralSwim.csproj" />
     <Project Path="src/InauguralSwim.Annotations/InauguralSwim.Annotations.csproj" />
     <Project Path="src/InauguralSwim.Cli/InauguralSwim.Cli.csproj" />
+    <Project Path="src/InauguralSwim.Portable/InauguralSwim.Portable.csproj" />
     <Project Path="src/InauguralSwim.Build/InauguralSwim.Build.csproj" />
   </Folder>
   <Folder Name="/tests/">

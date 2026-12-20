@@ -65,6 +65,8 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `char_surrogate`, C# | `char.IsSurrogate`, `IsHighSurrogate`, `IsLowSurrogate`, `ConvertToUtf32` and `ConvertFromUtf32` | `char_surrogate.ts`: `CharSurrogate` | `char_surrogate.dart`: `CharSurrogate` | `CharSurrogate.java` |
 | `checked_math`, C# | `+`, `-` and `*` of ints and `+` and `-` of longs in `checked(...)`, which throw `OverflowException` past the type | `checked_math.ts`: `CheckedMath` | `checked_math.dart`: `CheckedMath` | `CheckedMath.java` |
 | `clock` | the monotonic clock of `TimeProvider.System` | `clock.ts`: `clockTimestamp`, which reads `performance.now()` | `clock.dart`: `clockTimestamp`, which reads a `Stopwatch` | none, `System.nanoTime()` |
+| `concurrent_dictionary`, C# | `ConcurrentDictionary<TKey, TValue>` of one thread, over a map that the transpiler makes or over buckets that an `IEqualityComparer<T>` or an equality and a hash search | `concurrent_dictionary.ts`: `ConcurrentDictionary` | `concurrent_dictionary.dart`: `ConcurrentDictionary` | `ConcurrentDictionary.java` |
+| `conditional_weak_table`, C# | `ConditionalWeakTable<TKey, TValue>`, a `ConcurrentDictionary` of the reference equality and the identity hash, whose entries are not weak | `conditional_weak_table.ts`: `ConditionalWeakTable` | `conditional_weak_table.dart`: `ConditionalWeakTable` | `ConditionalWeakTable.java` |
 | `date_time_offset`, C# | `DateTimeOffset` of UTC, which `TimeProvider.GetUtcNow` and `FromUnixTimeMilliseconds` make | `date_time_offset.ts`: `DateTimeOffset` | `date_time_offset.dart`: `DateTimeOffset` | `DateTimeOffset.java` |
 | `decimal`, C# | `decimal`, a readonly struct over the coefficient's digits in four ints of nine, its scale and its sign, with .NET's arithmetic, rounding, parse, text and exceptions | `decimal.ts`: `Decimal` | `decimal.dart`: `Decimal` | `Decimal.java` |
 | `dictionary_add` | `Dictionary<TKey, TValue>.Add`, which throws for a key it holds, and `TryAdd` | `dictionary_add.ts`: `dictionaryAdd`, `dictionaryTryAdd` | `dictionary_add.dart`: `dictionaryAdd`, `dictionaryTryAdd` | `DictionaryAdd.java` |
@@ -93,6 +95,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `int_parse`, C# | `Parse` and `TryParse` of an `int`, a `uint` and a `ushort`, of a string or a span of chars, with a style of the white space, the sign or the hexadecimal digits | `int_parse.ts`: `IntParse` | `int_parse.dart`: `IntParse` | `IntParse.java` |
 | `invariant_case`, C# | `string.ToUpperInvariant`, `ToLowerInvariant`, `char.ToUpperInvariant` and `ToLowerInvariant`, and those of `MemoryExtensions` of spans of chars, by a table of Unicode 17.0.0 | `invariant_case.ts`: `InvariantCase` | `invariant_case.dart`: `InvariantCase` | `InvariantCase.java` |
 | `java_script_encoder`, C# | `JavaScriptEncoder.Default` and `UnsafeRelaxedJsonEscaping`: which chars the JSON writer escapes | `java_script_encoder.ts`: `JavaScriptEncoder` | `java_script_encoder.dart`: `JavaScriptEncoder` | `JavaScriptEncoder.java` |
+| `js_math`, C# | `JsMath` of InauguralSwim.Portable, the `Math` functions of V8: `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, `Log`, `Log2`, `Log10`, `Pow`, `Hypot` and `Round`, and Chromium's `ChromiumSin`, `ChromiumCos` and `ChromiumPow` | `js_math.ts`: `JsMath` | `js_math.dart`: `JsMath` | `JsMath.java` |
 | `json_array_enumerator`, C# | `JsonElement.ArrayEnumerator`, a struct over a document and the row of the current element | `json_array_enumerator.ts`: `JsonArrayEnumerator` | `json_array_enumerator.dart`: `JsonArrayEnumerator` | `JsonArrayEnumerator.java` |
 | `json_document`, C# | `JsonDocument`: `Parse`, `RootElement` and `Dispose`, a class of the rows of a value's tokens | `json_document.ts`: `JsonDocument` | `json_document.dart`: `JsonDocument` | `JsonDocument.java` |
 | `json_document_options`, C# | `JsonDocumentOptions` | `json_document_options.ts`: `JsonDocumentOptions` | `json_document_options.dart`: `JsonDocumentOptions` | `JsonDocumentOptions.java` |
@@ -101,6 +104,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `json_property`, C# | `JsonProperty`: `Name` and `Value` | `json_property.ts`: `JsonProperty` | `json_property.dart`: `JsonProperty` | `JsonProperty.java` |
 | `json_reader_options`, C# | `JsonReaderOptions` | `json_reader_options.ts`: `JsonReaderOptions` | `json_reader_options.dart`: `JsonReaderOptions` | `JsonReaderOptions.java` |
 | `json_writer_options`, C# | `JsonWriterOptions`, a readonly struct whose object initializer is a chain of its `With` methods | `json_writer_options.ts`: `JsonWriterOptions` | `json_writer_options.dart`: `JsonWriterOptions` | `JsonWriterOptions.java` |
+| `key_comparer`, C# | `IEqualityComparer<T>`, an interface that a class of the sources implements | `key_comparer.ts`: `KeyComparer` | `key_comparer.dart`: `KeyComparer` | `KeyComparer.java` |
 | `linked_list`, C# | `LinkedList<T>`, nodes linked both ways | `linked_list.ts`: `LinkedList` | `linked_list.dart`: `LinkedList` | `LinkedList.java` |
 | `linked_list_node`, C# | `LinkedListNode<T>`, a node of a `LinkedList<T>` | `linked_list_node.ts`: `LinkedListNode` | `linked_list_node.dart`: `LinkedListNode` | `LinkedListNode.java` |
 | `list_add_range` | `List<T>.AddRange` | `list_add_range.ts`: `listAddRange` | `list_add_range.dart`: `listAddRange` | none, `addAll` |
@@ -122,6 +126,8 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `ordered_dictionary` | `OrderedDictionary<TKey, TValue>.IndexOf` and `GetAt`, which walk the map from its first key | `ordered_dictionary.ts`: `orderedDictionaryIndexOf`, `orderedDictionaryGetAt` | `ordered_dictionary.dart`: `orderedDictionaryIndexOf`, `orderedDictionaryGetAt` | `OrderedDictionary.java`, whose `getAt` takes the constructor of the unit's class of the pair |
 | `queue`, C# | `Queue<T>`, a ring buffer | `queue.ts`: `Queue` | `queue.dart`: `Queue` | `Queue.java` |
 | `range`, C# | `System.Range` as a value, a readonly struct of two `Index` values, with the run of a string and its memory | `range.ts`: `Range` | `range.dart`: `Range` | `Range.java` |
+| `read_only_list` | `ReadOnlyCollection<T>` as the base of a class of the sources, a view of the list it wraps | `read_only_list.ts`: `ReadOnlyList`, an `Array` whose elements a `Proxy` reads | `read_only_list.dart`: `ReadOnlyList`, a `ListBase` | `ReadOnlyList.java`, a `java.util.AbstractList` |
+| `read_only_map` | `ReadOnlyDictionary<TKey, TValue>` as the base of a class of the sources, a view of the map it wraps | `read_only_map.ts`: `ReadOnlyMap`, a `Map` | `read_only_map.dart`: `ReadOnlyMap`, a `MapBase` | `ReadOnlyMap.java`, a `java.util.LinkedHashMap` |
 | `rune`, C# | `System.Text.Rune`, a readonly struct over an int of a code point | `rune.ts`: `Rune` | `rune.dart`: `Rune` | `Rune.java` |
 | `search_values`, C# | `SearchValues<char>`, its `Contains`, and the members of `MemoryExtensions` of a span of `char` that search for one | `search_values.ts`: `SearchValues` | `search_values.dart`: `SearchValues` | `SearchValues.java` |
 | `set_members`, C# | `HashSet<T>.SetEquals` | `set_members.ts`: `SetMembers` | `set_members.dart`: `SetMembers` | `SetMembers.java` |
@@ -186,7 +192,7 @@ does not, the binding calls the feature of C#. `Math.Clamp` of `int` is Dart's o
 
 - **Its sources declare one class**, named after the feature in Pascal case, as `MathClamp` of `math_clamp`, with no
   `[TargetName]` and no other type. The transpiler refuses anything else with the rule `feature`. The namespace is
-  `InauguralSwim.Features`, which the output does not write.
+  `InauguralSwim.Features`, or `InauguralSwim` for `js_math`, which a package ships, and the output writes neither.
 - **It is lowered with the build's units**, in the same compilation, with the same bindings, through the same passes
   and with the same refusals as an author's code. A construct outside the subset is refused at its file and line. The
   file of `math_clamp` is named `InauguralSwim/runtime/MathClamp.cs` there. It is a unit of its own that uses no other unit, so it names no type of
@@ -223,8 +229,8 @@ and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs
 `char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/ByteBuffers.cs` an
 `ArrayBufferWriter<byte>`, `Samples/Shorts.cs` the reads of `BinaryPrimitives`, `Samples/JsonReading.cs` a
 `Utf8JsonReader` and a `JsonDocument`, and `Samples/JsonWriting.cs` a `Utf8JsonWriter`, a `TextWriter`, a
-`TextReader`, streams and `ArrayPool<T>`. Every target runs them and gives
-.NET's results.
+`TextReader`, streams and `ArrayPool<T>`, and `Samples/PortableMath.cs` calls each function of `JsMath`. Every target
+runs them and gives .NET's results.
 
 `Array.Sort` and `Array.IndexOf` are generic, so no binding binds them. The transpiler calls the method of
 `array_sort` or `array_index_of` of their parameters itself, as [subset/spans.md](subset/spans.md#sort-indexof-resize-clone-and-empty)
@@ -232,6 +238,47 @@ gives. `HashCode.Combine` is generic too, and the transpiler calls `Combine` of 
 value, which is `Hash` of the feature for a string, a long and a double, as [subset/dictionaries-and-sets.md](subset/dictionaries-and-sets.md)
 gives. .NET seeds its own `HashCode` at random, so `CSharpFeatureTests` holds the feature to hash equal doubles alike and
 to the values it pins, and `TranspileTests` holds every target to the feature's values on .NET.
+
+### JsMath of InauguralSwim.Portable
+
+The package InauguralSwim.Portable is the files of the feature `js_math`, `JsMath*.cs` of
+`src/InauguralSwim/Runtime/csharp`, as content files that compile into the author's project as the internal class
+`InauguralSwim.JsMath`. Its project links those files, so the package and the feature have one source. The files need
+.NET Core 3.0 or later, for `Math.FusedMultiplyAdd` and `double.IsFinite`, and C# 12, for the collection expressions of
+their tables:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="InauguralSwim.Portable" Version="0.3.0-alpha" PrivateAssets="all" />
+</ItemGroup>
+```
+
+- **The functions are V8's.** `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, `Log`, `Log2`, `Log10`, `Pow` and
+  `Hypot` follow fdlibm as V8 12.4, Node 22's, has it in `src/base/ieee754.cc`, with the fused multiply-adds clang makes
+  on macOS arm64, so each gives Node 22's double there. `Round` is `Math.round`, but it gives 0 from -0.5 to 0, where V8
+  gives -0. `ChromiumSin`, `ChromiumCos` and `ChromiumPow` give the correctly rounded result, as Chromium 157 does on
+  SplashTheMusical's arguments. Where the product of the power and the logarithm overflows, as in `ChromiumPow(10,
+  1e308)`, `ChromiumPow` gives V8's infinity or 0, where SplashTheMusical's copy gives NaN. The functions come from SplashTheMusical, whose tests pin them to V8's last digits.
+  .NET's `Math.Sin` and the others come from the platform's C runtime, so [subset/numbers.md](subset/numbers.md) refuses
+  them, and the refusal names the function of `JsMath`.
+- **A call is a call of the feature.** The transpiler compiles a unit whose sources name `JsMath` with the same files,
+  under the paths of the feature's sources, so `JsMath` is the class of the feature and not a type of the unit. A call of
+  it is a call of the class of `js_math` in every target, with no binding, and the target writes `js_math` in its
+  runtime. A unit that declares `InauguralSwim.JsMath` is refused with the rule `csharp` at the type, as a declaration of
+  an attribute of InauguralSwim.Annotations is.
+- **A double-double is two doubles.** A feature of C# is one class, so the Chromium functions take the high and the low
+  part of a double-double as two parameters and give them as two out values, where SplashTheMusical's copy has a struct
+  and tuples. The arithmetic is the same, and each result has the same bits.
+- **Nothing of it ships with the library.** The package is a development dependency, as InauguralSwim.Annotations is,
+  and a pack of a project whose reference of it has no `PrivateAssets="all"` fails. `JsMath` is an internal class of the
+  library's assembly, which references no assembly of InauguralSwim.
+- **The cost** is an array of one element for each local passed as out in TypeScript, Dart and Java, as
+  [subset/types-members-and-statements.md](subset/types-members-and-statements.md) gives. So `Sin`, `Cos` and `Tan` of
+  an argument past pi/4 make two arrays a call, and the double-double arithmetic of the Chromium functions makes more.
+  That was not measured.
+
+`CSharpFeatureTests` holds `JsMath` to the bits of Node 22's results of each function on special and seeded arguments,
+and to lines of SplashTheMusical's fixtures of V8 and Chromium.
 
 ### Where the features are written
 

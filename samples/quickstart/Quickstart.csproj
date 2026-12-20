@@ -9,8 +9,10 @@
   <ItemGroup>
     <!-- Runs swim check after compile, so a construct outside the subset fails the build at its line, and swim build on
          dotnet build -t:SwimBuild. -->
-    <PackageReference Include="InauguralSwim.Build" Version="0.2.0-alpha" PrivateAssets="all" />
+    <PackageReference Include="InauguralSwim.Build" Version="0.3.0-alpha" PrivateAssets="all" />
     <!-- The attributes of the escape hatches, as a source file of internal classes. -->
-    <PackageReference Include="InauguralSwim.Annotations" Version="0.2.0-alpha" PrivateAssets="all" />
+    <PackageReference Include="InauguralSwim.Annotations" Version="0.3.0-alpha" PrivateAssets="all" />
+    <!-- JsMath, the Math functions of V8, as source files of an internal class that every target runs. -->
+    <PackageReference Include="InauguralSwim.Portable" Version="0.3.0-alpha" PrivateAssets="all" />
   </ItemGroup>
 </Project>

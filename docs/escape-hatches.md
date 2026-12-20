@@ -16,11 +16,13 @@ and the file compiles in C# 7.3 and later, so any library references it:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Annotations" Version="0.2.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Annotations" Version="0.3.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 
-`dotnet add package InauguralSwim.Annotations --prerelease` writes the reference with `PrivateAssets` too.
+`dotnet add package InauguralSwim.Annotations --prerelease` writes the reference with `PrivateAssets` too. The package
+InauguralSwim.Portable is source files in the same way, of the class `JsMath`, which every target writes as the feature
+`js_math`, as [runtime.md](runtime.md#jsmath-of-inauguralswimportable) gives.
 
 Nothing of the package ships with the library:
 

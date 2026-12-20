@@ -183,6 +183,47 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   OrderedDictionary, so it writes the value or .NET's default of the value's type and gives whether it removed the key,
   as .NET does. The output reads the dictionary and the key twice, so they have no side effect, or the rule `expression`
   refuses it.
+- **A `ConcurrentDictionary<TKey, TValue>` is the class of the feature `concurrent_dictionary`**, C# of the subset in
+  `src/InauguralSwim/Runtime/csharp/ConcurrentDictionary.cs`, which `CSharpFeatureTests` holds to .NET's. Every target
+  runs one thread, so the class keeps .NET's result of each member for each order of calls, without .NET's locks. Made
+  with `new()`, with `StringComparer.Ordinal` of string keys or with `ReferenceEqualityComparer.Instance` of keys of a
+  class compared by reference, it holds a new map of the target, which the transpiler makes where C# makes the dictionary,
+  so its keys are those of a dictionary and the rule `key` refuses the same keys. Made with an `IEqualityComparer<TKey>`
+  of the sources, it holds its keys in buckets by the comparer's `GetHashCode`, which its `Equals` searches. Its indexer
+  read and written, `Count`, `IsEmpty`, `ContainsKey`, `TryGetValue`, `TryAdd`, `TryRemove(key, out value)`,
+  `GetOrAdd` of a factory and of a value, `AddOrUpdate` of a factory or a value to add and a factory to update, and
+  `Clear` are the class's. `TryGetValue` and `TryRemove` write .NET's default of the value type when the key is
+  missing, which the transpiler gives, and a missing key's indexer throws `KeyNotFoundException`. `GetOrAdd` calls its
+  factory once for a missing key, as .NET does on one thread, and adds nothing when the factory throws.
+- **`foreach` over a ConcurrentDictionary reads copies of its keys and its values**, which the class's `KeyItems` and
+  `ValueItems` make before the loop, so the body may add and remove keys, as .NET's enumerator lets it, and the loop sees
+  the pairs the dictionary held when it started. `pair.Key` and `pair.Value` read them, and the loop copies only those
+  the body reads. **The difference** is the order: the targets enumerate in the order the keys were added, and .NET in
+  the order of its buckets, which .NET does not define. So code that depends on the order does not give .NET's result,
+  and the output does not check it. **The cost** of a dictionary with a comparer is a walk of the bucket of a key's hash
+  for each lookup, and two copies for each `foreach`. It was not measured.
+- **`IEqualityComparer<T>` is the interface of the feature `key_comparer`**, which a class of the sources
+  implements with its own `Equals(T, T)` and `GetHashCode(T)`, and which a value, a field, a property and a parameter
+  may be. Its type argument is a class, an interface, a string or a record, because Java would box an int.
+  `EqualityComparer<T>.Default.Equals(a, b)` of a record, a readonly struct or a class of the sources that overrides
+  `Equals` is the equality of `object.Equals(a, b)`, and of a class of the sources that keeps object's `Equals` the
+  reference equality. `EqualityComparer<T>.Default` as a value, and of another type, is refused.
+- **A `ConditionalWeakTable<TKey, TValue>` is the class of the feature `conditional_weak_table`**, which holds a
+  ConcurrentDictionary made with two lambdas that the transpiler writes for the key type: the reference equality and
+  the identity hash of `RuntimeHelpers.GetHashCode`. So it tells apart two keys that are equal by value, as .NET's table
+  does. A key is an object of a class, an interface, a delegate, an array or a list, and a string, an object and a type
+  parameter are refused with the rule `key`, because some target does not keep their identity. Its `GetValue` with a
+  lambda or a method of the key, which the output writes as a `Func`, `TryGetValue`, `Add`, `TryAdd`, `AddOrUpdate`,
+  `Remove` and `Clear` are the class's. **The difference** is that its entries are not weak: an entry lives as long as
+  the table, where .NET drops one once nothing else holds its key, and no result of the subset can see that.
+  `foreach` over a table is refused with the rule `statement`.
+- **A class that extends `ReadOnlyDictionary<TKey, TValue>` extends the class `ReadOnlyMap` of the feature
+  `read_only_map`**, written by hand for each target: a `Map` in TypeScript, a `MapBase` in Dart and a
+  `java.util.LinkedHashMap` in Java, which is Java's type of a dictionary, each of which reads the map that its base
+  call gives, as .NET's view does. So the class is the target's map: it converts to `IReadOnlyDictionary<TKey, TValue>`
+  as the value it is, a type test finds it, and the indexer, `Count`, `ContainsKey`, `TryGetValue` and `foreach` read
+  the wrapped map. Its key is a key of a dictionary. Writing a key through the view throws in each target. The base call
+  gives one dictionary, and another argument is refused with the rule `call`.
 - **A `KeyValuePair<TKey, TValue>` is a tuple of the key and the value**, as [Tuples](tuples.md) gives one held outside a
   local: an array in TypeScript, a record in Dart and an object of the class of the tuple's shape in Java, whose first
   element is `Key` and second `Value`. `KeyValuePair.Create(key, value)`, `new KeyValuePair<TKey, TValue>(key, value)` and
@@ -319,7 +360,7 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 - **`UnionWith` adds each element of a list in its order** with the set's own `add`, so a set of value keys adds as its
   class of the feature `value_keys` does. Its argument is a list, as every `IEnumerable<T>` of the subset is.
 - **What stays refused.** With the rule `type`: `IDictionary<TKey, TValue>`, `ISet<T>`, a value other than a
-  `HashSet<T>` or a `FrozenSet<T>` converted to `IReadOnlySet<T>`, as a `SortedSet<T>`, and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
+  `HashSet<T>` or a `FrozenSet<T>` converted to `IReadOnlySet<T>`, as a `SortedSet<T>`, `EqualityComparer<T>` as a value, and the other collections of .NET but those of [Queues and stacks](queues-and-stacks.md) and
   [Sorted sets and dictionaries](sorted-sets-and-dictionaries.md), and a dictionary, a set or the `Keys` or the `Values` of a dictionary that is not frozen
   where C# converts it to a list type outside a constructor that copies it, as [Lists](lists.md) gives. With the rule
   `member`: the `Keys` and the `Values` of such a dictionary as a value outside such a constructor. With the rule `call`: a member without a binding, such as
@@ -328,8 +369,10 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   other arguments, `ReferenceEqualityComparer.Instance` of keys compared by value, `ContainsValue` of values compared by
   value or of doubles, `SetEquals` and `CopyTo` of a dictionary's `Keys` with named arguments, `FrozenSet.Create` of a span or with named arguments, `ToFrozenSet`, `ToFrozenDictionary` of anything
   but a dictionary or with a selector of its keys, `TryGetValue` of a frozen set by a string, and an alternate lookup by
-  another key than a span of chars, `TryGetAlternateLookup` and `Remove(span, out actualKey, out value)` of one. With the
-  rule `initializer`: a dictionary's initializer of Add, as
+  another key than a span of chars, `TryGetAlternateLookup` and `Remove(span, out actualKey, out value)` of one, a
+  ConcurrentDictionary made with a capacity, a concurrency level, a collection or another comparer, its members not
+  listed above, as `TryUpdate`, `Keys`, `ToArray` and `GetOrAdd` with a factory's argument, and a ConditionalWeakTable's
+  `GetOrCreateValue`. With the rule `initializer`: a dictionary's initializer of Add, as
   `new Dictionary<string, int> { { "a", 1 } }`, and a set's initializer where the set copies a collection. With the rule `static-state`: a static field of a dictionary or a set
   that is not frozen, which is global mutable state. With the rule `linq`: LINQ over a dictionary or a set.
 
@@ -380,6 +423,14 @@ elements, of a collection expression with spreads and of the ordinal comparer, a
 `ContainsKey`, `Count`, the indexer and its `KeyNotFoundException`, `TryGetValue` and `GetValueOrDefault`, and sums what
 `foreach` over a set, over pairs, over `Keys` and over `Values` reads. The probe `FrozenLookups.ProbeFrozenLookups` gives
 .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/Caches.cs` caches styles in ConcurrentDictionaries by a record key with `GetOrAdd`
+and evicts the key used longest ago through `foreach` and `TryRemove`, as STM's `MermaidStyleCache` does, caches looks in
+one made with an `IEqualityComparer<T>` of the sources, as STM's `ResolvedLookCache` does, calls the other members of a
+dictionary of strings and removes its keys in a `foreach`, keeps styles by theme in a ConditionalWeakTable whose keys are
+equal by value, as STM's `ConfigSite` does, builds ImmutableArrays with `ImmutableArray.CreateBuilder`, as STM's
+`IconContent` does, and compares with `EqualityComparer<T>.Default.Equals`. The probe `Caches.Probe` gives .NET's results
+in every target.
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` fills, reads, removes from and enumerates OrderedDictionaries of ints and
 of lists made with the ordinal comparer, with a dictionary and a set of that comparer, and the probe `TranspileProbe.ProbeOutsAndQueues` gives

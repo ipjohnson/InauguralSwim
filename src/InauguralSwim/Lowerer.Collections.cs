@@ -44,6 +44,27 @@ internal sealed partial class Lowerer
 		type is INamedTypeSymbol { Arity: 1, Name: "ImmutableArray" } named
 		&& named.ContainingNamespace is { Name: "Immutable", ContainingNamespace: { Name: "Collections", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } };
 
+	/// <summary>
+	/// Whether a type is <c>ImmutableArray&lt;T&gt;.Builder</c>, which the output writes as its list of the array's element
+	/// type, because the builder's members that the subset takes are those of a list.
+	/// </summary>
+	private static bool IsImmutableBuilder(ITypeSymbol? type) => type is INamedTypeSymbol { Name: "Builder", Arity: 0, ContainingType: { } array } && IsImmutableArray(array);
+
+	/// <summary>
+	/// <c>ImmutableArray.CreateBuilder&lt;T&gt;()</c>, an empty list, and <c>CreateBuilder&lt;T&gt;(capacity)</c>, which only
+	/// Java keeps, as of <c>new List&lt;T&gt;(capacity)</c>. Null for another method.
+	/// </summary>
+	private Expr? LowerCreateBuilder(InvocationExpressionSyntax invocation, IMethodSymbol method)
+	{
+		if (method is not { Name: "CreateBuilder", IsStatic: true, ContainingType: { Name: "ImmutableArray", Arity: 0 } owner, ReturnType: var builder }
+			|| owner.ContainingNamespace?.ToDisplayString() != "System.Collections.Immutable")
+			return null;
+		var type = Map(builder, invocation) with { Nullable = false };
+		if (invocation.ArgumentList.Arguments is [{ NameColon: null, Expression: var capacity }])
+			return new NewArray(Capacity(capacity, "list"), type);
+		return new ArrayLiteral([], type);
+	}
+
 	/// <summary>Whether a type is <c>List&lt;T&gt;</c> itself.</summary>
 	private static bool IsListClass(ITypeSymbol? type) => type is INamedTypeSymbol { Arity: 1, Name: "List" } named && IsCollectionsGeneric(named);
 
@@ -784,6 +805,14 @@ internal sealed partial class Lowerer
 			if (KeepsElements(array.ElementType, to.TypeArguments[0]))
 				return new Intrinsic(IntrinsicKind.ArrayAsList, [value], Map(to, syntax) with { Nullable = value.Type.Nullable });
 			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, whose elements are not the array's: every target writes an array of arrays as an array, and a list type as its list. Make a List<T> of it.");
+			return value;
+		}
+
+		if (ReadOnlyBaseOf(info.Type) is { } wrapping && IsReadOnlyCollection(wrapping))
+		{
+			if (IsOneType(wrapping.TypeArguments[0], to.TypeArguments[0]))
+				return value;
+			Report(syntax, "type", $"{Display(info.Type)} becomes {Display(to)}, a list of other elements than its own. A class that extends ReadOnlyCollection<T> converts to a list type of T.");
 			return value;
 		}
 

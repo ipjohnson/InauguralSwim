@@ -22,7 +22,7 @@ dotnet test --solution InauguralSwim.slnx
 dotnet format InauguralSwim.slnx --verify-no-changes
 ```
 
-Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the four
+Build output goes to `.artifacts/`. `dotnet pack InauguralSwim.slnx -c Release -o .artifacts/package` writes the five
 packages, and `.github/workflows/release.yml` pushes them to nuget.org on a tag `v<version>`.
 
 ReindeerRenderingKernel (RRK) and SplashTheMusical (STM) are the two test targets. Each is fetched from its own
@@ -80,6 +80,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.Flow.cs` | The front end's part for control flow: exceptions, `using`, local functions, and what lambdas and local functions capture. |
 | `src/InauguralSwim/Lowerer.Queues.cs` | The front end's part for the types of .NET that a class of a feature of C# replaces, such as `Queue<T>` and `Stack<T>`. |
 | `src/InauguralSwim/Lowerer.Sorted.cs` | The front end's part for `SortedSet<T>` and `SortedDictionary<TKey, TValue>`, which classes of features of C# replace. |
+| `src/InauguralSwim/Lowerer.Concurrent.cs` | The front end's part for `ConcurrentDictionary<TKey, TValue>`, `ConditionalWeakTable<TKey, TValue>` and `IEqualityComparer<T>`, which classes and an interface of features of C# replace. |
 | `src/InauguralSwim/Lowerer.Writers.cs` | The front end's part for the creation of `Utf8JsonWriter`, the object initializer of `JsonWriterOptions` and `ArrayPool<T>.Shared`. |
 | `src/InauguralSwim/Lowerer.ReplacedStructs.cs` | The front end's part for the structs of .NET that a struct of a feature of C# replaces. |
 | `src/InauguralSwim/Lowerer.Patterns.cs` | The front end's part for patterns. |
@@ -106,6 +107,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Feature.cs` | `Feature`, a feature of the runtime with its files or its C# sources and its needs, and the closure of the features a build uses. |
 | `src/InauguralSwim/RuntimeMode.cs` | `RuntimeMode`, the values of a target's key `runtime`, vendored or published, and the warning of a public member that names a type of the vendored runtime. |
 | `src/InauguralSwim.Annotations` | The source-only package `InauguralSwim.Annotations`: `Annotations.cs`, the attributes of the escape hatches, which compile into the author's project. A pack whose reference of it has no `PrivateAssets="all"` fails. |
+| `src/InauguralSwim.Portable` | The source-only package `InauguralSwim.Portable`: the files of the feature `js_math` of `Runtime/csharp`, linked, which compile into the author's project as the internal class `JsMath`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build`, `swim check` and `swim runtime`. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`, which runs `swim check` after compile and `swim build` on the target `SwimBuild`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |

@@ -87,7 +87,11 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   struct with constructors run. C# gives a struct with a field initializer a constructor.
 - **TypeScript writes no value it never reads**, as `tsc` with `noUnusedParameters` and `noUnusedLocals` asks. A
   parameter that a method's body never names, such as the length of a span it only indexes, is written `_s_n`. A local
-  that the body never names is not declared, and its value is evaluated as a statement when it may do something.
+  that the statements after it in its block never read is not declared, though another block reads a local of its
+  name, as an element of a tuple local that only one of two blocks reads. Its value is evaluated as a statement when it
+  may do something. An assignment of a local that is never read is written as its value, as of the local that holds a
+  switch expression's value when only its first arm reads it. `Samples/UnreadLocals.cs` holds both, and its probe
+  `UnreadLocals.Probe` gives .NET's result in every target.
 - **The argument of a slice with a side effect is read into a local before its statement**, as
   `int t1_s = write(buffer_a, buffer_o, buffer_n, 42);` for `buffer[..Write(buffer, 42)]`, because the output writes it
   twice. That is where a binding's values are read, as below for an array that is not a name. Elsewhere it is refused

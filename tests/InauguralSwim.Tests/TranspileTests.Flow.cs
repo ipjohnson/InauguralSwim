@@ -149,6 +149,68 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A local that a deconstruction declares is held in Java only when a local function or a lambda captures it and it
+	/// changes, as another local is. The method of a local function takes and passes the holder of one that is held and
+	/// the value of one that is not, and the locals of a foreach that deconstructs its elements are not held.
+	/// </summary>
+	[VerifyTest]
+	public void JavaHoldsADeconstructedLocalOnlyWhenACapturedOneChanges()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal static class Sample
+			{
+				public static int Count(List<int> values)
+				{
+					var (low, high) = Split(values);
+					var (seen, count) = (new List<int>(), 0);
+					bool Hits(int value) => low.Contains(value) || high.Contains(value);
+					void Mark(int value)
+					{
+						if (Hits(value) && !seen.Contains(value))
+						{
+							seen.Add(value);
+							count++;
+						}
+					}
+
+					void Restart() => seen = new List<int>();
+					foreach (var value in values)
+						Mark(value);
+					Restart();
+					return count + seen.Count + low.Count;
+				}
+
+				public static int Weigh(List<(int Key, int Weight)> pairs)
+				{
+					var total = 0;
+					var adds = new List<Action>();
+					foreach (var (key, weight) in pairs)
+						adds.Add(() => total += key * weight);
+					foreach (var add in adds)
+						add();
+					return total;
+				}
+
+				private static (List<int> Low, List<int> High) Split(List<int> values) => (values, values);
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		java.Should().Contain("private static boolean count_hits(int value, java.util.List<Integer> low, java.util.List<Integer> high) {");
+		java.Should().Contain("private static void count_mark(int value, java.util.List<Integer> low, java.util.List<Integer> high, CapturedLocal<java.util.List<Integer>> seen, int[] count) {");
+		java.Should().Contain("if (Sample.count_hits(value, low, high) && (!seen.value.contains(value))) {");
+		java.Should().Contain("\t\t\tSample.count_mark(value, low, high, seen, count);\n");
+		java.Should().Contain("\t\treturn (count[0] + seen.value.size()) + low.size();\n");
+		java.Should().NotContain("low.value");
+		java.Should().NotContain("key.value");
+		java.Should().Contain("total[0] += key * weight");
+	}
+
+	/// <summary>
 	/// A Func or an Action of more than two parameters is a function type in TypeScript and Dart and an interface of the
 	/// feature functions in Java. A parameter that changes and that a lambda captures is held in an array in Java, under
 	/// its own name, and the parameter takes a fresh one.

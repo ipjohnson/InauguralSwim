@@ -4,7 +4,7 @@ namespace InauguralSwim.Features;
 /// <c>Stack&lt;T&gt;</c> as .NET has it: a list whose end is the top, so Push and Pop each take constant time but when the
 /// list grows. The subset has no default of a type parameter, so a slot that holds no element holds the element a Pop
 /// left, until a Push writes over it. TryPop and TryPeek take .NET's default of the element type, which the transpiler
-/// gives.
+/// gives. It is a T?, because that default is null for a T of a class, as .NET's out value is after a false.
 /// </summary>
 internal sealed class Stack<T>
 {
@@ -37,7 +37,7 @@ internal sealed class Stack<T>
 		return _items[_count - 1];
 	}
 
-	public bool TryPop(out T result, T absent)
+	public bool TryPop(out T? result, T? absent)
 	{
 		if (_count == 0)
 		{
@@ -50,7 +50,7 @@ internal sealed class Stack<T>
 		return true;
 	}
 
-	public bool TryPeek(out T result, T absent)
+	public bool TryPeek(out T? result, T? absent)
 	{
 		if (_count == 0)
 		{

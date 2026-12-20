@@ -204,7 +204,7 @@ internal sealed partial class Lowerer
 	{
 		var arrayType = IrType.ArrayOf(Kind.Char);
 		var text = LowerValue(syntax);
-		if (_model.GetTypeInfo(syntax).Nullability.FlowState == NullableFlowState.MaybeNull)
+		if (FlowState(syntax) == NullableFlowState.MaybeNull)
 			text = new Coalesce(text, new Literal("", IrType.String), IrType.String, PlaceOf(syntax));
 		if (IsPure(syntax))
 			return new Triple(new Intrinsic(IntrinsicKind.Chars, [text], arrayType), Zero, new Length(text));

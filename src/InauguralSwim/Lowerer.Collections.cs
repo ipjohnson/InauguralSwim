@@ -455,7 +455,7 @@ internal sealed partial class Lowerer
 		var element = method.ContainingType.TypeArguments[0];
 		if (!IsValueType(element) && !OverridesEquals(element))
 			return null;
-		if (_model.GetTypeInfo(value).Nullability.FlowState != NullableFlowState.NotNull)
+		if (FlowState(value) != NullableFlowState.NotNull)
 		{
 			Report(value, "call", $"{method.Name} of a list of {Display(element)} compares with the value's fields, so the value is not null here.");
 			return Zero;

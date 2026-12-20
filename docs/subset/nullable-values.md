@@ -74,7 +74,9 @@
   `: base(...)`, is `java.util.Optional.ofNullable(x).orElseGet(() -> y)`, whose lambda gives `y` only when `x` is
   null, and may give null. A Java lambda neither assigns a local nor reads one that changes, so such a `y` that assigns
   a local or a parameter, or reads one that the constructor assigns, is refused with the rule `coalesce` when `java` is
-  a target. A `?.` on the left of `??` is one conditional with it, as [Strings](strings.md) gives. **The cost** in Java
+  a target. A `?.` on the left of `??` whose member is not null, as `r?.Width` of an `int`, is one conditional with it,
+  and one whose member may be null, as `r?.Padding` of a `double?`, is the left of the `??`, as [Strings](strings.md)
+  gives. **The cost** in Java
   is a local for each such `??` in a statement, and a lambda and an `Optional` for each outside one.
 - **`x ??= y` is `x = x ?? y`**, whose value is the value assigned, as C#'s is. It writes `x` again when `x` is not null,
   with the value it holds. So `x` is a local, a parameter, a field, an auto-property or an element of an array or a

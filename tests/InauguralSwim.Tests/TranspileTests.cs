@@ -1755,6 +1755,45 @@ public sealed partial class TranspileTests
 		java.Should().Contain("\t\tInteger t2_coalesce;\n\t\twhile ((((t2_coalesce = Sample.step(count)) != null) ? t2_coalesce.intValue() : (java.util.Objects.requireNonNullElse(Sample.step(-1), 0))) >= 0) {\n");
 	}
 
+	/// <summary>
+	/// A ?. on the left of ?? whose member may be null is the left of the ??, so its right is taken when the member is null
+	/// too. One whose member is a struct that is not nullable is one conditional.
+	/// </summary>
+	[VerifyTest]
+	public void AConditionalAccessOfAMemberThatMayBeNullIsTheLeftOfCoalesce()
+	{
+		var result = Transpile([new SourceFile(
+			"Box.cs",
+			"""
+			internal sealed class Box
+			{
+				public int Rank;
+
+				public Box? Parent { get; set; }
+
+				public double? Padding { get; set; }
+
+				public static double Margin(Box? box) => box?.Padding ?? 15;
+
+				public static double Inner(Box? box) => box?.Parent?.Padding ?? 15;
+
+				public static int RankOf(Box? box) => box?.Rank ?? -1;
+			}
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Box.ts"];
+		ts.Should().Contain("\t\treturn ((box === null) ? null : box!.padding) ?? 15.0;\n");
+		ts.Should().Contain("\t\treturn ((box === null) ? null : ((box!.parent === null) ? null : box!.parent!.padding)) ?? 15.0;\n");
+		ts.Should().Contain("\t\treturn (box === null) ? (-1) : box!.Rank;\n");
+		var dart = result.Files["dart"]["code/box.dart"];
+		dart.Should().Contain("\t\treturn ((box == null) ? null : box!.padding) ?? 15.0;\n");
+		dart.Should().Contain("\t\treturn (box == null) ? (-1) : box!.Rank;\n");
+		var java = result.Files["java"]["swim/code/Box.java"];
+		java.Should().Contain("\t\treturn (((box == null) ? null : box.padding) != null) ? ((box == null) ? null : box.padding).doubleValue() : 15.0;\n");
+		java.Should().Contain("\t\treturn (box == null) ? (-1) : box.Rank;\n");
+	}
+
 	/// <summary>The output makes the object before the assignment, which is C#'s order when the target cannot move.</summary>
 	[VerifyTest]
 	public void AnObjectWithAnInitializerIsAssignedToALocalOrAMemberOfThisOrOfAType()

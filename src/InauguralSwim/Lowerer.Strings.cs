@@ -289,8 +289,9 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>a?.b</c> as <c>a == null ? null : a.b</c>, which every target writes, so <c>a</c> is written twice and has no
-	/// side effect. A <c>?.</c> that gives a struct, as an int, is the left of <c>??</c>. When <paramref name="otherwise"/>,
-	/// the right of <c>??</c>, is given, the output gives it in the place of null.
+	/// side effect. A <c>?.</c> that gives a struct, as an int, is the left of <c>??</c>, unless its member gives a
+	/// nullable struct, which may stand alone. When <paramref name="otherwise"/>, the right of <c>??</c>, is given, the
+	/// output gives it in the place of null.
 	/// </summary>
 	private Expr LowerConditionalAccess(ConditionalAccessExpressionSyntax access, ExpressionSyntax? otherwise)
 	{
@@ -301,7 +302,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		if (type.IsValueType && otherwise is null)
+		if (type.IsValueType && otherwise is null && !IsNullable(_model.GetTypeInfo(LastOfChain(access)).Type))
 		{
 			Report(access, "expression", "A ?. that gives a struct, as an int, is the left of ??, as text?.Length ?? 0.");
 			return Zero;
@@ -410,13 +411,15 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>a ?? b</c>. A target without <c>??</c> writes it as <see cref="CoalesceAsConditional"/> gives it. A
-	/// <c>?.</c> on its left whose member gives a struct or a reference C# knows is not null is one conditional, as
-	/// <c>text == null ? 0 : text.length</c>, which reads the member once.
+	/// <c>?.</c> on its left whose member gives a struct that is not nullable or a reference C# knows is not null is one
+	/// conditional, as <c>text == null ? 0 : text.length</c>, which reads the member once. One whose member may be null,
+	/// as a <c>double?</c>, is the left of the <c>??</c>, so its right is taken when the member is null too.
 	/// </summary>
 	private Expr LowerCoalesce(BinaryExpressionSyntax binary)
 	{
 		if (Unwrap(binary.Left) is ConditionalAccessExpressionSyntax access
-			&& (_model.GetTypeInfo(access).Type is { IsValueType: true } || _model.GetTypeInfo(LastOfChain(access)).Nullability.FlowState == NullableFlowState.NotNull))
+			&& _model.GetTypeInfo(LastOfChain(access)) is var last
+			&& ((last.Type is { IsValueType: true } && !IsNullable(last.Type)) || (last.Type is { IsValueType: false } && last.Nullability.FlowState == NullableFlowState.NotNull)))
 			return LowerConditionalAccess(access, binary.Right);
 		var left = LowerValue(binary.Left);
 		var right = LowerValue(binary.Right);

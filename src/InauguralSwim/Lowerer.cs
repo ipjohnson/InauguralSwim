@@ -250,8 +250,34 @@ internal sealed partial class Lowerer(
 			Report(at, "unit", $"{Joined(type)} is in the unit {owner}, which the unit {_unit.Name} does not use.");
 	}
 
-	/// <summary>A type's name in the output: a nested type's is joined to the names of the types around it, as <c>OuterInner</c>.</summary>
-	private static string Joined(INamedTypeSymbol type) => type.ContainingType is { } outer ? Joined(outer) + type.Name : type.Name;
+	/// <summary>
+	/// A type's name in the output: a nested type's is joined to the names of the types around it, as <c>OuterInner</c>,
+	/// or <c>Outer_Inner</c> when a type that is not nested in its unit has the name <c>OuterInner</c>.
+	/// </summary>
+	private static string Joined(INamedTypeSymbol type)
+	{
+		if (type.ContainingType is not { } outer)
+			return type.Name;
+		var around = Joined(outer);
+		return TopLevelNames.GetValue(type.ContainingAssembly, NamesOfTypes).Contains(around + type.Name) ? around + "_" + type.Name : around + type.Name;
+	}
+
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IAssemblySymbol, HashSet<string>> TopLevelNames = [];
+
+	/// <summary>The names of the types of an assembly that are not nested.</summary>
+	private static HashSet<string> NamesOfTypes(IAssemblySymbol assembly)
+	{
+		var names = new HashSet<string>(StringComparer.Ordinal);
+		var namespaces = new Stack<INamespaceSymbol>([assembly.GlobalNamespace]);
+		while (namespaces.TryPop(out var at))
+		{
+			names.UnionWith(at.GetTypeMembers().Select(type => type.Name));
+			foreach (var inner in at.GetNamespaceMembers())
+				namespaces.Push(inner);
+		}
+
+		return names;
+	}
 
 	/// <summary>
 	/// Whether a member is private in the output. A type's nested types are types of their own there, and they read its
@@ -563,15 +589,28 @@ internal sealed partial class Lowerer(
 
 				if (IsValueType(symbol) || IsCopiedStruct(symbol))
 					RefuseValueMember(member);
+				if (IsValueType(symbol) && member is MethodDeclarationSyntax && _model.GetDeclaredSymbol(member) is IMethodSymbol objectEquals && IsForwardingObjectEquals(objectEquals))
+					continue;
+				if (isInterface && IsDefaultMember(member))
+				{
+					// A default body is copied into each class that takes it, and the interface declares the member.
+					if (member is MethodDeclarationSyntax method)
+						methods.Add(LowerMethod(method, isAbstract: true));
+					else
+						LowerAbstractProperty(_model.GetDeclaredSymbol((PropertyDeclarationSyntax)member)!, (PropertyDeclarationSyntax)member, methods);
+					continue;
+				}
+
 				if (isInterface && !IsAbstractMember(member))
 				{
-					Report(member, "member", "An interface's member is a method or a property without a body. A default body, a static member and any other member have no lowering.");
+					Report(member, "member", "An interface's member is a method or a property, without a body or with a default body. A static member and any other member have no lowering.");
 					continue;
 				}
 
 				if (member is MethodDeclarationSyntax { ExplicitInterfaceSpecifier: not null } or PropertyDeclarationSyntax { ExplicitInterfaceSpecifier: not null })
 				{
-					Report(member, "member", "An explicit interface implementation has no lowering, because a type has one member of a name in the targets. Implement the member as a public one.");
+					if (Forwarded(_model.GetDeclaredSymbol(member)!) is null)
+						Report(member, "member", "An explicit interface implementation has no lowering, because a type has one member of a name in the targets. Implement the member as a public one, or forward it to a member of its name, parameters and type.");
 					continue;
 				}
 
@@ -610,6 +649,8 @@ internal sealed partial class Lowerer(
 			}
 		}
 
+		if (!isInterface)
+			LowerDefaultMembers(symbol, fields, methods);
 		_model = outer;
 		_primary = null;
 		_primaryBody = null;
@@ -789,8 +830,43 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (symbol is IMethodSymbol { Name: "ToString", IsOverride: true, Parameters.Length: 0 } || IsOwnEquality(symbol))
+		{
+			if (symbol.Name is "Equals" or "GetHashCode" && !(_type.GetMembers("Equals").Any(IsOwnEquality) && _type.GetMembers("GetHashCode").Any(IsOwnEquality)))
+				Report(member, "record", $"A record or a readonly struct that declares Equals({_type.Name}) declares GetHashCode too, and one that declares GetHashCode declares Equals({_type.Name}), because the targets' maps and sets call both.");
+			return;
+		}
+
+		if (symbol is IMethodSymbol method && IsForwardingObjectEquals(method))
+			return;
 		if (symbol.Name is "Equals" or "GetHashCode" or "ToString" or "PrintMembers" || OutputName(symbol) is "copy" or "equals" or "hashCode")
-			Report(member, "record", $"A record or a readonly struct is compared by its fields, and the output gives it the members equals, hashCode and copy, so it declares no {symbol.Name}.");
+			Report(member, "record", $"A record or a readonly struct is compared by its fields, or by an Equals({_type.Name}) and a GetHashCode of its own, and the output gives it the members equals, hashCode and copy, so it declares no other {symbol.Name}.");
+	}
+
+	/// <summary>
+	/// Whether a method is the <c>Equals(T)</c> of its record or readonly struct <c>T</c>, or the override of its
+	/// <c>GetHashCode()</c>, which the output's equality calls in place of the comparison and the hash of its fields.
+	/// </summary>
+	private static bool IsOwnEquality(ISymbol member) =>
+		member is IMethodSymbol { IsStatic: false, IsImplicitlyDeclared: false, ContainingType: { } type } method && IsValueType(type)
+		&& (method is { Name: "GetHashCode", IsOverride: true, Parameters.Length: 0 }
+			|| (method is { Name: "Equals", ReturnType.SpecialType: SpecialType.System_Boolean, Parameters: [{ RefKind: RefKind.None } other] } && SymbolEqualityComparer.Default.Equals(other.Type.OriginalDefinition, type)));
+
+	/// <summary>
+	/// Whether a method is a readonly struct's override of <c>Equals(object)</c> that is <c>obj is T other &amp;&amp;
+	/// Equals(other)</c>, which the output's equality is, so it writes no member of its own.
+	/// </summary>
+	private bool IsForwardingObjectEquals(IMethodSymbol method)
+	{
+		if (method is not { Name: "Equals", IsOverride: true, Parameters: [{ Type.SpecialType: SpecialType.System_Object } parameter] }
+			|| method.DeclaringSyntaxReferences is not [var reference] || reference.GetSyntax() is not MethodDeclarationSyntax declaration
+			|| (declaration.ExpressionBody?.Expression ?? (declaration.Body?.Statements is [ReturnStatementSyntax { Expression: { } returned }] ? returned : null))
+				is not BinaryExpressionSyntax { RawKind: (int)SyntaxKind.LogicalAndExpression, Left: IsPatternExpressionSyntax { Expression: IdentifierNameSyntax tested, Pattern: DeclarationPatternSyntax { Designation: SingleVariableDesignationSyntax local } pattern }, Right: InvocationExpressionSyntax { ArgumentList.Arguments: [{ Expression: IdentifierNameSyntax passed }] } call })
+			return false;
+		var model = Model(declaration.SyntaxTree);
+		return tested.Identifier.Text == parameter.Name && passed.Identifier.Text == local.Identifier.Text
+			&& SymbolEqualityComparer.Default.Equals(model.GetTypeInfo(pattern.Type).Type, method.ContainingType)
+			&& model.GetSymbolInfo(call).Symbol is IMethodSymbol called && IsOwnEquality(called) && called.Name == "Equals";
 	}
 
 	/// <summary>
@@ -1016,7 +1092,39 @@ internal sealed partial class Lowerer(
 			((member is IMethodSymbol { MethodKind: MethodKind.Ordinary, ReturnType: var returned } && IsSpan(returned)) || (member is IPropertySymbol { Type: var type } && IsSpan(type)))
 			&& RootOf(member) is { Kind: RootKind.ArrayField, Field: var name } && name == field.Name);
 
-	private MethodDecl LowerMethod(MethodDeclarationSyntax declaration)
+	/// <summary>
+	/// The members of the interfaces of the sources whose default bodies a class or a struct takes, because neither it nor
+	/// a base of the sources that implements the interface declares them. Each is lowered as the class's own member.
+	/// </summary>
+	private void LowerDefaultMembers(INamedTypeSymbol symbol, List<FieldDecl> fields, List<MethodDecl> methods)
+	{
+		foreach (var implemented in symbol.AllInterfaces.Where(IsSource))
+		{
+			if (symbol.BaseType is { } extended && IsSource(extended) && extended.AllInterfaces.Contains(implemented, SymbolEqualityComparer.Default))
+				continue;
+			foreach (var member in implemented.GetMembers().Where(member => !member.IsStatic && SymbolEqualityComparer.Default.Equals(symbol.FindImplementationForInterfaceMember(member), member)))
+			{
+				if (member.DeclaringSyntaxReferences is not [var reference] || reference.GetSyntax() is not MemberDeclarationSyntax declaration || !IsDefaultMember(declaration))
+					continue;
+				_model = Model(declaration.SyntaxTree);
+				if (declaration is MethodDeclarationSyntax method)
+					methods.Add(LowerMethod(method));
+				else
+					LowerProperty((PropertyDeclarationSyntax)declaration, fields, methods);
+			}
+		}
+	}
+
+	/// <summary>Whether a member of an interface is a method or a property with a default body, which is not static.</summary>
+	private static bool IsDefaultMember(MemberDeclarationSyntax member) => member switch
+	{
+		MethodDeclarationSyntax method => (method.Body is not null || method.ExpressionBody is not null) && !method.Modifiers.Any(SyntaxKind.StaticKeyword),
+		PropertyDeclarationSyntax property => !property.Modifiers.Any(SyntaxKind.StaticKeyword)
+			&& (property.ExpressionBody is not null || property.AccessorList?.Accessors.All(accessor => accessor.Body is not null || accessor.ExpressionBody is not null) == true),
+		_ => false,
+	};
+
+	private MethodDecl LowerMethod(MethodDeclarationSyntax declaration, bool isAbstract = false)
 	{
 		var method = _model.GetDeclaredSymbol(declaration)!;
 		if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword))
@@ -1033,11 +1141,11 @@ internal sealed partial class Lowerer(
 		var overrides = ObjectOverride(method, declaration);
 		_inEqualsOverride = overrides == ObjectMember.Equals;
 		var parameters = Parameters(method, declaration);
-		var body = Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
+		var body = isAbstract ? [] : Body(declaration.Body, declaration.ExpressionBody, method.ReturnsVoid);
 		_inEqualsOverride = false;
 		return new MethodDecl(method.Name, parameters, returnType, method.IsStatic, IsPrivate(method), false, body, Signature: Signature(method), Place: PlaceOf(declaration))
 		{
-			IsAbstract = method.IsAbstract,
+			IsAbstract = method.IsAbstract || isAbstract,
 			IsOverride = OverridesSource(method),
 			Overrides = overrides,
 			TypeParameters = TypeParametersOf(method.TypeParameters, declaration),
@@ -1065,9 +1173,9 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		if (IsAuto(property) && (property.IsVirtual || property.IsOverride))
+		if (IsBacked(property))
 		{
-			Report(declaration, "member", $"The auto-property {property.Name} is virtual or an override. An auto-property is a field, which a call through the base type does not reach in Java. Write a getter over a field.");
+			LowerBacked(property, declaration, fields, methods);
 			return;
 		}
 
@@ -1096,9 +1204,9 @@ internal sealed partial class Lowerer(
 		var getter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration));
 		var setter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.Kind() is SyntaxKind.SetAccessorDeclaration or SyntaxKind.InitAccessorDeclaration);
 		var arrow = declaration.ExpressionBody ?? getter?.ExpressionBody;
-		if ((arrow is null && getter?.Body is null) || (setter is not null && setter.Body is null && setter.ExpressionBody is null))
+		if (arrow is null && getter?.Body is null)
 		{
-			Report(declaration, "member", "A property is an auto-property, or a getter with a body and a setter with a body.");
+			Report(declaration, "member", "A property has a getter.");
 			return;
 		}
 
@@ -1119,6 +1227,54 @@ internal sealed partial class Lowerer(
 		methods.Add(new MethodDecl(
 			property.Name, [new Parameter("value", type)], IrType.Void, property.IsStatic, IsPrivate(property), false, Body(setter.Body, setter.ExpressionBody, isVoid: true),
 			IsSetter: true, Place: PlaceOf(setter))
+		{
+			IsOverride = OverridesSource(property),
+		});
+	}
+
+	/// <summary>
+	/// A property that <see cref="IsBacked"/> holds in a private field: the field, which the initializer assigns, a getter
+	/// and a setter when it has <c>set</c> or <c>init</c>. An accessor without a body reads or writes the field, and
+	/// <c>field</c> in an accessor's body is the field.
+	/// </summary>
+	private void LowerBacked(IPropertySymbol property, PropertyDeclarationSyntax declaration, List<FieldDecl> fields, List<MethodDecl> methods)
+	{
+		if (IsSpan(property.Type))
+		{
+			Report(declaration, "span", "A property of a span has a getter with a body and no setter.");
+			return;
+		}
+
+		var backing = BackingName(property);
+		if (BackingTaken(property) is { } taken)
+			Report(declaration, "member", $"The property {property.Name} is held in the field {backing}, which is the name of {taken}.");
+		if (property.IsStatic && property.SetMethod is not null)
+		{
+			Report(declaration, "static-state", "A static property that changes is global mutable state.");
+			return;
+		}
+
+		LowerField(backing, BackingType(property), property.IsStatic, false, false, true, declaration.Initializer?.Value, declaration, fields);
+		var type = Map(property.Type, declaration.Type);
+		var field = new FieldRef(property.IsStatic ? null : This(), Owner(property.ContainingType, declaration), backing, Map(BackingType(property), declaration.Type));
+		var getter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration));
+		var setter = declaration.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.Kind() is SyntaxKind.SetAccessorDeclaration or SyntaxKind.InitAccessorDeclaration);
+		var arrow = declaration.ExpressionBody ?? getter?.ExpressionBody;
+		_returnsSpan = false;
+		_tupleReturn = null;
+		var read = arrow is null && getter?.Body is null
+			? [new ReturnValue(IsCopiedStruct(property.Type) ? CopyCall(field) : field)]
+			: Body(getter?.Body, arrow, isVoid: false);
+		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, read, Place: PlaceOf(declaration))
+		{
+			IsOverride = OverridesSource(property),
+		});
+		if (setter is null)
+			return;
+		var write = setter.Body is null && setter.ExpressionBody is null
+			? [new Evaluate(new Assign(field, new Name("value", type), type))]
+			: Body(setter.Body, setter.ExpressionBody, isVoid: true);
+		methods.Add(new MethodDecl(property.Name, [new Parameter("value", type)], IrType.Void, property.IsStatic, IsPrivate(property), false, write, IsSetter: true, Place: PlaceOf(setter))
 		{
 			IsOverride = OverridesSource(property),
 		});
@@ -1204,7 +1360,82 @@ internal sealed partial class Lowerer(
 		&& (IsPositional(property)
 			|| (property.DeclaringSyntaxReferences is [var reference, ..]
 				&& reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList.Accessors: var accessors }
-				&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null)));
+				&& accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null)
+				&& !IsBacked(property)));
+
+	/// <summary>
+	/// Whether a property of the sources is held in a private field of its own, which its getter and setter read and
+	/// write: an auto-property that a call through its base or its interface reaches, which Java calls as a getter, and a
+	/// property whose accessors read <c>field</c> or of which one has a body and another has none.
+	/// </summary>
+	private static bool IsBacked(IPropertySymbol property)
+	{
+		if (IsNative(property.ContainingType) || property.IsAbstract || property.IsIndexer || IsPositional(property)
+			|| property.DeclaringSyntaxReferences is not [var reference, ..] || reference.GetSyntax() is not PropertyDeclarationSyntax declaration)
+			return false;
+		if (declaration.ExpressionBody is { } arrow)
+			return ReadsField(arrow);
+		if (declaration.AccessorList is not { Accessors: var accessors })
+			return false;
+		var bare = accessors.Count(accessor => accessor.Body is null && accessor.ExpressionBody is null);
+		if (bare == accessors.Count)
+			return property.IsVirtual || property.IsOverride || Implements(property);
+		return bare > 0 || accessors.Any(ReadsField);
+	}
+
+	/// <summary>
+	/// The type of the field of a property <see cref="IsBacked"/> gives: the property's, or the property's that may be
+	/// null when it is of a reference type without an initializer whose accessor tests its field with <c>??</c> or
+	/// <c>??=</c>, which C# then holds as null until it is assigned.
+	/// </summary>
+	private static ITypeSymbol BackingType(IPropertySymbol property)
+	{
+		if (property.Type.IsValueType || property.Type.NullableAnnotation == NullableAnnotation.Annotated
+			|| property.DeclaringSyntaxReferences is not [var reference, ..] || reference.GetSyntax() is not PropertyDeclarationSyntax { Initializer: null } declaration)
+			return property.Type;
+		var isTested = declaration.DescendantNodes().Any(node => node.IsKind(SyntaxKind.FieldExpression)
+			&& node.Parent is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceAssignmentExpression } or BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression }
+			&& node.Parent switch
+			{
+				AssignmentExpressionSyntax assignment => assignment.Left == node,
+				BinaryExpressionSyntax binary => binary.Left == node,
+				_ => false,
+			});
+		return isTested ? property.Type.WithNullableAnnotation(NullableAnnotation.Annotated) : property.Type;
+	}
+
+	private static bool ReadsField(SyntaxNode node) => node.DescendantNodesAndSelf().Any(child => child.IsKind(SyntaxKind.FieldExpression));
+
+	/// <summary>
+	/// The private field that holds a property <see cref="IsBacked"/> gives: its name in camel case after an underscore,
+	/// and the number of the properties it overrides that have fields of their own, so an override's is not its base's.
+	/// </summary>
+	private static string BackingName(IPropertySymbol property)
+	{
+		var overridden = 0;
+		for (var at = property.OverriddenProperty; at is not null && IsSource(at); at = at.OverriddenProperty)
+			overridden += IsBacked(at) ? 1 : 0;
+		return "_" + Emitter.Camel(property.Name) + (overridden == 0 ? "" : overridden.ToString(System.Globalization.CultureInfo.InvariantCulture));
+	}
+
+	/// <summary>
+	/// The member of the property's type or of a base of the sources whose name in the output is the property's field, or
+	/// null when none has it. A field of a base would be the derived type's own in TypeScript and Dart.
+	/// </summary>
+	private static string? BackingTaken(IPropertySymbol property)
+	{
+		var backing = BackingName(property);
+		for (var type = property.ContainingType; type is not null && IsSource(type); type = type.BaseType)
+		{
+			foreach (var member in type.GetMembers().Where(member => !SymbolEqualityComparer.Default.Equals(member, property)))
+			{
+				if (OutputName(member) == backing || (member is IPropertySymbol other && IsBacked(other) && BackingName(other) == backing))
+					return $"{type.Name}.{member.Name}";
+			}
+		}
+
+		return null;
+	}
 
 	private static string AutoName(IPropertySymbol property) => Rename(Emitter.Camel(property.Name));
 

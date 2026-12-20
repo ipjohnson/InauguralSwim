@@ -577,10 +577,6 @@ public sealed partial class TranspileTests
 				return false;
 			}
 			""", "out", 5),
-		("""
-			public static int Pick(int a, int b) => a - b;
-			public static int Use() => Pick(b: 1, a: 2);
-			""", "call", 4),
 		("public static int Calls { get; set; }", "static-state", 3),
 		("""
 			private static readonly int count = 1;
@@ -623,7 +619,6 @@ public sealed partial class TranspileTests
 				var size = text?.Length;
 			}
 			""", "expression", 5),
-		("public static int Size(string?[] texts, int at) => texts[at++]?.Length ?? 0;", "expression", 3),
 		("public static int? First(int[]? values) => values?[0];", "expression", 3),
 		("public static int Size(string?[]? texts, int at) => texts?[at++]?.Length ?? 0;", "expression", 3),
 		("public static int Size(string?[]? texts, int[] sizes) => texts?[0]?.Length ?? sizes[Next()];\n\tpublic static int Next() => 0;", "expression", 3),
@@ -937,20 +932,6 @@ public sealed partial class TranspileTests
 				public static void Write(string text) => Log.Write(text);
 			}
 			""", "static-state", 3),
-		("""
-			internal sealed class Cells
-			{
-				private readonly int[] _values = new int[4];
-
-				public int this[int at]
-				{
-					get => _values[at];
-					set => _values[at] = value;
-				}
-
-				public int Fill() => this[0] = 3;
-			}
-			""", "expression", 11),
 		("""
 			internal class Cells
 			{

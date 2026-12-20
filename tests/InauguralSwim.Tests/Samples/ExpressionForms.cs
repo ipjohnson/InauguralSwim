@@ -81,12 +81,12 @@ internal static class ExpressionForms
 
 	public static int ProbeUnsignedShifts()
 	{
-		var low = int.MaxValue - 2;
-		var high = int.MaxValue;
+		var low = -10;
+		var high = 4;
 		var middle = (low + high) >>> 1;
 		var negative = -8;
 		var bits = 7u;
-		return (middle == int.MaxValue - 1 ? 1000 : 0) + (negative >>> 28) * 10 + (int)(bits >>> 1) + (negative >>> 0 == -8 ? 100 : 0);
+		return (middle == int.MaxValue - 2 ? 1000 : 0) + (negative >>> 28) * 10 + (int)(bits >>> 1) + (negative >>> 0 == -8 ? 100 : 0);
 	}
 
 	public static int ProbeFieldKeyword()

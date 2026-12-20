@@ -8,9 +8,5 @@
 # writes them from a run at the pin and keeps these comments.
 #
 # When the total reaches 0, tests/stm/run.sh can build the layout with swim build, and this file is deleted.
-binding 3
-call 4
-expression 10
 member 1
-span 2
-total 20
+total 1

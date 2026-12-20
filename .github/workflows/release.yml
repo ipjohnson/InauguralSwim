@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag v<version> publishes the packages of that commit to nuget.org: InauguralSwim, InauguralSwim.Annotations,
-# InauguralSwim.Tool and InauguralSwim.Build. The tag must equal the Version of Directory.Build.props, such as
+# InauguralSwim.Portable, InauguralSwim.Tool and InauguralSwim.Build. The tag must equal the Version of Directory.Build.props, such as
 # v0.2.0-alpha, and its commit must be on main. nuget.org refuses a version it already has, so each release takes a new version.
 on:
   push:
@@ -59,7 +59,7 @@ jobs:
         run: |
           dotnet pack InauguralSwim.slnx -c Release -warnaserror -o .artifacts/package
           version=${GITHUB_REF_NAME#v}
-          for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Tool InauguralSwim.Build; do
+          for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Portable InauguralSwim.Tool InauguralSwim.Build; do
             if [ ! -f ".artifacts/package/$id.$version.nupkg" ]; then
               echo "::error::dotnet pack wrote no $id.$version.nupkg."
               exit 1
@@ -78,14 +78,15 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
-      # dotnet nuget push sends each .snupkg with its .nupkg. InauguralSwim.Build has no symbols.
+      # dotnet nuget push sends each .snupkg with its .nupkg. InauguralSwim.Annotations, InauguralSwim.Portable and
+# InauguralSwim.Build have no symbols.
       - name: Push to nuget.org
         shell: bash
         env:
           NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
           version=${GITHUB_REF_NAME#v}
-          for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Tool InauguralSwim.Build; do
+          for id in InauguralSwim InauguralSwim.Annotations InauguralSwim.Portable InauguralSwim.Tool InauguralSwim.Build; do
             dotnet nuget push ".artifacts/package/$id.$version.nupkg" \
               --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json

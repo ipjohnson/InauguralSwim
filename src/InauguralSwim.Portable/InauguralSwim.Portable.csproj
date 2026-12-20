@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The package is the source of JsMath, the files of the feature js_math in src/InauguralSwim/Runtime/csharp, which
+         compile in the project that references it. JsMath calls Math.FusedMultiplyAdd and double.IsFinite, which .NET Core
+         3.0 is the oldest framework to have, and its tables are collection expressions of C# 12. The project builds the
+         files in those settings, without implicit usings and nullable, so a change that needs more fails here. -->
+    <TargetFramework>netcoreapp3.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <LangVersion>12</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>InauguralSwim</RootNamespace>
+    <Description>JsMath, the Math functions of V8 written in the subset of InauguralSwim: Sin, Cos, Tan, Asin, Acos, Atan, Atan2, Log, Log2, Log10, Pow, Hypot, Round, and Chromium's ChromiumSin, ChromiumCos and ChromiumPow. Its source files compile into the project as an internal class, and InauguralSwim writes each call of it as a call of its runtime, so each gives the same double in .NET, TypeScript, Dart and Java. The files need .NET Core 3.0 or later, for Math.FusedMultiplyAdd and double.IsFinite, and C# 12. The package is a development dependency, so the library's assembly and package carry nothing of InauguralSwim.</Description>
+    <PackageTags>$(PackageTags);math;fdlibm;v8</PackageTags>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../InauguralSwim/Runtime/csharp/JsMath*.cs" Link="%(Filename)%(Extension)" />
+    <None Include="../InauguralSwim/Runtime/csharp/JsMath*.cs" Link="%(Filename)%(Extension)" Pack="true" PackagePath="contentFiles/cs/any/InauguralSwim/" BuildAction="Compile" Visible="false" />
+    <None Include="build/InauguralSwim.Portable.targets" Pack="true" PackagePath="build/" />
+    <None Include="buildMultiTargeting/InauguralSwim.Portable.targets" Pack="true" PackagePath="buildMultiTargeting/" />
+  </ItemGroup>
+</Project>

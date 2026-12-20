@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace InauguralSwim.Tests;
 
 /// <summary>
@@ -159,28 +161,48 @@ public sealed partial class TranspileTests
 		result.Files["java"]["swim/code/Tile.java"].Should().Contain("public boolean equals(Object obj) {");
 	}
 
-	/// <summary>A function of Math whose results differ between engines is refused with a text that points to a port in the subset.</summary>
+	/// <summary>
+	/// A function of Math whose results differ between engines is refused with a text that points to JsMath of
+	/// InauguralSwim.Portable, or to a port in the subset where JsMath has no function of its name.
+	/// </summary>
 	[VerifyTest]
-	[Row("Sin(value)")]
-	[Row("Cos(value)")]
-	[Row("Tan(value)")]
-	[Row("Asin(value)")]
-	[Row("Atan2(value, 1.0)")]
-	[Row("Pow(value, 2.0)")]
-	[Row("Log2(value)")]
-	public void AFunctionOfMathWhoseResultsDifferBetweenEnginesIsRefusedWithATextThatPointsToAPort(string call)
+	[Row("Sin(value)", true)]
+	[Row("Cos(value)", true)]
+	[Row("Tan(value)", true)]
+	[Row("Asin(value)", true)]
+	[Row("Atan2(value, 1.0)", true)]
+	[Row("Pow(value, 2.0)", true)]
+	[Row("Log2(value)", true)]
+	[Row("Log10(value)", true)]
+	[Row("Sinh(value)", false)]
+	[Row("Exp(value)", false)]
+	public void AFunctionOfMathWhoseResultsDifferBetweenEnginesIsRefusedWithATextThatPointsToJsMath(string call, bool portable)
 	{
 		var name = call[..call.IndexOf('(', StringComparison.Ordinal)];
 		var source = $"internal static class Sample\n{{\n\tpublic static double Of(double value) => Math.{call};\n}}\n";
+		var then = portable
+			? $"Call JsMath.{name} of the package InauguralSwim.Portable, which gives V8's result in every target."
+			: $"The package InauguralSwim.Portable has no JsMath.{name}, so call a port of it written in the subset.";
 
 		var result = Transpile([new SourceFile("Sample.cs", source)]);
 
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Contain(
-			new Problem(
-				"Sample.cs", 3, "call",
-				$"Math.{name} gives results that differ between the engines of the targets, so it has no lowering. Call a port of it written in the subset, as SplashTheMusical's JsMath is."),
+			new Problem("Sample.cs", 3, "call", $"Math.{name} gives results that differ between the engines of the targets, so it has no lowering. {then}"),
 			$"{string.Join('\n', result.Problems)}");
+	}
+
+	/// <summary>Each function of Math the refusal points to JsMath for is a public static method of JsMath of one double or two.</summary>
+	[VerifyTest]
+	public void EachFunctionTheRefusalPointsToIsAMethodOfJsMath()
+	{
+		foreach (var name in Lowerer.PortableMath)
+		{
+			var method = typeof(JsMath).GetMethod(name, BindingFlags.Public | BindingFlags.Static);
+			method.Should().NotBeNull(name);
+			method!.ReturnType.Should().Be(typeof(double), name);
+			method.GetParameters().All(parameter => parameter.ParameterType == typeof(double)).Should().BeTrue(name);
+		}
 	}
 
 	/// <summary>A use of one of these members outside what the subset takes is refused at its line with the rule call.</summary>

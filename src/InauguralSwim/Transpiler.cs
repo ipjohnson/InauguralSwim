@@ -236,7 +236,7 @@ public static class Transpiler
 			left.Remove(unit);
 			var below = Below(unit, units).Where(compiled.ContainsKey).Select(used => compiled[used].ToMetadataReference());
 			var users = units.Where(other => other.Uses.Contains(unit.Name)).Select(other => other.Name).ToList();
-			compiled[unit.Name] = Compile(unit.Name, unit.Sources, [.. metadata, compiledFeatures.ToMetadataReference(), .. below], users, problems);
+			compiled[unit.Name] = Compile(unit.Name, unit.Sources, [.. metadata, compiledFeatures.ToMetadataReference(), .. below], users, problems, NamesJsMath(unit));
 		}
 
 		return new Compilations(compiledFeatures, compiled, metadata);
@@ -259,12 +259,19 @@ public static class Transpiler
 	}
 
 	/// <summary>
-	/// The sources compiled as the assembly <paramref name="name"/> with the implicit usings of an SDK project and
-	/// <paramref name="references"/>, with the file of InauguralSwim.Annotations, and with InternalsVisibleTo of each of
-	/// <paramref name="users"/>. A source that declares one of the attributes of the annotations is refused, and then the
-	/// compilation is not checked. Each error is a problem with the rule csharp.
+	/// Whether a unit's sources name JsMath. A unit that does not can neither call nor declare it, so its compilation
+	/// leaves out the files of InauguralSwim.Portable.
 	/// </summary>
-	private static CSharpCompilation Compile(string name, IReadOnlyList<SourceFile> sources, IReadOnlyList<MetadataReference> references, IReadOnlyList<string> users, List<Problem> problems)
+	private static bool NamesJsMath(Unit unit) => unit.Sources.Any(source => source.Text.Contains(Feature.ClassName(Feature.JsMath), StringComparison.Ordinal));
+
+	/// <summary>
+	/// The sources compiled as the assembly <paramref name="name"/> with the implicit usings of an SDK project and
+	/// <paramref name="references"/>, with the file of InauguralSwim.Annotations, with the files of InauguralSwim.Portable
+	/// when <paramref name="portable"/>, and with InternalsVisibleTo of each of <paramref name="users"/>. A source that
+	/// declares a class of those packages is refused, and then the compilation is not checked. Each error is a problem with
+	/// the rule csharp.
+	/// </summary>
+	private static CSharpCompilation Compile(string name, IReadOnlyList<SourceFile> sources, IReadOnlyList<MetadataReference> references, IReadOnlyList<string> users, List<Problem> problems, bool portable = false)
 	{
 		var options = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
 		var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source.Text, options, source.Path)).ToList();
@@ -274,21 +281,27 @@ public static class Transpiler
 		var compilation = CSharpCompilation.Create(
 			name, trees, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
-		// The sources take the attributes from the file of InauguralSwim.Annotations, as the author's project does.
-		var annotations = CSharpSyntaxTree.ParseText(Annotations(), options, AnnotationsPath);
-		var declared = annotations.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-			.Select(type => compilation.Assembly.GetTypeByMetadataName("InauguralSwim." + type.Identifier.Text))
-			.OfType<INamedTypeSymbol>()
+		// The sources take the attributes from the file of InauguralSwim.Annotations, and JsMath from the files of
+		// InauguralSwim.Portable, as the author's project does. Those are the sources of the feature js_math by their paths,
+		// so the lowerer finds JsMath in the feature's unit and a call of it is a call of the feature.
+		List<(string Package, SyntaxTree Tree)> added = [("InauguralSwim.Annotations", CSharpSyntaxTree.ParseText(Annotations(), options, AnnotationsPath))];
+		if (portable)
+			added.AddRange(Feature.BuiltIn[Feature.JsMath].Sources.Select(source => ("InauguralSwim.Portable", CSharpSyntaxTree.ParseText(source.Text, options, source.Path))));
+		var declared = added
+			.SelectMany(file => file.Tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+				.Select(type => (file.Package, Type: compilation.Assembly.GetTypeByMetadataName("InauguralSwim." + type.Identifier.Text))))
+			.Where(found => found.Type is not null)
+			.DistinctBy(found => found.Type, SymbolEqualityComparer.Default)
 			.ToList();
-		foreach (var type in declared)
+		foreach (var (package, type) in declared)
 		{
-			var span = type.Locations[0].GetLineSpan();
-			problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, "csharp", $"The sources declare {type.ToDisplayString()}, which InauguralSwim.Annotations declares. Remove this declaration."));
+			var span = type!.Locations[0].GetLineSpan();
+			problems.Add(new Problem(span.Path, span.StartLinePosition.Line + 1, "csharp", $"The sources declare {type.ToDisplayString()}, which {package} declares. Remove this declaration."));
 		}
 
 		if (declared.Count > 0)
 			return compilation;
-		compilation = compilation.AddSyntaxTrees(annotations);
+		compilation = compilation.AddSyntaxTrees(added.Select(file => file.Tree));
 		foreach (var diagnostic in compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
 		{
 			var span = diagnostic.Location.GetLineSpan();

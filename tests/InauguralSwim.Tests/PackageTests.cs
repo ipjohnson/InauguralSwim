@@ -10,7 +10,8 @@ namespace InauguralSwim.Tests;
 /// <summary>
 /// Holds the NuGet packages: InauguralSwim.Build writes the three packages of samples/quickstart with dotnet build
 /// -t:SwimBuild and fails dotnet build at the line of a construct outside the subset, the tool InauguralSwim.Tool writes
-/// the same packages, and the quickstart's own package carries no InauguralSwim dependency and no InauguralSwim attribute.
+/// the same packages, InauguralSwim.Portable is the source of JsMath, and the quickstart's own package carries no
+/// InauguralSwim dependency, no InauguralSwim attribute and no public type of InauguralSwim.
 /// The packages are packed once, from the repository, to .artifacts/package-tests. Each test works on a copy of
 /// samples/quickstart under the temporary folder, which restores from those packages alone.
 /// </summary>
@@ -25,10 +26,12 @@ public sealed class PackageTests
 	[VerifyTest]
 	[Row("samples/quickstart/Quickstart.csproj", "InauguralSwim.Build")]
 	[Row("samples/quickstart/Quickstart.csproj", "InauguralSwim.Annotations")]
+	[Row("samples/quickstart/Quickstart.csproj", "InauguralSwim.Portable")]
 	[Row("README.md", "InauguralSwim.Build")]
 	[Row("README.md", "InauguralSwim.Annotations")]
 	[Row("docs/config.md", "InauguralSwim.Build")]
 	[Row("docs/escape-hatches.md", "InauguralSwim.Annotations")]
+	[Row("docs/runtime.md", "InauguralSwim.Portable")]
 	public void TheVersionOfEachPackageIsThePackedOne(string path, string id)
 	{
 		File.ReadAllText(Path.Combine(Repository(), path))
@@ -37,7 +40,8 @@ public sealed class PackageTests
 
 	/// <summary>
 	/// dotnet build -t:SwimBuild writes the three packages of the quickstart, and of a copy that references InauguralSwim.Build
-	/// alone, with no tool installed. The quickstart's README shows the Luhn of each target as swim build writes it.
+	/// alone, with no tool installed. The quickstart's call of JsMath writes the feature js_math in each target's runtime,
+	/// and the copy without it writes no runtime. The quickstart's README shows the Luhn of each target as swim build writes it.
 	/// </summary>
 	[VerifyTest]
 	[Row(false)]
@@ -50,11 +54,11 @@ public sealed class PackageTests
 
 		build.Code.Should().Be(0, build.Output);
 		var written = Written(folder.Path);
-		foreach (var path in Expected)
+		foreach (var path in Expected.Concat(buildOnly ? [] : WithJsMath))
 			written.Should().ContainKey(path);
 
-		// The quickstart's spans are parameters, which use no feature of the runtime.
-		written.Keys.Where(path => path.Contains("/runtime/", StringComparison.Ordinal)).Should().BeEmpty();
+		// The quickstart's spans are parameters, which use no feature of the runtime. Its bearing calls JsMath.
+		written.Keys.Where(path => path.Contains("/runtime/", StringComparison.Ordinal)).Order(StringComparer.Ordinal).Should().Equal(buildOnly ? [] : JsMathRuntime);
 
 		var readme = File.ReadAllText(Path.Combine(folder.Path, "README.md")).ReplaceLineEndings("\n");
 		foreach (var path in new[] { "out/ts/src/logic/Luhn.ts", "out/dart/lib/src/logic/luhn.dart", "out/java/src/main/java/com/example/quickstart/logic/Luhn.java" })
@@ -77,7 +81,7 @@ public sealed class PackageTests
 		build.Code.Should().Be(0, build.Output);
 		install.Code.Should().Be(0, install.Output);
 		swim.Code.Should().Be(0, swim.Output);
-		Expected.Where(path => !fromBuild.ContainsKey(path)).Should().BeEmpty();
+		Expected.Concat(WithJsMath).Where(path => !fromBuild.ContainsKey(path)).Should().BeEmpty();
 		Written(folder.Path).Should().Equal(fromBuild);
 	}
 
@@ -113,8 +117,9 @@ public sealed class PackageTests
 	}
 
 	/// <summary>
-	/// The quickstart's own package lists no InauguralSwim package, and its assembly carries no attribute of InauguralSwim
-	/// on any type or member, though its sources use DotNetOnly. The attributes are internal classes of the assembly.
+	/// The quickstart's own package lists no InauguralSwim package, and its assembly references no assembly of InauguralSwim
+	/// and carries no attribute of InauguralSwim on any type or member, though its sources use DotNetOnly and JsMath. The
+	/// attributes and JsMath are internal classes of the assembly.
 	/// </summary>
 	[VerifyTest]
 	public void ThePackedQuickstartCarriesNothingOfInauguralSwim()
@@ -141,13 +146,19 @@ public sealed class PackageTests
 		attributes.Where(name => name.StartsWith("InauguralSwim.", StringComparison.Ordinal)).Should().BeEmpty();
 		var declared = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Where(type => reader.GetString(type.Namespace) == "InauguralSwim").ToList();
 		declared.Select(type => reader.GetString(type.Name)).Should().Contain("DotNetOnlyAttribute");
+		declared.Select(type => reader.GetString(type.Name)).Should().Contain("JsMath");
+		reader.AssemblyReferences.Select(handle => reader.GetString(reader.GetAssemblyReference(handle).Name)).Where(name => name.StartsWith("InauguralSwim", StringComparison.Ordinal)).Should().BeEmpty();
 		declared.Where(type => (type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.NotPublic).Should().BeEmpty();
 	}
 
-	/// <summary>A pack fails when a reference of InauguralSwim.Build or InauguralSwim.Annotations would make the package depend on it.</summary>
+	/// <summary>
+	/// A pack fails when a reference of InauguralSwim.Build, InauguralSwim.Annotations or InauguralSwim.Portable would make
+	/// the package depend on it.
+	/// </summary>
 	[VerifyTest]
 	[Row("InauguralSwim.Build")]
 	[Row("InauguralSwim.Annotations")]
+	[Row("InauguralSwim.Portable")]
 	public void APackThatWouldDependOnAnInauguralSwimPackageFails(string id)
 	{
 		using var folder = new Copy(Packed.Value);
@@ -162,6 +173,33 @@ public sealed class PackageTests
 		pack.Output.Should().Contain($"The PackageReference of {id} has no PrivateAssets=\"all\", so this package would depend on it.");
 	}
 
+	/// <summary>
+	/// The package InauguralSwim.Portable holds the files of the feature js_math as they are in src/InauguralSwim/Runtime/csharp,
+	/// as content files that compile into the project, and no assembly, and it is a development dependency.
+	/// </summary>
+	[VerifyTest]
+	public void ThePortablePackageIsTheSourceOfJsMath()
+	{
+		var path = Directory.GetFiles(Packed.Value.Folder, $"InauguralSwim.Portable.{Packed.Value.Version}.nupkg").Single();
+		using var package = ZipFile.OpenRead(path);
+		var sources = Feature.BuiltIn[Feature.JsMath].Sources;
+
+		package.Entries.Where(entry => entry.FullName.StartsWith("contentFiles/", StringComparison.Ordinal)).Select(entry => entry.FullName).Order(StringComparer.Ordinal)
+			.Should().Equal(sources.Select(source => "contentFiles/cs/any/InauguralSwim/" + Path.GetFileName(source.Path)).Order(StringComparer.Ordinal));
+		foreach (var source in sources)
+		{
+			using var reader = new StreamReader(package.GetEntry("contentFiles/cs/any/InauguralSwim/" + Path.GetFileName(source.Path))!.Open());
+			reader.ReadToEnd().ReplaceLineEndings("\n").Should().Be(source.Text.ReplaceLineEndings("\n"), source.Path);
+		}
+
+		package.Entries.Where(entry => entry.FullName.StartsWith("lib/", StringComparison.Ordinal)).Should().BeEmpty();
+		using var nuspec = new StreamReader(package.GetEntry("InauguralSwim.Portable.nuspec")!.Open());
+		var text = nuspec.ReadToEnd();
+		text.Should().Contain("<developmentDependency>true</developmentDependency>");
+		text.Should().Contain("<files include=\"cs/any/InauguralSwim/JsMath.cs\" buildAction=\"Compile\" />");
+		text.Should().NotContain("<dependencies>");
+	}
+
 	/// <summary>The files every target of the quickstart writes, by their path under its folder.</summary>
 	private static readonly string[] Expected =
 	[
@@ -170,6 +208,25 @@ public sealed class PackageTests
 		"out/dart/lib/src/logic/luhn.dart", "out/dart/lib/src/logic/running_stats.dart",
 		"out/java/pom.xml", "out/java/src/main/java/com/example/quickstart/logic/Luhn.java",
 		"out/java/src/main/java/com/example/quickstart/logic/RunningStats.java",
+	];
+
+	/// <summary>The files of the quickstart's bearing, which a copy that references InauguralSwim.Build alone does not write.</summary>
+	private static readonly string[] WithJsMath =
+	[
+		"out/ts/src/logic/Bearing.ts", "out/dart/lib/src/logic/bearing.dart", "out/java/src/main/java/com/example/quickstart/logic/Bearing.java",
+	];
+
+	/// <summary>
+	/// The files of the runtime that the quickstart's call of JsMath writes, in order: the feature js_math and the features it
+	/// uses where the target's own API does not give them.
+	/// </summary>
+	private static readonly string[] JsMathRuntime =
+	[
+		"out/dart/lib/src/runtime/bit_converter.dart", "out/dart/lib/src/runtime/js_math.dart", "out/dart/lib/src/runtime/math_fused_multiply_add.dart",
+		"out/dart/lib/src/runtime/math_round.dart", "out/dart/lib/src/runtime/math_scale_b.dart", "out/dart/lib/src/runtime/stack_arena.dart",
+		"out/java/src/main/java/com/example/quickstart/runtime/JsMath.java",
+		"out/ts/src/runtime/bit_converter.ts", "out/ts/src/runtime/exceptions.ts", "out/ts/src/runtime/js_math.ts", "out/ts/src/runtime/math_fused_multiply_add.ts",
+		"out/ts/src/runtime/math_round.ts", "out/ts/src/runtime/math_scale_b.ts", "out/ts/src/runtime/stack_arena.ts",
 	];
 
 	/// <summary>Each file under the folder out, by its path under <paramref name="folder"/> with /, and its text.</summary>
@@ -203,7 +260,7 @@ public sealed class PackageTests
 
 		var (code, output) = Run(Repository(), "dotnet", "pack", "InauguralSwim.slnx", "-c", "Release", "-o", folder, "--artifacts-path", Path.Combine(root, "build"));
 		code.Should().Be(0, output);
-		foreach (var id in new[] { "InauguralSwim", "InauguralSwim.Annotations", "InauguralSwim.Tool", "InauguralSwim.Build" })
+		foreach (var id in new[] { "InauguralSwim", "InauguralSwim.Annotations", "InauguralSwim.Portable", "InauguralSwim.Tool", "InauguralSwim.Build" })
 			Directory.GetFiles(folder, $"{id}.*.nupkg").Should().NotBeEmpty($"dotnet pack writes {id}.");
 
 		var tool = Path.GetFileNameWithoutExtension(Directory.GetFiles(folder, "InauguralSwim.Tool.*.nupkg").Single());
@@ -258,7 +315,10 @@ public sealed class PackageTests
 	/// </summary>
 	private sealed class Copy : IDisposable
 	{
-		/// <summary>A copy of the quickstart. With <paramref name="buildOnly"/>, it references InauguralSwim.Build alone, and the file that uses the attributes is left out.</summary>
+		/// <summary>
+		/// A copy of the quickstart. With <paramref name="buildOnly"/>, it references InauguralSwim.Build alone, and the files
+		/// that use the attributes and JsMath are left out.
+		/// </summary>
 		public Copy(Packages packages, bool buildOnly = false)
 		{
 			foreach (var file in Directory.EnumerateFiles(Quickstart(), "*", SearchOption.AllDirectories))
@@ -274,8 +334,10 @@ public sealed class PackageTests
 			if (buildOnly)
 			{
 				File.Delete(System.IO.Path.Combine(Path, "src", "RunningStats.DotNet.cs"));
-				File.WriteAllText(Project, Regex.Replace(File.ReadAllText(Project), @"\s*<!--[^>]*-->\s*<PackageReference Include=""InauguralSwim\.Annotations""[^>]*/>", ""));
+				File.Delete(System.IO.Path.Combine(Path, "src", "Bearing.cs"));
+				File.WriteAllText(Project, Regex.Replace(File.ReadAllText(Project), @"\s*<!--[^>]*-->\s*<PackageReference Include=""InauguralSwim\.(Annotations|Portable)""[^>]*/>", ""));
 				File.ReadAllText(Project).Should().NotContain("InauguralSwim.Annotations");
+				File.ReadAllText(Project).Should().NotContain("InauguralSwim.Portable");
 			}
 
 			File.WriteAllText(NuGetConfig, $"""

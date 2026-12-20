@@ -77,6 +77,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary>The map and the set of TypeScript whose keys are compared by value, as a tuple's, a record's and an equatable class's are.</summary>
 	public const string ValueKeys = "value_keys";
 
+	/// <summary>JsMath of InauguralSwim.Portable, a feature of C#, whose files the transpiler adds to a unit's compilation.</summary>
+	public const string JsMath = "js_math";
+
 	/// <summary>The manifest of the built-in features, a resource of the assembly.</summary>
 	private const string Manifest = "runtime/features.json";
 

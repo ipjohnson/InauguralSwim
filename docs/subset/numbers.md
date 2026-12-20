@@ -140,8 +140,13 @@
   `Sign`, of `int` and `double`, `Min` and `Max` of the other integers but `ulong`, which only compare, `Clamp`, and
   `Round`, `Truncate`, `ScaleB` and `FusedMultiplyAdd` of `double`, each rounded once. `Sin`, `Cos`, `Tan`, `Asin`,
   `Acos`, `Atan`, `Atan2`, their hyperbolic forms, `Exp`, `Log`, `Log2`, `Log10`, `Pow` and `Cbrt` give results that
-  differ between engines. They are refused with the rule `call` and a text that points to a port of the function
-  written in the subset, as SplashTheMusical's `JsMath` is. An author who takes each engine's bits binds one in a binding file.
+  differ between engines, because .NET's come from the platform's C runtime. They are refused with the rule `call`.
+  The text of `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2`, `Log`, `Log2`, `Log10` and `Pow` points to the
+  function of the same name of `JsMath` of the package InauguralSwim.Portable, which gives V8's result in .NET and in
+  every target, as [runtime.md](../runtime.md#jsmath-of-inauguralswimportable) gives. `Samples/PortableMath.cs` calls
+  each function of `JsMath`, and its probes `PortableMath.ProbeTrigonometry`, `ProbeInverseTrigonometry`,
+  `ProbeLogarithms`, `ProbePowers` and `ProbeChromium` give .NET's lines in every target. The text of the others points
+  to a port of the function written in the subset. An author who takes each engine's bits binds one in a binding file.
 - **`Math.Round` of a double rounds a tie to even** and keeps the sign of a zero, as .NET does. TypeScript's
   `Math.round` and Dart's `roundToDouble` round a tie away from even, so they write the feature `math_round` of C#. Java's
   `Math.rint` is .NET's.

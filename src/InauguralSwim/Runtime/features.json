@@ -51,6 +51,7 @@
   "int_parse": { "needs": [], "sources": ["IntParse.cs"] },
   "invariant_case": { "needs": [], "sources": ["InvariantCase.cs"] },
   "java_script_encoder": { "needs": [], "sources": ["JavaScriptEncoder.cs"] },
+  "js_math": { "needs": [], "sources": ["JsMath.cs", "JsMathAsinTanLog2.cs", "JsMathChromium.cs", "JsMathChromiumFast.cs", "JsMathChromiumPow.cs"] },
   "json_array_enumerator": { "needs": [], "sources": ["JsonArrayEnumerator.cs"] },
   "json_document": { "needs": [], "sources": ["JsonDocument.cs"] },
   "json_document_options": { "needs": [], "sources": ["JsonDocumentOptions.cs"] },

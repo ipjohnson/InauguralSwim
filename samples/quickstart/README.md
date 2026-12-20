@@ -3,6 +3,7 @@
 A small C# library of logic, which InauguralSwim writes as a TypeScript, a Dart and a Java package. `src/Luhn.cs` checks
 the Luhn digit of card numbers, and `src/RunningStats.cs` keeps the mean, the variance and the range of a run of numbers.
 `src/RunningStats.DotNet.cs` adds `AddRange` and `ToString`, which are marked `[DotNetOnly]`, so no target has them.
+`src/Bearing.cs` gives the angle of a line with `JsMath.Atan2`, which gives the same double in .NET and in each target.
 `swim.json` lists the one unit `logic`, read from `src`, and the three targets, each with a package name.
 
 ## The commands
@@ -15,9 +16,10 @@ dotnet build
 dotnet build -t:SwimBuild
 ```
 
-`Quickstart.csproj` references two packages, and needs no tool installed. InauguralSwim.Build carries the transpiler. It
-runs `swim check` after compile, and `swim build` on `dotnet build -t:SwimBuild`. InauguralSwim.Annotations adds the
-attributes of the escape hatches, such as `[DotNetOnly]`, as a source file. A construct outside the subset fails the
+`Quickstart.csproj` references three packages, and needs no tool installed. InauguralSwim.Build carries the transpiler.
+It runs `swim check` after compile, and `swim build` on `dotnet build -t:SwimBuild`. InauguralSwim.Annotations adds the
+attributes of the escape hatches, such as `[DotNetOnly]`, as a source file. InauguralSwim.Portable adds `JsMath` as
+source files, and each target writes it in its runtime folder. A construct outside the subset fails the
 build with an error at its file and line, which an editor shows at that line:
 
 ```text
@@ -35,9 +37,10 @@ cd out/java && mvn package
 The TypeScript package exports `quickstart/logic`, the Dart package is imported as `package:quickstart/logic.dart`, and
 the Java classes are in the package `com.example.quickstart.logic` of the artifact `com.example:quickstart`.
 
-`dotnet pack` writes the library's own package, which lists no InauguralSwim package as a dependency. Both references
-set `PrivateAssets="all"`, and the pack fails without it. The library's assembly has no InauguralSwim attribute on any
-type or member, because the attributes are marked `[Conditional]`.
+`dotnet pack` writes the library's own package, which lists no InauguralSwim package as a dependency. Each reference
+sets `PrivateAssets="all"`, and the pack fails without it. The library's assembly has no InauguralSwim attribute on any
+type or member, because the attributes are marked `[Conditional]`, and it references no assembly of InauguralSwim.
+`JsMath` and the attributes are internal classes of the assembly.
 
 `Directory.Build.props` and `Directory.Packages.props` are empty. They keep the build settings of the InauguralSwim
 repository out of the sample, and a project of your own does not need them.

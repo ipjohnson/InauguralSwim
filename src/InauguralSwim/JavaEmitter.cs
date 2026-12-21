@@ -623,16 +623,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 		if (binary.Type.Kind == Kind.ULong || (binary.Left.Type.Kind == Kind.ULong && binary.Right.Type.Kind == Kind.ULong))
 		{
-			var left = Expression(binary.Left);
-			var right = Expression(binary.Right);
 			switch (binary.Op)
 			{
 				case BinaryOp.Divide:
-					return $"Long.divideUnsigned({left}, {right})";
+					return $"Long.divideUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Remainder:
-					return $"Long.remainderUnsigned({left}, {right})";
+					return $"Long.remainderUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual:
-					return $"Long.compareUnsigned({left}, {right}) {Symbol(binary.Op)} 0";
+					return $"Long.compareUnsigned({Expression(binary.Left)}, {Expression(binary.Right)}) {Symbol(binary.Op)} 0";
 				case BinaryOp.ShiftRight:
 					return $"{Operand(binary.Left)} >>> {Operand(binary.Right)}";
 			}
@@ -640,16 +638,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 		if (binary.Type.Kind == Kind.UInt || (binary.Left.Type.Kind == Kind.UInt && binary.Right.Type.Kind == Kind.UInt))
 		{
-			var left = Expression(binary.Left);
-			var right = Expression(binary.Right);
 			switch (binary.Op)
 			{
 				case BinaryOp.Divide:
-					return $"Integer.divideUnsigned({left}, {right})";
+					return $"Integer.divideUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Remainder:
-					return $"Integer.remainderUnsigned({left}, {right})";
+					return $"Integer.remainderUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual:
-					return $"Integer.compareUnsigned({left}, {right}) {Symbol(binary.Op)} 0";
+					return $"Integer.compareUnsigned({Expression(binary.Left)}, {Expression(binary.Right)}) {Symbol(binary.Op)} 0";
 				case BinaryOp.ShiftRight:
 					return $"{Operand(binary.Left)} >>> {Operand(binary.Right)}";
 			}

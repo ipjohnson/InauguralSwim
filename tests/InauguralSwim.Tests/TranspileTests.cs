@@ -2724,6 +2724,45 @@ public sealed partial class TranspileTests
 		File.Exists(Path.Combine(folder, "target", "swim-example-1.0.0.jar")).Should().BeTrue();
 	}
 
+	/// <summary>
+	/// Each target writes each operand of a chain of binary operators once, so a chain of 64 terms, as STM's ClassLexer
+	/// joins 51 strings in a constant, is written at once and not in time that doubles with each term.
+	/// </summary>
+	[VerifyTest]
+	public void EachTargetWritesALongChainOfBinaryOperatorsOnce()
+	{
+		static string Chain(Func<int, string> term, string op) => string.Join(op, Enumerable.Range(0, 64).Select(term));
+		var source = new SourceFile(
+			"Sample.cs",
+			$$"""
+			internal static class Sample
+			{
+				public const string Text = {{Chain(i => $"\"p{i}\"", " + ")}};
+
+				public static bool Any(int value) => {{Chain(i => $"value == {i}", " || ")}};
+
+				public static uint Mix(uint value) => {{Chain(i => $"value ^ {i}u", " ^ ")}};
+
+				public static long Spread(long value) => {{Chain(i => $"value ^ {i}L", " ^ ")}};
+
+				public static double Sum(double value) => {{Chain(i => $"value * {i}.5", " + ")}};
+			}
+			""");
+
+		var run = Task.Run(() => Transpile([source]));
+
+		run.Wait(TimeSpan.FromSeconds(60)).Should().BeTrue("a chain of 64 terms is written in time linear in its length");
+		run.Result.Problems.Should().BeEmpty($"{string.Join('\n', run.Result.Problems)}");
+		foreach (var (target, path) in new[] { ("ts", "code/Sample.ts"), ("dart", "code/sample.dart"), ("java", "swim/code/Sample.java") })
+		{
+			var text = run.Result.Files[target][path];
+			text.Should().Contain("p63");
+			Regex.Count(text, @" \|\| ").Should().Be(63);
+			Regex.Count(text, @" \^ ").Should().Be(2 * 127);
+			Regex.Count(text, @"\.5").Should().Be(64);
+		}
+	}
+
 	private static string[] Imports(string file) => [.. file.Split('\n').Where(line => line.StartsWith("import ", StringComparison.Ordinal))];
 
 	private static TranspileResult Subset()

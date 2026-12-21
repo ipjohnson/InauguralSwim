@@ -637,7 +637,10 @@ internal abstract class Emitter
 
 	protected virtual string DollarText => "$";
 
-	protected virtual string BinaryText(Binary binary) => $"{Operand(binary.Left)} {Symbol(binary.Op)} {Operand(binary.Right)}";
+	protected virtual string BinaryText(Binary binary) => Infix(Operand(binary.Left), binary.Op, Operand(binary.Right));
+
+	/// <summary>A binary operator between operands already written, so an override writes each operand once.</summary>
+	protected string Infix(string left, BinaryOp op, string right) => $"{left} {Symbol(op)} {right}";
 
 	protected virtual string UnaryText(Unary unary) => unary.Op switch
 	{

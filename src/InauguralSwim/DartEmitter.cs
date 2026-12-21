@@ -484,17 +484,19 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	/// </summary>
 	protected override string BinaryText(Binary binary)
 	{
-		var left = Operand(binary.Left);
-		var right = Operand(binary.Right);
+		string? leftText = null;
+		string? rightText = null;
+		string Left() => leftText ??= Operand(binary.Left);
+		string Right() => rightText ??= Operand(binary.Right);
 		var mask = binary.Type.Kind is Kind.Long or Kind.ULong ? 63 : 31;
-		var count = binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
+		string Count() => binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
 			? (binary.Right is Literal ? Masked(binary.Right, mask) : $"({Masked(binary.Right, mask)})")
-			: right;
+			: Right();
 		if (binary.Left.Type.Kind == Kind.ULong && binary.Right.Type.Kind == Kind.ULong
 			&& binary.Op is BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual)
 		{
 			var sign = LongText(long.MinValue);
-			return $"({left} ^ {sign}) {Symbol(binary.Op)} ({right} ^ {sign})";
+			return $"({Left()} ^ {sign}) {Symbol(binary.Op)} ({Right()} ^ {sign})";
 		}
 
 		if (binary.Type.Kind == Kind.ULong && binary.Op is BinaryOp.Divide or BinaryOp.Remainder)
@@ -506,13 +508,13 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 		return binary.Op switch
 		{
-			BinaryOp.ShiftRight when binary.Type.Kind == Kind.ULong => $"{left} >>> {count}",
-			_ when binary.Wrap && binary.Type.Kind == Kind.Int => $"({left} {Symbol(binary.Op)} {right}).toSigned(32)",
-			_ when binary.Wrap && binary.Type.Kind == Kind.UInt => $"({left} {Symbol(binary.Op)} {count}).toUnsigned(32)",
-			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong => $"{left} {Symbol(binary.Op)} {count}",
-			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.BigInteger => $"{left} ~/ {right}",
-			BinaryOp.Remainder => $"{left}.remainder({Expression(binary.Right)})",
-			_ => base.BinaryText(binary),
+			BinaryOp.ShiftRight when binary.Type.Kind == Kind.ULong => $"{Left()} >>> {Count()}",
+			_ when binary.Wrap && binary.Type.Kind == Kind.Int => $"({Left()} {Symbol(binary.Op)} {Right()}).toSigned(32)",
+			_ when binary.Wrap && binary.Type.Kind == Kind.UInt => $"({Left()} {Symbol(binary.Op)} {Count()}).toUnsigned(32)",
+			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong => $"{Left()} {Symbol(binary.Op)} {Count()}",
+			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.BigInteger => $"{Left()} ~/ {Right()}",
+			BinaryOp.Remainder => $"{Left()}.remainder({Expression(binary.Right)})",
+			_ => Infix(Left(), binary.Op, Right()),
 		};
 	}
 

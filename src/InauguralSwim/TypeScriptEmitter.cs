@@ -555,18 +555,20 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string BinaryText(Binary binary)
 	{
-		var left = Operand(binary.Left);
-		var right = Operand(binary.Right);
+		string? leftText = null;
+		string? rightText = null;
+		string Left() => leftText ??= Operand(binary.Left);
+		string Right() => rightText ??= Operand(binary.Right);
 
 		// A long is a bigint, which keeps every bit, so a result that C# wraps is wrapped to 64 bits, and a shift's count is a bigint.
 		if (binary.Type.Kind == Kind.Long)
 		{
 			return binary.Op switch
 			{
-				BinaryOp.ShiftLeft => $"BigInt.asIntN(64, {left} << {Count(binary.Right)})",
-				BinaryOp.ShiftRight => $"{left} >> {Count(binary.Right)}",
-				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asIntN(64, {left} {Symbol(binary.Op)} {right})",
-				_ => base.BinaryText(binary),
+				BinaryOp.ShiftLeft => $"BigInt.asIntN(64, {Left()} << {Count(binary.Right)})",
+				BinaryOp.ShiftRight => $"{Left()} >> {Count(binary.Right)}",
+				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asIntN(64, {Left()} {Symbol(binary.Op)} {Right()})",
+				_ => Infix(Left(), binary.Op, Right()),
 			};
 		}
 
@@ -575,16 +577,16 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			return binary.Op switch
 			{
-				BinaryOp.ShiftLeft => $"BigInt.asUintN(64, {left} << {Count(binary.Right)})",
-				BinaryOp.ShiftRight => $"{left} >> {Count(binary.Right)}",
-				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asUintN(64, {left} {Symbol(binary.Op)} {right})",
-				_ => base.BinaryText(binary),
+				BinaryOp.ShiftLeft => $"BigInt.asUintN(64, {Left()} << {Count(binary.Right)})",
+				BinaryOp.ShiftRight => $"{Left()} >> {Count(binary.Right)}",
+				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asUintN(64, {Left()} {Symbol(binary.Op)} {Right()})",
+				_ => Infix(Left(), binary.Op, Right()),
 			};
 		}
 
 		// A BigInteger is a bigint, whose division truncates as .NET's does. Its shift's count is not masked.
 		if (binary.Type.Kind == Kind.BigInteger && binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight)
-			return $"{left} {Symbol(binary.Op)} {(binary.Right is Literal ? right + "n" : $"BigInt({Expression(binary.Right)})")}";
+			return $"{Left()} {Symbol(binary.Op)} {(binary.Right is Literal ? Right() + "n" : $"BigInt({Expression(binary.Right)})")}";
 
 		// A uint is a number from 0 to 2^32, and the bitwise operators give an int, which >>> 0 reads as unsigned.
 		if (binary.Type.Kind == Kind.UInt)
@@ -592,22 +594,22 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			return binary.Op switch
 			{
 				BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)}) >>> 0",
-				BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({left} {Symbol(binary.Op)} {right}) >>> 0",
-				BinaryOp.ShiftLeft or BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor => $"({left} {Symbol(binary.Op)} {right}) >>> 0",
-				BinaryOp.ShiftRight => $"{left} >>> {right}",
-				BinaryOp.Divide => $"Math.trunc({left} / {right})",
-				_ => base.BinaryText(binary),
+				BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({Left()} {Symbol(binary.Op)} {Right()}) >>> 0",
+				BinaryOp.ShiftLeft or BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor => $"({Left()} {Symbol(binary.Op)} {Right()}) >>> 0",
+				BinaryOp.ShiftRight => $"{Left()} >>> {Right()}",
+				BinaryOp.Divide => $"Math.trunc({Left()} / {Right()})",
+				_ => Infix(Left(), binary.Op, Right()),
 			};
 		}
 
 		return binary.Op switch
 		{
 			BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)})",
-			BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({left} {Symbol(binary.Op)} {right}) | 0",
-			BinaryOp.Divide when binary.Type.Kind == Kind.Int => $"Math.trunc({left} / {right})",
-			BinaryOp.Equal => $"{left} === {right}",
-			BinaryOp.NotEqual => $"{left} !== {right}",
-			_ => base.BinaryText(binary),
+			BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({Left()} {Symbol(binary.Op)} {Right()}) | 0",
+			BinaryOp.Divide when binary.Type.Kind == Kind.Int => $"Math.trunc({Left()} / {Right()})",
+			BinaryOp.Equal => $"{Left()} === {Right()}",
+			BinaryOp.NotEqual => $"{Left()} !== {Right()}",
+			_ => Infix(Left(), binary.Op, Right()),
 		};
 	}
 

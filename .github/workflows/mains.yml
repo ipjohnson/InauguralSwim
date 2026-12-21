@@ -3,8 +3,8 @@ name: Mains
 # Runs the two test targets at their mains, as the jobs rrk and stm of CI do at their pins. The job rrk-main transpiles
 # ReindeerRenderingKernel's four units at its main, type-checks the TypeScript with tsc and runs the probe on every
 # target against .NET. A failure there means the transpiler is behind RRK's main. The job stm-main measures
-# SplashTheMusical's projects at its main. It fails when src/SplashTheMusical or the layout project has a problem, and
-# when the layout's probe fails tsc, dart analyze
+# SplashTheMusical's projects at its main. It fails when the total of src/SplashTheMusical is over its line in
+# tests/stm/app-refusals.txt, when the layout project has a problem, and when the layout's probe fails tsc, dart analyze
 # or javac or gives a line on a target that differs from .NET's. Each job's summary names its repository's commit, the
 # first problems and the pin. It changes no file: moving a pin is a pull request that edits tests/rrk/commit.txt, or
 # tests/stm/commit.txt and any refusals file of tests/stm, which tests/stm/run.sh --write writes.

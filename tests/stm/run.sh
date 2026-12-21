@@ -17,10 +17,9 @@
 # total, is a ceiling: the run fails only when the project's total is over it. A total under its line passes, and the
 # run says the line can be lowered. Each rule's count is shown against its line, over or under, and does not fail,
 # because a lowering can uncover problems of another rule while the total falls. --write writes every count into those
-# files instead, and deletes the file of a project whose total is 0.
+# files instead, and deletes the file of a project whose total is 0. app has one.
 #
-# A project that reached 0 problems and is not built has no refusals file, and any problem of it fails the run. app is
-# such a project.
+# A project that reached 0 problems and is not built has no refusals file, and any problem of it fails the run.
 #
 # A project that reached 0 problems is built: its refusals file is deleted, and any problem of it fails the run. layout
 # is built. Its probe is STM's tests/SplashTheMusical.Tests/Transpile/Probe, whose LayoutProbe.Lines() runs each layout

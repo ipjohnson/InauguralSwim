@@ -41,17 +41,16 @@ of STM, each the unit of its own config with the units it uses: `layout`, `src/S
 nothing measures them. It runs `swim check` on each `tests/stm/<project>.swim.json` and counts the problems of each
 project's own files by rule. A project that has problems has a refusals file, `tests/stm/<project>-refusals.txt`, whose
 total is a ceiling. A project without one is held to 0 problems. A warning of `swim check` is printed apart and counts
-for no rule. A config leaves out what the transpiler cannot compile, as the header of
-`tests/stm/run.sh` says, so that no project has a problem of the rule `csharp`.
-`tests/stm/run.sh --write` writes the refusals files from a run at the pin, and deletes the file of a project at 0. `tests/stm/run.sh --app` measures one
-project, and each project has its flag. `tests/stm/run.sh <commit or branch>` runs another commit, and
-`STM_ROOT=<folder>` runs a checkout in place.
+for no rule. A config leaves out what the transpiler cannot compile, as the header of `tests/stm/run.sh` says, so that
+no project has a problem of the rule `csharp`. `tests/stm/run.sh --write` writes the refusals files from a run at the
+pin, and deletes the file of a project at 0. `tests/stm/run.sh --app` measures one project, and each project has its
+flag. `tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
 
-The app project reached 0 problems, so it has no refusals file, and any problem of it fails the run. It is not built
-yet. The layout project reached 0 problems, so it is built and has no refusals file. Any problem of it fails the run. STM's
-probe of it, `tests/SplashTheMusical.Tests/Transpile/Probe` with the folder `DeathRattleDazzle` beside it, runs each
-layout on a small input. `tests/stm/run.sh` builds the units of `tests/stm/layout-probe.swim.json` with `swim build`.
-It type-checks the TypeScript with tsc, analyzes the Dart with `dart analyze --fatal-infos` and compiles the Java with
+The app project has `tests/stm/app-refusals.txt` and is not built. The layout project reached 0 problems, so it is built
+and has no refusals file. Any problem of it fails the run. STM's probe of it,
+`tests/SplashTheMusical.Tests/Transpile/Probe` with the folder `DeathRattleDazzle` beside it, runs each layout on a
+small input. `tests/stm/run.sh` builds the units of `tests/stm/layout-probe.swim.json` with `swim build`. It type-checks
+the TypeScript with tsc, analyzes the Dart with `dart analyze --fatal-infos` and compiles the Java with
 `javac -Xlint:all -Werror`. It runs the main of each target in `tests/stm/main`, which prints `LayoutProbe.Lines()`, and
 compares its lines with those of `tests/stm/Expected`, which runs the probe in .NET on the same checkout.
 
@@ -59,11 +58,14 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 
 - The CI job `rrk` runs on every pull request at RRK's pin. It holds every target to .NET's lines for the four units,
   and fails on an error of tsc in their TypeScript.
-- The CI job `stm` runs on every pull request at STM's pin. It fails on a problem of app or of the layout, on an error
-  of tsc, dart analyze or javac in the layout's probe, and on a line of a target that differs from .NET's, which it
-  names with the target and both values. A project with a refusals file fails only when its total is over its line, and
-  a rule's count over or under its line is shown and does not fail. When app is built, `probe_folders_of` in
-  `tests/stm/run.sh` names its probe.
+- The CI job `stm` runs on every pull request at STM's pin. It fails when app's total is over its line in
+  `tests/stm/app-refusals.txt`, or on any problem of app when that file is gone. A total under its line passes, and the
+  summary says the line can be lowered. A rule's count over or under its line is shown and does not fail, because a
+  lowering can uncover problems of another rule. A pull request that widens the subset need not edit the refusals file.
+  One that chooses to lower the lines runs `tests/stm/run.sh --write` at the pin. The job fails too on a problem of the
+  layout, on an error of tsc, dart analyze or javac in the layout's probe, and on a line of a target that differs from
+  .NET's, which it names with the target and both values. When app is built, `probe_folders_of` in `tests/stm/run.sh`
+  names its probe.
 - The workflow `Mains`, `.github/workflows/mains.yml`, runs daily and on demand at the main of each repository. Its job
   `rrk-main` holds RRK's four units to .NET's lines there, and its job `stm-main` holds app, the layout and the layout's
   probe to what the job `stm` holds them to. Each job's summary names its repository's commit, the first
@@ -120,7 +122,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim.Cli` | The command `swim`: `swim build`, `swim check` and `swim runtime`. It packs as the .NET tool `InauguralSwim.Tool`. |
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`, which runs `swim check` after compile and `swim build` on the target `SwimBuild`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
-| `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pin; each project's config; the layout probe's config, `Expected` and `main`; and `run.sh`. |
+| `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pin; each project's config; app's refusals file; the layout probe's config, `Expected` and `main`; and `run.sh`. |
 | `tools/GenerateCharCategories.cs` | The program, run with `dotnet run tools/GenerateCharCategories.cs` from the root, that writes the table of the feature `char_category`. |
 | `tools/GenerateGraphemeBreaks.cs` | The program, run with `dotnet run tools/GenerateGraphemeBreaks.cs` from the root, that writes the table of the feature `string_info`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json, which `PackageTests` builds and packs from the packed packages. |

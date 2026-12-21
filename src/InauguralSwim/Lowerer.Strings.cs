@@ -68,7 +68,10 @@ internal sealed partial class Lowerer
 			operation = parent;
 		if (operation is not IInterpolatedStringHandlerCreationOperation creation)
 			return null;
-		if (creation.HandlerCreation is not IObjectCreationOperation { Constructor: { } constructor } made || !IsSource(constructor.ContainingType)
+		// A handler of .NET, as that of StringBuilder.Append, is its member's to lower.
+		if (creation.HandlerCreation is IObjectCreationOperation { Constructor.ContainingType: var handlerType } && !IsSource(handlerType))
+			return null;
+		if (creation.HandlerCreation is not IObjectCreationOperation { Constructor: { } constructor } made
 			|| creation.HandlerAppendCallsReturnBool || creation.Content is not IInterpolatedStringOperation content)
 		{
 			Report(argument, "call", "An interpolated string handler is a type of the sources whose constructor takes no out parameter and whose Append methods return nothing, and its string is one interpolated string.");
@@ -84,20 +87,20 @@ internal sealed partial class Lowerer
 		}
 
 		var type = Map(constructor.ContainingType, argument);
-		var made_ = new List<Expr>();
+		var values = new List<Expr>();
 		foreach (var given in made.Arguments)
 		{
 			switch (given.Value)
 			{
 				case ILiteralOperation { ConstantValue: { HasValue: true, Value: int count } }:
-					made_.Add(new Literal(count, IrType.Int));
+					values.Add(new Literal(count, IrType.Int));
 					break;
 				case IInterpolatedStringHandlerArgumentPlaceholderOperation { PlaceholderKind: InterpolatedStringArgumentPlaceholderKind.CallsiteReceiver } when receiver is not null:
-					made_.Add(Receiver(receiver));
+					values.Add(Receiver(receiver));
 					break;
 				case IInterpolatedStringHandlerArgumentPlaceholderOperation { PlaceholderKind: InterpolatedStringArgumentPlaceholderKind.CallsiteArgument, ArgumentIndex: var index }
 					when index >= 0 && index < list.Arguments.Count && !IsSpan(_model.GetTypeInfo(list.Arguments[index].Expression).ConvertedType):
-					made_.Add(LowerValue(list.Arguments[index].Expression));
+					values.Add(LowerValue(list.Arguments[index].Expression));
 					break;
 				default:
 					Report(argument, "call", "The constructor of an interpolated string handler takes the two counts and then the call's object or its arguments that are not spans.");
@@ -107,7 +110,7 @@ internal sealed partial class Lowerer
 
 		var handler = new Name(Fresh("h"), type);
 		var owner = Owner(constructor.ContainingType, argument);
-		_before.Add(new Declare(handler.Identifier, type, new New(owner, Signature(constructor), made_, type)));
+		_before.Add(new Declare(handler.Identifier, type, new New(owner, Signature(constructor), values, type)));
 		foreach (var part in content.Parts)
 		{
 			if (part is not IInterpolatedStringAppendOperation { AppendCall: IInvocationOperation { TargetMethod: { IsGenericMethod: false, Parameters: [var parameter] } append, Arguments: [{ Value: var appended }] } }

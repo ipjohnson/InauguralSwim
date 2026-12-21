@@ -17,21 +17,32 @@
 # total, is a ceiling: the run fails only when the project's total is over it. A total under its line passes, and the
 # run says the line can be lowered. Each rule's count is shown against its line, over or under, and does not fail,
 # because a lowering can uncover problems of another rule while the total falls. --write writes every count into those
-# files instead, and deletes the file of a project whose total is 0. app has one.
+# files instead, and deletes the file of a project whose total is 0. No project has one now.
 #
 # A project that reached 0 problems and is not built has no refusals file, and any problem of it fails the run.
 #
 # A project that reached 0 problems is built: its refusals file is deleted, and any problem of it fails the run. layout
-# is built. Its probe is STM's tests/SplashTheMusical.Tests/Transpile/Probe, whose LayoutProbe.Lines() runs each layout
-# of the project on a small input, with the folder DeathRattleDazzle beside it. swim build writes the three units of
-# tests/stm/layout-probe.swim.json, layout, dread and probe, to TypeScript, Dart and Java. The run type-checks the
-# TypeScript with tsc, which npm installs at the version of the package's package.json, under the package's
-# tsconfig.json, analyzes the Dart with dart analyze --fatal-infos and compiles the Java with javac -Xlint:all -Werror.
-# It runs the main of each target in tests/stm/main, which prints LayoutProbe.Lines() one per line, and compares its
-# lines with those of tests/stm/Expected, which runs the probe in .NET on the same checkout. It fails on a refusal of
-# swim build, on an error of tsc, dart analyze or javac, on a target that does not run, and on each line that differs
-# from .NET's, which it prints with the target and both values. A target whose tool is missing is skipped, and so is
-# tsc without npm, unless INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
+# and app are built.
+#
+# layout's probe is STM's tests/SplashTheMusical.Tests/Transpile/Probe, whose LayoutProbe.Lines() runs each layout of the
+# project on a small input, with the folder DeathRattleDazzle beside it. swim build writes the three units of
+# tests/stm/layout-probe.swim.json, layout, dread and probe, to TypeScript, Dart and Java. The main of each target is in
+# tests/stm/main, and tests/stm/Expected runs the probe in .NET.
+#
+# app's probe is STM's tests/SplashTheMusical.Tests/Transpile/App, whose AppProbe.Lines() renders a diagram of each type
+# through Mermaid.Default.RenderSvg and gives each SVG as a line. swim build writes the three units of
+# tests/stm/app-probe.swim.json, layout, app and probe, to TypeScript and Dart. app's Java is not built. The main of each
+# target is in tests/stm/app-main, and tests/stm/AppExpected runs the probe in .NET, on STM's own build of its core
+# project. node runs the JavaScript that tsc writes from app's TypeScript, because node's type stripping fails on a file
+# of app's size.
+#
+# The run type-checks the TypeScript with tsc, which npm installs at the version of the package's package.json, under
+# the package's tsconfig.json, analyzes the Dart with dart analyze --fatal-infos and compiles the Java with
+# javac -Xlint:all -Werror. It runs the main of each target, which prints the probe's lines one per line, and compares
+# them with .NET's on the same checkout. It fails on a refusal of swim build, on an error of tsc, dart analyze or javac,
+# on a target that does not run, and on each line that differs from .NET's, which it prints with the target and both
+# values, each cut to its first difference. A target whose tool is missing is skipped, and so is tsc without npm, unless
+# INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
 #
 # A config leaves out what the transpiler cannot compile, because a unit that does not compile is not lowered. app
 # leaves out Services.cs, which registers STM with Microsoft.Extensions.DependencyInjection.
@@ -71,7 +82,31 @@ uses_of() {
 probe_folders_of() {
 	case "$1" in
 		layout) echo tests/SplashTheMusical.Tests/Transpile/DeathRattleDazzle tests/SplashTheMusical.Tests/Transpile/Probe ;;
-		app) echo "" ;;
+		app) echo tests/SplashTheMusical.Tests/Transpile/App ;;
+	esac
+}
+
+# The targets a built project's probe runs on.
+targets_of() {
+	case "$1" in
+		layout) echo ts dart java ;;
+		app) echo ts dart ;;
+	esac
+}
+
+# The folder of tests/stm with the project that prints a built project's probe in .NET.
+expected_of() {
+	case "$1" in
+		layout) echo Expected ;;
+		app) echo AppExpected ;;
+	esac
+}
+
+# The folder of tests/stm with the main of each target of a built project's probe.
+main_of() {
+	case "$1" in
+		layout) echo main ;;
+		app) echo app-main ;;
 	esac
 }
 
@@ -544,6 +579,10 @@ probe() {
 	local config_file="$here/$project-probe.swim.json"
 	local config="$config_file"
 	local bad="" skipped="" lines
+	local targets expected mains
+	targets=" $(targets_of "$project") "
+	expected="$here/$(expected_of "$project")"
+	mains="$here/$(main_of "$project")"
 
 	# Adds a row of the table: the tool or target, what it gave, and Passed, Failed or Skipped.
 	row() {
@@ -587,6 +626,14 @@ probe() {
 					left = i in expected ? "\"" expected[i] "\"" : "no line"
 					right = i in actual ? "\"" actual[i] "\"" : "no line"
 					if (left != right) {
+						# A long line, as an SVG, is shown from 40 characters before its first difference, for 200 characters.
+						if (length(left) > 400 || length(right) > 400) {
+							at = 1
+							while (at <= length(left) && at <= length(right) && substr(left, at, 1) == substr(right, at, 1)) at++
+							from = at > 40 ? at - 40 : 1
+							left = "at character " at " \"" substr(left, from, 200) "\""
+							right = "\"" substr(right, from, 200) "\""
+						}
 						text = sprintf("%s: line %d differs. .NET gives %s and %s gives %s.", target, i, left, target, right)
 						print text > "/dev/stderr"
 						print text >> problems
@@ -619,11 +666,11 @@ probe() {
 	row "swim build" "wrote $(wc -l < "$run/build.txt" | tr -d ' ') files" Passed
 
 	echo ".NET"
-	if ! dotnet build "$here/Expected" -c Release -v q --nologo -p:StmRoot="$root/" > "$run/expected-build.txt" 2>&1; then
-		tool_failed ".NET" "$run/expected-build.txt" "tests/stm/Expected did not build"
+	if ! dotnet build "$expected" -c Release -v q --nologo -p:StmRoot="$root/" > "$run/expected-build.txt" 2>&1; then
+		tool_failed ".NET" "$run/expected-build.txt" "tests/stm/$(expected_of "$project") did not build"
 		return 1
 	fi
-	if ! dotnet run --no-build --project "$here/Expected" -c Release > "$run/dotnet.txt"; then
+	if ! dotnet run --no-build --project "$expected" -c Release > "$run/dotnet.txt"; then
 		problem "$problems" ".NET: the probe did not run."
 		row ".NET" "the probe did not run" Failed
 		return 1
@@ -650,7 +697,17 @@ probe() {
 		else
 			tool_failed tsc "$run/tsc.txt" "$(grep -c 'error TS' "$run/tsc.txt" || true) errors"
 		fi
-		if cp "$here/main/main.ts" "$run/ts/main.ts" && (cd "$run/ts" && node --experimental-strip-types --no-warnings main.ts) > "$run/ts.txt"; then
+		if [[ -f "$mains/main.mjs" ]]; then
+			# node runs the JavaScript that tsc writes to dist.
+			if cp "$mains/main.mjs" "$run/ts/main.mjs" && (cd "$run/ts" && npx --no-install tsc -p .) > "$run/tsc-build.txt" 2>&1 \
+				&& (cd "$run/ts" && node main.mjs) > "$run/ts.txt"; then
+				compare ts
+			else
+				problem "$problems" "ts: the probe did not run."
+				row ts "the probe did not run" Failed
+				bad="$bad ts"
+			fi
+		elif cp "$mains/main.ts" "$run/ts/main.ts" && (cd "$run/ts" && node --experimental-strip-types --no-warnings main.ts) > "$run/ts.txt"; then
 			compare ts
 		else
 			problem "$problems" "ts: the probe did not run."
@@ -662,7 +719,7 @@ probe() {
 	echo "Dart"
 	if ! dart --version > /dev/null 2>&1; then
 		missing dart "This needs the Dart SDK on the path."
-	elif ! { mkdir -p "$run/dart/bin" && cp "$here/main/main.dart" "$run/dart/bin/main.dart" && (cd "$run/dart" && dart pub get) > "$run/pub.txt" 2>&1; }; then
+	elif ! { mkdir -p "$run/dart/bin" && cp "$mains/main.dart" "$run/dart/bin/main.dart" && (cd "$run/dart" && dart pub get) > "$run/pub.txt" 2>&1; }; then
 		tool_failed "dart pub get" "$run/pub.txt" "failed"
 	else
 		if (cd "$run/dart" && dart analyze --fatal-infos) > "$run/analyze.txt" 2>&1; then
@@ -680,11 +737,15 @@ probe() {
 		fi
 	fi
 
-	echo "Java"
 	local classes="$run/java/classes"
-	if ! { "$javac" -version && "$java" -version; } > /dev/null 2>&1; then
+	if [[ "$targets" == *" java "* ]]; then
+		echo "Java"
+	fi
+	if [[ "$targets" != *" java "* ]]; then
+		echo "Java: the probe of $project is not built for Java."
+	elif ! { "$javac" -version && "$java" -version; } > /dev/null 2>&1; then
 		missing java "This needs a JDK on the path or in JAVA_HOME."
-	elif ! { cp "$here/main/Main.java" "$run/java/src/main/java/stm/Main.java" &&
+	elif ! { cp "$mains/Main.java" "$run/java/src/main/java/stm/Main.java" &&
 		find "$run/java/src/main/java" -name '*.java' > "$run/java/sources.txt" &&
 		"$javac" -Xlint:all -Werror -d "$classes" "@$run/java/sources.txt" > "$run/javac.txt" 2>&1; }; then
 		tool_failed javac "$run/javac.txt" "$(grep -cE ': (error|warning):' "$run/javac.txt" || true) errors and warnings"
@@ -709,7 +770,7 @@ probe() {
 	if [[ -n "$skipped" ]]; then
 		echo "The probe of $project passed, with$skipped skipped."
 	else
-		echo "The probe of $project gave .NET's $lines lines on every target, and tsc, dart analyze and javac found no problem."
+		echo "The probe of $project gave .NET's $lines lines on$(printf ' %s' $targets), and their tools found no problem."
 	fi
 	return 0
 }
@@ -719,7 +780,7 @@ probe_summary() {
 	local project="$1" result="$2"
 	local run="$repo/.artifacts/stm-$project"
 	{
-		echo "#### The probe of $project on every target"
+		echo "#### The probe of $project on$(printf ' %s' $(targets_of "$project"))"
 		echo
 		echo "| Tool or target | Result | |"
 		echo "|---|---|---|"

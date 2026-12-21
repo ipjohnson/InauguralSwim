@@ -72,6 +72,13 @@
 | a method or a property whose camel case name Java or Dart reserves, such as `Throws` or `Return` | `throws_` | `throws_` | `throws_` |
 | a local or a parameter whose name a target reserves, such as `function`, or a keyword of C#, such as `@class` | `function_`, `class_` | the same | the same |
 | a static method named as an instance member of Dart's `Object`, such as `static string ToString(int value)` | `toString` | `toString_` | `toString` |
+| a method or a property whose camel case name is `bool` or `num`, a type of Dart, or a function the runtime brings into a Dart library, such as `Bool` or `Chars` | `bool_`, `chars_` | the same | the same |
+| an auto-property `Constructor`, whose camel case name TypeScript reserves in a class | `constructor_` | the same | the same |
+| a field named as a type of the sources that is not nested, such as `const string Shape = "s";` beside a class `Shape` | `Shape_` | `Shape_` | `Shape_` |
+| a lambda with two discards, `(_, value, _) => value` | `(__, value, __2) => value` | the same | the same |
+| a parameter of a struct of the sources with the default `default`, left out of a call | `new Token()` | `Token()` | `new Token()` |
+| `private readonly string? _owner;` that an `init` accessor assigns | `private _owner: string \| null = null;` | `String? _owner = null;` | `private String _owner = null;` |
+| `private Token _last;` of a readonly struct, without an initializer | `private _last: Token = new Token();` | `Token _last = Token();` | `private Token _last = new Token();` |
 | `[TargetName("other")]` on a type or a member | `other` | `other` | `other` |
 | `throw`, `try`, `catch`, `finally`, `using` | as [Exceptions](exceptions.md) gives them | the same | the same |
 | `object.ReferenceEquals(a, b)` | `a === b` | `identical(a, b)` | `a == b` |
@@ -555,6 +562,33 @@ of nullable lists, of dictionaries, of a type parameter, of a generic class and 
 `tests/InauguralSwim.Tests/Samples/Discards.cs` discards calls, getters with effects, fields, auto-properties, an
 element, conditionals and switch expressions of calls, a delegate, and reads and calls in lambdas, and the probe
 `Discards.Probe` gives .NET's results in every target.
+
+`tests/InauguralSwim.Tests/Samples/AppShapes.cs` holds shapes of SplashTheMusical's core project that a target's
+compiler or its run refused before, and its probe `AppShapes.Probe` gives .NET's results in every target:
+
+- **A name that a target's file would hide takes a `_` in every target**: a method or a property named `Bool` or
+  `Num`, whose camel case name is a type of Dart, or named as a function the runtime brings into a Dart library, such as
+  `Chars`; an auto-property `Constructor`; and a field named as a type of the sources that is not nested, which would
+  hide the type in its class in Dart. `[TargetName]` on the field names it instead.
+- **Each discard of a lambda after the first takes a name of its own**, `__2`, `__3`, because no target takes two
+  parameters of one name.
+- **A parameter of a struct of the sources whose default is `default` takes the struct's zero** where a call leaves
+  it out, as a `default` expression of the struct does.
+- **A readonly field that an `init` accessor assigns is not readonly in the output**, where the accessor is a setter.
+- **An instance field of a readonly struct of the sources without an initializer holds the struct's zero**, as a
+  field of a struct that is not readonly does, because C# reads it as its zero before it is assigned. **The cost** is
+  an object for each such field of each object made, which a constructor that assigns the field replaces.
+- **A static field is made on its first read in TypeScript when its value names another type of its unit**, or calls
+  a method, a getter or a constructor of its own class that names one, itself or through the members of the class it
+  calls. TypeScript makes a class's static fields when its module runs, and a module that two modules import in a
+  circle may not have run yet. .NET, Dart and Java make them on the class's first use. **The cost** is a test of a
+  flag at each read of such a field in TypeScript.
+- **TypeScript keeps what it knows of a member, a local or an element through a call or a loop that changes it**, so
+  the output writes three things for it that Dart and Java need none of. A field or a getter that a method compares
+  with a constant and reads again is read as its type, `(this.peek as number) === 29`. A `null` that is declared into a
+  local that is assigned again, or assigned to an element, is `null as Shape | null`. An `as` of an operand that is not a
+  name or a member, as an element, is `x[0] instanceof Note ? x[0] as Note : null`. A type that the file's tree names
+  and no line of it writes, as the type of the item of a `foreach`, is not imported.
 
 `tests/InauguralSwim.Tests/Samples/DeconstructedOuts.cs` passes the out locals of `TryGetValue` that found the key to
 parameters that are not null in the right side of a deconstruction, after a `return`, after a `continue` in a loop and

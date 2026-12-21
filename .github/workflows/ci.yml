@@ -127,7 +127,7 @@ jobs:
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
-      # tests/stm/run.sh fails, instead of skipping, a target of the layout's probe whose tool does not run, and tsc
+      # tests/stm/run.sh fails, instead of skipping, a target of a probe whose tool does not run, and tsc
       # without npm.
       INAUGURALSWIM_REQUIRE_TARGETS: true
     steps:
@@ -153,7 +153,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Measure SplashTheMusical's projects and run the layout's probe
+      - name: Measure SplashTheMusical's projects and run their probes
         run: tests/stm/run.sh
 
       - name: Check that the run left the repository clean

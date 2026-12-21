@@ -105,6 +105,13 @@ a lambda's expression. Its probes `PatternValues.ProbePropertyValues`, `PatternV
 `PatternValues.ProbeTypeTests` and `PatternValues.ProbeEvaluationOrder` give .NET's results in every target. `Samples/LayoutCalls.cs` tests `var (a, b)` of a call that gives a nullable tuple on the left of `&&`, in a switch
 expression's arm and of a tuple local, and its probe `LayoutCalls.Probe` gives .NET's result in every target.
 
+A member that may be null in the `when` clause of a case label, as `case Call call when IsBlank(call.Label):`, is read
+as it is declared. Roslyn's semantic model gives every expression of such a clause the state not null, so the
+transpiler reads the state from the same clause of an arm of a switch expression. A pattern after one that tests a
+nullable value against null, as `>= 0` in `Number(text) is { } n and >= 0`, reads the value as not null.
+`Samples/AppShapes.cs` holds both, and `foreach` over an enumerator of the sources whose `Current` is a tuple, which
+declares a local of each element of the tuple.
+
 `tests/InauguralSwim.Tests/Samples/ListPatterns.cs` tests list patterns as SplashTheMusical's app writes them: of a
 call's list with one element named by var, of an array whose element a property pattern tests and names, nested in
 property patterns two levels down, with a slice before and after an element, in a switch expression, of an

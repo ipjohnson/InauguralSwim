@@ -17,7 +17,10 @@
 # total, is a ceiling: the run fails only when the project's total is over it. A total under its line passes, and the
 # run says the line can be lowered. Each rule's count is shown against its line, over or under, and does not fail,
 # because a lowering can uncover problems of another rule while the total falls. --write writes every count into those
-# files instead. app has one.
+# files instead, and deletes the file of a project whose total is 0.
+#
+# A project that reached 0 problems and is not built has no refusals file, and any problem of it fails the run. app is
+# such a project.
 #
 # A project that reached 0 problems is built: its refusals file is deleted, and any problem of it fails the run. layout
 # is built. Its probe is STM's tests/SplashTheMusical.Tests/Transpile/Probe, whose LayoutProbe.Lines() runs each layout
@@ -388,6 +391,9 @@ measure() {
 			else
 				echo "$project is built and has no problem."
 			fi
+		elif [[ "$write" == true && $total -eq 0 ]]; then
+			rm -f "$refusals"
+			echo "The total of $project is 0, so tests/stm/$name is deleted."
 		elif [[ "$write" == true ]]; then
 			{
 				if [[ -f "$refusals" ]]; then
@@ -399,8 +405,14 @@ measure() {
 			mv "$run/refusals.txt" "$refusals"
 			echo "Wrote $refusals."
 		elif [[ ! -f "$refusals" ]]; then
-			problem "$run/problems.txt" "There is no tests/stm/$name. tests/stm/run.sh --write writes it."
-			result=1
+			line_of_total=0
+			echo "$total 0" > "$run/total.txt"
+			if [[ $total -gt 0 ]]; then
+				problem "$run/problems.txt" "swim check gave $total problems of $project, which has no tests/stm/$name, so it may have none. tests/stm/run.sh --write at the pin writes the file."
+				result=1
+			else
+				echo "$project has no problem."
+			fi
 		else
 			# Compares each count and the total with its line. It prints a table, writes it in markdown to table.md and writes
 			# the total and its line to total.txt. Only a total over its line, or no line of the total, fails.
@@ -449,7 +461,7 @@ measure() {
 			fi
 		fi
 		if [[ $total -eq 0 ]] && ! built "$project"; then
-			echo "The total of $project is 0, so it can be built: probe_folders_of names its probe, and tests/stm/$name is deleted."
+			echo "The total of $project is 0, so it can be built: probe_folders_of names its probe."
 		fi
 	fi
 

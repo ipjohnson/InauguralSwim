@@ -116,9 +116,8 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
-  # Measures SplashTheMusical's projects at the commit of tests/stm/commit.txt. src/SplashTheMusical counts its
-  # refusals by rule against tests/stm/app-refusals.txt, and fails only when its total is over its line, so a pull
-  # request that lowers refusals passes without editing that file. The layout project, src/SplashTheMusical.Layout, is
+  # Measures SplashTheMusical's projects at the commit of tests/stm/commit.txt. src/SplashTheMusical fails on any
+  # problem of swim check. The layout project, src/SplashTheMusical.Layout, is
   # built: it fails on any problem of swim check, and its probe transpiles to TypeScript, Dart and Java, passes tsc,
   # dart analyze --fatal-infos and javac -Xlint:all -Werror, and gives .NET's lines on every target. tests/stm/run.sh is
   # the whole run, and writes its result to the job summary.

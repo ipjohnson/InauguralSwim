@@ -27,8 +27,14 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private HashSet<string> _named = [];
 
-	// The members that the member being written compares with two or more constants, by their text.
+	// The import lines of the types the file's tree names, each with the name the file writes the type by.
+	private readonly List<(string Import, string Name)> _typeImports = [];
+
+	// The members that the member being written compares with a constant and reads again, by their text.
 	private HashSet<string> _compared = [];
+
+	// The locals that the member being written assigns after their declarations.
+	private HashSet<string> _assigned = [];
 
 	/// <summary>
 	/// The declarations of the statements being written whose local the statements after it never read, though the member
@@ -76,8 +82,47 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
 			var alias = module.IsQualified(type) ? " as " + QualifiedName(type) : "";
-			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{module.FileOf(type)}.ts';");
+			var import = $"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{module.FileOf(type)}.ts';";
+			_typeImports.Add((import, module.IsQualified(type) ? QualifiedName(type) : type.Name));
+			Line(import);
 		}
+	}
+
+	/// <summary>
+	/// The file without the import of each type that no line of it names. The tree names a type that only another target
+	/// writes, as the type of the item of a <c>foreach</c>, and TypeScript refuses an import that nothing reads.
+	/// </summary>
+	protected override string Finish(string text)
+	{
+		foreach (var (import, name) in _typeImports)
+		{
+			var line = import + "\n";
+			var at = text.IndexOf(line, StringComparison.Ordinal);
+			if (at < 0)
+				continue;
+			var rest = text[..at] + text[(at + line.Length)..];
+			if (!Writes(rest, name))
+				text = rest;
+		}
+
+		return text;
+	}
+
+	/// <summary>Whether a text holds a name as a whole word outside its import lines.</summary>
+	private static bool Writes(string text, string name)
+	{
+		for (var at = text.IndexOf(name, StringComparison.Ordinal); at >= 0; at = text.IndexOf(name, at + 1, StringComparison.Ordinal))
+		{
+			var before = at == 0 ? ' ' : text[at - 1];
+			var after = at + name.Length == text.Length ? ' ' : text[at + name.Length];
+			var start = text.LastIndexOf('\n', at) + 1;
+			if (!IsWord(before) && !IsWord(after) && !text.AsSpan(start).StartsWith("import "))
+				return true;
+		}
+
+		return false;
+
+		static bool IsWord(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '$';
 	}
 
 	/// <summary>A type of another unit by the name it is imported as, its unit's and its own joined by <c>$</c>, which no name of C# holds.</summary>
@@ -312,7 +357,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			Line();
 			_named = Names.Of(constructor.Body);
-			_compared = Compared.Of(constructor.Body);
+			(_compared, _assigned) = Compared.Of(constructor.Body);
 			if (constructor.Name is null)
 			{
 				Open($"constructor({Parameters(constructor.Parameters)})");
@@ -344,7 +389,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				+ (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
 			Line();
 			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
-			_compared = Compared.Of(method.Body);
+			(_compared, _assigned) = Compared.Of(method.Body);
 			if (isDerivedEquals)
 				_named = [.. _named, method.Parameters[0].Identifier];
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
@@ -511,13 +556,23 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// expression holds when only its first arm reads it.
 	/// </summary>
 	protected override string AssignText(Assign assign) =>
-		assign.Target is Name target && IsUnread(target) ? Expression(assign.Value) : base.AssignText(assign);
+		assign.Target is Name target && IsUnread(target) ? Expression(assign.Value)
+		: assign is { Target: Element, Value: NullLiteral } ? $"{Expression(assign.Target)} = {WideNull(assign.Target.Type)}"
+		: base.AssignText(assign);
+
+	/// <summary>
+	/// A null read as its local's or its element's type. TypeScript narrows a local or an element that is assigned null to
+	/// null, and keeps that where a loop or a call assigns it again, so it types a later read of it as never.
+	/// </summary>
+	private string WideNull(IrType type) => $"null as {TypeName(type with { Nullable = true })}";
 
 	private bool IsUnread(Name local) => !_named.Contains(local.Identifier) || _undeclared.Contains(local.Identifier);
 
 	protected override string Declaration(Declare declaration) => declaration.Value is null
 		? $"let {declaration.Identifier}: {TypeName(declaration.Type)}"
-		: $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value)}";
+		: declaration.Value is NullLiteral && _assigned.Contains(declaration.Identifier)
+			? $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {WideNull(declaration.Type)}"
+			: $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value)}";
 
 	protected override string ForDeclarations(IReadOnlyList<Declare> declarations) =>
 		"let " + string.Join(", ", declarations.Select(declaration => $"{declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value!)}"));
@@ -621,22 +676,49 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// <summary>
 	/// A member that is compared with a constant, read as its type, or null for another operand. TypeScript narrows a
 	/// member to the constant it equals and keeps that through a call or a write that changes the member, so it refuses a
-	/// later comparison of the member with another constant. A member that its method compares with one constant only is
-	/// written as it is.
+	/// later comparison of the member with another constant. A member that its method reads once only is written as it
+	/// is.
 	/// </summary>
 	private string? Widened(Expr member, Expr other) =>
 		other is Literal && Compared.Key(member) is { } key && _compared.Contains(key) ? $"({Expression(member)} as {TypeName(member.Type)})" : null;
 
-	/// <summary>Finds the members that a body compares with two or more constants.</summary>
+	/// <summary>Finds the members that a body compares with a constant and reads again, and the locals it assigns.</summary>
 	private sealed class Compared : Rewriter
 	{
-		private readonly Dictionary<string, HashSet<object>> _constants = new(StringComparer.Ordinal);
+		private readonly HashSet<string> _constants = new(StringComparer.Ordinal);
+		private readonly Dictionary<string, int> _reads = new(StringComparer.Ordinal);
+		private readonly HashSet<string> _assigned = new(StringComparer.Ordinal);
 
-		public static HashSet<string> Of(IReadOnlyList<Stmt> body)
+		public static (HashSet<string> Compared, HashSet<string> Assigned) Of(IReadOnlyList<Stmt> body)
 		{
 			var compared = new Compared();
 			compared.Statements(body);
-			return [.. compared._constants.Where(pair => pair.Value.Count > 1).Select(pair => pair.Key)];
+			return ([.. compared._constants.Where(key => compared._reads.GetValueOrDefault(key) > 1)], compared._assigned);
+		}
+
+		public override Expr Rewrite(Assign node)
+		{
+			if (node.Target is Name local)
+				_assigned.Add(local.Identifier);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(FieldRef node)
+		{
+			Read(node);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(Call node)
+		{
+			Read(node);
+			return base.Rewrite(node);
+		}
+
+		private void Read(Expr member)
+		{
+			if (Key(member) is { } key)
+				_reads[key] = _reads.GetValueOrDefault(key) + 1;
 		}
 
 		/// <summary>The text of a field or a getter of this, of a name or of another member, which TypeScript narrows, or null.</summary>
@@ -665,12 +747,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		private void Add(Expr member, Expr other)
 		{
-			if (member is FieldRef or Call && other is Literal constant && Key(member) is { } key)
-			{
-				if (!_constants.TryGetValue(key, out var constants))
-					_constants[key] = constants = [];
-				constants.Add(constant.Value);
-			}
+			if (member is FieldRef or Call && other is Literal && Key(member) is { } key)
+				_constants.Add(key);
 		}
 	}
 
@@ -768,10 +846,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private string MarkTest(Expr operand, string mark) => $"({Expression(operand)} as unknown as {{ readonly {mark}?: boolean }} | null)?.{mark} === true";
 
-	// TypeScript narrows the operand to the class in the branch that the test takes.
+	// TypeScript narrows the operand to the class in the branch that the test takes, when the operand is a name or a
+	// member. Another operand, as an element, is cast.
 	protected override string TypeAsText(TypeAs test) => test.Mark is { } mark
 		? $"{MarkTest(test.Operand, mark)} ? {Operand(test.Operand)} as unknown as {TypeName(test.Type with { Nullable = false })} : null"
-		: $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
+		: Compared.Key(test.Operand) is null
+			? $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} as {TypeName(test.Type with { Nullable = false })} : null"
+			: $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
 
 	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 

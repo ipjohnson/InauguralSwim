@@ -4,7 +4,8 @@ namespace InauguralSwim;
 /// Makes each static field whose value names another type of its unit a static getter that makes the value on its first
 /// read, for a target without lazy static fields. TypeScript makes a class's static fields when the class's module runs,
 /// and a module of the unit that it imports may not have run yet, as when two modules import each other. A static field
-/// whose value reads such a field of its own class is a getter too. The value is in the private static field
+/// whose value calls a method, a getter or a constructor of its own class is a getter too, because what that runs may
+/// name another type of the unit, and so is one whose value reads such a field of its own class. The value is in the private static field
 /// <c>&lt;name&gt;_v</c>, which holds null until it is made where its type has no zero, and <c>&lt;name&gt;_m</c> says
 /// whether it is made. The getter sets <c>&lt;name&gt;_m</c> before it makes the value, so a value that reads its own
 /// field reads it unmade, as .NET reads a static field that is not yet made as its zero. A type of another unit, which
@@ -24,8 +25,13 @@ internal sealed class StaticFieldsAsGetters : Pass
 		var owner = new TypeReference(declaration.Identifier, unit, false, IsValue: declaration.IsValue, IsStruct: declaration.IsStruct);
 		var lazy = new HashSet<string>(StringComparer.Ordinal);
 		var statics = declaration.Fields.Where(field => field.IsStatic && field.Initializer is { } value && value is not Literal).ToList();
-		foreach (var field in statics.Where(field => Named.Of(field.Initializer!).Types.Any(type => type.Unit == unit && type.Name != declaration.Identifier)))
-			lazy.Add(field.Identifier);
+		foreach (var field in statics)
+		{
+			var named = Named.Of(field.Initializer!);
+			if (named.Types.Any(type => type.Unit == unit && type.Name != declaration.Identifier) || named.Runs.Any(type => type.Unit == unit))
+				lazy.Add(field.Identifier);
+		}
+
 		bool added;
 		do
 		{
@@ -84,10 +90,12 @@ internal sealed class StaticFieldsAsGetters : Pass
 		return declaration with { Fields = fields, Methods = [.. getters, .. declaration.Methods] };
 	}
 
-	/// <summary>The types and the static fields a value names.</summary>
+	/// <summary>The types and the static fields a value names, and the types whose methods, getters and constructors it calls.</summary>
 	private sealed class Named : Rewriter
 	{
 		public List<TypeReference> Types { get; } = [];
+
+		public List<TypeReference> Runs { get; } = [];
 
 		public List<FieldRef> Fields { get; } = [];
 
@@ -107,6 +115,24 @@ internal sealed class StaticFieldsAsGetters : Pass
 		public override Expr Rewrite(FieldRef node)
 		{
 			Fields.Add(node);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(Call node)
+		{
+			Runs.Add(node.Owner);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(New node)
+		{
+			Runs.Add(node.Owner);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(MethodReference node)
+		{
+			Runs.Add(node.Owner);
 			return base.Rewrite(node);
 		}
 	}

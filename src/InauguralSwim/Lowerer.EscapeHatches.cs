@@ -163,6 +163,12 @@ internal sealed partial class Lowerer
 			if (member is IFieldSymbol or IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
 				Names(member, Joined(type), member is IPropertySymbol property && IsAuto(property) ? AutoName(property) : member.Name);
 
+			// A field named as a type of the sources, as a constant FlowchartElk beside a class FlowchartElk, hides the type in
+			// its class in Dart, so it takes a _ in every target, unless TargetName names it.
+			if (member is IFieldSymbol { Name: var field } && !IsSpan(((IFieldSymbol)member).Type) && TopLevelNames.GetValue(type.ContainingAssembly, NamesOfTypes).Contains(field)
+				&& !_names.Any(name => name.Type == Joined(type) && name.Member == field))
+				_names.Add(new OutputName(Joined(type), field, null, field + "_"));
+
 			// The map and the set of Java and of the feature value_keys call hashCode. Dart's hashCode is a getter of every
 			// object, so its override there is getHashCode, which the getter hashCode calls.
 			if (member is IMethodSymbol { Name: "GetHashCode", IsOverride: true, Parameters.Length: 0 } && (type is { TypeKind: TypeKind.Class, IsRecord: false } || IsValueType(type)))

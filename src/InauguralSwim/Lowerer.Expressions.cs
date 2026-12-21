@@ -892,7 +892,7 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
-		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic or Coalesce && result.Type.Nullable && !result.Type.IsNullableValue
 			&& (FlowState(syntax) == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))
 				|| (result is Element && FlowState(syntax) == NullableFlowState.None && IsElementDeclaredNotNull(syntax))))
 			result = new NonNull(result, result.Type with { Nullable = false });
@@ -2204,7 +2204,7 @@ internal sealed partial class Lowerer
 		{
 			case decimal or int or long when IsDecimal(parameter.Type):
 				return DecimalConstant(System.Convert.ToDecimal(parameter.ExplicitDefaultValue, System.Globalization.CultureInfo.InvariantCulture), at);
-			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && _featureUnits.ContainsKey(UnitOf(made))):
+			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && (IsSource(made) || _featureUnits.ContainsKey(UnitOf(made)))):
 				return ZeroOrRefuse(parameter.Type, at);
 			case null:
 				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });

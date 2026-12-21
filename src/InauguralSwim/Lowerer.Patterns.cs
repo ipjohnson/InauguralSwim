@@ -476,9 +476,10 @@ internal sealed partial class Lowerer
 
 	/// <summary>A test of a value that is not null: one of a nullable value tests it against null first, and reads its value.</summary>
 	private static Expr OfValue(Expr value, ITypeSymbol? input, Func<Expr, Expr> test) =>
-		IsNullable(input) && value.Type.IsNullableValue
-			? And(new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type), false, IrType.Bool), test(new NonNull(value, value.Type with { Nullable = false })))
-			: test(value);
+		!value.Type.IsNullableValue ? test(value)
+		: IsNullable(input) ? And(new Binary(BinaryOp.NotEqual, value, new NullLiteral(value.Type), false, IrType.Bool), test(new NonNull(value, value.Type with { Nullable = false })))
+		// A pattern before it, as { } of an and, tested the value against null.
+		: test(new NonNull(value, value.Type with { Nullable = false }));
 
 	/// <summary>The type a pattern narrows its value to, which the right of <c>and</c> takes.</summary>
 	private ITypeSymbol? NarrowedBy(PatternSyntax pattern) => (_model.GetOperation(pattern) as IPatternOperation)?.NarrowedType;

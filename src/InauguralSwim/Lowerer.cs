@@ -27,10 +27,7 @@ internal sealed partial class Lowerer(
 		"function", "var", "let", "final", "late", "dynamic", "extends", "implements", "import", "export", "package", "native", "super", "with",
 		"arguments", "eval", "delete", "typeof", "instanceof", "boolean", "byte", "short", "transient", "synchronized", "strictfp", "covariant",
 		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async", "constructor",
-
-		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
-		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
-		"dictionaryRemove", "hashSetAdd",
+		.. Emitter.RuntimeFunctions,
 	];
 
 	private readonly Dictionary<ISymbol, Root> _roots = new(SymbolEqualityComparer.Default);
@@ -1166,9 +1163,20 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			LowerField(field.Name, field.Type, field.IsStatic, field.IsReadOnly, field.IsConst, IsPrivate(field) && !IsSpanRoot(field), variable.Initializer?.Value, variable, fields);
+			LowerField(field.Name, field.Type, field.IsStatic, field.IsReadOnly && !IsWrittenByInit(field), field.IsConst, IsPrivate(field) && !IsSpanRoot(field), variable.Initializer?.Value, variable, fields);
 		}
 	}
+
+	/// <summary>Whether an init accessor of the field's type assigns a readonly field, which the output writes in a setter.</summary>
+	private static bool IsWrittenByInit(IFieldSymbol field) =>
+		field.IsReadOnly && field.ContainingType.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax().DescendantNodes()
+			.OfType<AccessorDeclarationSyntax>().Where(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration))
+			.Any(accessor => accessor.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assignment => assignment.Left switch
+			{
+				IdentifierNameSyntax name => name.Identifier.Text == field.Name,
+				MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax, Name.Identifier.Text: var name } => name == field.Name,
+				_ => false,
+			})));
 
 	private void LowerField(
 		string name, ITypeSymbol fieldType, bool isStatic, bool isReadOnly, bool isConst, bool isPrivate, ExpressionSyntax? initializer, SyntaxNode at, List<FieldDecl> fields)
@@ -1195,10 +1203,12 @@ internal sealed partial class Lowerer(
 				_before = before;
 			}
 
-			// The array is not private, because a caller reads it to rebuild a span this type returns.
+			// The array is not private, because a caller reads it to rebuild a span this type returns. The offset and the length
+			// are not either, because a type that only indexes its span reads no length, and TypeScript refuses a private
+			// field that nothing reads.
 			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly, false, null));
-			fields.Add(new FieldDecl(name + "_o", IrType.Int, false, isReadOnly, isPrivate, null));
-			fields.Add(new FieldDecl(name + "_n", IrType.Int, false, isReadOnly, isPrivate, null));
+			fields.Add(new FieldDecl(name + "_o", IrType.Int, false, isReadOnly, false, null));
+			fields.Add(new FieldDecl(name + "_n", IrType.Int, false, isReadOnly, false, null));
 			return;
 		}
 
@@ -2857,9 +2867,20 @@ internal sealed partial class Lowerer(
 		into.Add(new Declare(enumerator.Identifier, enumeratorType, made));
 		var body = new List<Stmt>();
 		if (IsSpan(current.Type))
+		{
 			EnumeratorSpan(enumerator, current, loop, Rename(item.Name), body);
+		}
+		else if (IsTuple(item.Type) && !_aliases.ContainsKey(item) && !IsBoxed(item))
+		{
+			var held = new Name(Fresh("t"), Map(current.Type, loop));
+			body.Add(new Declare(held.Identifier, held.Type, Member(enumerator, current, loop)));
+			TupleLocalOf(item, held, body);
+		}
 		else
+		{
 			body.Add(new Declare(Rename(item.Name), LocalType(item, loop), Copied(current.Type, Member(enumerator, current, loop), loop)));
+		}
+
 		LowerStatement(loop.Statement, body);
 		var next = new Call(enumerator, Owner(moveNext.ContainingType, loop), moveNext.Name, [], false, IrType.Bool, Signature(moveNext));
 		into.Add(new WhileLoop(next, new Block(body)));

@@ -1252,7 +1252,7 @@ internal sealed partial class Lowerer(
 		// An instance field of a struct, a replaced struct of .NET or a tuple holds its zero until it is assigned, as in .NET. A constructor may assign a
 		// readonly one, which Dart does not let a final field with a value take, so the output does not make it readonly.
 		Expr? zero = value is not null || isStatic ? null
-			: IsCopiedStruct(fieldType) || IsReplacedStruct(fieldType) ? ZeroOf(fieldType, at)
+			: IsSourceStruct(fieldType) ? ZeroOf(fieldType, at)
 			: IsTuple(fieldType) ? TupleZero((INamedTypeSymbol)fieldType, at)
 			: null;
 		if (zero is not null)
@@ -2967,6 +2967,9 @@ internal sealed partial class Lowerer(
 	// The speculative model of the right side of each deconstruction, and that right side in it.
 	private readonly Dictionary<AssignmentExpressionSyntax, (SemanticModel Model, ExpressionSyntax Right)?> _deconstructed = [];
 
+	// The when clause of each case label, in a switch expression that a speculative model binds.
+	private readonly Dictionary<CasePatternSwitchLabelSyntax, (SemanticModel Model, ExpressionSyntax Condition)?> _whens = [];
+
 	/// <summary>
 	/// The nullable flow state C# gives an expression. Roslyn's semantic model gives no state to an expression in the right
 	/// side of a deconstruction, so that one is the state of the same expression in the right side as the value of a local,
@@ -2975,6 +2978,36 @@ internal sealed partial class Lowerer(
 	private NullableFlowState FlowState(ExpressionSyntax syntax)
 	{
 		var state = _model.GetTypeInfo(syntax).Nullability.FlowState;
+
+		// Roslyn's semantic model gives every expression in the when clause of a case label of a switch statement the state
+		// NotNull. The state is that of the same expression in the when clause of an arm of a switch expression of the
+		// statement's value and the label's pattern, where the switch statement starts.
+		var label = syntax.FirstAncestorOrSelf<CasePatternSwitchLabelSyntax>(label => label.WhenClause is { } when && when.Condition.Span.Contains(syntax.Span));
+		if (label is { WhenClause.Condition: var condition, Parent.Parent: SwitchStatementSyntax switching })
+		{
+			if (!_whens.TryGetValue(label, out var arm))
+			{
+				var arms = SyntaxFactory.SeparatedList(
+				[
+					SyntaxFactory.SwitchExpressionArm(label.Pattern, label.WhenClause, SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
+					SyntaxFactory.SwitchExpressionArm(SyntaxFactory.DiscardPattern(), SyntaxFactory.LiteralExpression(SyntaxKind.NumericLiteralExpression, SyntaxFactory.Literal(0))),
+				]);
+				var local = SyntaxFactory.LocalDeclarationStatement(SyntaxFactory.VariableDeclaration(
+					SyntaxFactory.IdentifierName("var"),
+					[SyntaxFactory.VariableDeclarator(SyntaxFactory.Identifier("swim_w"), null, SyntaxFactory.EqualsValueClause(
+						SyntaxFactory.SwitchExpression(SyntaxFactory.ParenthesizedExpression(switching.Expression), arms)))])).NormalizeWhitespace();
+				arm = Model(switching.SyntaxTree).TryGetSpeculativeSemanticModel(switching.SpanStart, local, out var model)
+					&& local.Declaration.Variables[0].Initializer!.Value is SwitchExpressionSyntax { Arms: [{ WhenClause.Condition: var speculatedCondition }, ..] }
+						? (model, speculatedCondition)
+						: null;
+				_whens[label] = arm;
+			}
+
+			return arm is var (speculativeWhen, same) && SameIn(syntax, condition, same) is ExpressionSyntax inWhen
+				? speculativeWhen.GetTypeInfo(inWhen).Nullability.FlowState
+				: NullableFlowState.None;
+		}
+
 		if (state != NullableFlowState.None)
 			return state;
 		var deconstruction = syntax.FirstAncestorOrSelf<AssignmentExpressionSyntax>(assignment =>
@@ -2995,13 +3028,19 @@ internal sealed partial class Lowerer(
 
 		if (speculated is not var (speculative, right))
 			return state;
+		return SameIn(syntax, deconstruction.Right, right) is ExpressionSyntax expression ? speculative.GetTypeInfo(expression).Nullability.FlowState : state;
+	}
+
+	/// <summary>The node of a copy of a tree that is where <paramref name="node"/> is under <paramref name="root"/>.</summary>
+	private static SyntaxNode SameIn(SyntaxNode node, SyntaxNode root, SyntaxNode copy)
+	{
 		var path = new Stack<int>();
-		for (SyntaxNode node = syntax; node != deconstruction.Right; node = node.Parent!)
-			path.Push(node.Parent!.ChildNodes().TakeWhile(child => child != node).Count());
-		SyntaxNode same = right;
+		for (var at = node; at != root; at = at.Parent!)
+			path.Push(at.Parent!.ChildNodes().TakeWhile(child => child != at).Count());
+		var same = copy;
 		while (path.Count > 0)
 			same = same.ChildNodes().ElementAt(path.Pop());
-		return same is ExpressionSyntax expression ? speculative.GetTypeInfo(expression).Nullability.FlowState : state;
+		return same;
 	}
 
 	// Switch

@@ -13,6 +13,7 @@ internal sealed class Compilations
 {
 	private readonly Dictionary<string, CSharpCompilation> _units;
 	private readonly Dictionary<SyntaxTree, CSharpCompilation> _ofTree = [];
+	private readonly Dictionary<SyntaxTree, SemanticModel> _models = [];
 
 	public Compilations(CSharpCompilation features, IReadOnlyDictionary<string, CSharpCompilation> units, IReadOnlyList<MetadataReference> references)
 	{
@@ -39,6 +40,18 @@ internal sealed class Compilations
 	/// <summary>Every syntax tree of the compilations, each once.</summary>
 	public IEnumerable<SyntaxTree> Trees => _ofTree.Keys;
 
-	/// <summary>The semantic model of a tree, from the compilation that holds it.</summary>
-	public SemanticModel Model(SyntaxTree tree) => _ofTree[tree].GetSemanticModel(tree);
+	/// <summary>
+	/// The semantic model of a tree, from the compilation that holds it, made once. Roslyn analyzes the nullability of a
+	/// member once for each model, so a new model for each question analyzes a large member again each time.
+	/// </summary>
+	public SemanticModel Model(SyntaxTree tree)
+	{
+		if (!_models.TryGetValue(tree, out var model))
+		{
+			model = _ofTree[tree].GetSemanticModel(tree);
+			_models[tree] = model;
+		}
+
+		return model;
+	}
 }

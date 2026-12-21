@@ -931,7 +931,7 @@ internal sealed partial class Lowerer(
 	private bool IsCaptured(IParameterSymbol parameter) => parameter.ContainingType.DeclaringSyntaxReferences
 		.Select(reference => reference.GetSyntax())
 		.Any(part => part.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name => name.Identifier.Text == parameter.Name && !InInitializer(name)
-			&& SymbolEqualityComparer.Default.Equals(Compilation.GetSemanticModel(part.SyntaxTree).GetSymbolInfo(name).Symbol, parameter)));
+			&& SymbolEqualityComparer.Default.Equals(Model(part.SyntaxTree).GetSymbolInfo(name).Symbol, parameter)));
 
 	/// <summary>
 	/// Whether a node is in the initializer of an instance field or property or in the base's arguments of a primary

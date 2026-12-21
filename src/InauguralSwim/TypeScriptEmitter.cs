@@ -36,7 +36,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	// The return type of the method or the function being written.
 	private IrType? _returns;
 
-	// The locals that the member being written assigns after their declarations.
+	// The locals that a loop or a function of the member being written assigns.
 	private HashSet<string> _assigned = [];
 
 	/// <summary>
@@ -686,12 +686,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	private string? Widened(Expr member, Expr other) =>
 		other is Literal && Compared.Key(member) is { } key && _compared.Contains(key) ? $"({Expression(member)} as {TypeName(member.Type)})" : null;
 
-	/// <summary>Finds the members that a body compares with a constant and reads again, and the locals it assigns.</summary>
+	/// <summary>Finds the members that a body compares with a constant and reads again, and the locals that a loop or a function of it assigns.</summary>
 	private sealed class Compared : Rewriter
 	{
 		private readonly HashSet<string> _constants = new(StringComparer.Ordinal);
 		private readonly Dictionary<string, int> _reads = new(StringComparer.Ordinal);
 		private readonly HashSet<string> _assigned = new(StringComparer.Ordinal);
+		private int _repeats;
 
 		public static (HashSet<string> Compared, HashSet<string> Assigned) Of(IReadOnlyList<Stmt> body)
 		{
@@ -702,9 +703,30 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		public override Expr Rewrite(Assign node)
 		{
-			if (node.Target is Name local)
+			if (node.Target is Name local && _repeats > 0)
 				_assigned.Add(local.Identifier);
 			return base.Rewrite(node);
+		}
+
+		public override Stmt Rewrite(WhileLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(DoLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(ForLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(ForEachLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(LocalFunction node) => Repeated(() => base.Rewrite(node));
+
+		public override Expr Rewrite(Lambda node) => Repeated(() => base.Rewrite(node));
+
+		/// <summary>Walks a loop or a function, whose assignments run after a read that the text has before them.</summary>
+		private T Repeated<T>(Func<T> walk)
+		{
+			_repeats++;
+			var walked = walk();
+			_repeats--;
+			return walked;
 		}
 
 		public override Expr Rewrite(FieldRef node)

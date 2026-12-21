@@ -75,7 +75,7 @@
 | a method or a property whose camel case name is `bool` or `num`, a type of Dart, or a function the runtime brings into a Dart library, such as `Bool` or `Chars` | `bool_`, `chars_` | the same | the same |
 | an auto-property `Constructor`, whose camel case name TypeScript reserves in a class | `constructor_` | the same | the same |
 | a field named as a type of the sources that is not nested, such as `const string Shape = "s";` beside a class `Shape` | `Shape_` | `Shape_` | `Shape_` |
-| a lambda with two discards, `(_, value, _) => value` | `(__, value, __2) => value` | the same | the same |
+| a lambda with two discards, `(_, value, _) => value` | `(__, value, __2) => value` | `(_, value, _2) => value` | `(_ignored1, value, _ignored2) -> value` |
 | a parameter of a struct of the sources with the default `default`, left out of a call | `new Token()` | `Token()` | `new Token()` |
 | `private readonly string? _owner;` that an `init` accessor assigns | `private _owner: string \| null = null;` | `String? _owner = null;` | `private String _owner = null;` |
 | `private Token _last;` of a readonly struct, without an initializer | `private _last: Token = new Token();` | `Token _last = Token();` | `private Token _last = new Token();` |
@@ -570,8 +570,9 @@ compiler or its run refused before, and its probe `AppShapes.Probe` gives .NET's
   `Num`, whose camel case name is a type of Dart, or named as a function the runtime brings into a Dart library, such as
   `Chars`; an auto-property `Constructor`; and a field named as a type of the sources that is not nested, which would
   hide the type in its class in Dart. `[TargetName]` on the field names it instead.
-- **Each discard of a lambda after the first takes a name of its own**, `__2`, `__3`, because no target takes two
-  parameters of one name.
+- **Each discard of a lambda after the first takes a name of its own**, `_2`, `_3`, because no target takes two
+  parameters of one name. Java reserves `_` and lets no parameter of a lambda take the name of a local around it, so
+  each discard of a file's lambdas is `_ignored1`, `_ignored2` there.
 - **A parameter of a struct of the sources whose default is `default` takes the struct's zero** where a call leaves
   it out, as a `default` expression of the struct does.
 - **A readonly field that an `init` accessor assigns is not readonly in the output**, where the accessor is a setter.
@@ -590,7 +591,7 @@ compiler or its run refused before, and its probe `AppShapes.Probe` gives .NET's
 - **TypeScript keeps what it knows of a member, a local or an element through a call or a loop that changes it**, so
   the output writes three things for it that Dart and Java need none of. A field or a getter that a method compares
   with a constant and reads again is read as its type, `(this.peek as number) === 29`. A `null` that is declared into a
-  local that is assigned again, or assigned to an element, is `null as Shape | null`. An `as` of an operand that is not a
+  local that a loop or a function assigns, or assigned to an element, is `null as Shape | null`. An `as` of an operand that is not a
   name or a member, as an element, is `x[0] instanceof Note ? x[0] as Note : null`. A type that the file's tree names
   and no line of it writes, as the type of the item of a `foreach`, is not imported.
 

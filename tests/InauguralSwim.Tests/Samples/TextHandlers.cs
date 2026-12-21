@@ -8,7 +8,7 @@ internal sealed class AttributeWriter
 {
 	private readonly StringBuilder _text = new();
 
-	public StringBuilder Value { get; } = new();
+	internal StringBuilder Value { get; } = new();
 
 	public int Handlers { get; private set; }
 

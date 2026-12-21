@@ -519,7 +519,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			Kind.Char => ".charValue()",
 			_ => ".intValue()",
 		}
-		: Expression(nonNull.Operand);
+		// A reference that is not null is its operand, which a member read of it takes as one term.
+		: Operand(nonNull.Operand);
 
 	// A conditional of a boxed type boxes its primitive branch, which Java would otherwise unbox the other branch to meet.
 	protected override string ConditionalText(Conditional conditional)
@@ -539,11 +540,21 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string CastText(Cast cast) => $"({TypeName(cast.Type)}) {Operand(cast.Operand)}";
 
+	// The discards of the file's lambdas that have taken a name.
+	private int _discards;
+
+	/// <summary>Whether a parameter's name is that of a discard: <c>_</c>, or <c>_</c> and the number of a later discard.</summary>
+	private static bool IsDiscard(string name) => name.Length > 0 && name[0] == '_' && name.AsSpan(1).IndexOfAnyExceptInRange('0', '9') < 0;
+
 	// The parameters of a lambda of a generic delegate are boxes, so Java infers their types.
 	protected override string LambdaText(Lambda lambda)
 	{
 		var isGeneric = lambda.Type.Kind == Kind.Function || lambda.Type.Reference is { Arguments.Count: > 0 };
-		var parameters = isGeneric ? string.Join(", ", lambda.Parameters.Select(parameter => parameter.Identifier)) : Parameters(lambda.Parameters);
+
+		// Java reserves _, and a lambda's parameter may not have the name of a local or of a parameter around it, so each
+		// discard takes a name of its own in the file.
+		var named = lambda.Parameters.Select(parameter => IsDiscard(parameter.Identifier) ? parameter with { Identifier = $"_ignored{++_discards}" } : parameter).ToList();
+		var parameters = isGeneric ? string.Join(", ", named.Select(parameter => parameter.Identifier)) : Parameters(named);
 		return $"({parameters}) -> {LambdaBody(lambda, out _)}";
 	}
 

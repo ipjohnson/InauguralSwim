@@ -655,9 +655,17 @@ internal sealed partial class Lowerer
 			|| node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression
 			|| node is InvocationExpressionSyntax { Expression: not MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" or "Slice" } });
 
-	/// <summary>The array of a span field of an object, or the array field itself.</summary>
-	private static FieldRef RootArray(Expr? target, TypeReference owner, Root root, IrType arrayType) =>
-		new(target, owner, root.Kind == RootKind.Field ? ArrayField(root.Field!) : root.Field!, arrayType);
+	/// <summary>
+	/// The array of a span field of an object, or the array field itself. An array field of a nullable type is null where
+	/// its member returns the empty span, so it is read as the empty array then.
+	/// </summary>
+	private static Expr RootArray(Expr? target, TypeReference owner, Root root, IrType arrayType)
+	{
+		if (!root.IsNullable)
+			return new FieldRef(target, owner, root.Kind == RootKind.Field ? ArrayField(root.Field!) : root.Field!, arrayType);
+		var field = new FieldRef(target, owner, root.Field!, arrayType with { Nullable = true });
+		return new Coalesce(field, new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType), arrayType, new Place("", 0));
+	}
 
 	private Root RootOf(ISymbol member)
 	{
@@ -791,7 +799,7 @@ internal sealed partial class Lowerer
 			case IFieldSymbol { IsStatic: false } field when IsSpan(field.Type) && IsOnThis(syntax):
 				return new Root(RootKind.Field, Field: field.Name);
 			case IFieldSymbol { IsStatic: false, Type: IArrayTypeSymbol } field when IsOnThis(syntax):
-				return new Root(RootKind.ArrayField, Field: field.Name);
+				return new Root(RootKind.ArrayField, Field: field.Name) { IsNullable = field.Type.NullableAnnotation == NullableAnnotation.Annotated };
 			case IPropertySymbol { IsStatic: false } auto when IsSource(auto) && IsAuto(auto) && IsSpan(auto.Type) && IsOnThis(syntax):
 				return new Root(RootKind.Field, Field: AutoName(auto));
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
@@ -2066,6 +2074,12 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
+			if (HandlerArgument(argument, list!, at) is { } handler)
+			{
+				arguments.Add(handler);
+				continue;
+			}
+
 			if (IsBoxedSpan(parameter))
 			{
 				var boxes = OutSpanArgument(value, parameter);
@@ -2566,6 +2580,18 @@ internal sealed partial class Lowerer
 		var (returnsSpan, tupleReturn, before, outer) = (_returnsSpan, _tupleReturn, _before, _outer);
 		(_returnsSpan, _tupleReturn, _outer) = (false, null, null);
 		var parameters = Parameters(symbol, lambda);
+
+		// C# names no discard, so each discard after the first takes a name of its own, which no target reads.
+		if (symbol.Parameters.Count(parameter => parameter.IsDiscard) > 1 && parameters.Count == symbol.Parameters.Length)
+		{
+			var discards = 0;
+			for (var i = 0; i < parameters.Count; i++)
+			{
+				if (symbol.Parameters[i].IsDiscard && ++discards > 1)
+					parameters[i] = parameters[i] with { Identifier = parameters[i].Identifier + discards.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+			}
+		}
+
 		var returnType = Map(symbol.ReturnType, lambda);
 		var body = new List<Stmt>();
 		if (lambda.Block is { } block)

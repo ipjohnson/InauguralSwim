@@ -26,7 +26,7 @@ internal sealed partial class Lowerer(
 	[
 		"function", "var", "let", "final", "late", "dynamic", "extends", "implements", "import", "export", "package", "native", "super", "with",
 		"arguments", "eval", "delete", "typeof", "instanceof", "boolean", "byte", "short", "transient", "synchronized", "strictfp", "covariant",
-		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async",
+		"factory", "library", "mixin", "part", "show", "hide", "rethrow", "assert", "num", "required", "await", "yield", "async", "constructor",
 
 		// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
 		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
@@ -141,7 +141,11 @@ internal sealed partial class Lowerer(
 	}
 
 	/// <summary>Whose array a returned span views: one span parameter's, one span field's of <c>this</c>, or one array field of <c>this</c>.</summary>
-	private readonly record struct Root(RootKind Kind, int Index = -1, string? Field = null);
+	private readonly record struct Root(RootKind Kind, int Index = -1, string? Field = null)
+	{
+		/// <summary>An array field of a nullable type, which is null where the member returns the empty span.</summary>
+		public bool IsNullable { get; init; }
+	}
 
 	private readonly record struct Triple(Expr Array, Expr Offset, Expr Count);
 

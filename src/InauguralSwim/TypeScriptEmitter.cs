@@ -27,6 +27,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private HashSet<string> _named = [];
 
+	// The members that the member being written compares with two or more constants, by their text.
+	private HashSet<string> _compared = [];
+
 	/// <summary>
 	/// The declarations of the statements being written whose local the statements after it never read, though the member
 	/// may name a local of the same name in another block.
@@ -309,6 +312,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			Line();
 			_named = Names.Of(constructor.Body);
+			_compared = Compared.Of(constructor.Body);
 			if (constructor.Name is null)
 			{
 				Open($"constructor({Parameters(constructor.Parameters)})");
@@ -340,6 +344,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				+ (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
 			Line();
 			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
+			_compared = Compared.Of(method.Body);
 			if (isDerivedEquals)
 				_named = [.. _named, method.Parameters[0].Identifier];
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
@@ -607,10 +612,66 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)})",
 			BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({Left()} {Symbol(binary.Op)} {Right()}) | 0",
 			BinaryOp.Divide when binary.Type.Kind == Kind.Int => $"Math.trunc({Left()} / {Right()})",
-			BinaryOp.Equal => $"{Left()} === {Right()}",
-			BinaryOp.NotEqual => $"{Left()} !== {Right()}",
+			BinaryOp.Equal => $"{Widened(binary.Left, binary.Right) ?? Left()} === {Widened(binary.Right, binary.Left) ?? Right()}",
+			BinaryOp.NotEqual => $"{Widened(binary.Left, binary.Right) ?? Left()} !== {Widened(binary.Right, binary.Left) ?? Right()}",
 			_ => Infix(Left(), binary.Op, Right()),
 		};
+	}
+
+	/// <summary>
+	/// A member that is compared with a constant, read as its type, or null for another operand. TypeScript narrows a
+	/// member to the constant it equals and keeps that through a call or a write that changes the member, so it refuses a
+	/// later comparison of the member with another constant. A member that its method compares with one constant only is
+	/// written as it is.
+	/// </summary>
+	private string? Widened(Expr member, Expr other) =>
+		other is Literal && Compared.Key(member) is { } key && _compared.Contains(key) ? $"({Expression(member)} as {TypeName(member.Type)})" : null;
+
+	/// <summary>Finds the members that a body compares with two or more constants.</summary>
+	private sealed class Compared : Rewriter
+	{
+		private readonly Dictionary<string, HashSet<object>> _constants = new(StringComparer.Ordinal);
+
+		public static HashSet<string> Of(IReadOnlyList<Stmt> body)
+		{
+			var compared = new Compared();
+			compared.Statements(body);
+			return [.. compared._constants.Where(pair => pair.Value.Count > 1).Select(pair => pair.Key)];
+		}
+
+		/// <summary>The text of a field or a getter of this, of a name or of another member, which TypeScript narrows, or null.</summary>
+		public static string? Key(Expr expression) => expression switch
+		{
+			ThisRef => "this",
+			Name name => name.Identifier,
+			NonNull inner => Key(inner.Operand),
+			FieldRef { Target: null } field => field.Owner.Name + "." + field.Field,
+			FieldRef { Target: { } target } field => Key(target) is { } key ? key + "." + field.Field : null,
+			Call { IsGetter: true, Target: null } getter => getter.Owner.Name + "." + getter.Method,
+			Call { IsGetter: true, Target: { } target } getter => Key(target) is { } key ? key + "." + getter.Method : null,
+			_ => null,
+		};
+
+		public override Expr Rewrite(Binary node)
+		{
+			if (node.Op is BinaryOp.Equal or BinaryOp.NotEqual)
+			{
+				Add(node.Left, node.Right);
+				Add(node.Right, node.Left);
+			}
+
+			return base.Rewrite(node);
+		}
+
+		private void Add(Expr member, Expr other)
+		{
+			if (member is FieldRef or Call && other is Literal constant && Key(member) is { } key)
+			{
+				if (!_constants.TryGetValue(key, out var constants))
+					_constants[key] = constants = [];
+				constants.Add(constant.Value);
+			}
+		}
 	}
 
 	/// <summary>A shift's count of a long, a bigint of its low 6 bits.</summary>

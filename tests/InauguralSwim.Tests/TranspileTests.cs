@@ -811,6 +811,37 @@ public sealed partial class TranspileTests
 	public static readonly (string Source, string Rule, int Line)[] RefusedSources =
 	[
 		("""
+			using System.Runtime.CompilerServices;
+
+			internal sealed class Writer
+			{
+				public int Parts;
+
+				public void Write([InterpolatedStringHandlerArgument("")] ref Handler value)
+				{
+				}
+			}
+
+			[InterpolatedStringHandler]
+			internal ref struct Handler
+			{
+				private readonly Writer _writer;
+
+				public Handler(int literalLength, int formattedCount, Writer writer) => _writer = writer;
+
+				public void AppendLiteral(string text) => _writer.Parts++;
+
+				public void AppendFormatted(int value) => _writer.Parts++;
+
+				public void AppendFormatted(int value, string format) => _writer.Parts++;
+			}
+
+			internal static class Writes
+			{
+				public static void Hex(Writer writer, int value) => writer.Write($"{value:x}");
+			}
+			""", "call", 28),
+		("""
 			internal sealed class Sample
 			{
 				private readonly char[] _chars = new char[4];

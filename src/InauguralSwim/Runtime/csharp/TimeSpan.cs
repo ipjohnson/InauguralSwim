@@ -29,6 +29,8 @@ internal readonly struct TimeSpan
 
 	public static TimeSpan MaxValue => new(long.MaxValue);
 
+	public static TimeSpan MinValue => new(long.MinValue);
+
 	public long Ticks => _ticks;
 
 	public double TotalSeconds => (double)_ticks / TicksPerSecond;

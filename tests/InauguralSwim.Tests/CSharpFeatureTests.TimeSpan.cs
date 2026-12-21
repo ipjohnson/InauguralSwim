@@ -31,6 +31,7 @@ public sealed partial class CSharpFeatureTests
 		}
 
 		CompareTimeSpan(differ, "MaxValue", () => TimeSpan.MaxValue.Ticks, () => Ticked.MaxValue.Ticks);
+		CompareTimeSpan(differ, "MinValue", () => TimeSpan.MinValue.Ticks, () => Ticked.MinValue.Ticks);
 		CompareTimeSpan(differ, "Zero", () => TimeSpan.Zero.Ticks, () => Ticked.Zero.Ticks);
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}

@@ -28,7 +28,7 @@ internal sealed class Durations
 		return sum;
 	}
 
-	/// <summary>FromSeconds of a double and of an int, FromMilliseconds, FromHours, FromTicks, Zero and MaxValue, and what they read.</summary>
+	/// <summary>FromSeconds of a double and of an int, FromMilliseconds, FromHours, FromTicks, Zero, MaxValue and MinValue, and what they read.</summary>
 	private static int Builds()
 	{
 		var sum = 0;
@@ -36,6 +36,7 @@ internal sealed class Durations
 		[
 			TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(-0.0000001234), TimeSpan.FromMilliseconds(250),
 			TimeSpan.FromMilliseconds(0.3333), TimeSpan.FromHours(1), TimeSpan.FromTicks(123456789), TimeSpan.Zero, TimeSpan.MaxValue, Step,
+			TimeSpan.MinValue,
 		];
 		foreach (var time in made)
 		{
@@ -140,6 +141,10 @@ internal sealed class Durations
 		sum = Mix(sum, Ending(() => Step / double.NaN));
 		sum = Mix(sum, Ending(() => TimeSpan.MaxValue / 0.5));
 		sum = Mix(sum, Ending(() => TimeSpan.FromHours(int.MaxValue)));
+		sum = Mix(sum, Ending(() => TimeSpan.MinValue - Step));
+		sum = Mix(sum, Ending(() => -TimeSpan.MinValue));
+		sum = Mix(sum, Ending(() => TimeSpan.MinValue.Duration()));
+		sum = Mix(sum, TimeSpan.MinValue < -TimeSpan.MaxValue ? 1 : 2);
 		return Mix(sum, Ending(() => TimeSpan.MaxValue - Step));
 	}
 

@@ -209,7 +209,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// <c>foreach</c> over a replaced collection, in .NET's order, as a <c>for</c> over the indexes of the feature's
 	/// <c>At</c>: a queue from its head and a stack from its top. The collection is read into a local once, as C# reads it,
-	/// and so is its count, because the body does not add or remove elements: .NET throws where it does.
+	/// and so is its count, because the body does not add or remove elements: .NET throws where it does. An item that is
+	/// a tuple is a local for each element.
 	/// </summary>
 	private void LowerReplacedForEach(ForEachStatementSyntax loop, ILocalSymbol item, INamedTypeSymbol collection, List<Stmt> into)
 	{
@@ -240,10 +241,18 @@ internal sealed partial class Lowerer
 		into.Add(new Declare(count.Identifier, IrType.Int, Member(local, counted, loop.Expression)));
 		var at = feature.GetMembers("At").OfType<IMethodSymbol>().First();
 		var itemType = LocalType(item, loop);
-		var body = new List<Stmt>
+		List<Stmt> body;
+		if (IsTuple(item.Type) && itemType.Kind == Kind.Tuple)
 		{
-			new Declare(Rename(item.Name), itemType, new Call(local, Owner(feature, loop.Expression), at.Name, [index], false, Map(at.ReturnType, loop.Expression), Signature(at))),
-		};
+			var held = new Name(Fresh("e"), itemType with { Nullable = false });
+			body = [new Declare(held.Identifier, held.Type, new Call(local, Owner(feature, loop.Expression), at.Name, [index], false, held.Type, Signature(at)))];
+			TupleLocalOf(item, held, body);
+		}
+		else
+		{
+			body = [new Declare(Rename(item.Name), itemType, new Call(local, Owner(feature, loop.Expression), at.Name, [index], false, Map(at.ReturnType, loop.Expression), Signature(at)))];
+		}
+
 		LowerStatement(loop.Statement, body);
 		into.Add(new ForLoop(
 			[new Declare(index.Identifier, IrType.Int, Zero)], [], new Binary(BinaryOp.Less, index, count, false, IrType.Bool),

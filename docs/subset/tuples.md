@@ -91,7 +91,8 @@
   each other nor a unit below both, the shape is a class of each unit that names it, and a member of another unit whose
   type holds such a tuple, other than a method that returns one, and such a tuple of another unit's method read as one
   value, are refused with the rule `tuple`, because the two units' classes differ. A feature of C# keeps its own
-  classes.
+  classes. A tuple that a type argument gives a method's value, as `Dequeue` of a `Queue<(int X, int Y)>` does, is a
+  shape of the caller's units as above, and not a class of the feature or the unit that declares the method.
 - **`==` and `!=` of two tuples compare their elements in order**, as C# does. Each side is a tuple literal, a tuple local
   or a tuple object without a side effect, and each element is a number, a char, a bool, a string or an enum. Another
   comparison of tuples is refused with the rule `tuple`. `Contains` and `IndexOf` of a list of tuples are refused with

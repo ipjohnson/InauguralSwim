@@ -26,6 +26,7 @@ target, as `CSharpFeatureTests` holds it to .NET's `Queue<T>`. Each member is th
   [an out parameter of a type parameter](types-members-and-statements.md) gives.
 - **`foreach` reads the queue and its count once**, as a `for` from the head over the feature's `At`, and allocates
   nothing. The body does not enqueue or dequeue, as in .NET, which throws where it does. The output does not check it.
+  An item that is a tuple is a local for each element, as of a list.
 - **What stays refused.** With the rule `call`: `TryPeek`, `Contains`, `ToArray`, `EnsureCapacity`, `TrimExcess`, and a
   constructor other than `new()`. With the rule `static-state`: a static field of a queue. With the rule `linq`: LINQ over
   a queue. The other collections of .NET but `Stack<T>`, `LinkedList<T>`, `SortedSet<T>` and `SortedDictionary<TKey, TValue>` are
@@ -86,7 +87,9 @@ class's member of its name and of the same parameters, a node where .NET's takes
 
 `tests/InauguralSwim.Tests/Samples/QueueWork.cs` walks links breadth first, grows a ring with its head in the middle,
 enumerates it, empties it with `TryDequeue` and throws from `Dequeue` of an empty queue, and holds null in a queue of
-strings, and the probe `TranspileProbe.ProbeOutsAndQueues` gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
+strings, and the probe `TranspileProbe.ProbeOutsAndQueues` gives .NET's results in every target. Its probe
+`QueueWork.ProbeTupleQueue` walks a grid with a queue of tuples, whose `Dequeue` and `Peek` give a tuple of the caller's
+unit, enumerates it with `foreach`, and gives .NET's results in every target. `Samples/StackWork.cs` pushes, pops, peeks,
 enumerates and empties stacks of ints, of strings that may be null and of lists, walks a tree in pre-order with one,
 and throws from `Pop` of an empty stack, and the probe `TranspileProbe.ProbeStacksAndSpans` gives .NET's results in every target.
 Its probe `StackWork.ProbeClassStacks` walks a tree of a class with `TryPop` of a stack and `TryDequeue` of a queue, as

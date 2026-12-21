@@ -33,6 +33,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	// The members that the member being written compares with a constant and reads again, by their text.
 	private HashSet<string> _compared = [];
 
+	// The return type of the method or the function being written.
+	private IrType? _returns;
+
 	// The locals that the member being written assigns after their declarations.
 	private HashSet<string> _assigned = [];
 
@@ -390,6 +393,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Line();
 			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
 			(_compared, _assigned) = Compared.Of(method.Body);
+			_returns = method.ReturnType;
 			if (isDerivedEquals)
 				_named = [.. _named, method.Parameters[0].Identifier];
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
@@ -897,12 +901,24 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		? $"{Operand(target)}.{reference.Method}.bind({Expression(target)})"
 		: base.MethodReferenceText(reference);
 
+	/// <summary>
+	/// A dictionary whose values may be null, returned as one whose values are not, as C# returns it with <c>!</c>, is
+	/// read as the method's type.
+	/// </summary>
+	protected override string ReturnText(Expr value) =>
+		_returns is { Kind: Kind.Map } returns && value.Type.Kind == Kind.Map && value.Type.ValueType().Nullable && !returns.ValueType().Nullable
+			? $"{Operand(value)} as unknown as {TypeName(returns)}"
+			: base.ReturnText(value);
+
 	protected override string LambdaText(Lambda lambda)
 	{
 		var emptyReturn = _emptyReturn;
 		_emptyReturn = "return;";
+		var returns = _returns;
+		_returns = lambda.ReturnType;
 		// An arrow function typed void returns no value, which an expression body would.
 		var body = LambdaBody(lambda, out _, evaluates: false);
+		_returns = returns;
 		_emptyReturn = emptyReturn;
 		// A parameter is read only in the function's own body, where another function of the member may read one of its name.
 		// The body's locals and writes keep the member's names, because the member may read a local the function assigns.

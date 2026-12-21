@@ -579,10 +579,14 @@ compiler or its run refused before, and its probe `AppShapes.Probe` gives .NET's
   field of a struct that is not readonly does, because C# reads it as its zero before it is assigned. **The cost** is
   an object for each such field of each object made, which a constructor that assigns the field replaces.
 - **A static field is made on its first read in TypeScript when its value names another type of its unit**, or calls
-  a method, a getter or a constructor of its own class that names one, itself or through the members of the class it
-  calls. TypeScript makes a class's static fields when its module runs, and a module that two modules import in a
+  a method or a constructor of its own class that names one, itself or through the members of the class it calls, or
+  reads a getter of its own class, which TypeScript declares after the field. TypeScript makes a class's static fields when its module runs, and a module that two modules import in a
   circle may not have run yet. .NET, Dart and Java make them on the class's first use. **The cost** is a test of a
   flag at each read of such a field in TypeScript.
+- **A dictionary whose values may be null that a method returns as one whose values are not**, as `return options!;`
+  of a `Dictionary<string, string?>` from a method of `IReadOnlyDictionary<string, string>`, is the same map in
+  TypeScript and Java. Dart holds a map's type arguments when it runs, so it returns a view, `options.cast<String,
+  String>()`, which checks each value it reads. **The cost** is the view's object in Dart at each such return.
 - **TypeScript keeps what it knows of a member, a local or an element through a call or a loop that changes it**, so
   the output writes three things for it that Dart and Java need none of. A field or a getter that a method compares
   with a constant and reads again is read as its type, `(this.peek as number) === 29`. A `null` that is declared into a

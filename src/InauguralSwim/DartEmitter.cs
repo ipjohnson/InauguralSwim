@@ -11,6 +11,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
+	// The return type of the method or the function being written.
+	private IrType? _returns;
+
 	// The instance members of Dart's Object, which no static member of a class may be named.
 	private static readonly HashSet<string> ObjectMembers = ["hashCode", "noSuchMethod", "runtimeType", "toString"];
 
@@ -314,7 +317,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			}
 
 			Open($"{modifiers}{signature}");
+			_returns = method.ReturnType;
 			Statements(method.Body);
+			_returns = null;
 			Close();
 			ObjectMemberOf(method);
 		}
@@ -465,7 +470,10 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override void LocalFunctionStatement(LocalFunction function)
 	{
+		var returns = _returns;
+		_returns = function.ReturnType;
 		var body = LambdaBody(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void), out var isExpression);
+		_returns = returns;
 		var header = $"{TypeName(function.ReturnType)} {function.Identifier}{TypeParameters(function.TypeParameters)}({Parameters(function.Parameters)})";
 		Line(isExpression ? $"{header} => {body};" : $"{header} {body}");
 	}
@@ -624,9 +632,21 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		return text.Append('"').ToString();
 	}
 
+	/// <summary>
+	/// A dictionary whose values may be null, returned as one whose values are not, as C# returns it with <c>!</c>. Dart
+	/// holds the type arguments of a map when it runs, so the map is returned through a view of the method's type.
+	/// </summary>
+	protected override string ReturnText(Expr value) =>
+		_returns is { Kind: Kind.Map } returns && value.Type.Kind == Kind.Map && value.Type.ValueType().Nullable && !returns.ValueType().Nullable
+			? $"{Operand(value)}{(value.Type.Nullable ? "?." : ".")}cast<{TypeName(returns.KeyType())}, {TypeName(returns.ValueType())}>()"
+			: base.ReturnText(value);
+
 	protected override string LambdaText(Lambda lambda)
 	{
+		var returns = _returns;
+		_returns = lambda.ReturnType;
 		var body = LambdaBody(lambda, out var isExpression);
+		_returns = returns;
 		return $"({Parameters(lambda.Parameters)}){(isExpression ? " => " : " ")}{body}";
 	}
 

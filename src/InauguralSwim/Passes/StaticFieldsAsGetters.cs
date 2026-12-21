@@ -5,8 +5,8 @@ namespace InauguralSwim;
 /// read, for a target without lazy static fields. TypeScript makes a class's static fields when the class's module runs,
 /// and a module of the unit that it imports may not have run yet, as when two modules import each other. A static field
 /// whose value calls a method, a getter or a constructor of its own class that names another type of the unit, itself
-/// or through the members of the class it calls, is a getter too, and so is one whose value reads such a field of its
-/// own class. The value is in the private static field
+/// or through the members of the class it calls, is a getter too, and so is one whose value reads a getter of its
+/// own class, which TypeScript declares after the field, or such a field of its own class. The value is in the private static field
 /// <c>&lt;name&gt;_v</c>, which holds null until it is made where its type has no zero, and <c>&lt;name&gt;_m</c> says
 /// whether it is made. The getter sets <c>&lt;name&gt;_m</c> before it makes the value, so a value that reads its own
 /// field reads it unmade, as .NET reads a static field that is not yet made as its zero. A type of another unit, which
@@ -27,8 +27,13 @@ internal sealed class StaticFieldsAsGetters : Pass
 		var lazy = new HashSet<string>(StringComparer.Ordinal);
 		var statics = declaration.Fields.Where(field => field.IsStatic && field.Initializer is { } value && value is not Literal).ToList();
 		var reaching = new Dictionary<string, bool>(StringComparer.Ordinal);
-		foreach (var field in statics.Where(field => Reaches(Named.Of(field.Initializer!, unit, declaration.Identifier))))
-			lazy.Add(field.Identifier);
+		foreach (var field in statics)
+		{
+			// TypeScript refuses a static field whose value reads a getter that its class declares after it.
+			var named = Named.Of(field.Initializer!, unit, declaration.Identifier);
+			if (named.ReadsGetter || Reaches(named))
+				lazy.Add(field.Identifier);
+		}
 
 		// Whether what a value names, or what the members of its own class that it calls name, is another type of the unit.
 		bool Reaches(Named named)
@@ -129,6 +134,9 @@ internal sealed class StaticFieldsAsGetters : Pass
 		/// <summary>Whether the value makes an object of the class.</summary>
 		public bool Makes { get; private set; }
 
+		/// <summary>Whether the value reads a getter of the class.</summary>
+		public bool ReadsGetter { get; private set; }
+
 		public List<FieldRef> Fields { get; } = [];
 
 		public static Named Of(Expr value, string unit, string declaring)
@@ -160,7 +168,11 @@ internal sealed class StaticFieldsAsGetters : Pass
 		public override Expr Rewrite(Call node)
 		{
 			if (IsOwn(node.Owner))
+			{
 				Calls.Add(node.Method);
+				ReadsGetter |= node.IsGetter;
+			}
+
 			return base.Rewrite(node);
 		}
 

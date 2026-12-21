@@ -515,6 +515,7 @@ internal sealed partial class Lowerer
 				return (CallOf(invocation, method, CarriedType(method.ReturnType, method, syntax)), null);
 			var arrayType = SpanArray(method.ReturnType, syntax);
 			var root = RootOf(method);
+			RefuseErasedRoot(method.ContainingType, root, syntax);
 			Expr array = root.Kind switch
 			{
 				RootKind.Parameter => SpanOf(invocation.ArgumentList.Arguments[root.Index].Expression).Array,
@@ -541,6 +542,7 @@ internal sealed partial class Lowerer
 		{
 			var arrayType = SpanArray(indexer.Type, syntax);
 			var root = RootOf(indexer);
+			RefuseErasedRoot(indexer.ContainingType, root, syntax);
 			var target = Receiving(element, LowerValue(element.Expression), indexer);
 			var owner = Owner(indexer.ContainingType, syntax);
 			if (Carries(indexer))
@@ -553,6 +555,7 @@ internal sealed partial class Lowerer
 		{
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
+			RefuseErasedRoot(property.ContainingType, root, syntax);
 			var target = property.IsStatic ? null : Receiver(syntax);
 			if (Carries(property))
 				return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, CarriedType(property.Type, property, syntax)), null);
@@ -654,6 +657,24 @@ internal sealed partial class Lowerer
 		&& !reference.GetSyntax().DescendantNodes().Any(node => node is AssignmentExpressionSyntax
 			|| node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression
 			|| node is InvocationExpressionSyntax { Expression: not MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" or "Slice" } });
+
+	/// <summary>
+	/// Refuses a span of an array field of a type parameter, read where the type argument is a number, a bool or a struct
+	/// of the sources that is not readonly. The generic type holds an array of its type parameter, which is not the array
+	/// of that type argument in the output: TypeScript and Dart hold an int or a char in a typed array, and a bool or such
+	/// a struct in an array without null.
+	/// </summary>
+	private void RefuseErasedRoot(INamedTypeSymbol owner, Root root, SyntaxNode at)
+	{
+		if (root.Kind != RootKind.ArrayField || owner.TypeArguments.Length == 0
+			|| owner.OriginalDefinition.GetMembers(root.Field!).OfType<IFieldSymbol>().FirstOrDefault() is not { Type: IArrayTypeSymbol { ElementType: ITypeParameterSymbol parameter } }
+			|| !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, owner.OriginalDefinition))
+			return;
+		var argument = owner.TypeArguments[parameter.Ordinal];
+		if (argument is ITypeParameterSymbol || (Primitive(argument) is Kind.Object or Kind.String && !IsCopiedStruct(argument)))
+			return;
+		Report(at, "type", $"The span is of the array of the type parameter {parameter.Name} of {owner.Name}, which is not an array of {Display(argument)} in the output. Read the elements through a member of {owner.Name}, or hold {Display(argument)} in a type of its own that is not generic.");
+	}
 
 	/// <summary>
 	/// The array of a span field of an object, or the array field itself. An array field of a nullable type is null where

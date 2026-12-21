@@ -48,6 +48,9 @@ internal abstract class Emitter
 		return Finish(_text.ToString());
 	}
 
+	/// <summary>The value of a return statement.</summary>
+	protected virtual string ReturnText(Expr value) => Expression(value);
+
 	/// <summary>The file's text as the target writes it, once every declaration is written.</summary>
 	protected virtual string Finish(string text) => text;
 
@@ -300,7 +303,7 @@ internal abstract class Emitter
 				Line(EmptyReturn);
 				break;
 			case ReturnValue { Value: { } value }:
-				Line($"return {Expression(value)};");
+				Line($"return {ReturnText(value)};");
 				break;
 			case BreakLoop:
 				Line("break;");
@@ -754,7 +757,7 @@ internal abstract class Emitter
 	{
 		isExpression = lambda.Body is [ReturnValue { Value: not null }] || (evaluates && lambda.Body is [Evaluate]);
 		if (lambda.Body is [ReturnValue { Value: { } value }])
-			return Expression(value);
+			return ReturnText(value);
 		if (evaluates && lambda.Body is [Evaluate evaluate])
 			return Expression(evaluate.Expression);
 		var start = _text.Length;

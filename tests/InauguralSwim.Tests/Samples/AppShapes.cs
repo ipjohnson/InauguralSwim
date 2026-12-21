@@ -170,6 +170,20 @@ internal static class AppShapes
 		}
 	}
 
+	/// <summary>A dictionary whose values may be null, returned as one whose values are not once none is.</summary>
+	private static IReadOnlyDictionary<string, string> Known(Dictionary<string, string?> values)
+	{
+		foreach (var (_, value) in values)
+		{
+			if (value is null)
+			{
+				return new Dictionary<string, string>();
+			}
+		}
+
+		return values!;
+	}
+
 	private static int Start(ShapeToken token = default) => token.Kind + token.Start + 1;
 
 	private static int Fold(Func<int, int, int, int> pick) => pick(1, 2, 3);
@@ -253,6 +267,9 @@ internal static class AppShapes
 		}
 
 		result = Mix(result, Start() + Fold(static (_, second, _) => second));
+		var known = new Dictionary<string, string?> { ["a"] = "bc" };
+		var unknown = new Dictionary<string, string?> { ["a"] = null };
+		result = Mix(result, Known(known)["a"].Length + Known(unknown).Count);
 		return result;
 	}
 }

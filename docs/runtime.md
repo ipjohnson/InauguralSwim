@@ -250,7 +250,7 @@ their tables:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Portable" Version="0.4.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Portable" Version="0.5.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 

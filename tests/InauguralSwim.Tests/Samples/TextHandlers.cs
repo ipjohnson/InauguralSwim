@@ -8,15 +8,23 @@ internal sealed class AttributeWriter
 {
 	private readonly StringBuilder _text = new();
 
-	internal StringBuilder Value { get; } = new();
+	private readonly StringBuilder _value = new();
 
 	public int Handlers { get; private set; }
 
 	public void Begin()
 	{
-		Value.Clear();
+		_value.Clear();
 		Handlers++;
 	}
+
+	public void Add(string text) => _value.Append(text);
+
+	public void Add(char c) => _value.Append(c);
+
+	public void Add(int number) => _value.Append(number);
+
+	public string ValueText() => _value.ToString();
 
 	public void Write(string name, [InterpolatedStringHandlerArgument("")] ref AttributeHandler value)
 	{
@@ -46,38 +54,44 @@ internal ref struct AttributeHandler
 		_writer = writer;
 		_parts = 0;
 		writer.Begin();
-		writer.Value.Append(literalLength).Append('/').Append(formattedCount).Append(':');
+		writer.Add(literalLength);
+		writer.Add('/');
+		writer.Add(formattedCount);
+		writer.Add(':');
 	}
 
-	public readonly string Text() => _writer.Value.ToString() + "#" + _parts;
+	public readonly string Text() => _writer.ValueText() + "#" + _parts;
 
 	public void AppendLiteral(string text)
 	{
-		_writer.Value.Append(text);
+		_writer.Add(text);
 		_parts++;
 	}
 
 	public void AppendFormatted(int value)
 	{
-		_writer.Value.Append('[').Append(value).Append(']');
+		_writer.Add('[');
+		_writer.Add(value);
+		_writer.Add(']');
 		_parts++;
 	}
 
 	public void AppendFormatted(double value)
 	{
-		_writer.Value.Append((int)(value * 2));
+		_writer.Add((int)(value * 2));
 		_parts++;
 	}
 
 	public void AppendFormatted(char value)
 	{
-		_writer.Value.Append(value).Append(value);
+		_writer.Add(value);
+		_writer.Add(value);
 		_parts++;
 	}
 
 	public void AppendFormatted(string? value)
 	{
-		_writer.Value.Append(value ?? "none");
+		_writer.Add(value ?? "none");
 		_parts++;
 	}
 
@@ -85,7 +99,7 @@ internal ref struct AttributeHandler
 	{
 		for (var i = value.Length - 1; i >= 0; i--)
 		{
-			_writer.Value.Append(value[i]);
+			_writer.Add(value[i]);
 		}
 
 		_parts++;

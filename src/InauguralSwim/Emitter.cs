@@ -9,12 +9,19 @@ internal abstract class Emitter
 	/// <summary>A packed span is its offset times this plus its length. Both stay under 2^53, which a double holds.</summary>
 	protected const string PackFactor = "67108864";
 
+	// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
+	internal static readonly HashSet<string> RuntimeFunctions =
+	[
+		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
+		"dictionaryRemove", "hashSetAdd",
+	];
+
 	// The words Java or Dart reserves, which neither takes as a member's name.
 	private static readonly HashSet<string> MemberKeywords =
 	[
-		"abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum",
+		"abstract", "assert", "bool", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default", "do", "double", "else", "enum",
 		"extends", "false", "final", "finally", "float", "for", "goto", "if", "implements", "import", "in", "instanceof", "int", "interface", "is", "long",
-		"native", "new", "null", "package", "private", "protected", "public", "rethrow", "return", "short", "static", "strictfp", "super", "switch",
+		"native", "new", "null", "num", "package", "private", "protected", "public", "rethrow", "return", "short", "static", "strictfp", "super", "switch",
 		"synchronized", "this", "throw", "throws", "transient", "true", "try", "var", "void", "volatile", "while", "with",
 	];
 
@@ -38,8 +45,14 @@ internal abstract class Emitter
 			Class(declaration);
 		}
 
-		return _text.ToString();
+		return Finish(_text.ToString());
 	}
+
+	/// <summary>The value of a return statement.</summary>
+	protected virtual string ReturnText(Expr value) => Expression(value);
+
+	/// <summary>The file's text as the target writes it, once every declaration is written.</summary>
+	protected virtual string Finish(string text) => text;
 
 	/// <summary>The target's name, which picks a call's <see cref="Binding"/> of a member with bindings.</summary>
 	protected abstract string TargetName { get; }
@@ -198,11 +211,14 @@ internal abstract class Emitter
 		_depth++;
 	}
 
-	/// <summary>A member's name as every target writes it: <c>Count</c> is <c>count</c>, and a word a target reserves takes a <c>_</c>.</summary>
+	/// <summary>
+	/// A member's name as every target writes it: <c>Count</c> is <c>count</c>, and a word a target reserves takes a
+	/// <c>_</c>, and so does a name the runtime brings into a Dart library, which a member of that name would hide in its class.
+	/// </summary>
 	internal static string Camel(string name)
 	{
 		var camel = char.ToLowerInvariant(name[0]) + name[1..];
-		return MemberKeywords.Contains(camel) ? camel + "_" : camel;
+		return MemberKeywords.Contains(camel) || RuntimeFunctions.Contains(camel) ? camel + "_" : camel;
 	}
 
 	/// <summary>
@@ -287,7 +303,7 @@ internal abstract class Emitter
 				Line(EmptyReturn);
 				break;
 			case ReturnValue { Value: { } value }:
-				Line($"return {Expression(value)};");
+				Line($"return {ReturnText(value)};");
 				break;
 			case BreakLoop:
 				Line("break;");
@@ -637,7 +653,10 @@ internal abstract class Emitter
 
 	protected virtual string DollarText => "$";
 
-	protected virtual string BinaryText(Binary binary) => $"{Operand(binary.Left)} {Symbol(binary.Op)} {Operand(binary.Right)}";
+	protected virtual string BinaryText(Binary binary) => Infix(Operand(binary.Left), binary.Op, Operand(binary.Right));
+
+	/// <summary>A binary operator between operands already written, so an override writes each operand once.</summary>
+	protected string Infix(string left, BinaryOp op, string right) => $"{left} {Symbol(op)} {right}";
 
 	protected virtual string UnaryText(Unary unary) => unary.Op switch
 	{
@@ -738,7 +757,7 @@ internal abstract class Emitter
 	{
 		isExpression = lambda.Body is [ReturnValue { Value: not null }] || (evaluates && lambda.Body is [Evaluate]);
 		if (lambda.Body is [ReturnValue { Value: { } value }])
-			return Expression(value);
+			return ReturnText(value);
 		if (evaluates && lambda.Body is [Evaluate evaluate])
 			return Expression(evaluate.Expression);
 		var start = _text.Length;

@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace InauguralSwim;
 
@@ -52,6 +53,99 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// An interpolated string, whose holes have no alignment. A hole's format is one that <see cref="FormattedPart"/> writes.
 	/// </summary>
+	/// <summary>
+	/// An interpolated string that C# converts to a handler of the sources, a type with <c>[InterpolatedStringHandler]</c>,
+	/// as C# compiles it: the handler is made into a local before the statement, each literal part is a call of its
+	/// <c>AppendLiteral</c> and each hole a call of the <c>AppendFormatted</c> that C# chose, and the argument is the
+	/// local. Null for any other argument.
+	/// </summary>
+	private Expr? HandlerArgument(ArgumentSyntax argument, BaseArgumentListSyntax list, SyntaxNode at)
+	{
+		if (Unwrap(argument.Expression) is not InterpolatedStringExpressionSyntax)
+			return null;
+		var operation = _model.GetOperation(argument.Expression);
+		while (operation is not null and not IInterpolatedStringHandlerCreationOperation && operation.Parent is { } parent && parent.Syntax == operation.Syntax)
+			operation = parent;
+		if (operation is not IInterpolatedStringHandlerCreationOperation creation)
+			return null;
+		// A handler of .NET, as that of StringBuilder.Append, is its member's to lower.
+		if (creation.HandlerCreation is IObjectCreationOperation { Constructor.ContainingType: var handlerType } && !IsSource(handlerType))
+			return null;
+		if (creation.HandlerCreation is not IObjectCreationOperation { Constructor: { } constructor } made
+			|| creation.HandlerAppendCallsReturnBool || creation.Content is not IInterpolatedStringOperation content)
+		{
+			Report(argument, "call", "An interpolated string handler is a type of the sources whose constructor takes no out parameter and whose Append methods return nothing, and its string is one interpolated string.");
+			return Zero;
+		}
+
+		var receiver = at is InvocationExpressionSyntax { Expression: var called } ? called : null;
+		var others = list.Arguments.Where(other => other != argument).Select(other => other.Expression);
+		if (_before is null || !Hoists(argument.Expression) || !others.All(IsPure) || (receiver is MemberAccessExpressionSyntax { Expression: var target } && !IsPure(target)))
+		{
+			Report(argument, "call", "An interpolated string handler is made into a local before its statement, and here that would change what runs first. The call's object and its other arguments have no side effect.");
+			return Zero;
+		}
+
+		var type = Map(constructor.ContainingType, argument);
+		var values = new List<Expr>();
+		foreach (var given in made.Arguments)
+		{
+			switch (given.Value)
+			{
+				case ILiteralOperation { ConstantValue: { HasValue: true, Value: int count } }:
+					values.Add(new Literal(count, IrType.Int));
+					break;
+				case IInterpolatedStringHandlerArgumentPlaceholderOperation { PlaceholderKind: InterpolatedStringArgumentPlaceholderKind.CallsiteReceiver } when receiver is not null:
+					values.Add(Receiver(receiver));
+					break;
+				case IInterpolatedStringHandlerArgumentPlaceholderOperation { PlaceholderKind: InterpolatedStringArgumentPlaceholderKind.CallsiteArgument, ArgumentIndex: var index }
+					when index >= 0 && index < list.Arguments.Count && !IsSpan(_model.GetTypeInfo(list.Arguments[index].Expression).ConvertedType):
+					values.Add(LowerValue(list.Arguments[index].Expression));
+					break;
+				default:
+					Report(argument, "call", "The constructor of an interpolated string handler takes the two counts and then the call's object or its arguments that are not spans.");
+					return Zero;
+			}
+		}
+
+		var handler = new Name(Fresh("h"), type);
+		var owner = Owner(constructor.ContainingType, argument);
+		_before.Add(new Declare(handler.Identifier, type, new New(owner, Signature(constructor), values, type)));
+		foreach (var part in content.Parts)
+		{
+			if (part is not IInterpolatedStringAppendOperation { AppendCall: IInvocationOperation { TargetMethod: { IsGenericMethod: false, Parameters: [var parameter] } append, Arguments: [{ Value: var appended }] } }
+				|| parameter.RefKind != RefKind.None)
+			{
+				Report(part.Syntax, "call", "A part of an interpolated string handler's string is a call of AppendLiteral or of an AppendFormatted of one parameter that is not generic, so a hole has no alignment and no format.");
+				return Zero;
+			}
+
+			var arguments = new List<Expr>();
+			if (appended.Syntax is ExpressionSyntax hole && IsSpan(parameter.Type))
+			{
+				var span = SpanOf(hole);
+				arguments.AddRange([span.Array, span.Offset, span.Count]);
+			}
+			else if (appended.Syntax is ExpressionSyntax value)
+			{
+				arguments.Add(Widen(LowerCopy(value), parameter.Type, value));
+			}
+			else if (appended.ConstantValue is { HasValue: true, Value: string text })
+			{
+				arguments.Add(new Literal(text, IrType.String));
+			}
+			else
+			{
+				Report(part.Syntax, "call", "A part of an interpolated string handler's string is a literal or a hole.");
+				return Zero;
+			}
+
+			_before.Add(new Evaluate(new Call(handler, owner, append.Name, arguments, false, IrType.Void, Signature(append))));
+		}
+
+		return handler;
+	}
+
 	private Concat LowerInterpolation(InterpolatedStringExpressionSyntax interpolation)
 	{
 		var parts = new List<Expr>();

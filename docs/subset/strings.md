@@ -99,6 +99,18 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   refused with the rule `expression`.
   `StringBuilder.Append($"...")` takes the string the interpolation makes. **The cost**: each target joins as its own
   strings do, and Java adds `""` in front when the first part is a char or an int, so it is not added as a number.
+- **An interpolated string that C# converts to a handler of the sources is the handler's calls**, as C# compiles it.
+  The handler is a type of the sources with `[InterpolatedStringHandler]`, as SplashTheMusical's `SvgValueHandler` is,
+  and a parameter of its type takes the interpolated string: `svg.WriteAttribute("transform", $"translate({x},{y})")`.
+  The output makes the handler in a local before the statement, `new SvgValueHandler(10, 2, svg)`, with the length of
+  the literal parts, the number of holes and what `[InterpolatedStringHandlerArgument]` names, the call's object or
+  its arguments. Each literal part is a call of `AppendLiteral` and each hole a call of the `AppendFormatted` that C#
+  chose by the hole's type, so a double is written as the handler writes it and not as .NET's `ToString` does. The call
+  takes the local. Refused with the rule `call`: a hole with an alignment or a format, a generic `AppendFormatted`, an
+  `Append` that returns `bool`, a constructor with an `out` parameter, a span as the constructor's argument, and a
+  call whose object or other arguments have a side effect, or that cannot be read into a local before its statement.
+  A handler of .NET, as that of `StringBuilder.Append($"...")`, is its member's to lower, as above. **The cost** is that
+  of the handler's own calls.
 - **A double's text is .NET's in the invariant culture**: `ToString()`, with `CultureInfo.InvariantCulture`, with the
   format `"R"`, `"G"` or an empty one, a double in a string, and `TryFormat` into a span of chars. .NET Core 3.0 and
   later write the shortest digits that read back as the double, and of those the closest to it. The text has no
@@ -432,6 +444,10 @@ and two indexes, of null and of values: alone, from the end, as an argument, on 
 `Samples/ConditionalCoalescing.cs` reads `a?.B ?? c` of a `double?` property and an `int?` field, alone and in a chain
 of `?.`, where `a` is null, `B` is null and `B` has a value, with an `a` and a `c` that count their calls, and the probe
 `ConditionalCoalescing.Probe` gives .NET's results in every target.
+`Samples/TextHandlers.cs` writes attributes through a handler of the sources whose `AppendFormatted` of an int, a
+double, a char, a string and a span of chars each write their hole differently, from a method's object and from a
+static method's argument, and its probe `TextHandlers.Probe` gives .NET's results in every target.
+
 `Samples/TokenKinds.cs` writes the kind of a token in an error message, as SplashTheMusical's parsers do, through a
 property that counts its reads, and writes values of an enum that are names, that are not, and that are negative, in
 holes and with `ToString`. It writes each combination of the flags of an enum with `[Flags]`, with names of several

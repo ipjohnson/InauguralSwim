@@ -163,6 +163,12 @@ internal sealed partial class Lowerer
 			if (member is IFieldSymbol or IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
 				Names(member, Joined(type), member is IPropertySymbol property && IsAuto(property) ? AutoName(property) : member.Name);
 
+			// A field named as a type of the sources that its class names, as a constant FlowchartElk in a class that makes a
+			// FlowchartElk, hides the type in its class in Dart, so it takes a _ in every target, unless TargetName names it.
+			if (member is IFieldSymbol { Name: var field } && !IsSpan(((IFieldSymbol)member).Type) && TopLevelNames.GetValue(type.ContainingAssembly, NamesOfTypes).Contains(field)
+				&& !_names.Any(name => name.Type == Joined(type) && name.Member == field) && NamesType(type, field))
+				_names.Add(new OutputName(Joined(type), field, null, field + "_"));
+
 			// The map and the set of Java and of the feature value_keys call hashCode. Dart's hashCode is a getter of every
 			// object, so its override there is getHashCode, which the getter hashCode calls.
 			if (member is IMethodSymbol { Name: "GetHashCode", IsOverride: true, Parameters.Length: 0 } && (type is { TypeKind: TypeKind.Class, IsRecord: false } || IsValueType(type)))
@@ -172,6 +178,11 @@ internal sealed partial class Lowerer
 			}
 		}
 	}
+
+	/// <summary>Whether a declaration of a type names a type by a simple name.</summary>
+	private bool NamesType(INamedTypeSymbol type, string name) =>
+		type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax().DescendantNodes().OfType<SimpleNameSyntax>()
+			.Any(simple => simple.Identifier.Text == name && Model(simple.SyntaxTree).GetSymbolInfo(simple).Symbol is INamedTypeSymbol or IMethodSymbol { MethodKind: MethodKind.Constructor }));
 
 	private void Names(ISymbol symbol, string type, string? member)
 	{

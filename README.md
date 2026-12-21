@@ -87,7 +87,8 @@ dotnet build -t:SwimBuild
 repository at its own pinned commit. It transpiles ReindeerRenderingKernel's layout engine, samples and probe,
 type-checks the TypeScript with tsc, and runs the probe on every target against .NET. It transpiles SplashTheMusical's
 layout project and its probe, checks each target with tsc, dart analyze and javac, and runs the probe on every target
-against .NET. It runs `swim check` on SplashTheMusical's main project and counts its refusals by rule.
+against .NET. It transpiles SplashTheMusical's main project and a probe that renders a diagram of each type, checks
+the TypeScript with tsc and the Dart with dart analyze, and holds each SVG that node and Dart give to .NET's.
 `tests/rrk/run.sh` and `tests/stm/run.sh` do the same runs on a laptop, and each takes a commit or a branch to run
 another commit than its pin.
 

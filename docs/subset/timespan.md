@@ -9,7 +9,7 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `TimeSpan`, `TimeSpan?` | `TimeSpan`, `TimeSpan \| null` | `TimeSpan`, `TimeSpan?` | `TimeSpan` |
-| `TimeSpan.Zero`, `TimeSpan.MaxValue` | `TimeSpan.zero`, `TimeSpan.maxValue` | the same | `TimeSpan.zero()`, `TimeSpan.maxValue()` |
+| `TimeSpan.Zero`, `TimeSpan.MaxValue`, `TimeSpan.MinValue` | `TimeSpan.zero`, `TimeSpan.maxValue`, `TimeSpan.minValue` | the same | `TimeSpan.zero()`, `TimeSpan.maxValue()`, `TimeSpan.minValue()` |
 | `TimeSpan.FromTicks(t)`, `FromSeconds(1.5)`, `FromMilliseconds(250)`, `FromHours(1)` | `TimeSpan.fromTicks(t)`, `fromSecondsDouble(1.5)`, `fromMillisecondsLong(250n)`, `fromHoursInt(1)` | the same, with `250` | `TimeSpan.fromTicks(t)`, `fromSeconds(1.5)`, `fromMilliseconds(250L)`, `fromHours(1)` |
 | `t.Ticks`, `t.TotalSeconds`, `t.TotalMilliseconds` | `t.ticks`, `t.totalSeconds`, `t.totalMilliseconds` | the same | `t.ticks()`, `t.totalSeconds()`, `t.totalMilliseconds()` |
 | `a + b`, `a - b`, `-a`, `a / 2`, `a += b` | `TimeSpan.addition(a, b)`, `TimeSpan.subtraction(a, b)`, `TimeSpan.unaryNegation(a)`, `TimeSpan.division(a, 2.0)`, `a = TimeSpan.addition(a, b)` | the same | the same |
@@ -21,7 +21,7 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
 - **A TimeSpan is a readonly struct of the sources**, as [Records and structs](records-and-structs.md) gives: one object,
   shared where .NET copies it, compared by its ticks, so it is a key of a dictionary or a set, a field of a record that
   the record compares, an element of a tuple, a list and an array, and a nullable value that is the object or null.
-  **The cost** is an allocation for each TimeSpan made, `Zero` and `MaxValue` included, which are getters so that the
+  **The cost** is an allocation for each TimeSpan made, `Zero`, `MaxValue` and `MinValue` included, which are getters so that the
   feature makes no state at load. A long is a bigint in TypeScript, as [Numbers](numbers.md) gives, so each tick count is
   one there too.
 - **Each result and each exception is .NET's.** `FromSeconds`, `FromMilliseconds` and `FromHours` of a double truncate
@@ -37,13 +37,13 @@ static method named after the operator's name in .NET, as `Addition` of `op_Addi
   `NewArray`, which writes one zero to each element. Its constructor of ticks is `new TimeSpan().ofLong(t)` in
   TypeScript and `TimeSpan.ofLong(t)` in Dart, because the struct has two constructors.
 - **The constants of TimeSpan**, as `TimeSpan.TicksPerSecond`, are folded by Roslyn and written as literals.
-- **What stays refused.** With the rule `member`: a property or a field the struct does not declare, as `TotalDays` or
-  `MinValue`. With the rule `call`: a method it does not declare, as `Parse`, `ToString` or `FromMinutes`. With the rule
+- **What stays refused.** With the rule `member`: a property or a field the struct does not declare, as `TotalDays`. With the rule `call`: a method it does not declare, as `Parse`, `ToString` or `FromMinutes`. With the rule
   `expression`: `*`, `/` of two TimeSpans, and a constructor of .NET, as `new TimeSpan(1, 0, 0)`. With the rule `nullable`: an
-  operator other than `==` and `!=` of a nullable TimeSpan. On Dart compiled for the web, `MaxValue` does not compile, as
-  a long past 2^53 does not.
+  operator other than `==` and `!=` of a nullable TimeSpan. On Dart compiled for the web, `MaxValue` and `MinValue` do not
+  compile, as a long past 2^53 does not.
 
-`tests/InauguralSwim.Tests/Samples/Durations.cs` makes TimeSpans from seconds, milliseconds, hours and ticks, adds,
+`tests/InauguralSwim.Tests/Samples/Durations.cs` makes TimeSpans from seconds, milliseconds, hours and ticks, reads
+`Zero`, `MaxValue` and `MinValue`, adds,
 subtracts, negates and compares them, reads their ticks and seconds, holds them nullable, in fields, lists, tuples,
 arrays, records, record structs, a dictionary and a set, halves them, and throws from each overflow, and the probe `Durations.Probe`
 gives .NET's results in every target.

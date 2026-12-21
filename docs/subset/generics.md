@@ -99,7 +99,11 @@ type parameter is a type parameter in each, and the output writes each type argu
   generic type; and a new array of a count, `Array.Resize` and `Array.Clear` of an array of a type parameter that is not
   constrained to `class`. With the rule `type`: `in` and `out` on a type parameter, and a conversion that C# makes by variance, as
   of `Func<Tin>` to `Func<Box>`, because Java's generics have no variance; an array of a type parameter read as an array
-  of its type argument or constrained to an interface, as [Types, members and statements](types-members-and-statements.md) gives; and a generic record or
+  of its type argument or constrained to an interface, as [Types, members and statements](types-members-and-statements.md) gives; a span of an array
+  field of a type parameter, read where the type argument is a number, a bool or a struct that is not readonly, as
+  `chars.AsSpan()` of a `PooledList<char>` whose `AsSpan` returns a slice of its `T[]`, because TypeScript and Dart hold
+  an array of chars or of ints as a typed array and the generic type holds a plain one, so such a list is a type of its
+  own that is not generic, as SplashTheMusical's `PooledChars` is; and a generic record or
   ref struct. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
 

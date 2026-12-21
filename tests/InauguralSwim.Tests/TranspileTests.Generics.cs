@@ -148,6 +148,19 @@ public sealed partial class TranspileTests
 			""", "type", 1),
 		("internal delegate void Sink<in T>(T value);\n", "type", 1),
 		("""
+			internal sealed class Bag<T>
+			{
+				private T[] _items = [];
+
+				public Span<T> AsSpan() => _items.AsSpan();
+			}
+
+			internal static class Bags
+			{
+				public static int Count(Bag<char> bag) => bag.AsSpan().Length;
+			}
+			""", "type", 10),
+		("""
 			internal class Box
 			{
 			}

@@ -1,0 +1,20 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout"] },
+    {
+      "name": "app",
+      "uses": ["layout"],
+      "folders": ["../../.artifacts/stm/src/SplashTheMusical"],
+      "exclude": ["**/Platform/**", "**/SplashTheMusical/Services.cs"]
+    },
+    {
+      "name": "probe",
+      "uses": ["layout", "app"],
+      "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/App"]
+    }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-app/ts", "name": "stm-app-probe", "version": "1.0.0" },
+    "dart": { "out": "../../.artifacts/stm-app/dart", "name": "stm_app_probe", "version": "1.0.0" }
+  }
+}

@@ -4,7 +4,9 @@ namespace InauguralSwim;
 /// Makes each static field whose value names another type of its unit a static getter that makes the value on its first
 /// read, for a target without lazy static fields. TypeScript makes a class's static fields when the class's module runs,
 /// and a module of the unit that it imports may not have run yet, as when two modules import each other. A static field
-/// whose value reads such a field of its own class is a getter too. The value is in the private static field
+/// whose value calls a method, a getter or a constructor of its own class that names another type of the unit, itself
+/// or through the members of the class it calls, is a getter too, and so is one whose value reads a getter of its
+/// own class, which TypeScript declares after the field, or such a field of its own class. The value is in the private static field
 /// <c>&lt;name&gt;_v</c>, which holds null until it is made where its type has no zero, and <c>&lt;name&gt;_m</c> says
 /// whether it is made. The getter sets <c>&lt;name&gt;_m</c> before it makes the value, so a value that reads its own
 /// field reads it unmade, as .NET reads a static field that is not yet made as its zero. A type of another unit, which
@@ -24,15 +26,49 @@ internal sealed class StaticFieldsAsGetters : Pass
 		var owner = new TypeReference(declaration.Identifier, unit, false, IsValue: declaration.IsValue, IsStruct: declaration.IsStruct);
 		var lazy = new HashSet<string>(StringComparer.Ordinal);
 		var statics = declaration.Fields.Where(field => field.IsStatic && field.Initializer is { } value && value is not Literal).ToList();
-		foreach (var field in statics.Where(field => Named.Of(field.Initializer!).Types.Any(type => type.Unit == unit && type.Name != declaration.Identifier)))
-			lazy.Add(field.Identifier);
+		var reaching = new Dictionary<string, bool>(StringComparer.Ordinal);
+		foreach (var field in statics)
+		{
+			// TypeScript refuses a static field whose value reads a getter that its class declares after it.
+			var named = Named.Of(field.Initializer!, unit, declaration.Identifier);
+			if (named.ReadsGetter || Reaches(named))
+				lazy.Add(field.Identifier);
+		}
+
+		// Whether what a value names, or what the members of its own class that it calls name, is another type of the unit.
+		bool Reaches(Named named)
+		{
+			if (named.Types.Any(type => type.Unit == unit && type.Name != declaration.Identifier))
+				return true;
+			if (named.Makes && (declaration.Constructors.Any(constructor => Reaches(Named.Of(constructor.Body, unit, declaration.Identifier)))
+				|| declaration.Fields.Any(field => !field.IsStatic && field.Initializer is { } value && Reaches(Named.Of(value, unit, declaration.Identifier)))))
+				return true;
+			foreach (var called in named.Calls.Distinct(StringComparer.Ordinal))
+			{
+				if (reaching.TryGetValue(called, out var known))
+				{
+					if (known)
+						return true;
+					continue;
+				}
+
+				// A member that calls itself is not followed again.
+				reaching[called] = false;
+				reaching[called] = declaration.Methods.Where(method => method.Identifier == called).Any(method => Reaches(Named.Of(method.Body, unit, declaration.Identifier)));
+				if (reaching[called])
+					return true;
+			}
+
+			return false;
+		}
+
 		bool added;
 		do
 		{
 			added = false;
 			foreach (var field in statics.Where(field => !lazy.Contains(field.Identifier)))
 			{
-				if (Named.Of(field.Initializer!).Fields.Any(read => read.Owner.Unit == unit && read.Owner.Name == declaration.Identifier && read.Target is null && lazy.Contains(read.Field)))
+				if (Named.Of(field.Initializer!, unit, declaration.Identifier).Fields.Any(read => read.Owner.Unit == unit && read.Owner.Name == declaration.Identifier && read.Target is null && lazy.Contains(read.Field)))
 					added = lazy.Add(field.Identifier) || added;
 			}
 		}
@@ -84,17 +120,36 @@ internal sealed class StaticFieldsAsGetters : Pass
 		return declaration with { Fields = fields, Methods = [.. getters, .. declaration.Methods] };
 	}
 
-	/// <summary>The types and the static fields a value names.</summary>
+	/// <summary>The types and the static fields that a value or a body names, and the members of its class that it calls.</summary>
 	private sealed class Named : Rewriter
 	{
+		private string _unit = "";
+		private string _class = "";
+
 		public List<TypeReference> Types { get; } = [];
+
+		/// <summary>The methods and the getters of the class that the value calls, by name.</summary>
+		public List<string> Calls { get; } = [];
+
+		/// <summary>Whether the value makes an object of the class.</summary>
+		public bool Makes { get; private set; }
+
+		/// <summary>Whether the value reads a getter of the class.</summary>
+		public bool ReadsGetter { get; private set; }
 
 		public List<FieldRef> Fields { get; } = [];
 
-		public static Named Of(Expr value)
+		public static Named Of(Expr value, string unit, string declaring)
 		{
-			var named = new Named();
+			var named = new Named { _unit = unit, _class = declaring };
 			named.Expression(value);
+			return named;
+		}
+
+		public static Named Of(IReadOnlyList<Stmt> body, string unit, string declaring)
+		{
+			var named = new Named { _unit = unit, _class = declaring };
+			named.Statements(body);
 			return named;
 		}
 
@@ -109,5 +164,31 @@ internal sealed class StaticFieldsAsGetters : Pass
 			Fields.Add(node);
 			return base.Rewrite(node);
 		}
+
+		public override Expr Rewrite(Call node)
+		{
+			if (IsOwn(node.Owner))
+			{
+				Calls.Add(node.Method);
+				ReadsGetter |= node.IsGetter;
+			}
+
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(New node)
+		{
+			Makes |= IsOwn(node.Owner);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(MethodReference node)
+		{
+			if (IsOwn(node.Owner))
+				Calls.Add(node.Method);
+			return base.Rewrite(node);
+		}
+
+		private bool IsOwn(TypeReference owner) => owner.Unit == _unit && owner.Name == _class;
 	}
 }

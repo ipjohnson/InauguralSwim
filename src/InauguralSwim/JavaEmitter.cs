@@ -519,7 +519,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			Kind.Char => ".charValue()",
 			_ => ".intValue()",
 		}
-		: Expression(nonNull.Operand);
+		// A reference that is not null is its operand, which a member read of it takes as one term.
+		: Operand(nonNull.Operand);
 
 	// A conditional of a boxed type boxes its primitive branch, which Java would otherwise unbox the other branch to meet.
 	protected override string ConditionalText(Conditional conditional)
@@ -539,11 +540,21 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 	protected override string CastText(Cast cast) => $"({TypeName(cast.Type)}) {Operand(cast.Operand)}";
 
+	// The discards of the file's lambdas that have taken a name.
+	private int _discards;
+
+	/// <summary>Whether a parameter's name is that of a discard: <c>_</c>, or <c>_</c> and the number of a later discard.</summary>
+	private static bool IsDiscard(string name) => name.Length > 0 && name[0] == '_' && name.AsSpan(1).IndexOfAnyExceptInRange('0', '9') < 0;
+
 	// The parameters of a lambda of a generic delegate are boxes, so Java infers their types.
 	protected override string LambdaText(Lambda lambda)
 	{
 		var isGeneric = lambda.Type.Kind == Kind.Function || lambda.Type.Reference is { Arguments.Count: > 0 };
-		var parameters = isGeneric ? string.Join(", ", lambda.Parameters.Select(parameter => parameter.Identifier)) : Parameters(lambda.Parameters);
+
+		// Java reserves _, and a lambda's parameter may not have the name of a local or of a parameter around it, so each
+		// discard takes a name of its own in the file.
+		var named = lambda.Parameters.Select(parameter => IsDiscard(parameter.Identifier) ? parameter with { Identifier = $"_ignored{++_discards}" } : parameter).ToList();
+		var parameters = isGeneric ? string.Join(", ", named.Select(parameter => parameter.Identifier)) : Parameters(named);
 		return $"({parameters}) -> {LambdaBody(lambda, out _)}";
 	}
 
@@ -623,16 +634,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 		if (binary.Type.Kind == Kind.ULong || (binary.Left.Type.Kind == Kind.ULong && binary.Right.Type.Kind == Kind.ULong))
 		{
-			var left = Expression(binary.Left);
-			var right = Expression(binary.Right);
 			switch (binary.Op)
 			{
 				case BinaryOp.Divide:
-					return $"Long.divideUnsigned({left}, {right})";
+					return $"Long.divideUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Remainder:
-					return $"Long.remainderUnsigned({left}, {right})";
+					return $"Long.remainderUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual:
-					return $"Long.compareUnsigned({left}, {right}) {Symbol(binary.Op)} 0";
+					return $"Long.compareUnsigned({Expression(binary.Left)}, {Expression(binary.Right)}) {Symbol(binary.Op)} 0";
 				case BinaryOp.ShiftRight:
 					return $"{Operand(binary.Left)} >>> {Operand(binary.Right)}";
 			}
@@ -640,16 +649,14 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 
 		if (binary.Type.Kind == Kind.UInt || (binary.Left.Type.Kind == Kind.UInt && binary.Right.Type.Kind == Kind.UInt))
 		{
-			var left = Expression(binary.Left);
-			var right = Expression(binary.Right);
 			switch (binary.Op)
 			{
 				case BinaryOp.Divide:
-					return $"Integer.divideUnsigned({left}, {right})";
+					return $"Integer.divideUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Remainder:
-					return $"Integer.remainderUnsigned({left}, {right})";
+					return $"Integer.remainderUnsigned({Expression(binary.Left)}, {Expression(binary.Right)})";
 				case BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual:
-					return $"Integer.compareUnsigned({left}, {right}) {Symbol(binary.Op)} 0";
+					return $"Integer.compareUnsigned({Expression(binary.Left)}, {Expression(binary.Right)}) {Symbol(binary.Op)} 0";
 				case BinaryOp.ShiftRight:
 					return $"{Operand(binary.Left)} >>> {Operand(binary.Right)}";
 			}

@@ -130,5 +130,36 @@ internal static class QueueWork
 		return text + counts.Count + lengths.Count + counts[words[1]];
 	}
 
+	/// <summary>
+	/// A queue of tuples, as STM's architecture walks its grid: Enqueue, Peek, Dequeue, Count and foreach, and the
+	/// elements in a set. Java writes the tuple as a class of the unit that calls Dequeue, not of the feature queue.
+	/// </summary>
+	public static int ProbeTupleQueue()
+	{
+		var queue = new Queue<(int X, int Y)>();
+		var seen = new HashSet<(int, int)>();
+		queue.Enqueue((0, 0));
+		var sum = 0;
+		while (queue.Count > 0)
+		{
+			var current = queue.Dequeue();
+			if (!seen.Add(current))
+				continue;
+			sum = Mix(sum, current.X * 10 + current.Y);
+			if (current.X < 2)
+				queue.Enqueue((current.X + 1, current.Y));
+			if (current.Y < 2)
+				queue.Enqueue((current.X, current.Y + 1));
+			if (queue.Count > 0)
+				sum = Mix(sum, queue.Peek().X);
+		}
+
+		queue.Enqueue((7, 8));
+		queue.Enqueue((9, 10));
+		foreach (var item in queue)
+			sum = Mix(sum, item.X * item.Y);
+		return Mix(sum, seen.Count);
+	}
+
 	private static int Mix(int sum, int value) => unchecked(sum * 31 + value);
 }

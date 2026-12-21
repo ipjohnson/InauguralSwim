@@ -86,12 +86,15 @@ internal sealed partial class Lowerer
 		}
 	}
 
-	/// <summary>The type of a call's value: the tuple of a method that returns one is of the unit of the method.</summary>
+	/// <summary>
+	/// The type of a call's value: the tuple of a method that returns one is of the unit of the method. A tuple that a type
+	/// argument gives, as <c>Dequeue</c> of a <c>Queue&lt;(int, int)&gt;</c> does, is of the caller's unit.
+	/// </summary>
 	private IrType ReturnType(IMethodSymbol method, SyntaxNode at)
 	{
-		if (IsTuple(method.ReturnType) && IsSource(method))
+		if (IsTuple(method.ReturnType) && IsTuple(method.OriginalDefinition.ReturnType) && IsSource(method))
 			return TupleType((INamedTypeSymbol)method.ReturnType, UnitOf(method.ContainingType), at);
-		if (IsKeyValuePair(method.ReturnType) && IsSource(method))
+		if (IsKeyValuePair(method.ReturnType) && IsKeyValuePair(method.OriginalDefinition.ReturnType) && IsSource(method))
 			return TupleType(PairTuple(method.ReturnType), UnitOf(method.ContainingType), at);
 		if (NullableTuple(method.ReturnType) is { } nullable && IsSource(method) && UnitOf(method.ContainingType) != _unit.Name && TupleUnit(nullable, _unit.Name) is null)
 			Report(at, "tuple", $"{method.Name} returns a nullable tuple, which is read in its own unit, {UnitOf(method.ContainingType)}.");

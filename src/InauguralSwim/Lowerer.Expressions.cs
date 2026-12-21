@@ -515,6 +515,7 @@ internal sealed partial class Lowerer
 				return (CallOf(invocation, method, CarriedType(method.ReturnType, method, syntax)), null);
 			var arrayType = SpanArray(method.ReturnType, syntax);
 			var root = RootOf(method);
+			RefuseErasedRoot(method.ContainingType, root, syntax);
 			Expr array = root.Kind switch
 			{
 				RootKind.Parameter => SpanOf(invocation.ArgumentList.Arguments[root.Index].Expression).Array,
@@ -541,6 +542,7 @@ internal sealed partial class Lowerer
 		{
 			var arrayType = SpanArray(indexer.Type, syntax);
 			var root = RootOf(indexer);
+			RefuseErasedRoot(indexer.ContainingType, root, syntax);
 			var target = Receiving(element, LowerValue(element.Expression), indexer);
 			var owner = Owner(indexer.ContainingType, syntax);
 			if (Carries(indexer))
@@ -553,6 +555,7 @@ internal sealed partial class Lowerer
 		{
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
+			RefuseErasedRoot(property.ContainingType, root, syntax);
 			var target = property.IsStatic ? null : Receiver(syntax);
 			if (Carries(property))
 				return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, CarriedType(property.Type, property, syntax)), null);
@@ -655,9 +658,35 @@ internal sealed partial class Lowerer
 			|| node.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression
 			|| node is InvocationExpressionSyntax { Expression: not MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" or "Slice" } });
 
-	/// <summary>The array of a span field of an object, or the array field itself.</summary>
-	private static FieldRef RootArray(Expr? target, TypeReference owner, Root root, IrType arrayType) =>
-		new(target, owner, root.Kind == RootKind.Field ? ArrayField(root.Field!) : root.Field!, arrayType);
+	/// <summary>
+	/// Refuses a span of an array field of a type parameter, read where the type argument is a number, a bool or a struct
+	/// of the sources that is not readonly. The generic type holds an array of its type parameter, which is not the array
+	/// of that type argument in the output: TypeScript and Dart hold an int or a char in a typed array, and a bool or such
+	/// a struct in an array without null.
+	/// </summary>
+	private void RefuseErasedRoot(INamedTypeSymbol owner, Root root, SyntaxNode at)
+	{
+		if (root.Kind != RootKind.ArrayField || owner.TypeArguments.Length == 0
+			|| owner.OriginalDefinition.GetMembers(root.Field!).OfType<IFieldSymbol>().FirstOrDefault() is not { Type: IArrayTypeSymbol { ElementType: ITypeParameterSymbol parameter } }
+			|| !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, owner.OriginalDefinition))
+			return;
+		var argument = owner.TypeArguments[parameter.Ordinal];
+		if (argument is ITypeParameterSymbol || (Primitive(argument) is Kind.Object or Kind.String && !IsCopiedStruct(argument)))
+			return;
+		Report(at, "type", $"The span is of the array of the type parameter {parameter.Name} of {owner.Name}, which is not an array of {Display(argument)} in the output. Read the elements through a member of {owner.Name}, or hold {Display(argument)} in a type of its own that is not generic.");
+	}
+
+	/// <summary>
+	/// The array of a span field of an object, or the array field itself. An array field of a nullable type is null where
+	/// its member returns the empty span, so it is read as the empty array then.
+	/// </summary>
+	private static Expr RootArray(Expr? target, TypeReference owner, Root root, IrType arrayType)
+	{
+		if (!root.IsNullable)
+			return new FieldRef(target, owner, root.Kind == RootKind.Field ? ArrayField(root.Field!) : root.Field!, arrayType);
+		var field = new FieldRef(target, owner, root.Field!, arrayType with { Nullable = true });
+		return new Coalesce(field, new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType), arrayType, new Place("", 0));
+	}
 
 	private Root RootOf(ISymbol member)
 	{
@@ -791,7 +820,7 @@ internal sealed partial class Lowerer
 			case IFieldSymbol { IsStatic: false } field when IsSpan(field.Type) && IsOnThis(syntax):
 				return new Root(RootKind.Field, Field: field.Name);
 			case IFieldSymbol { IsStatic: false, Type: IArrayTypeSymbol } field when IsOnThis(syntax):
-				return new Root(RootKind.ArrayField, Field: field.Name);
+				return new Root(RootKind.ArrayField, Field: field.Name) { IsNullable = field.Type.NullableAnnotation == NullableAnnotation.Annotated };
 			case IPropertySymbol { IsStatic: false } auto when IsSource(auto) && IsAuto(auto) && IsSpan(auto.Type) && IsOnThis(syntax):
 				return new Root(RootKind.Field, Field: AutoName(auto));
 			case IMethodSymbol { Name: "AsSpan" } when syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
@@ -884,7 +913,7 @@ internal sealed partial class Lowerer
 		};
 
 		// C# knows this reference is not null here, and its type in the output may be null. A nullable value is read with Value.
-		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic && result.Type.Nullable && !result.Type.IsNullableValue
+		if (result is Name or FieldRef or Call or BoundCall or Element or Invoke or Cast or Atomic or Coalesce && result.Type.Nullable && !result.Type.IsNullableValue
 			&& (FlowState(syntax) == NullableFlowState.NotNull || (result is Element && IsTuple(info.Type))
 				|| (result is Element && FlowState(syntax) == NullableFlowState.None && IsElementDeclaredNotNull(syntax))))
 			result = new NonNull(result, result.Type with { Nullable = false });
@@ -2066,6 +2095,12 @@ internal sealed partial class Lowerer
 			}
 
 			var value = argument.Expression;
+			if (HandlerArgument(argument, list!, at) is { } handler)
+			{
+				arguments.Add(handler);
+				continue;
+			}
+
 			if (IsBoxedSpan(parameter))
 			{
 				var boxes = OutSpanArgument(value, parameter);
@@ -2190,7 +2225,7 @@ internal sealed partial class Lowerer
 		{
 			case decimal or int or long when IsDecimal(parameter.Type):
 				return DecimalConstant(System.Convert.ToDecimal(parameter.ExplicitDefaultValue, System.Globalization.CultureInfo.InvariantCulture), at);
-			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && _featureUnits.ContainsKey(UnitOf(made))):
+			case null when IsReplacedStruct(parameter.Type) || (parameter.Type is INamedTypeSymbol { TypeKind: TypeKind.Struct } made && (IsSource(made) || _featureUnits.ContainsKey(UnitOf(made)))):
 				return ZeroOrRefuse(parameter.Type, at);
 			case null:
 				return new NullLiteral(Map(parameter.Type, at) with { Nullable = true });
@@ -2566,6 +2601,18 @@ internal sealed partial class Lowerer
 		var (returnsSpan, tupleReturn, before, outer) = (_returnsSpan, _tupleReturn, _before, _outer);
 		(_returnsSpan, _tupleReturn, _outer) = (false, null, null);
 		var parameters = Parameters(symbol, lambda);
+
+		// C# names no discard, so each discard after the first takes a name of its own, which no target reads.
+		if (symbol.Parameters.Count(parameter => parameter.IsDiscard) > 1 && parameters.Count == symbol.Parameters.Length)
+		{
+			var discards = 0;
+			for (var i = 0; i < parameters.Count; i++)
+			{
+				if (symbol.Parameters[i].IsDiscard && ++discards > 1)
+					parameters[i] = parameters[i] with { Identifier = parameters[i].Identifier + discards.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+			}
+		}
+
 		var returnType = Map(symbol.ReturnType, lambda);
 		var body = new List<Stmt>();
 		if (lambda.Block is { } block)

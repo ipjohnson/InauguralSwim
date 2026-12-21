@@ -117,17 +117,17 @@ jobs:
           test -z "$(git status --porcelain)"
 
   # Measures SplashTheMusical's projects at the commit of tests/stm/commit.txt. src/SplashTheMusical counts its
-  # refusals by rule against tests/stm/app-refusals.txt, and fails only when its total is over its line, so a pull
-  # request that lowers refusals passes without editing that file. The layout project, src/SplashTheMusical.Layout, is
-  # built: it fails on any problem of swim check, and its probe transpiles to TypeScript, Dart and Java, passes tsc,
-  # dart analyze --fatal-infos and javac -Xlint:all -Werror, and gives .NET's lines on every target. tests/stm/run.sh is
-  # the whole run, and writes its result to the job summary.
+  # refusals by rule against tests/stm/app-refusals.txt, and fails only when its total is over its line, or on any
+  # problem once that file is gone. The layout project, src/SplashTheMusical.Layout, is built: it fails on any problem
+  # of swim check, and its probe transpiles to TypeScript, Dart and Java, passes tsc, dart analyze --fatal-infos and
+  # javac -Xlint:all -Werror, and gives .NET's lines on every target. tests/stm/run.sh is the whole run, and writes its
+  # result to the job summary.
   stm:
     runs-on: ubuntu-latest
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
-      # tests/stm/run.sh fails, instead of skipping, a target of the layout's probe whose tool does not run, and tsc
+      # tests/stm/run.sh fails, instead of skipping, a target of a probe whose tool does not run, and tsc
       # without npm.
       INAUGURALSWIM_REQUIRE_TARGETS: true
     steps:
@@ -153,7 +153,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Measure SplashTheMusical's projects and run the layout's probe
+      - name: Measure SplashTheMusical's projects and run their probes
         run: tests/stm/run.sh
 
       - name: Check that the run left the repository clean

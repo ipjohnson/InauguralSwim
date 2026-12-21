@@ -11,6 +11,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 {
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
+	// The return type of the method or the function being written.
+	private IrType? _returns;
+
 	// The instance members of Dart's Object, which no static member of a class may be named.
 	private static readonly HashSet<string> ObjectMembers = ["hashCode", "noSuchMethod", "runtimeType", "toString"];
 
@@ -314,7 +317,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			}
 
 			Open($"{modifiers}{signature}");
+			_returns = method.ReturnType;
 			Statements(method.Body);
+			_returns = null;
 			Close();
 			ObjectMemberOf(method);
 		}
@@ -465,7 +470,10 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 	protected override void LocalFunctionStatement(LocalFunction function)
 	{
+		var returns = _returns;
+		_returns = function.ReturnType;
 		var body = LambdaBody(new Lambda(function.Parameters, function.ReturnType, function.Body, IrType.Void), out var isExpression);
+		_returns = returns;
 		var header = $"{TypeName(function.ReturnType)} {function.Identifier}{TypeParameters(function.TypeParameters)}({Parameters(function.Parameters)})";
 		Line(isExpression ? $"{header} => {body};" : $"{header} {body}");
 	}
@@ -484,17 +492,19 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	/// </summary>
 	protected override string BinaryText(Binary binary)
 	{
-		var left = Operand(binary.Left);
-		var right = Operand(binary.Right);
+		string? leftText = null;
+		string? rightText = null;
+		string Left() => leftText ??= Operand(binary.Left);
+		string Right() => rightText ??= Operand(binary.Right);
 		var mask = binary.Type.Kind is Kind.Long or Kind.ULong ? 63 : 31;
-		var count = binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
+		string Count() => binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight && binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong
 			? (binary.Right is Literal ? Masked(binary.Right, mask) : $"({Masked(binary.Right, mask)})")
-			: right;
+			: Right();
 		if (binary.Left.Type.Kind == Kind.ULong && binary.Right.Type.Kind == Kind.ULong
 			&& binary.Op is BinaryOp.Less or BinaryOp.LessOrEqual or BinaryOp.Greater or BinaryOp.GreaterOrEqual)
 		{
 			var sign = LongText(long.MinValue);
-			return $"({left} ^ {sign}) {Symbol(binary.Op)} ({right} ^ {sign})";
+			return $"({Left()} ^ {sign}) {Symbol(binary.Op)} ({Right()} ^ {sign})";
 		}
 
 		if (binary.Type.Kind == Kind.ULong && binary.Op is BinaryOp.Divide or BinaryOp.Remainder)
@@ -506,13 +516,13 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 
 		return binary.Op switch
 		{
-			BinaryOp.ShiftRight when binary.Type.Kind == Kind.ULong => $"{left} >>> {count}",
-			_ when binary.Wrap && binary.Type.Kind == Kind.Int => $"({left} {Symbol(binary.Op)} {right}).toSigned(32)",
-			_ when binary.Wrap && binary.Type.Kind == Kind.UInt => $"({left} {Symbol(binary.Op)} {count}).toUnsigned(32)",
-			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong => $"{left} {Symbol(binary.Op)} {count}",
-			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.BigInteger => $"{left} ~/ {right}",
-			BinaryOp.Remainder => $"{left}.remainder({Expression(binary.Right)})",
-			_ => base.BinaryText(binary),
+			BinaryOp.ShiftRight when binary.Type.Kind == Kind.ULong => $"{Left()} >>> {Count()}",
+			_ when binary.Wrap && binary.Type.Kind == Kind.Int => $"({Left()} {Symbol(binary.Op)} {Right()}).toSigned(32)",
+			_ when binary.Wrap && binary.Type.Kind == Kind.UInt => $"({Left()} {Symbol(binary.Op)} {Count()}).toUnsigned(32)",
+			BinaryOp.ShiftLeft or BinaryOp.ShiftRight when binary.Type.Kind is Kind.Long or Kind.UInt or Kind.ULong => $"{Left()} {Symbol(binary.Op)} {Count()}",
+			BinaryOp.Divide when binary.Type.Kind is Kind.Int or Kind.Long or Kind.UInt or Kind.BigInteger => $"{Left()} ~/ {Right()}",
+			BinaryOp.Remainder => $"{Left()}.remainder({Expression(binary.Right)})",
+			_ => Infix(Left(), binary.Op, Right()),
 		};
 	}
 
@@ -622,9 +632,21 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		return text.Append('"').ToString();
 	}
 
+	/// <summary>
+	/// A dictionary whose values may be null, returned as one whose values are not, as C# returns it with <c>!</c>. Dart
+	/// holds the type arguments of a map when it runs, so the map is returned through a view of the method's type.
+	/// </summary>
+	protected override string ReturnText(Expr value) =>
+		_returns is { Kind: Kind.Map } returns && value.Type.Kind == Kind.Map && value.Type.ValueType().Nullable && !returns.ValueType().Nullable
+			? $"{Operand(value)}{(value.Type.Nullable ? "?." : ".")}cast<{TypeName(returns.KeyType())}, {TypeName(returns.ValueType())}>()"
+			: base.ReturnText(value);
+
 	protected override string LambdaText(Lambda lambda)
 	{
+		var returns = _returns;
+		_returns = lambda.ReturnType;
 		var body = LambdaBody(lambda, out var isExpression);
+		_returns = returns;
 		return $"({Parameters(lambda.Parameters)}){(isExpression ? " => " : " ")}{body}";
 	}
 

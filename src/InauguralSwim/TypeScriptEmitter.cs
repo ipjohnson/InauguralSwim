@@ -27,6 +27,18 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private HashSet<string> _named = [];
 
+	// The import lines of the types the file's tree names, each with the name the file writes the type by.
+	private readonly List<(string Import, string Name)> _typeImports = [];
+
+	// The members that the member being written compares with a constant and reads again, by their text.
+	private HashSet<string> _compared = [];
+
+	// The return type of the method or the function being written.
+	private IrType? _returns;
+
+	// The locals that a loop or a function of the member being written assigns.
+	private HashSet<string> _assigned = [];
+
 	/// <summary>
 	/// The declarations of the statements being written whose local the statements after it never read, though the member
 	/// may name a local of the same name in another block.
@@ -73,8 +85,47 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			var folder = type.Unit == module.Unit ? "." : "../" + type.Unit;
 			var alias = module.IsQualified(type) ? " as " + QualifiedName(type) : "";
-			Line($"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{module.FileOf(type)}.ts';");
+			var import = $"import {{ {(type.IsDelegate || type.IsInterface ? "type " : "")}{type.Name}{alias} }} from '{folder}/{module.FileOf(type)}.ts';";
+			_typeImports.Add((import, module.IsQualified(type) ? QualifiedName(type) : type.Name));
+			Line(import);
 		}
+	}
+
+	/// <summary>
+	/// The file without the import of each type that no line of it names. The tree names a type that only another target
+	/// writes, as the type of the item of a <c>foreach</c>, and TypeScript refuses an import that nothing reads.
+	/// </summary>
+	protected override string Finish(string text)
+	{
+		foreach (var (import, name) in _typeImports)
+		{
+			var line = import + "\n";
+			var at = text.IndexOf(line, StringComparison.Ordinal);
+			if (at < 0)
+				continue;
+			var rest = text[..at] + text[(at + line.Length)..];
+			if (!Writes(rest, name))
+				text = rest;
+		}
+
+		return text;
+	}
+
+	/// <summary>Whether a text holds a name as a whole word outside its import lines.</summary>
+	private static bool Writes(string text, string name)
+	{
+		for (var at = text.IndexOf(name, StringComparison.Ordinal); at >= 0; at = text.IndexOf(name, at + 1, StringComparison.Ordinal))
+		{
+			var before = at == 0 ? ' ' : text[at - 1];
+			var after = at + name.Length == text.Length ? ' ' : text[at + name.Length];
+			var start = text.LastIndexOf('\n', at) + 1;
+			if (!IsWord(before) && !IsWord(after) && !text.AsSpan(start).StartsWith("import "))
+				return true;
+		}
+
+		return false;
+
+		static bool IsWord(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '$';
 	}
 
 	/// <summary>A type of another unit by the name it is imported as, its unit's and its own joined by <c>$</c>, which no name of C# holds.</summary>
@@ -309,6 +360,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			Line();
 			_named = Names.Of(constructor.Body);
+			(_compared, _assigned) = Compared.Of(constructor.Body);
 			if (constructor.Name is null)
 			{
 				Open($"constructor({Parameters(constructor.Parameters)})");
@@ -340,6 +392,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				+ (method.IsGetter ? "get " : method.IsSetter ? "set " : "");
 			Line();
 			_named = method.IsAbstract ? [.. method.Parameters.Select(parameter => parameter.Identifier)] : Names.Of(method.Body);
+			(_compared, _assigned) = Compared.Of(method.Body);
+			_returns = method.ReturnType;
 			if (isDerivedEquals)
 				_named = [.. _named, method.Parameters[0].Identifier];
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
@@ -506,13 +560,23 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// expression holds when only its first arm reads it.
 	/// </summary>
 	protected override string AssignText(Assign assign) =>
-		assign.Target is Name target && IsUnread(target) ? Expression(assign.Value) : base.AssignText(assign);
+		assign.Target is Name target && IsUnread(target) ? Expression(assign.Value)
+		: assign is { Target: Element, Value: NullLiteral } ? $"{Expression(assign.Target)} = {WideNull(assign.Target.Type)}"
+		: base.AssignText(assign);
+
+	/// <summary>
+	/// A null read as its local's or its element's type. TypeScript narrows a local or an element that is assigned null to
+	/// null, and keeps that where a loop or a call assigns it again, so it types a later read of it as never.
+	/// </summary>
+	private string WideNull(IrType type) => $"null as {TypeName(type with { Nullable = true })}";
 
 	private bool IsUnread(Name local) => !_named.Contains(local.Identifier) || _undeclared.Contains(local.Identifier);
 
 	protected override string Declaration(Declare declaration) => declaration.Value is null
 		? $"let {declaration.Identifier}: {TypeName(declaration.Type)}"
-		: $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value)}";
+		: declaration.Value is NullLiteral && _assigned.Contains(declaration.Identifier)
+			? $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {WideNull(declaration.Type)}"
+			: $"let {declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value)}";
 
 	protected override string ForDeclarations(IReadOnlyList<Declare> declarations) =>
 		"let " + string.Join(", ", declarations.Select(declaration => $"{declaration.Identifier}: {TypeName(declaration.Type)} = {Expression(declaration.Value!)}"));
@@ -555,18 +619,20 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	protected override string BinaryText(Binary binary)
 	{
-		var left = Operand(binary.Left);
-		var right = Operand(binary.Right);
+		string? leftText = null;
+		string? rightText = null;
+		string Left() => leftText ??= Operand(binary.Left);
+		string Right() => rightText ??= Operand(binary.Right);
 
 		// A long is a bigint, which keeps every bit, so a result that C# wraps is wrapped to 64 bits, and a shift's count is a bigint.
 		if (binary.Type.Kind == Kind.Long)
 		{
 			return binary.Op switch
 			{
-				BinaryOp.ShiftLeft => $"BigInt.asIntN(64, {left} << {Count(binary.Right)})",
-				BinaryOp.ShiftRight => $"{left} >> {Count(binary.Right)}",
-				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asIntN(64, {left} {Symbol(binary.Op)} {right})",
-				_ => base.BinaryText(binary),
+				BinaryOp.ShiftLeft => $"BigInt.asIntN(64, {Left()} << {Count(binary.Right)})",
+				BinaryOp.ShiftRight => $"{Left()} >> {Count(binary.Right)}",
+				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asIntN(64, {Left()} {Symbol(binary.Op)} {Right()})",
+				_ => Infix(Left(), binary.Op, Right()),
 			};
 		}
 
@@ -575,16 +641,16 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			return binary.Op switch
 			{
-				BinaryOp.ShiftLeft => $"BigInt.asUintN(64, {left} << {Count(binary.Right)})",
-				BinaryOp.ShiftRight => $"{left} >> {Count(binary.Right)}",
-				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asUintN(64, {left} {Symbol(binary.Op)} {right})",
-				_ => base.BinaryText(binary),
+				BinaryOp.ShiftLeft => $"BigInt.asUintN(64, {Left()} << {Count(binary.Right)})",
+				BinaryOp.ShiftRight => $"{Left()} >> {Count(binary.Right)}",
+				BinaryOp.Add or BinaryOp.Subtract or BinaryOp.Multiply when binary.Wrap => $"BigInt.asUintN(64, {Left()} {Symbol(binary.Op)} {Right()})",
+				_ => Infix(Left(), binary.Op, Right()),
 			};
 		}
 
 		// A BigInteger is a bigint, whose division truncates as .NET's does. Its shift's count is not masked.
 		if (binary.Type.Kind == Kind.BigInteger && binary.Op is BinaryOp.ShiftLeft or BinaryOp.ShiftRight)
-			return $"{left} {Symbol(binary.Op)} {(binary.Right is Literal ? right + "n" : $"BigInt({Expression(binary.Right)})")}";
+			return $"{Left()} {Symbol(binary.Op)} {(binary.Right is Literal ? Right() + "n" : $"BigInt({Expression(binary.Right)})")}";
 
 		// A uint is a number from 0 to 2^32, and the bitwise operators give an int, which >>> 0 reads as unsigned.
 		if (binary.Type.Kind == Kind.UInt)
@@ -592,23 +658,124 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			return binary.Op switch
 			{
 				BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)}) >>> 0",
-				BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({left} {Symbol(binary.Op)} {right}) >>> 0",
-				BinaryOp.ShiftLeft or BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor => $"({left} {Symbol(binary.Op)} {right}) >>> 0",
-				BinaryOp.ShiftRight => $"{left} >>> {right}",
-				BinaryOp.Divide => $"Math.trunc({left} / {right})",
-				_ => base.BinaryText(binary),
+				BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({Left()} {Symbol(binary.Op)} {Right()}) >>> 0",
+				BinaryOp.ShiftLeft or BinaryOp.BitAnd or BinaryOp.BitOr or BinaryOp.BitXor => $"({Left()} {Symbol(binary.Op)} {Right()}) >>> 0",
+				BinaryOp.ShiftRight => $"{Left()} >>> {Right()}",
+				BinaryOp.Divide => $"Math.trunc({Left()} / {Right()})",
+				_ => Infix(Left(), binary.Op, Right()),
 			};
 		}
 
 		return binary.Op switch
 		{
 			BinaryOp.Multiply when binary.Wrap => $"Math.imul({Expression(binary.Left)}, {Expression(binary.Right)})",
-			BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({left} {Symbol(binary.Op)} {right}) | 0",
-			BinaryOp.Divide when binary.Type.Kind == Kind.Int => $"Math.trunc({left} / {right})",
-			BinaryOp.Equal => $"{left} === {right}",
-			BinaryOp.NotEqual => $"{left} !== {right}",
-			_ => base.BinaryText(binary),
+			BinaryOp.Add or BinaryOp.Subtract when binary.Wrap => $"({Left()} {Symbol(binary.Op)} {Right()}) | 0",
+			BinaryOp.Divide when binary.Type.Kind == Kind.Int => $"Math.trunc({Left()} / {Right()})",
+			BinaryOp.Equal => $"{Widened(binary.Left, binary.Right) ?? Left()} === {Widened(binary.Right, binary.Left) ?? Right()}",
+			BinaryOp.NotEqual => $"{Widened(binary.Left, binary.Right) ?? Left()} !== {Widened(binary.Right, binary.Left) ?? Right()}",
+			_ => Infix(Left(), binary.Op, Right()),
 		};
+	}
+
+	/// <summary>
+	/// A member that is compared with a constant, read as its type, or null for another operand. TypeScript narrows a
+	/// member to the constant it equals and keeps that through a call or a write that changes the member, so it refuses a
+	/// later comparison of the member with another constant. A member that its method reads once only is written as it
+	/// is.
+	/// </summary>
+	private string? Widened(Expr member, Expr other) =>
+		other is Literal && Compared.Key(member) is { } key && _compared.Contains(key) ? $"({Expression(member)} as {TypeName(member.Type)})" : null;
+
+	/// <summary>Finds the members that a body compares with a constant and reads again, and the locals that a loop or a function of it assigns.</summary>
+	private sealed class Compared : Rewriter
+	{
+		private readonly HashSet<string> _constants = new(StringComparer.Ordinal);
+		private readonly Dictionary<string, int> _reads = new(StringComparer.Ordinal);
+		private readonly HashSet<string> _assigned = new(StringComparer.Ordinal);
+		private int _repeats;
+
+		public static (HashSet<string> Compared, HashSet<string> Assigned) Of(IReadOnlyList<Stmt> body)
+		{
+			var compared = new Compared();
+			compared.Statements(body);
+			return ([.. compared._constants.Where(key => compared._reads.GetValueOrDefault(key) > 1)], compared._assigned);
+		}
+
+		public override Expr Rewrite(Assign node)
+		{
+			if (node.Target is Name local && _repeats > 0)
+				_assigned.Add(local.Identifier);
+			return base.Rewrite(node);
+		}
+
+		public override Stmt Rewrite(WhileLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(DoLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(ForLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(ForEachLoop node) => Repeated(() => base.Rewrite(node));
+
+		public override Stmt Rewrite(LocalFunction node) => Repeated(() => base.Rewrite(node));
+
+		public override Expr Rewrite(Lambda node) => Repeated(() => base.Rewrite(node));
+
+		/// <summary>Walks a loop or a function, whose assignments run after a read that the text has before them.</summary>
+		private T Repeated<T>(Func<T> walk)
+		{
+			_repeats++;
+			var walked = walk();
+			_repeats--;
+			return walked;
+		}
+
+		public override Expr Rewrite(FieldRef node)
+		{
+			Read(node);
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(Call node)
+		{
+			Read(node);
+			return base.Rewrite(node);
+		}
+
+		private void Read(Expr member)
+		{
+			if (Key(member) is { } key)
+				_reads[key] = _reads.GetValueOrDefault(key) + 1;
+		}
+
+		/// <summary>The text of a field or a getter of this, of a name or of another member, which TypeScript narrows, or null.</summary>
+		public static string? Key(Expr expression) => expression switch
+		{
+			ThisRef => "this",
+			Name name => name.Identifier,
+			NonNull inner => Key(inner.Operand),
+			FieldRef { Target: null } field => field.Owner.Name + "." + field.Field,
+			FieldRef { Target: { } target } field => Key(target) is { } key ? key + "." + field.Field : null,
+			Call { IsGetter: true, Target: null } getter => getter.Owner.Name + "." + getter.Method,
+			Call { IsGetter: true, Target: { } target } getter => Key(target) is { } key ? key + "." + getter.Method : null,
+			_ => null,
+		};
+
+		public override Expr Rewrite(Binary node)
+		{
+			if (node.Op is BinaryOp.Equal or BinaryOp.NotEqual)
+			{
+				Add(node.Left, node.Right);
+				Add(node.Right, node.Left);
+			}
+
+			return base.Rewrite(node);
+		}
+
+		private void Add(Expr member, Expr other)
+		{
+			if (member is FieldRef or Call && other is Literal && Key(member) is { } key)
+				_constants.Add(key);
+		}
 	}
 
 	/// <summary>A shift's count of a long, a bigint of its low 6 bits.</summary>
@@ -705,10 +872,13 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private string MarkTest(Expr operand, string mark) => $"({Expression(operand)} as unknown as {{ readonly {mark}?: boolean }} | null)?.{mark} === true";
 
-	// TypeScript narrows the operand to the class in the branch that the test takes.
+	// TypeScript narrows the operand to the class in the branch that the test takes, when the operand is a name or a
+	// member. Another operand, as an element, is cast.
 	protected override string TypeAsText(TypeAs test) => test.Mark is { } mark
 		? $"{MarkTest(test.Operand, mark)} ? {Operand(test.Operand)} as unknown as {TypeName(test.Type with { Nullable = false })} : null"
-		: $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
+		: Compared.Key(test.Operand) is null
+			? $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} as {TypeName(test.Type with { Nullable = false })} : null"
+			: $"{Operand(test.Operand)} instanceof {ReferenceName(test.Tested)} ? {Operand(test.Operand)} : null";
 
 	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 
@@ -753,12 +923,24 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		? $"{Operand(target)}.{reference.Method}.bind({Expression(target)})"
 		: base.MethodReferenceText(reference);
 
+	/// <summary>
+	/// A dictionary whose values may be null, returned as one whose values are not, as C# returns it with <c>!</c>, is
+	/// read as the method's type.
+	/// </summary>
+	protected override string ReturnText(Expr value) =>
+		_returns is { Kind: Kind.Map } returns && value.Type.Kind == Kind.Map && value.Type.ValueType().Nullable && !returns.ValueType().Nullable
+			? $"{Operand(value)} as unknown as {TypeName(returns)}"
+			: base.ReturnText(value);
+
 	protected override string LambdaText(Lambda lambda)
 	{
 		var emptyReturn = _emptyReturn;
 		_emptyReturn = "return;";
+		var returns = _returns;
+		_returns = lambda.ReturnType;
 		// An arrow function typed void returns no value, which an expression body would.
 		var body = LambdaBody(lambda, out _, evaluates: false);
+		_returns = returns;
 		_emptyReturn = emptyReturn;
 		// A parameter is read only in the function's own body, where another function of the member may read one of its name.
 		// The body's locals and writes keep the member's names, because the member may read a local the function assigns.

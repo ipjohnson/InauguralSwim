@@ -159,6 +159,9 @@ passed. One that returns another span returns a tuple of its array, its offset a
   the call, so a method that assigns the field a new array first, as one that grows it, returns a slice of the new one. A
   slice of what a member of `this` returns, as `this[i][1..]`, is a slice of that member's span. A span auto-property of
   a ref struct is its span field.
+  An array field of a nullable type, as `private int[]? _items;` of a member that returns
+  `_items is null ? [] : _items.AsSpan(0, _count)`, is read as the empty array where it is null, `list._items ?? []`,
+  because the member returned the empty span then. `Samples/AppShapes.cs` reads one before and after it is made.
 - **Another member returns its array with the span, in a tuple**, as tuples are written in
   [Values](values.md): one that returns one of two, as its parameter or a scratch buffer, a slice of what another object
   returns, as `_document.Span(start, length)` or `root.Id` of a local, a static array, an out or ref span, or a span that

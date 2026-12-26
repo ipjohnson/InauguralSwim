@@ -75,7 +75,7 @@ jobs:
         run: dotnet format InauguralSwim.slnx --verify-no-changes
 
   # Transpiles ReindeerRenderingKernel's four units at the commit of tests/rrk/commit.txt, type-checks the TypeScript
-  # with tsc, and runs the probe on every target against .NET. tests/rrk/run.sh is the whole run, and writes its result
+  # with tsc, analyzes the Dart with dart analyze --fatal-infos, and runs the probe on every target against .NET. tests/rrk/run.sh is the whole run, and writes its result
   # to the job summary.
   rrk:
     runs-on: ubuntu-latest

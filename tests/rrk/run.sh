@@ -5,8 +5,9 @@
 # its probe, and runs the probe on every target against .NET. It fails on a refusal of swim, on a target that does not
 # build or run, and on a line of a target that differs from .NET's. It type-checks the TypeScript with tsc, which npm
 # installs at the version of the package's package.json, under the package's tsconfig.json, and fails on an error of
-# tsc. A target whose tool is missing is skipped, and so is tsc without npm, unless INAUGURALSWIM_REQUIRE_TARGETS is
-# true, as CI sets it, and then it fails.
+# tsc. It analyzes the Dart with dart analyze --fatal-infos, under the package's analysis_options.yaml, and fails on
+# any diagnostic. A target whose tool is missing is skipped, and so is tsc without npm, unless
+# INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
 #
 #   tests/rrk/run.sh                         RRK at the commit of tests/rrk/commit.txt
 #   tests/rrk/run.sh <ref>                   RRK at <ref>, a commit or a branch
@@ -228,10 +229,41 @@ run_ts() {
 		(cd "$run/ts" && node --experimental-strip-types --no-warnings main.ts) > "$run/ts.txt"
 }
 
-run_dart() {
-	mkdir -p "$run/dart/bin" &&
+# Puts the main in the Dart package and resolves its dependencies, printing pub's output on a failure.
+prepare_dart() {
+	if mkdir -p "$run/dart/bin" &&
 		cp "$here/main/main.dart" "$run/dart/bin/main.dart" &&
-		(cd "$run/dart" && dart pub get > /dev/null && dart run bin/main.dart) > "$run/dart.txt"
+		(cd "$run/dart" && dart pub get) > "$run/pub.txt" 2>&1; then
+		return 0
+	fi
+	while IFS= read -r line || [[ -n "$line" ]]; do
+		problem "dart pub get: $line"
+	done < "$run/pub.txt"
+	problem "dart: dart pub get in $run/dart failed, so dart analyze and the probe did not run."
+	return 1
+}
+
+# Analyzes the Dart package with its main, under the package's analysis_options.yaml, and prints each diagnostic.
+check_dart() {
+	if (cd "$run/dart" && dart analyze --fatal-infos) > "$run/analyze.txt" 2>&1; then
+		echo "dart analyze: no issue"
+		return 0
+	fi
+	local issues
+	issues="$(grep -cE '^ *(error|warning|info) ' "$run/analyze.txt" || true)"
+	while IFS= read -r line || [[ -n "$line" ]]; do
+		problem "dart analyze: $line"
+	done < "$run/analyze.txt"
+	if [[ $issues -gt 0 ]]; then
+		problem "dart analyze: $issues issues in the Dart."
+	else
+		problem "dart analyze: dart analyze failed without an issue of the Dart."
+	fi
+	return 1
+}
+
+run_dart() {
+	(cd "$run/dart" && dart run bin/main.dart) > "$run/dart.txt"
 }
 
 run_java() {
@@ -262,11 +294,18 @@ fi
 echo "Dart"
 if ! dart --version > /dev/null 2>&1; then
 	missing dart "This needs the Dart SDK on the path."
-elif run_dart; then
-	compare dart
-else
-	problem "dart: the probe did not build or run."
+elif ! prepare_dart; then
 	failed+=(dart)
+else
+	if ! check_dart; then
+		failed+=(dart-analyze)
+	fi
+	if run_dart; then
+		compare dart
+	else
+		problem "dart: the probe did not build or run."
+		failed+=(dart)
+	fi
 fi
 
 echo "Java"
@@ -295,5 +334,5 @@ if [[ ${#skipped[@]} -gt 0 ]]; then
 	summary_text="Skipped: ${skipped[*]}."
 else
 	echo "Passed on every target."
-	summary_text="Every target printed .NET's $(wc -l < "$run/dotnet.txt" | tr -d ' ') lines, and tsc found no error in the TypeScript."
+	summary_text="Every target printed .NET's $(wc -l < "$run/dotnet.txt" | tr -d ' ') lines, tsc found no error in the TypeScript, and dart analyze found no issue in the Dart."
 fi

@@ -24,9 +24,10 @@ npm run preview  # serve the build
 | `reference/` | `docs/`, the only copy of the reference text. Each link to a file of the repository outside `docs/` is pointed at that file on GitHub. A link to a document of `docs/` stays relative, so a dead one fails the build. |
 | `public/` | `logo.png`, the logo of `docs/images` with its ink as alpha, `mark.png`, the swimmer above its word, and `favicon.png` and `apple-touch-icon.png`, the mark on white. `scripts/logo.mjs` writes them. |
 | `examples/quickstart/ts`, `dart`, `java` | What the transpiler writes for `samples/quickstart/swim.json`. `prepare.mjs` runs `src/InauguralSwim.Cli` with `dotnet run` on a copy of that `swim.json` whose paths are absolute and whose targets write here. A problem of the transpiler, or no dotnet, fails the build. A page shows this output rather than code typed by hand. |
+| `home.json` | What the home page shows, highlighted by VitePress's Markdown renderer: `samples/quickstart/src/Luhn.cs` and the file each target wrote from it, `scripts/refused/Laps.cs` with the problems that `swim check` prints for it, and the install snippet with the version of `Directory.Build.props`. The build fails when `swim check` does not refuse `Laps.cs`. |
 
-`npm run dev` copies `pages/` and `docs/` again when a file of either changes. A change of `samples/quickstart` or of
-the transpiler needs `npm run prepare-site`.
+`npm run dev` copies `pages/` and `docs/` again when a file of either changes. A change of `samples/quickstart`, of
+`scripts/refused` or of the transpiler needs `npm run prepare-site`.
 
 ## The sidebar
 
@@ -39,3 +40,6 @@ needs its entry in `sidebar`.
 
 `.vitepress/theme/style.css` gives the colours and fonts: deep navy ink, pool-tile aqua as the brand colour and white
 paper, with lane lines as the one decorative motif. Dark mode keeps the same hierarchy and inverts the logo.
+
+`pages/index.md` is the home page, `.vitepress/theme/SwimHome.vue` with its styles in `.vitepress/theme/home.css`. It
+reads `home.json`, so it holds no code or version typed by hand. Its code windows are navy in both modes.

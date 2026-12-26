@@ -1,0 +1,667 @@
+/* The home page, SwimHome.vue. Its code windows are navy in both modes, and lane lines run under its hero. */
+
+.swim-home {
+	--home-water: #e3f6fb;
+	--home-window: #0b2545;
+	--home-window-border: rgba(11, 37, 69, 0.12);
+	--home-window-bar: rgba(255, 255, 255, 0.05);
+	--home-window-line: rgba(255, 255, 255, 0.09);
+	--home-window-text: #c9dcea;
+	--home-window-dim: #8ba6bf;
+	--home-refused: #ff8a7a;
+	--home-shadow: 0 24px 60px -28px rgba(11, 37, 69, 0.55);
+
+	overflow-x: hidden;
+}
+
+.dark .swim-home {
+	--home-water: #0c2a4a;
+	--home-window: #051020;
+	--home-window-border: rgba(79, 216, 240, 0.16);
+	--home-shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.8);
+}
+
+.VPHome:has(.swim-home) {
+	margin-bottom: 0;
+}
+
+.swim-home .home-inner {
+	max-width: 1152px;
+	margin: 0 auto;
+	padding: 0 24px;
+}
+
+@media (min-width: 640px) {
+	.swim-home .home-inner {
+		padding: 0 48px;
+	}
+}
+
+.swim-home h1,
+.swim-home h2,
+.swim-home h3,
+.swim-home p {
+	margin: 0;
+}
+
+.swim-home a {
+	color: var(--vp-c-brand-1);
+	font-weight: 500;
+}
+
+.swim-home p a {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.swim-home :not(pre) > code {
+	padding: 2px 6px;
+	border-radius: 4px;
+	background: var(--vp-code-bg);
+	font-family: var(--vp-font-family-mono);
+	font-size: 0.875em;
+}
+
+.swim-home .eyebrow {
+	margin-bottom: 12px;
+	color: var(--vp-c-brand-1);
+	font-size: 13px;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.swim-home .eyebrow.refused {
+	color: #c4402f;
+}
+
+.dark .swim-home .eyebrow.refused {
+	color: var(--home-refused);
+}
+
+.swim-home .button {
+	display: inline-block;
+	padding: 0 22px;
+	border: 1px solid transparent;
+	border-radius: 999px;
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 46px;
+	text-decoration: none;
+	transition:
+		background-color 0.2s,
+		border-color 0.2s;
+}
+
+.swim-home .button.brand {
+	background: var(--vp-button-brand-bg);
+	color: var(--vp-button-brand-text);
+}
+
+.swim-home .button.brand:hover {
+	background: var(--vp-button-brand-hover-bg);
+}
+
+.swim-home .button.alt {
+	border-color: var(--vp-c-text-1);
+	color: var(--vp-c-text-1);
+}
+
+.swim-home .button.alt:hover {
+	border-color: var(--vp-c-brand-1);
+	color: var(--vp-c-brand-1);
+}
+
+.swim-home .text-link {
+	display: inline-block;
+	margin-top: 28px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.swim-home .text-link:hover {
+	text-decoration: underline;
+}
+
+/* The hero: the pool seen from above, with the lane lines of its floor ending in a T near the wall. */
+
+.swim-home .home-hero {
+	position: relative;
+	padding: 56px 0 72px;
+	background: linear-gradient(to bottom, var(--home-water), var(--vp-c-bg));
+	overflow: hidden;
+}
+
+.swim-home .lanes {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-around;
+	pointer-events: none;
+}
+
+.swim-home .lanes i {
+	position: relative;
+	display: block;
+	width: 88%;
+	height: 10px;
+	background: var(--swim-lane);
+}
+
+.swim-home .lanes i::after {
+	content: '';
+	position: absolute;
+	right: 0;
+	top: -26px;
+	width: 10px;
+	height: 62px;
+	background: var(--swim-lane);
+}
+
+.swim-home .hero-grid {
+	position: relative;
+	display: flex;
+	flex-direction: column-reverse;
+	gap: 28px;
+}
+
+.swim-home .hero-logo {
+	width: 150px;
+	height: auto;
+}
+
+.dark .swim-home .hero-logo {
+	filter: invert(1);
+}
+
+.swim-home .home-hero h1 {
+	color: var(--vp-c-text-1);
+	font-size: clamp(44px, 12vw, 88px);
+	font-weight: 800;
+	letter-spacing: -0.045em;
+	line-height: 1;
+}
+
+.swim-home .home-hero h1 span {
+	color: var(--vp-c-brand-2);
+}
+
+.swim-home .lead {
+	max-width: 620px;
+	margin-top: 22px;
+	color: var(--vp-c-text-1);
+	font-size: clamp(19px, 2.4vw, 23px);
+	line-height: 1.5;
+}
+
+.swim-home .actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-top: 32px;
+}
+
+.swim-home .meta {
+	margin-top: 22px;
+	color: var(--vp-c-text-2);
+	font-size: 14px;
+}
+
+@media (min-width: 960px) {
+	.swim-home .home-hero {
+		padding: 96px 0 112px;
+	}
+
+	.swim-home .hero-grid {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		gap: 48px;
+	}
+
+	.swim-home .hero-logo {
+		width: 300px;
+		flex-shrink: 0;
+	}
+}
+
+/* Sections. */
+
+.swim-home .home-section {
+	padding: 64px 0;
+}
+
+@media (min-width: 960px) {
+	.swim-home .home-section {
+		padding: 96px 0;
+	}
+}
+
+.swim-home h2 {
+	max-width: 720px;
+	color: var(--vp-c-text-1);
+	font-size: clamp(28px, 5vw, 40px);
+	font-weight: 750;
+	letter-spacing: -0.03em;
+	line-height: 1.15;
+}
+
+.swim-home h3 {
+	color: var(--vp-c-text-1);
+	font-size: 18px;
+	font-weight: 650;
+	letter-spacing: -0.01em;
+}
+
+.swim-home .section-heading {
+	margin-bottom: 36px;
+}
+
+.swim-home .section-heading > p:not(.eyebrow) {
+	max-width: 720px;
+	margin-top: 16px;
+	color: var(--vp-c-text-2);
+	font-size: 17px;
+	line-height: 1.65;
+}
+
+/* Code windows. */
+
+.swim-home .window {
+	min-width: 0;
+	margin: 0;
+	border: 1px solid var(--home-window-border);
+	border-radius: 14px;
+	background: var(--home-window);
+	box-shadow: var(--home-shadow);
+	overflow: hidden;
+}
+
+.swim-home .window-bar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 46px;
+	padding: 0 16px;
+	border-bottom: 1px solid var(--home-window-line);
+	background: var(--home-window-bar);
+	color: var(--home-window-dim);
+	font-family: var(--vp-font-family-mono);
+	font-size: 12px;
+}
+
+.swim-home .window-path {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	color: var(--home-window-dim);
+	font-family: var(--vp-font-family-mono);
+	font-size: 12px;
+}
+
+.swim-home .window-panel .window-path {
+	padding: 12px 20px 0;
+}
+
+.swim-home .window-tabs {
+	display: flex;
+	align-self: stretch;
+	gap: 4px;
+}
+
+.swim-home .window-tab {
+	position: relative;
+	padding: 0 10px;
+	color: var(--home-window-dim);
+	font-family: var(--vp-font-family-base);
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 46px;
+	white-space: nowrap;
+}
+
+.swim-home .window-tab.only {
+	padding: 0;
+	color: var(--home-window-text);
+}
+
+.swim-home button.window-tab:hover {
+	color: #ffffff;
+}
+
+/* The selected tab carries a lane line under it. */
+.swim-home .window-tab[aria-selected='true'] {
+	color: #ffffff;
+}
+
+.swim-home .window-tab[aria-selected='true']::after {
+	content: '';
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	bottom: -1px;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--swim-aqua);
+}
+
+.swim-home .window-code pre {
+	margin: 0;
+	padding: 16px 20px 20px;
+	overflow-x: auto;
+	background: transparent;
+	color: var(--home-window-text);
+	font-family: var(--vp-font-family-mono);
+	font-size: 12px;
+	line-height: 1.65;
+	tab-size: 4;
+}
+
+.swim-home .window-code code {
+	display: block;
+	width: fit-content;
+	min-width: 100%;
+}
+
+/* The windows are navy in light mode too, so their code takes Shiki's dark colours in both modes. */
+.swim-home .window .vp-code span,
+.swim-home .install-code .vp-code span {
+	color: var(--shiki-dark, inherit);
+}
+
+@media (min-width: 640px) {
+	.swim-home .window-code pre {
+		font-size: 13px;
+	}
+}
+
+.swim-home .panes {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 20px;
+}
+
+.swim-home .source-pane {
+	display: none;
+}
+
+@media (min-width: 960px) {
+	.swim-home .panes {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: start;
+	}
+
+	.swim-home .source-pane {
+		display: block;
+	}
+
+	.swim-home .narrow {
+		display: none !important;
+	}
+}
+
+/* What it is for, and what it refuses. */
+
+.swim-home .purpose {
+	background: var(--vp-c-bg-alt);
+}
+
+.swim-home .purpose-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 56px;
+}
+
+@media (min-width: 960px) {
+	.swim-home .purpose-grid {
+		grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+		gap: 56px;
+	}
+}
+
+.swim-home .points {
+	margin: 32px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.swim-home .points li {
+	padding: 20px 0 20px 20px;
+	border-left: 3px solid var(--swim-aqua);
+}
+
+.swim-home .points li + li {
+	margin-top: 12px;
+}
+
+.swim-home .points p {
+	margin-top: 6px;
+	color: var(--vp-c-text-2);
+	line-height: 1.65;
+}
+
+.swim-home .refusal-intro {
+	margin-bottom: 24px;
+	color: var(--vp-c-text-2);
+	font-size: 17px;
+	line-height: 1.65;
+}
+
+.swim-home .refusal .window-code pre {
+	font-size: 12px;
+}
+
+.swim-home .terminal {
+	padding: 16px 20px 20px;
+	border-top: 1px solid var(--home-window-line);
+	background: rgba(0, 0, 0, 0.18);
+	color: var(--home-window-text);
+	font-family: var(--vp-font-family-mono);
+	font-size: 12px;
+	line-height: 1.65;
+}
+
+.swim-home .terminal .prompt {
+	color: #ffffff;
+	font-weight: 600;
+}
+
+.swim-home .terminal .prompt span {
+	color: var(--swim-aqua);
+}
+
+.swim-home .terminal .problem {
+	margin-top: 8px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.swim-home .terminal .at {
+	color: var(--home-window-dim);
+}
+
+.swim-home .terminal .rule {
+	color: var(--home-refused);
+	font-weight: 700;
+}
+
+.swim-home .caption {
+	margin-top: 14px;
+	color: var(--vp-c-text-3);
+	font-size: 14px;
+}
+
+/* The escape hatches, one to a lane, with a lane rope of floats between them. */
+
+.swim-home .lane-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	--rope: repeating-linear-gradient(
+		to right,
+		var(--swim-aqua) 0 22px,
+		var(--swim-navy) 22px 26px,
+		#ffffff 26px 48px,
+		var(--swim-navy) 48px 52px
+	);
+	background: var(--rope) top / 100% 3px no-repeat;
+}
+
+.swim-home .lane-list li {
+	background: var(--rope) bottom / 100% 3px no-repeat;
+}
+
+.swim-home .lane-list a {
+	display: grid;
+	grid-template-columns: 44px minmax(0, 1fr) auto;
+	grid-template-areas:
+		'number name arrow'
+		'number text arrow';
+	align-items: center;
+	column-gap: 16px;
+	row-gap: 4px;
+	padding: 22px 4px;
+	color: var(--vp-c-text-1);
+	text-decoration: none;
+	transition: background-color 0.2s;
+}
+
+.swim-home .lane-list a:hover {
+	background: var(--vp-c-brand-soft);
+}
+
+.swim-home .lane-number {
+	grid-area: number;
+	color: var(--vp-c-brand-1);
+	font-size: 34px;
+	font-weight: 800;
+	line-height: 1;
+	text-align: center;
+}
+
+.swim-home .lane-list .lane-name {
+	grid-area: name;
+	justify-self: start;
+	padding: 0;
+	background: none;
+	color: var(--vp-c-text-1);
+	font-size: 18px;
+	font-weight: 700;
+}
+
+.swim-home .lane-text {
+	grid-area: text;
+	color: var(--vp-c-text-2);
+	font-weight: 400;
+}
+
+.swim-home .lane-arrow {
+	grid-area: arrow;
+	color: var(--vp-c-brand-1);
+	font-size: 20px;
+}
+
+@media (min-width: 768px) {
+	.swim-home .lane-list a {
+		grid-template-columns: 64px 200px minmax(0, 1fr) auto;
+		grid-template-areas: 'number name text arrow';
+		column-gap: 24px;
+		padding: 26px 12px;
+	}
+
+	.swim-home .lane-text {
+		font-size: 17px;
+	}
+}
+
+/* The evidence. */
+
+.swim-home .cards {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 20px;
+}
+
+@media (min-width: 768px) {
+	.swim-home .cards {
+		grid-template-columns: 1fr 1fr;
+	}
+}
+
+.swim-home .card {
+	padding: 28px;
+	border: 1px solid var(--vp-c-divider);
+	border-top: 4px solid var(--swim-aqua);
+	border-radius: 4px 4px 12px 12px;
+	background: var(--vp-c-bg-soft);
+}
+
+.swim-home .card h3 a {
+	color: var(--vp-c-text-1);
+	font-weight: 650;
+	text-decoration: none;
+}
+
+.swim-home .card h3 a:hover {
+	color: var(--vp-c-brand-1);
+}
+
+.swim-home .card p {
+	margin-top: 10px;
+	color: var(--vp-c-text-2);
+	line-height: 1.65;
+}
+
+/* Install. */
+
+.swim-home .install {
+	border-top: 1px solid var(--vp-c-divider);
+}
+
+.swim-home .install-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 32px;
+}
+
+.swim-home .install-grid > div > p:not(.eyebrow) {
+	max-width: 720px;
+	margin-top: 16px;
+	color: var(--vp-c-text-2);
+	font-size: 17px;
+	line-height: 1.65;
+}
+
+.swim-home .install-code {
+	min-width: 0;
+}
+
+.swim-home .install-code div[class*='language-'] {
+	margin: 0;
+	border: 1px solid var(--home-window-border);
+	border-radius: 14px;
+	background: var(--home-window);
+	box-shadow: var(--home-shadow);
+}
+
+.swim-home .install-code pre {
+	padding: 22px 24px;
+	font-size: 13px;
+}
+
+/* On a phone the snippet's lines wrap, so the version shows without a scroll. */
+@media (max-width: 639px) {
+	.swim-home .install-code div[class*='language-'] pre {
+		padding: 18px 16px;
+	}
+
+	.swim-home .install-code div[class*='language-'] code {
+		width: auto;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+}
+
+.swim-home .install-code span.lang {
+	color: var(--home-window-dim);
+}

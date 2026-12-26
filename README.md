@@ -2,6 +2,9 @@
 
 InauguralSwim writes a TypeScript, a Dart and a Java package from a C# library, and each package gives .NET's results.
 
+The site, https://ipjohnson.github.io/InauguralSwim/, has a guide and the documents of `docs/` as a searchable
+reference.
+
 ## What it is for
 
 It is for libraries of logic and algorithms that must behave the same in several languages, such as parsers, layout

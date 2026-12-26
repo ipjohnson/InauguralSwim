@@ -163,7 +163,7 @@ passed. One that returns another span returns a tuple of its array, its offset a
   `_items is null ? [] : _items.AsSpan(0, _count)`, is read as the empty array where it is null, `list._items ?? []`,
   because the member returned the empty span then. `Samples/AppShapes.cs` reads one before and after it is made.
 - **Another member returns its array with the span, in a tuple**, as tuples are written in
-  [Values](values.md): one that returns one of two, as its parameter or a scratch buffer, a slice of what another object
+  [Tuples](tuples.md): one that returns one of two, as its parameter or a scratch buffer, a slice of what another object
   returns, as `_document.Span(start, length)` or `root.Id` of a local, a static array, an out or ref span, or a span that
   a call of such a member gives. The caller reads the tuple into a local and its three elements into the span's locals.
   **The cost** is the tuple, which TypeScript and Java allocate at each call, where .NET returns the span in registers.

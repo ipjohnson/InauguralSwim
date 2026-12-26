@@ -31,7 +31,8 @@ repository at its own pin, and each has a folder of `tests` and a script.
 `tests/rrk/run.sh` fetches RRK from `ipjohnson/ReindeerRenderingKernal` at the commit of `tests/rrk/commit.txt` into
 `.artifacts/rrk`. It transpiles the four units of `tests/rrk/swim.json`, the engine's folders `Common` and `Rrk`, the
 transpile samples and the probe. It type-checks the TypeScript with tsc, which npm installs at the version of the
-package's package.json, and compares the probe of each target with .NET's. `tests/rrk/run.sh <commit or branch>` runs
+package's package.json, analyzes the Dart with `dart analyze --fatal-infos`, and compares the probe of each target with
+.NET's. `tests/rrk/run.sh <commit or branch>` runs
 another commit, and `RRK_ROOT=<folder>` runs a checkout in place.
 
 `tests/stm/run.sh` fetches STM from `ipjohnson/SplashTheMusical` at the commit of `tests/stm/commit.txt` into
@@ -64,7 +65,7 @@ project. node runs the JavaScript that tsc writes, because node's type stripping
 Three runs hold the transpiler to RRK and STM, and each writes its result to the job summary:
 
 - The CI job `rrk` runs on every pull request at RRK's pin. It holds every target to .NET's lines for the four units,
-  and fails on an error of tsc in their TypeScript.
+  and fails on an error of tsc in their TypeScript and on a diagnostic of dart analyze in their Dart.
 - The CI job `stm` runs on every pull request at STM's pin. It fails on a problem of the layout or of app, on an error
   of tsc, dart analyze or javac in the layout's probe, on an error of tsc or dart analyze in app's probe, and on a line
   of a target that differs from .NET's, which it names with the target and both values. A project that a move of the

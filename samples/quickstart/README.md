@@ -23,7 +23,7 @@ source files, and each target writes it in its runtime folder. A construct outsi
 build with an error at its file and line, which an editor shows at that line:
 
 ```text
-/path/to/quickstart/src/Wide.cs(7): error SWIMtype: The type long has no lowering.
+/path/to/quickstart/src/Totals.cs(10): error SWIMlinq: Enumerable.Sum is LINQ, which is not in the subset. Write a loop.
 ```
 
 `dotnet build -t:SwimBuild` writes a package of each language under `out`, and each builds with its own tools:

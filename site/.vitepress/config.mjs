@@ -22,7 +22,17 @@ const areas = [...documents.matchAll(/^- \[([^\]]+)\]\((subset\/[^)#]+\.md)\)$/g
 }))
 
 const sidebar = [
-	{ text: 'Guide', items: [{ text: 'Getting started', link: '/guide/getting-started' }] },
+	{
+		text: 'Guide',
+		items: [
+			{ text: 'Getting started', link: '/guide/getting-started' },
+			{ text: 'The subset', link: '/guide/the-subset' },
+			{ text: 'TypeScript', link: '/guide/typescript' },
+			{ text: 'Dart', link: '/guide/dart' },
+			{ text: 'Java', link: '/guide/java' },
+			{ text: 'Escape hatches', link: '/guide/escape-hatches' },
+		],
+	},
 	{
 		text: 'Reference',
 		items: [

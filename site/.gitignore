@@ -1,0 +1,5 @@
+node_modules/
+# Written by scripts/prepare.mjs
+.generated/
+.vitepress/cache/
+.vitepress/dist/

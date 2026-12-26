@@ -11,6 +11,8 @@ on:
       - docs/**
       - samples/quickstart/**
       - src/**
+      # The home page's install snippet reads the version from it.
+      - Directory.Build.props
       - .github/workflows/site.yml
   push:
     branches: [main]
@@ -19,6 +21,8 @@ on:
       - docs/**
       - samples/quickstart/**
       - src/**
+      # The home page's install snippet reads the version from it.
+      - Directory.Build.props
       - .github/workflows/site.yml
   workflow_dispatch:
 

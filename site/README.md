@@ -9,6 +9,7 @@ npm ci
 npm run dev      # serve the site at http://localhost:5173/InauguralSwim/
 npm run build    # build it into .vitepress/dist
 npm run preview  # serve the build
+npm test         # test the theme's script of the language tabs
 ```
 
 `SITE_BASE` sets the base path, which is `/InauguralSwim/` when it is not set.
@@ -34,6 +35,36 @@ the transpiler needs `npm run prepare-site`.
 reads. The build fails when a document of `docs/` has no link in the sidebar, or when a link of the reference names no
 document. A new document of `docs/subset` needs only its line in `docs/subset.md`. Another new document of `docs/`
 needs its entry in `sidebar`.
+
+## Language tabs
+
+A sample in several languages is a `::: code-group` with a block per language, titled `C#`, `TypeScript`, `Dart` and
+`Java` in that order. A language that has nothing to show has no block. A block of the transpiler's output is the file
+that `prepare.mjs` writes, included with `<<<`, and a block of the C# is the file of `samples/quickstart`:
+
+````md
+::: code-group
+
+<<< ../../../samples/quickstart/src/Luhn.cs [C#]
+
+<<< @/examples/quickstart/ts/src/logic/Luhn.ts [TypeScript]
+
+<<< @/examples/quickstart/dart/lib/src/logic/luhn.dart [Dart]
+
+<<< @/examples/quickstart/java/src/main/java/com/example/quickstart/logic/Luhn.java [Java]
+
+:::
+````
+
+`@` is `.generated`, and a relative path is from the page, which is as deep in `.generated` as in `pages`.
+
+`theme/code-groups.js` holds every group of the site on the language the reader picked last. A pick of a tab titled
+`C#`, `TypeScript`, `Dart` or `Java` stores the title in localStorage under `inauguralswim-code-language` and switches
+every group of the page. Each page applies the pick when its content mounts, on the first load and after each
+client-side route change. A group without the language shows its first tab. A group of other titles, such as shells,
+behaves as VitePress's own. A browser that refuses storage keeps the pick until the page reloads.
+`theme/code-groups.css` frames a group's tabs and block as one. `npm test` runs `tests/code-groups.test.mjs`, which
+tests the script against a stub of the markup, and the workflow runs it before the build.
 
 ## Theme
 

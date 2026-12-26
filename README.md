@@ -21,8 +21,8 @@ line and a rule, and then writes nothing. It does not carry the .NET base class 
 
 It refuses reflection, `dynamic`, regex, async code, LINQ, pointers, `Unsafe`, `MemoryMarshal`, a static field that
 changes, and a `Math` function whose result IEEE 754 does not fix, whose port `JsMath` the package InauguralSwim.Portable
-ships. `ulong`, string formatting, and the collections of
-.NET other than `List<T>`, `Dictionary<TKey, TValue>` and `HashSet<T>` are refused until the subset gives them a lowering.
+ships. A collection, a format or another member of the base class library is refused unless the subset's documents give
+its lowering.
 [docs/subset.md](https://github.com/ipjohnson/InauguralSwim/blob/main/docs/subset.md) gives the subset, and the
 documents it lists give the lowering of each construct to every target.
 

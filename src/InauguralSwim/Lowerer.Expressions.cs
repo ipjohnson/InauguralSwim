@@ -93,9 +93,9 @@ internal sealed partial class Lowerer
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
-			case IParameterSymbol text when _textParameters.Contains(text):
-				var whole = new Name(Rename(text.Name) + "_a", IrType.String);
-				return new Triple(new Intrinsic(IntrinsicKind.Chars, [whole], arrayType), new Name(Rename(text.Name) + "_o", IrType.Int), new Name(Rename(text.Name) + "_n", IrType.Int));
+			case IParameterSymbol or ILocalSymbol when HoldsText(symbol):
+				var whole = new Name(Rename(symbol.Name) + "_a", IrType.String);
+				return new Triple(new Intrinsic(IntrinsicKind.Chars, [whole], arrayType), new Name(Rename(symbol.Name) + "_o", IrType.Int), new Name(Rename(symbol.Name) + "_n", IrType.Int));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				if (symbol is ILocalSymbol spanLocal && _listSpans.TryGetValue(spanLocal, out var listType))
@@ -131,6 +131,10 @@ internal sealed partial class Lowerer
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
+			case IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && syntax is InvocationExpressionSyntax invocation
+				&& TextRoot(method, invocation) is { } root && IsTextSpan(root) && TextSpanCall(invocation) is { } text:
+				// The copy of the string is written only where the array is read, so the length and the offset copy nothing.
+				return new Triple(new Intrinsic(IntrinsicKind.Chars, [text.Array], arrayType), text.Offset, text.Count);
 			case IMethodSymbol or IPropertySymbol when IsSource(symbol):
 				if (_before is null || !Hoists(syntax) || SpanCall(syntax) is not { } call)
 				{
@@ -501,9 +505,10 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A call of a method, a local function, a getter or an indexer of the sources that returns a span: the packed value
 	/// and the array it views, or the tuple of a member that carries its array, as <see cref="Carries"/> gives, and no
-	/// array.
+	/// array. With <paramref name="text"/>, the array of a call that returns a slice of a span parameter that holds a string
+	/// is the string its caller passes, as <see cref="AsText"/> gives.
 	/// </summary>
-	private (Expr Value, Expr? Array)? SpanCall(ExpressionSyntax syntax)
+	private (Expr Value, Expr? Array)? SpanCall(ExpressionSyntax syntax, bool text = false)
 	{
 		syntax = Unwrap(syntax);
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
@@ -518,7 +523,7 @@ internal sealed partial class Lowerer
 			RefuseErasedRoot(method.ContainingType, root, syntax);
 			Expr array = root.Kind switch
 			{
-				RootKind.Parameter => SpanOf(invocation.ArgumentList.Arguments[root.Index].Expression).Array,
+				RootKind.Parameter => RootSpan(invocation.ArgumentList.Arguments[root.Index].Expression, method.Parameters[root.Index], text).Array,
 				RootKind.Field or RootKind.ArrayField => RootArray(Receiver(invocation.Expression), Owner(method.ContainingType, syntax), root, arrayType),
 				_ => new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType),
 			};
@@ -532,7 +537,7 @@ internal sealed partial class Lowerer
 			var arrayType = SpanArray(function.ReturnType, syntax);
 			var root = RootOf(function);
 			Expr array = root.Kind == RootKind.Parameter
-				? SpanOf(local.ArgumentList.Arguments[root.Index].Expression).Array
+				? RootSpan(local.ArgumentList.Arguments[root.Index].Expression, function.Parameters[root.Index], text).Array
 				: new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
 			return (new LocalCall(LocalFunctionName(function), Arguments(local.ArgumentList, function, local), IrType.Packed), array);
 		}
@@ -567,6 +572,10 @@ internal sealed partial class Lowerer
 
 		return null;
 	}
+
+	/// <summary>The span a call passes to the parameter whose slice it returns, over its string when the parameter holds one and <paramref name="text"/> asks.</summary>
+	private Triple RootSpan(ExpressionSyntax argument, IParameterSymbol parameter, bool text) =>
+		text && IsTextSpan(parameter) ? AsText(argument) : SpanOf(argument);
 
 	/// <summary>
 	/// The collection expression of a static property that returns a <c>ReadOnlySpan</c> of constant ints, longs, doubles,
@@ -2117,7 +2126,7 @@ internal sealed partial class Lowerer
 			if (given[i] is null && IsSpan(parameter.Type) && parameter.HasExplicitDefaultValue)
 			{
 				// The one default a span parameter takes is default, the empty span.
-				var empty = Empty(SpanArray(parameter.Type, list ?? at));
+				var empty = IsTextSpan(parameter) ? new Triple(new Literal("", IrType.String), Zero, Zero) : Empty(SpanArray(parameter.Type, list ?? at));
 				arguments.AddRange([empty.Array, empty.Offset, empty.Count]);
 				continue;
 			}
@@ -2158,7 +2167,7 @@ internal sealed partial class Lowerer
 
 			if (IsSpan(parameter.Type))
 			{
-				var span = texts is not null && IsTextParameter(parameter) ? TextOrSpanOf(value) : SpanOf(value);
+				var span = IsTextSpan(parameter) ? AsText(value) : texts is not null && IsTextParameter(parameter) ? TextOrSpanOf(value) : SpanOf(value);
 				if (texts is not null && IsTextParameter(parameter))
 					texts.Add(IsOverText(span));
 				arguments.Add(span.Array);

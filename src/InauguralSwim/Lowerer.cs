@@ -1722,7 +1722,7 @@ internal sealed partial class Lowerer(
 
 			if (IsSpan(parameter.Type))
 			{
-				parameters.Add(new Parameter(name + "_a", _textParameters.Contains(parameter) ? IrType.String : SpanArray(parameter.Type, at)));
+				parameters.Add(new Parameter(name + "_a", HoldsText(parameter) ? IrType.String : SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
 				continue;
@@ -2166,6 +2166,15 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
+		if (IsTextSpan(local))
+		{
+			var over = value is null ? new Triple(new Literal("", IrType.String), Zero, Zero) : AsText(value);
+			into.Add(new Declare(name + "_a", IrType.String, over.Array));
+			into.Add(new Declare(name + "_o", IrType.Int, over.Offset));
+			into.Add(new Declare(name + "_n", IrType.Int, over.Count));
+			return;
+		}
+
 		var arrayType = SpanArray(local.Type, variable);
 		if (value is null)
 		{
@@ -2319,7 +2328,10 @@ internal sealed partial class Lowerer(
 
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } spanAssignment && IsSpan(_model.GetTypeInfo(spanAssignment.Left).Type))
 		{
-			AssignSpan(SpanOf(spanAssignment.Left), spanAssignment.Right, into);
+			if (HoldsText(_model.GetSymbolInfo(spanAssignment.Left).Symbol))
+				AssignText(TextNames(Rename(_model.GetSymbolInfo(spanAssignment.Left).Symbol!.Name)), spanAssignment.Right, into);
+			else
+				AssignSpan(SpanOf(spanAssignment.Left), spanAssignment.Right, into);
 			return;
 		}
 
@@ -2731,6 +2743,21 @@ internal sealed partial class Lowerer(
 		into.Add(new Evaluate(new Assign(target.Count, count, IrType.Int)));
 	}
 
+	/// <summary>An assignment of a span parameter or a span local that holds a string, whose value is over a string too.</summary>
+	private void AssignText(Triple target, ExpressionSyntax value, List<Stmt> into)
+	{
+		// The new offset and length are read before any part is written, because the value may be a slice of the target.
+		var span = AsText(value);
+		var offset = new Name(Fresh("o"), IrType.Int);
+		var count = new Name(Fresh("n"), IrType.Int);
+		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
+		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
+		if (span.Array != target.Array)
+			into.Add(new Evaluate(new Assign(target.Array, span.Array, IrType.String)));
+		into.Add(new Evaluate(new Assign(target.Offset, offset, IrType.Int)));
+		into.Add(new Evaluate(new Assign(target.Count, count, IrType.Int)));
+	}
+
 	private Stmt SpanReturn(ExpressionSyntax value)
 	{
 		if (_carried is { } carried)
@@ -2739,9 +2766,11 @@ internal sealed partial class Lowerer(
 			return new ReturnValue(new TupleNew([whole.Array, whole.Offset, whole.Count], carried));
 		}
 
-		if (SpanCall(value) is { Array: not null } call)
+		if (SpanCall(value, text: true) is { Array: not null } call)
 			return new ReturnValue(call.Value);
-		var span = SpanOf(value);
+
+		// The caller takes the array of a slice of a parameter from what it passed, so the span over a string gives its offset and length alone.
+		var span = IsCharSpan(_model.GetTypeInfo(value).Type) ? TextOrSpanOf(value) : SpanOf(value);
 		if (span is { Offset: Literal { Value: 0 }, Count: Literal { Value: 0 } })
 			return new ReturnValue(new Literal(0, IrType.Packed));
 		return new ReturnValue(new Intrinsic(IntrinsicKind.Pack, [span.Offset, span.Count], IrType.Packed));
@@ -2833,7 +2862,7 @@ internal sealed partial class Lowerer(
 		}
 		else
 		{
-			span = SpanOf(loop.Expression);
+			span = IsCharSpan(type) ? TextOrSpanOf(loop.Expression) : SpanOf(loop.Expression);
 			array = new Name(Fresh("a"), span.Array.Type);
 			into.Add(new Declare(array.Identifier, array.Type, span.Array));
 		}
@@ -2843,7 +2872,7 @@ internal sealed partial class Lowerer(
 		var index = new Name(Fresh("i"), IrType.Int);
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
-		var elementType = span.Array.Type.ElementType();
+		var elementType = IsOverText(span) ? IrType.Char : span.Array.Type.ElementType();
 		if (IsTuple(item.Type) && elementType.Kind == Kind.Tuple)
 		{
 			var held = new Name(Fresh("e"), elementType with { Nullable = false });
@@ -2860,7 +2889,7 @@ internal sealed partial class Lowerer(
 		}
 
 		var itemType = LocalType(item, loop);
-		Expr element = new Element(array, Add(offset, index), elementType);
+		Expr element = IsOverText(span) ? new CharAt(array, Add(offset, index)) : new Element(array, Add(offset, index), elementType);
 		if (elementType.Nullable && !itemType.Nullable)
 			element = new NonNull(element, itemType);
 		if (IsCopiedStruct(item.Type))

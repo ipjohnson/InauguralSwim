@@ -271,13 +271,14 @@ public sealed partial class TranspileTests
 		java.Should().Contain("java.util.LinkedHashMap<String, Integer> lookup = counts;");
 
 		// The key is the span's text: a string's substring, or a new string of the span's chars.
-		ts.Should().Contain("dictionaryTryGetValue(this._byClassSpan, stringFromChars(name_a, name_o, name_n), (dictionaryValueCell as (number[] | null)[]), null), rules = (dictionaryValueCell as (number[] | null)[])[0]");
-		dart.Should().Contain("AlternateLookups.Functions.contains(String.fromCharCodes(chars(value), 0, open))");
-		java.Should().Contain("AlternateLookups.Functions.contains(new String(value.toCharArray(), 0, open))");
+		ts.Should().Contain("dictionaryTryGetValue(this._byClassSpan, name_a.substring(name_o, name_o + name_n), (dictionaryValueCell as (number[] | null)[]), null), rules = (dictionaryValueCell as (number[] | null)[])[0]");
+		dart.Should().Contain("AlternateLookups.Functions.contains(value.substring(0, open))");
+		java.Should().Contain("AlternateLookups.Functions.contains(value.substring(0, open))");
+		ts.Should().Contain("stringFromChars(lower_a, lower_o, color.length)");
 		ts.Should().Contain("lookup.has(text.substring(8))");
 
 		// TryGetValue of the actual key finds the key before its statement, and writes it or null.
-		Regex.IsMatch(ts, @"let (t\d+_k): string = stringFromChars\(id_a, id_o, id_n\);\n\t+let (t\d+_f): boolean = dictionaryTryGetValue\(markers, \1, \(dictionaryValueCell as \(number\)\[\]\), 0\);\n\t+actual = \2 \? \1 : null;\n\t+let name: string = \2 \? actual! :").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"let (t\d+_k): string = id_a\.substring\(id_o, id_o \+ id_n\);\n\t+let (t\d+_f): boolean = dictionaryTryGetValue\(markers, \1, \(dictionaryValueCell as \(number\)\[\]\), 0\);\n\t+actual = \2 \? \1 : null;\n\t+let name: string = \2 \? actual! :").Should().BeTrue(ts);
 		Regex.IsMatch(java, @"boolean (t\d+_f) = lookup\.contains\((t\d+_k)\);\n\t+actual\[0\] = \1 \? \2 : null;").Should().BeTrue(java);
 	}
 

@@ -34,10 +34,12 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// Whether a method has a body per kind of each of its <c>ReadOnlySpan&lt;char&gt;</c> parameters: a static method of
-	/// a feature of <see cref="TextBodiedFeatures"/> that returns no span.
+	/// a feature of <see cref="TextBodiedFeatures"/> that returns no span, or a slice of one of its span parameters, as
+	/// <c>Trim</c> does.
 	/// </summary>
 	private bool HasTextBodies(IMethodSymbol method) =>
-		method is { IsStatic: true, MethodKind: MethodKind.Ordinary, IsGenericMethod: false } && !IsSpan(method.ReturnType) && IsSource(method.ContainingType)
+		method is { IsStatic: true, MethodKind: MethodKind.Ordinary, IsGenericMethod: false } && IsSource(method.ContainingType)
+		&& (!IsSpan(method.ReturnType) || (!Carries(method) && RootOf(method).Kind == RootKind.Parameter))
 		&& UnitOf(method.ContainingType) is var unit && TextBodiedFeatures.Contains(unit) && _featureUnits.ContainsKey(unit) && method.Parameters.Any(IsTextParameter);
 
 	/// <summary>
@@ -97,13 +99,18 @@ internal sealed partial class Lowerer
 
 		if (keepPublic)
 			reached.Calls.UnionWith(bodies.Where(body => !body.Method.IsPrivate).Select(body => body.Key));
+		// Overloads share a name, so each body is read by its place in the list, and the calls of every overload are reached.
 		var kept = new HashSet<(string, string, string)>();
+		var read = new HashSet<int>();
 		for (var grew = true; grew;)
 		{
 			grew = false;
-			foreach (var (key, method) in bodies.Where(body => reached.Calls.Contains(body.Key) && kept.Add(body.Key)))
+			for (var i = 0; i < bodies.Count; i++)
 			{
-				reached.Rewrite(method);
+				if (!reached.Calls.Contains(bodies[i].Key) || !read.Add(i))
+					continue;
+				kept.Add(bodies[i].Key);
+				reached.Rewrite(bodies[i].Method);
 				grew = true;
 			}
 		}
@@ -137,7 +144,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// A span of chars over a string: the string, its offset and its length. It is a string, <c>AsSpan</c> of one, a
-	/// parameter that the body being lowered takes as a string, or a slice of any of those. Null for another span, which
+	/// parameter or a local that the body being lowered holds as a string, as <see cref="HoldsText"/> gives, a call of the
+	/// sources that returns a slice of such a parameter, or a slice or a <c>Trim</c> of any of those. Null for another span, which
 	/// <see cref="SpanOf"/> gives, and for a string with a side effect that cannot be read into a local before its statement.
 	/// </summary>
 	private Triple? TextSpanOf(ExpressionSyntax syntax)
@@ -158,8 +166,11 @@ internal sealed partial class Lowerer
 				=> TextSpanOf(ranged.Expression) is { } whole ? Slice(whole, range.LeftOperand, range.RightOperand, isEnd: true) : null,
 			_ => FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol) switch
 			{
-				IParameterSymbol parameter when _textParameters.Contains(parameter) => new Triple(
-					new Name(Rename(parameter.Name) + "_a", IrType.String), new Name(Rename(parameter.Name) + "_o", IrType.Int), new Name(Rename(parameter.Name) + "_n", IrType.Int)),
+				var symbol when symbol is IParameterSymbol or ILocalSymbol && HoldsText(symbol) => TextNames(Rename(symbol.Name)),
+				IMethodSymbol { Name: "Trim" or "TrimStart" or "TrimEnd" } trim when SlicedReceiver(syntax, trim, _model) is { } trimmed
+					=> TextSpanOf(trimmed) is { } whole ? TextTrimmed((InvocationExpressionSyntax)syntax, trim, whole) : null,
+				IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && syntax is InvocationExpressionSyntax invocation
+					&& TextRoot(method, invocation) is { } root && IsTextSpan(root) => TextSpanCall(invocation),
 				IMethodSymbol { Name: "Slice" or "AsSpan" } method when (method.Name == "Slice" ? IsSpan(method.ContainingType) : IsSystemType(method.ContainingType, "MemoryExtensions"))
 					&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: <= 2 } arguments }
 					&& (method.Name == "AsSpan" || arguments.Count > 0)
@@ -194,6 +205,61 @@ internal sealed partial class Lowerer
 		var held = new Name(Fresh("t"), IrType.String);
 		_before!.Add(new Declare(held.Identifier, IrType.String, text));
 		return new Triple(held, Zero, new Length(held));
+	}
+
+	private static Triple TextNames(string name) =>
+		new(new Name(name + "_a", IrType.String), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
+
+	/// <summary>
+	/// <c>Trim</c>, <c>TrimStart</c> or <c>TrimEnd</c> of a span over a string: the body of the feature char_span over a
+	/// string gives the part's offset and length, read into locals before the statement, and the span is over the same
+	/// string. Null where the call cannot be read before its statement.
+	/// </summary>
+	private Triple? TextTrimmed(InvocationExpressionSyntax invocation, IMethodSymbol method, Triple whole)
+	{
+		if (_before is null || !Hoists(invocation))
+			return null;
+		if (whole.Array is not (Name or Literal))
+		{
+			var text = new Name(Fresh("t"), IrType.String);
+			_before.Add(new Declare(text.Identifier, IrType.String, whole.Array));
+			whole = whole with { Array = text };
+		}
+
+		var call = CharSpanCall(invocation, method, method.Name, whole, IrType.Packed);
+		var packed = new Name(Fresh("p"), IrType.Packed);
+		var offset = new Name(Fresh("o"), IrType.Int);
+		var count = new Name(Fresh("n"), IrType.Int);
+		_before.Add(new Declare(packed.Identifier, IrType.Packed, call));
+		_before.Add(new Declare(offset.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedOffset, [packed], IrType.Int)));
+		_before.Add(new Declare(count.Identifier, IrType.Int, new Intrinsic(IntrinsicKind.PackedLength, [packed], IrType.Int)));
+		return new Triple(whole.Array, offset, count);
+	}
+
+	/// <summary>
+	/// A call of the sources that returns a slice of a span parameter that holds a string, as <see cref="TextRoot"/> gives:
+	/// the packed offset and length it returns, over the string its caller passes, read into locals before the statement.
+	/// Null where the call cannot be read before its statement.
+	/// </summary>
+	private Triple? TextSpanCall(InvocationExpressionSyntax invocation) =>
+		_before is not null && Hoists(invocation) && SpanCall(invocation, text: true) is { Array.Type.Kind: Kind.String } call
+			? HoldSpanCall(call, IrType.String, _before)
+			: null;
+
+	/// <summary>
+	/// A span of chars for a parameter or a local that holds a string: as <see cref="TextSpanOf"/> gives it, the empty
+	/// string for an empty span, and else a new string of the chars of the span that <see cref="SpanOf"/> gives, which
+	/// copies them, for a value that <see cref="FindTextSpans"/> takes for a string and that cannot be read before its
+	/// statement.
+	/// </summary>
+	private Triple AsText(ExpressionSyntax syntax)
+	{
+		if (TextSpanOf(syntax) is { } text)
+			return text;
+		var span = SpanOf(syntax);
+		return span.Count is Literal { Value: 0 }
+			? new Triple(new Literal("", IrType.String), Zero, Zero)
+			: new Triple(new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String), Zero, span.Count);
 	}
 
 	/// <summary>A span of chars as <see cref="TextSpanOf"/> gives it, else as <see cref="SpanOf"/> gives it.</summary>

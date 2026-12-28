@@ -60,6 +60,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `string.Concat(parts)` of an array or a list of strings | `StringJoin.Join("", parts)` of the feature `string_join`, C# | the same | the same |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
 | `new string(text.AsSpan(i, n))`, `text.AsSpan(i, n).ToString()` of a span over a string | `text.substring(i, i + n)` | the same | the same |
+| `new string(text)`, `text.ToString()` of a span parameter or local that holds only spans over strings | `text_a.substring(text_o, text_o + text_n)` | the same | the same |
 | `new string(c, n)` | `StringRepeat.Repeat(c, n)` of the feature `string_repeat`, C# | the same | the same |
 | `s[i..j]`, `s[..j]`, `s[i..]`, `s[1..^1]` | `s.substring(i, j)`, `s.substring(0, j)`, `s.substring(i, s.length)`, `s.substring(1, s.length - 1)` | the same | `s.substring(i, j)` and so on, with `s.length()` |
 | `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
@@ -86,7 +87,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 - **A part of a string is a string, a char, an int, a long, a bool, a double or a span of chars**, of `+`, `+=` and an
   interpolation. A char is its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a long is its digits, a double
   is its text as the next item gives it, a span of chars is a new string of its units, as its `ToString` gives, and a
-  string that is null is empty. A span over a string is its substring, with no copy into chars. `1 + 2 + s` adds before it
+  string that is null is empty. A span over a string is its substring, with no copy into chars, and so is a span parameter or a span local of the sources that holds only spans over strings, as [Spans](spans.md#a-string-as-a-span) gives. `1 + 2 + s` adds before it
   joins, as C# does. A hole of an interpolation has no alignment. Its format is `D` or `X` of an int, a byte or a ushort,
   as `ToString` of an int takes them below, `N0` of a long, which writes its digits in groups of three with `,` and a
   `-` before a negative one, or `R` or `G` of a double, which is the double's text. Another format, as `{d:F2}` or

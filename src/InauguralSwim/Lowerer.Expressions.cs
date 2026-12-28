@@ -96,6 +96,9 @@ internal sealed partial class Lowerer
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
+			case IParameterSymbol text when _textParameters.Contains(text):
+				var whole = new Name(Rename(text.Name) + "_a", IrType.String);
+				return new Triple(new Intrinsic(IntrinsicKind.Chars, [whole], arrayType), new Name(Rename(text.Name) + "_o", IrType.Int), new Name(Rename(text.Name) + "_n", IrType.Int));
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				if (symbol is ILocalSymbol spanLocal && _listSpans.TryGetValue(spanLocal, out var listType))
@@ -1550,7 +1553,9 @@ internal sealed partial class Lowerer
 		{
 			if (SpanCallElement(element.Expression, index) is { } read)
 				return read;
-			var span = SpanOf(element.Expression);
+			var span = IsCharSpan(receiver!) ? TextOrSpanOf(element.Expression) : SpanOf(element.Expression);
+			if (IsOverText(span))
+				return new CharAt(span.Array, Add(span.Offset, IndexOf(element, index, span.Count)));
 			return new Element(span.Array, Add(span.Offset, IndexOf(element, index, span.Count)), span.Array.Type.ElementType());
 		}
 
@@ -1886,8 +1891,7 @@ internal sealed partial class Lowerer
 		if (method is { Name: "ToString", Parameters.Length: 0, ContainingType.TypeArguments: [{ SpecialType: SpecialType.System_Char }] } && IsSpan(method.ContainingType)
 			&& invocation.Expression is MemberAccessExpressionSyntax { Expression: var chars })
 		{
-			var span = SpanOf(chars);
-			return new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
+			return TextOf(TextOrSpanOf(chars));
 		}
 
 		if (method.MethodKind == MethodKind.LocalFunction)
@@ -1980,7 +1984,11 @@ internal sealed partial class Lowerer
 	private Call CallOf(InvocationExpressionSyntax invocation, IMethodSymbol method, IrType type)
 	{
 		var receiver = method.IsStatic ? null : Receiving(invocation.Expression, Receiver(invocation.Expression), method);
-		return new(receiver, Owner(method.ContainingType, invocation), method.Name, Arguments(invocation.ArgumentList, method, invocation), false, type, Signature(method))
+		var texts = HasTextBodies(method) ? new List<bool>() : null;
+		_textArguments = texts;
+		var arguments = Arguments(invocation.ArgumentList, method, invocation);
+		var name = texts is null ? method.Name : TextBodyName(method.Name, texts);
+		return new(receiver, Owner(method.ContainingType, invocation), name, arguments, false, type, Signature(method))
 		{
 			TypeArguments = method.IsGenericMethod ? [.. method.TypeArguments.Select(argument => Map(argument, invocation))] : [],
 		};
@@ -1997,12 +2005,14 @@ internal sealed partial class Lowerer
 		// An array that a call takes is the call's, not the table of constants of a static readonly field.
 		var arrayData = _arrayData;
 		_arrayData = false;
-		var arguments = CallArguments(list, method, at);
+		var texts = _textArguments;
+		_textArguments = null;
+		var arguments = CallArguments(list, method, at, texts);
 		_arrayData = arrayData;
 		return arguments;
 	}
 
-	private List<Expr> CallArguments(BaseArgumentListSyntax? list, IMethodSymbol method, SyntaxNode at)
+	private List<Expr> CallArguments(BaseArgumentListSyntax? list, IMethodSymbol method, SyntaxNode at, List<bool>? texts)
 	{
 		var arguments = new List<Expr>();
 		var given = new ArgumentSyntax?[method.Parameters.Length];
@@ -2118,7 +2128,9 @@ internal sealed partial class Lowerer
 
 			if (IsSpan(parameter.Type))
 			{
-				var span = SpanOf(value);
+				var span = texts is not null && IsTextParameter(parameter) ? TextOrSpanOf(value) : SpanOf(value);
+				if (texts is not null && IsTextParameter(parameter))
+					texts.Add(IsOverText(span));
 				arguments.Add(span.Array);
 				arguments.Add(span.Offset);
 				arguments.Add(span.Count);

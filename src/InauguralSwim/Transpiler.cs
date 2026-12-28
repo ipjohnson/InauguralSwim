@@ -97,6 +97,8 @@ public static class Transpiler
 		var lowerer = new Lowerer(compilations, units, features, entries, bindings, problems);
 		var lowered = lowerer.Lower();
 		var csharp = LowerFeatures(lowerer, lowered, targets.Count > 0 ? targets : Target.All, features);
+		var pruned = Lowerer.PruneTextBodies([.. lowered, .. csharp]);
+		csharp = pruned[lowered.Count..];
 		var refused = CheckTypeNames(lowered, csharp, null, problems);
 
 		// The passes take the tree when the front end refused a construct, which it lowers as an int, so a run reports the
@@ -156,7 +158,7 @@ public static class Transpiler
 		var bindings = new Bindings();
 		var lowerer = new Lowerer(compilations, [], features, BindingFile.BuiltIn.Read(problems).Entries, bindings, problems);
 		lowerer.Lower();
-		var lowered = csharp.Select(feature => lowerer.LowerFeature(feature.Name)).ToList();
+		var lowered = Lowerer.PruneTextBodies([.. csharp.Select(feature => lowerer.LowerFeature(feature.Name))], keepPublic: true);
 		var rewritten = problems.Count > 0 ? [] : target.Rewrite(lowered, problems);
 		bindings.Check([target.Name], problems);
 		if (problems.Count == 0)

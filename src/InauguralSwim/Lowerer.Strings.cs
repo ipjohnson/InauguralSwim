@@ -529,11 +529,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>The text of a span of chars, a new string of its units, as its <c>ToString</c> gives.</summary>
-	private Intrinsic StringOfSpan(ExpressionSyntax span)
-	{
-		var chars = SpanOf(span);
-		return new Intrinsic(IntrinsicKind.StringOf, [chars.Array, chars.Offset, chars.Count], IrType.String);
-	}
+	private Intrinsic StringOfSpan(ExpressionSyntax span) => TextOf(IsCharSpan(_model.GetTypeInfo(span).Type) ? TextOrSpanOf(span) : SpanOf(span));
 
 	/// <summary>
 	/// <c>new string(...)</c> of a span or an array of chars, and the run of an array, which copies the units once, as .NET
@@ -549,7 +545,7 @@ internal sealed partial class Lowerer
 			&& constructor.Parameters.Skip(1).All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32);
 		Triple? run = (isChars, arguments.Count) switch
 		{
-			(true, 1) => SpanOf(arguments[0]),
+			(true, 1) => IsSpan(constructor.Parameters[0].Type) ? TextOrSpanOf(arguments[0]) : SpanOf(arguments[0]),
 			(true, 3) => Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false),
 			_ => null,
 		};
@@ -559,7 +555,7 @@ internal sealed partial class Lowerer
 			return new Literal("", IrType.String);
 		}
 
-		return new Intrinsic(IntrinsicKind.StringOf, [chars.Array, chars.Offset, chars.Count], IrType.String);
+		return TextOf(chars);
 	}
 
 	/// <summary>
@@ -836,7 +832,7 @@ internal sealed partial class Lowerer
 		}
 
 		var receiver = Receiver(invocation.Expression);
-		var text = SpanText(chars) ?? StringOfSpan(SpanOf(chars));
+		var text = SpanText(chars) ?? StringOfSpan(chars);
 		return LowerBound(invocation, append, receiver, [text], bound, Map(method.ReturnType, invocation));
 	}
 
@@ -876,8 +872,6 @@ internal sealed partial class Lowerer
 
 		return LowerBound(element, indexer, receiver, [at], bound, Map(indexer.Type, element));
 	}
-
-	private static Intrinsic StringOfSpan(Triple span) => new(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
 
 	/// <summary>
 	/// <c>string.Create(CultureInfo.InvariantCulture, $"...")</c>, which is the interpolated string. Its holes are those of

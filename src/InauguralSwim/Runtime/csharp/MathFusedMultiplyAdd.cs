@@ -2,15 +2,17 @@ namespace InauguralSwim.Features;
 
 /// <summary>
 /// <c>Math.FusedMultiplyAdd</c> as .NET has it: x times y plus z, rounded once, which TypeScript and Dart have no method
-/// of. It follows musl's <c>fma</c>: the product of the two significands is exact in two longs of 62 bits, z is shifted
-/// to it with the bits it loses kept as one sticky bit, and the sum is rounded to 63 bits with a sticky bit, then once to
-/// a double. A result below the least normal double is rounded once by <c>Math.ScaleB</c>.
+/// of. Where every step is exact in doubles, the product is two doubles by Veltkamp's split and Dekker's product, z is
+/// added to them by exact two-sums, and the one case where the sum of the last two rounds twice, a tie of the first
+/// rounding that the bits below it break, is moved to the next double. Elsewhere it follows musl's <c>fma</c> in
+/// <see cref="Exact"/>.
 /// </summary>
 internal static class MathFusedMultiplyAdd
 {
 	private const long Low31 = 2147483647L;
 	private const long Low62 = 4611686018427387903L;
 	private const long Bit62 = 4611686018427387904L;
+	private const double MinNormal = 2.2250738585072014E-308;
 
 	public static double FusedMultiplyAdd(double x, double y, double z)
 	{
@@ -21,6 +23,57 @@ internal static class MathFusedMultiplyAdd
 		if (z == 0.0)
 			return x * y;
 
+		// The split of x and y overflows from 2^996, the error of the product is not a double below about 2^-916, and the
+		// two-sums overflow near 2^1024. Subnormal operands go to Exact.
+		var product = x * y;
+		var ax = Math.Abs(x);
+		var ay = Math.Abs(y);
+		var ap = Math.Abs(product);
+		var az = Math.Abs(z);
+		if (ax < MinNormal || ax >= 1e299 || ay < MinNormal || ay >= 1e299 || ap < 1e-270 || ap >= 1e307 || az < MinNormal || az >= 1e307)
+			return Exact(x, y, z);
+
+		// x * y is product + productError exactly.
+		var split = 134217729.0 * x;
+		var xHigh = split - (split - x);
+		var xLow = x - xHigh;
+		split = 134217729.0 * y;
+		var yHigh = split - (split - y);
+		var yLow = y - yHigh;
+		var productError = xLow * yLow - (((product - xHigh * yHigh) - xLow * yHigh) - xHigh * yLow);
+
+		// x * y + z is sum + sumError + productError, then sum + tail + tailError, then result + roundError + tailError.
+		var sum = product + z;
+		var part = sum - product;
+		var sumError = (product - (sum - part)) + (z - part);
+		var tail = sumError + productError;
+		part = tail - sumError;
+		var tailError = (sumError - (tail - part)) + (productError - part);
+		var result = sum + tail;
+		part = result - sum;
+		var roundError = (sum - (result - part)) + (tail - part);
+
+		// tailError is not 0 only when sum is far larger than tail, so it is below a unit of tail's last place, and roundError
+		// is a multiple of that unit. It changes the rounding only when roundError is half the step to the next double,
+		// which then lies at result + 2 * roundError, and tailError lies the same way.
+		if (tailError != 0.0 && roundError != 0.0 && (tailError > 0.0) == (roundError > 0.0))
+		{
+			var twice = 2.0 * roundError;
+			var next = result + twice;
+			if (next - result == twice)
+				return next;
+		}
+
+		return result;
+	}
+
+	/// <summary>
+	/// The sum exactly in longs, after musl's <c>fma</c>: the product of the two significands is exact in two longs of 62
+	/// bits, z is shifted to it with the bits it loses kept as one sticky bit, and the sum is rounded to 63 bits with a
+	/// sticky bit, then once to a double. A result below the least normal double is rounded once by <c>Math.ScaleB</c>.
+	/// </summary>
+	private static double Exact(double x, double y, double z)
+	{
 		var mx = Significand(x, out var ex);
 		var my = Significand(y, out var ey);
 		var mz = Significand(z, out var ez);

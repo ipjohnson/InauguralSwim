@@ -172,9 +172,16 @@
 - **`Math.ScaleB` multiplies by 2^n and rounds once**, also below the least normal double. The feature `math_scale_b` is a
   port of musl's `scalbn`, which .NET's is, and Java's `Math.scalb` is specified to give the same.
 - **`Math.FusedMultiplyAdd` rounds x times y plus z once.** Java has `Math.fma`. TypeScript and Dart have none, so the
-  feature `math_fused_multiply_add` computes the sum exactly in longs, after musl's `fma`, and rounds it once.
-  **The cost:** a call does about fifty operations on longs, which are bigints in TypeScript, as a long costs there. It
-  was not timed. `CSharpFeatureTests` holds it to .NET's bits over 500,000 triples.
+  feature `math_fused_multiply_add` computes it. Where each step is exact in doubles, it makes the product two doubles by
+  Veltkamp's split and Dekker's product, adds z by exact two-sums, and moves the one result that rounds twice, a tie
+  that the bits below it break, to the next double. That holds when x, y and z are normal, x and y are below 1e299, z
+  is below 1e307 and the product is from 1e-270 to below 1e307. Elsewhere it computes the sum exactly in longs, after
+  musl's `fma`, and rounds it once.
+  **The cost:** a call in doubles does about forty operations on doubles. A call in longs does about fifty operations on
+  longs, which are bigints in TypeScript. On 2026-12-28, `JsMath.Sin` of 20,000 arguments took a median of 90.5 ms in
+  Node 22 and 21.4 ms in Dart compiled ahead of time with every call in longs, and 6.5 ms and 3.0 ms with the path in
+  doubles. `CSharpFeatureTests` holds it to .NET's bits over more than two million
+  triples, ties and triples at each bound of the path in doubles among them.
 - **`CompareTo` of an int, a long or a double gives -1, 0 or 1**, as .NET does. Of a double it orders NaN first, equal to NaN,
   and -0.0 equal to 0.0, where Java's and Dart's compares of doubles put NaN last and -0.0 before 0.0, so every target
   writes the feature `number_compare`. Of an int and of a long, Dart's and Java's own give -1, 0 or 1. `Samples/LayoutCalls.cs`

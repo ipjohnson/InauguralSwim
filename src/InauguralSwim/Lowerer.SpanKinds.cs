@@ -47,9 +47,6 @@ internal sealed partial class Lowerer
 	/// <summary>The kind of a span parameter, a span local or a span field in the body being lowered: its bound kind, else its <see cref="GlobalKind"/>.</summary>
 	private SpanKind KindIn(ISymbol symbol) => _boundKinds.TryGetValue(symbol, out var bound) ? bound : GlobalKind(symbol);
 
-	/// <summary>Whether a span parameter or a span local of the sources holds only spans over strings in every body, as <see cref="FindSpanKinds"/> gives.</summary>
-	private bool IsTextSpan(ISymbol symbol) => symbol is IParameterSymbol or ILocalSymbol && GlobalKind(symbol) == SpanKind.Text;
-
 	/// <summary>
 	/// Whether the body being lowered holds a span parameter or a span local as a string, its offset and its length: a
 	/// parameter of a text body of a feature, or one whose kind in the body is <see cref="SpanKind.Text"/>.

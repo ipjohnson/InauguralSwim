@@ -256,21 +256,24 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
 - **A span parameter or a span local of the sources that holds only spans over strings is the string, its offset and
   its length**, `text_a: string`, `String text_a` and `String text_a`, as a body of a feature takes one. A whole-run
   analysis finds them before the units are lowered. It starts from every `ReadOnlySpan<char>` parameter by value of a
-  method, a constructor or a local function, from every span local and from every span field of a ref struct, and
-  joins the kinds of the values each receives, until no kind changes. A value over a string is a string, `AsSpan` of one, a cast of one, a slice, `Trim`, `TrimStart` or
-  `TrimEnd` of such a span, a parameter or a local that holds a string, or a call of the sources that returns a slice
-  of such a parameter. `default`, `ReadOnlySpan<char>.Empty` and `[]` are the empty string. A value the analysis
-  cannot follow is over an array. In such a body, an element read and `foreach` use `charCodeAt`, `codeUnitAt` or `charAt`, `new string(span)` and
-  `ToString()` are a substring, a slice moves the offset and the length, and the calls of `char_span`,
-  `span_index_of` and `search_values` call their bodies over a string. A call that returns a slice of such a parameter
-  returns its packed offset and length as before, and its caller's span is over the string it passed.
+  method, a constructor or a local function, from every span local, that of a `foreach` over an enumerator of the
+  sources included, and from every span field and span auto-property of a ref struct, and joins the kinds of the
+  values each receives, until no kind changes. A value over a string is a string, `AsSpan` of one, a cast of one, a
+  slice, `Trim`, `TrimStart` or `TrimEnd` of such a span, a parameter or a local that holds a string, or a call of the
+  sources that returns a slice of such a parameter. `default`, `ReadOnlySpan<char>.Empty` and `[]` are the empty
+  string. A value the analysis cannot follow is over an array. In such a body, an element read and `foreach` use
+  `charCodeAt`, `codeUnitAt` or `charAt`, `new string(span)` and `ToString()` are a substring, a slice moves the
+  offset and the length, and the calls of `char_span`, `span_index_of` and `search_values` call their bodies over a
+  string. A call that returns a slice of such a parameter returns its packed offset and length as before, and its
+  caller's span is over the string it passed.
 - **A span parameter that receives spans over strings and over arrays holds either kind**, `text_a: string |
   Uint16Array`, `Object text_a` and `Object text_a`. The analysis gives each place one of three kinds: a string, an
   array, or either, the join of the kinds of every value it receives. A place of the run is of its kind, a call of the
   sources that returns a slice of a parameter or of a span field is of the kind of what it passes there or of the
   field, a conditional of two spans is of the join of their kinds, and any other value that the analysis cannot follow
-  is an array. A span field of a ref struct takes the join of the values that its type assigns to it, and holds a
-  string or either kind as a parameter does.
+  is an array. A span field or a span auto-property of a ref struct takes the join of the values assigned to it, and
+  holds a string or either kind as a parameter does, so `MoveNext` that sets `Current` to a slice of a field copies
+  nothing. The span local of a `foreach` over an enumerator is of the kind of its `Current`.
 - **A method or a local function with one or two span parameters of either kind has a body per kind and an entry.**
   Each body is the method lowered once with each such parameter as a string or as an array, as the methods above, and
   its name is the method's with `On` and `Text` or `Chars` for each parameter in order, as `commonOnTextChars`. Each
@@ -281,8 +284,11 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
   `span-bodies`, which every target takes after the calls of the features, points the calls and then drops each body
   and entry that no call reaches, except the entry of a method that a caller outside the run may call.
 - **A method of a ref struct that reads its span field of either kind has a body per kind of the field**, with the
-  field cast to its kind in each body, and its entry tests the field of `this` on each call. A method with span
-  parameters of either kind too has a body per kind of each, up to two in all.
+  field cast to its kind in each body, and its entry tests the field of `this` on each call. A field has bodies per
+  kind only where it keeps its kind: outside the constructors of its type, nothing assigns it anything but a slice of
+  itself. Another field, as one that `Reset(ReadOnlySpan<char> text)` assigns, is read as either kind in every body,
+  because a call in the body may assign it a span of the other kind. The same holds of a span auto-property. A method
+  with span parameters of either kind too has a body per kind of each, up to two in all.
 - **A member that carries the array of the span it returns carries either kind** where one of the spans it returns is
   over a string or of either kind, as a slice of a span field of another struct: its tuple is `[string | Uint16Array,
   number, number]`, `(Object, int, int)` or the class `TupleTextOrCharsIntInt`, and a caller that needs an array copies
@@ -292,13 +298,11 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
   entry, so a caller in the target may pass a string or the target's array of chars.
 - **A method takes either kind in one body where bodies per kind cannot cover it**: a constructor, whose body assigns
   fields that only a constructor may, a virtual, abstract, override or interface member, which shares its signature
-  with the others of its family, a getter, a setter or an indexer, a generic method, a method that assigns the span
-  field it reads, and one of more than two places of either kind. Each read of such a span tests its kind. An element
-  read and `foreach` call `charOf`, `new string(span)` and `ToString()` call `textOf`, both of the feature
-  `text_or_chars`, and a call of `char_span` tests the kind and calls the body of each kind, with an array that is not
-  a name read into a local before the statement, as do `IndexOf` of a char, a call of `search_values` and `Trim`. A
-  span of either kind that reaches a member of .NET that takes an array is copied by `charsOf` where its array is
-  read.
+  with the others of its family, a getter, a setter or an indexer, a generic method, and one of more than two places
+  of either kind. Each read of such a span tests its kind. An element read and `foreach` call `charOf`,
+  `new string(span)` and `ToString()` call `textOf`, both of the feature `text_or_chars`, and a call of `char_span` tests
+  the kind and calls the body of each kind, as do `IndexOf` of a char, a call of `search_values` and `Trim`. A span of
+  either kind that reaches a member of .NET that takes an array is copied by `charsOf` where its array is read.
 - **A method keeps the array where the run cannot see every call**: a method with `[Bind]`, `[Native]` or
   `[DotNetOnly]` on it or on a type around it, a method that no call of the run reaches, a method that a name reads as
   a method group, a parameter that the method passes by `ref` or `out`, a `params`, `ref`, `out` or `in` parameter, and
@@ -308,9 +312,10 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
 - **Every other span over a string is a copy of its UTF-16 units**: a span passed to a parameter that keeps the array,
   and the members of .NET outside the features above that take a span, as `int.Parse`. A span that a parameter, a
   local or a field holds as a string is copied there by `chars(text.substring(o, o + n))` or
-  `text.substring(o, o + n).toCharArray()`, which copies only its own chars, so its length and its slices copy
-  nothing. A span that a method returns is a copy of the whole string, because its packed offset is into the array
-  its caller passed.
+  `text.substring(o, o + n).toCharArray()`, which copies only its own chars, so its length and its slices copy nothing. A part by a `Range`
+  that is not written there, as `text[ranges[0]]`, and a span that a pattern or a `switch` tests are such copies too,
+  and so is a span over a string that an `out` parameter gives. A span that a method returns is a copy of the whole
+  string, because its packed offset is into the array its caller passed.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -344,9 +349,13 @@ bodies per kind its calls reach.
 `Samples/TextAndArraySpans.cs` passes spans over strings and over arrays to one method, which forwards them to another
 and to a local function, to each pair of kinds of a method of two span parameters, to a method of three and a virtual
 method, which take either kind in one body, to a ref struct's constructor, whose methods read the field and return
-slices of it, one of them through another struct, and to a public method. Its probes `TextAndArraySpans.ProbeOneMethodOfBothKinds`, `TextAndArraySpans.ProbeTwoSpanParameters`,
+slices of it, one of them through another struct, and to a public method. Its probes
+`TextAndArraySpans.ProbeOneMethodOfBothKinds`, `TextAndArraySpans.ProbeTwoSpanParameters`,
 `TextAndArraySpans.ProbeRefStructOfBothKinds` and `TextAndArraySpans.ProbePublicSpanMethod` hold every target to .NET's
-results.
+results. `TextAndArraySpans.ProbeSpanAutoProperty` runs over enumerators whose `Current` is an auto-property,
+`TextAndArraySpans.ProbeSpanFieldOfAnotherKind` moves a field from a string to an array and back inside a method that
+reads it before and after, and `TextAndArraySpans.ProbeSideEffectBeforeSpan` passes an argument with a side effect
+before a trimmed slice that depends on it.
 
 ## ReadOnlyMemory of chars
 

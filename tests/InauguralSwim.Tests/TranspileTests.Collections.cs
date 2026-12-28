@@ -199,7 +199,7 @@ public sealed partial class TranspileTests
 
 		// Count, TryGetValue with its default, and the members of the built-in binding file.
 		ts.Should().Contain("((counts.size * 100) + (dictionaryGet(counts, \"a\"))) + (counts.has(\"zz\") ? 1000 : 0)");
-		ts.Should().Contain("dictionaryTryGetValue(bySuit, suit, held, 0);");
+		ts.Should().Contain("dictionaryTryGetValue(bySuit, suit, (dictionaryValueCell as (number)[]), 0);\n\t\t\t\theld = (dictionaryValueCell as (number)[])[0];");
 		dart.Should().Contain("dictionaryTryGetValue<int, int>(bySuit, suit, held, 0);");
 		java.Should().Contain("DictionaryTryGetValue.tryGetValue(bySuit, suit, held);");
 		ts.Should().Contain("hashSetAdd(seen, value)");
@@ -271,13 +271,13 @@ public sealed partial class TranspileTests
 		java.Should().Contain("java.util.LinkedHashMap<String, Integer> lookup = counts;");
 
 		// The key is the span's text: a string's substring, or a new string of the span's chars.
-		ts.Should().Contain("dictionaryTryGetValue(this._byClassSpan, stringFromChars(name_a, name_o, name_n), rules, null)");
+		ts.Should().Contain("dictionaryTryGetValue(this._byClassSpan, stringFromChars(name_a, name_o, name_n), (dictionaryValueCell as (number[] | null)[]), null), rules = (dictionaryValueCell as (number[] | null)[])[0]");
 		dart.Should().Contain("AlternateLookups.Functions.contains(String.fromCharCodes(chars(value), 0, open))");
 		java.Should().Contain("AlternateLookups.Functions.contains(new String(value.toCharArray(), 0, open))");
 		ts.Should().Contain("lookup.has(text.substring(8))");
 
 		// TryGetValue of the actual key finds the key before its statement, and writes it or null.
-		Regex.IsMatch(ts, @"let (t\d+_k): string = stringFromChars\(id_a, id_o, id_n\);\n\t+let (t\d+_f): boolean = dictionaryTryGetValue\(markers, \1, new Int32Array\(1\), 0\);\n\t+actual\[0\] = \2 \? \1 : null;\n\t+let name: string = \2 \? actual\[0\]! :").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"let (t\d+_k): string = stringFromChars\(id_a, id_o, id_n\);\n\t+let (t\d+_f): boolean = dictionaryTryGetValue\(markers, \1, \(dictionaryValueCell as \(number\)\[\]\), 0\);\n\t+actual = \2 \? \1 : null;\n\t+let name: string = \2 \? actual! :").Should().BeTrue(ts);
 		Regex.IsMatch(java, @"boolean (t\d+_f) = lookup\.contains\((t\d+_k)\);\n\t+actual\[0\] = \1 \? \2 : null;").Should().BeTrue(java);
 	}
 
@@ -300,7 +300,8 @@ public sealed partial class TranspileTests
 		java.Should().Contain("return OrderedDictionary.indexOf(this._entries, key);");
 
 		// Remove with an out value is TryGetValue and then Remove.
-		ts.Should().Contain("(dictionaryTryGetValue(counts, 2, name, null)) && counts.delete(2)");
+		ts.Should().Contain("dictionaryTryGetValue(counts, 2, (dictionaryValueCell as (string | null)[]), null), name = (dictionaryValueCell as (string | null)[])[0], $t");
+		ts.Should().Contain(") && counts.delete(2)) ? name!.length : 0");
 		dart.Should().Contain("(dictionaryTryGetValue<int, String>(counts, 2, name, null)) && dictionaryRemove(counts, 2)");
 		java.Should().Contain("(DictionaryTryGetValue.tryGetValue(counts, 2, name)) && counts.keySet().remove(2)");
 

@@ -63,7 +63,8 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   [Types, members and statements](types-members-and-statements.md) gives. So `css = css[(close + 1)..];` in
   `Block(ref ReadOnlySpan<char> css)` moves the caller's span. A span parameter passed by value that its method passes
   on by ref is copied into three arrays at the start of the method. **The cost** is the three arrays of each such local
-  and parameter.
+  and parameter. They stay arrays in TypeScript too, where an out or ref value of another type passes through a scratch
+  cell, as [Types, members and statements](types-members-and-statements.md) gives.
 - **A span parameter's default is `default`, the empty span**, which a call that leaves it out passes as the empty
   array, 0 and 0, as `default` of the span is written above.
 - **`CollectionsMarshal.AsSpan(list)` outside a span local's initializer, where C# converts it to a `ReadOnlySpan`, is
@@ -167,7 +168,11 @@ passed. One that returns another span returns a tuple of its array, its offset a
   returns, as `_document.Span(start, length)` or `root.Id` of a local, a static array, an out or ref span, or a span that
   a call of such a member gives. The caller reads the tuple into a local and its three elements into the span's locals.
   **The cost** is the tuple, which TypeScript and Java allocate at each call, where .NET returns the span in registers.
-  That was not measured.
+  Every target keeps the tuple. A static scratch cell that the callee writes and the caller reads was measured on
+  SplashTheMusical's `SvgValueHandler.Room` for ipjohnson/InauguralSwim#191: it saved 1.4 ns a call in Node when the
+  callee is not inlined and cost 0.2 ns when it is, and saved 1.3 ns in Dart AOT, under 2 µs for the 1,351 tuples of one
+  run of STM's app probe. Java's C2 removes the tuple when it inlines the callee, and a static cell would be shared
+  between Java's threads.
 - **A local function returns a slice of one of its span parameters as the packed number**, as
   `static ReadOnlySpan<char> Number(ReadOnlySpan<char> s, int at) => s[at..End(s, at)];`. The caller takes the array
   from its argument. One that returns a slice of a field returns the tuple, because Java writes the local function as a

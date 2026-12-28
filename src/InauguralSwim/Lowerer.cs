@@ -1330,7 +1330,26 @@ internal sealed partial class Lowerer(
 			IsOverride = OverridesSource(method),
 			Overrides = overrides,
 			TypeParameters = TypeParametersOf(method.TypeParameters, declaration),
+			IsDirect = IsDirect(method),
 		};
+	}
+
+	/// <summary>Whether only direct calls of the run's sources reach a method, as <see cref="MethodDecl.IsDirect"/> gives.</summary>
+	private bool IsDirect(IMethodSymbol method)
+	{
+		if (method.IsVirtual || method.IsAbstract || method.IsOverride || method.ContainingType.TypeKind == TypeKind.Interface || method.ExplicitInterfaceImplementations.Length > 0)
+			return false;
+		if (method.ContainingType.AllInterfaces.SelectMany(face => face.GetMembers()).Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method)))
+			return false;
+		if (_featureUnits.ContainsKey(_unit.Name))
+			return method.DeclaredAccessibility == Accessibility.Private;
+		for (ISymbol? symbol = method; symbol is not null and not INamespaceSymbol; symbol = symbol.ContainingSymbol)
+		{
+			if (symbol.DeclaredAccessibility is Accessibility.Private or Accessibility.Internal or Accessibility.ProtectedAndInternal)
+				return true;
+		}
+
+		return false;
 	}
 
 	/// <summary>
@@ -1700,7 +1719,7 @@ internal sealed partial class Lowerer(
 			{
 				if (parameter.RefKind == RefKind.Ref && (NullableValue(parameter.Type) is not null || NullableStruct(parameter.Type) is not null || NullableTuple(parameter.Type) is not null))
 					Report(at, "out", $"The ref parameter {parameter.Name} of {Display(parameter.Type)} has no lowering. A ref value is of a type the subset lowers other than a nullable value, a nullable struct, a nullable tuple and a span.");
-				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)));
+				parameters.Add(new Parameter(name, BoxOf(parameter.Type, at)) { Passed = parameter.RefKind == RefKind.Out ? Passing.Out : Passing.Ref });
 				continue;
 			}
 
@@ -2093,7 +2112,7 @@ internal sealed partial class Lowerer(
 		if (IsBoxed(local))
 		{
 			var box = LocalBox(local, variable);
-			into.Add(new Declare(name, box, NewBox(box, local.Type, variable)));
+			into.Add(new Declare(name, box, NewBox(box, local.Type, variable)) { IsBox = true });
 			if (value is not null)
 				into.Add(new Evaluate(new Assign(new Element(new Name(name, box), Zero, box.ElementType()), LowerValue(value), box.ElementType())));
 			return;
@@ -2630,7 +2649,7 @@ internal sealed partial class Lowerer(
 			}
 
 			var box = LocalBox(local, declaration);
-			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)));
+			into.Add(new Declare(Rename(local.Name), box, NewBox(box, local.Type, declaration)) { IsBox = true });
 		}
 
 		if (patterns)

@@ -184,9 +184,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.StringOf => Feature.StringFromChars,
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element != Kind.UInt => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
-		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
+		IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DictionaryValueCell => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DictionaryGetValueOrDefault => Feature.DictionaryGetValueOrDefault,
-		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
+		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DoubleParsedCell => Feature.DoubleParse,
 		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
 		IntrinsicKind.IdentityHash => Feature.IdentityHash,
 		_ => null,
@@ -197,6 +197,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		IntrinsicKind.DictionaryGet => "dictionaryGet",
 		IntrinsicKind.DictionaryTryGetValue => "dictionaryTryGetValue",
+		IntrinsicKind.DictionaryValueCell => "dictionaryValueCell",
+		IntrinsicKind.DoubleParsedCell => "doubleParsedCell",
 		IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => "dictionaryGetOrNull",
 		IntrinsicKind.DictionaryGetValueOrDefault => "dictionaryGetValueOrDefault",
 		IntrinsicKind.OrderedDictionaryIndexOf => "orderedDictionaryIndexOf",
@@ -598,6 +600,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	}
 
 	/// <summary>An arrow function that throws, called at once, whose type is never.</summary>
+	protected override string SequenceText(Sequence sequence) => $"({List([.. sequence.Effects, sequence.Value])})";
+
 	protected override string ThrowExprText(ThrowExpr thrown) => $"(() => {{ {ThrownText(thrown.Thrown)}; }})()";
 
 	protected override string ThrowText(string message, TypeReference? error) => $"throw new {(error is null ? "Error" : ReferenceName(error))}({Quote(message)})";
@@ -1011,6 +1015,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault
 				or IntrinsicKind.IdentityHash => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.FloatRound => $"Math.fround({arguments})",
+			IntrinsicKind.DictionaryValueCell => $"({RuntimeName(intrinsic)} as {TypeName(intrinsic.Type)})",
+			IntrinsicKind.DoubleParsedCell => RuntimeName(intrinsic)!,
 			IntrinsicKind.DictionaryCopy => $"new Map({Expression(intrinsic.Arguments[0])})",
 			IntrinsicKind.DictionaryKeys => $"{Operand(intrinsic.Arguments[0])}.keys()",
 			IntrinsicKind.DictionaryValues => $"{Operand(intrinsic.Arguments[0])}.values()",
@@ -1326,6 +1332,10 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 					break;
 				case ThrowExpr thrown:
 					Add(thrown.Thrown, names);
+					break;
+				case Sequence sequence:
+					AddAll(sequence.Effects, names);
+					Add(sequence.Value, names);
 					break;
 			}
 		}

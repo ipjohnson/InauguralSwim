@@ -45,6 +45,10 @@
 | `ref Spot s` of a struct that is not readonly | `s: Spot` | `Spot s` | `Spot s` |
 | `in int v`, `in Extent e`, `ref readonly Spot s` | `v: number`, `e: Extent`, `s: Spot` | `int v`, `Extent e`, `Spot s` | `int v`, `Extent e`, `Spot s` |
 | `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
+| `bool TryGet(out int v)` of `Lookup` whose every call takes a cell, `if (TryGet(out var v))` | `static TryGet$v: number = 0;`, `tryGet(): boolean` with `let v: number = 0;` and `Lookup.TryGet$v = v;` before each return, `let v: number = 0;`, `if (($t1 = Lookup.tryGet(), v = Lookup.TryGet$v, $t1))` | the array, as `TryGet(out int v)` above | the same |
+| `void TwoSum(double a, double b, out double s, out double e)` of such a method, `TwoSum(a, b, out var s, out var e);` | `static readonly $doubles: Float64Array = new Float64Array(2);`, `Lookup.$doubles[0] = s;` and `Lookup.$doubles[1] = e;` before each return, `twoSum(a, b); s = Lookup.$doubles[0]; e = Lookup.$doubles[1];` | the array | the same |
+| `void Bump(ref int at)` of such a method, `Bump(ref at);` | `bump(at: number): void`, `bump(at); at = Lookup.Bump$at;` | the array | the same |
+| `d.TryGetValue(k, out var v)` of a local that takes a cell, `d.TryGetValue(k, out _)` | `($t1 = dictionaryTryGetValue(d, k, (dictionaryValueCell as (number)[]), 0), v = (dictionaryValueCell as (number)[])[0], $t1)`, `dictionaryTryGetValue(d, k, (dictionaryValueCell as (number)[]), 0)` | `dictionaryTryGetValue(d, k, v, 0)` | the same |
 | `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
 | `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
 | `Foo?`, `string?` | `Foo \| null` | `Foo?` | `Foo` |
@@ -410,9 +414,48 @@
   callee that writes its ref parameter and throws.
 - **An out argument is a local, an out or ref parameter of the method, a field, an element of an array or a span, a
   parameter passed by value or a discard**, and `out var` in a field's initializer or a constructor's `: this(...)` is
-  refused. **The cost** is one array of one element in every target each time such a local is declared and for each
-  discard, where .NET passes a reference. A JIT may remove the array when it inlines the call, and that was not
-  measured.
+  refused. **The cost** is one array of one element each time such a local is declared and for each discard, where
+  .NET passes a reference, except where TypeScript passes a scratch cell, as the next bullet gives. Dart's AOT compiler
+  removes the array of a callee it inlines, and Java's C2 removes it by escape analysis when it inlines the callee, as
+  the measures of ipjohnson/InauguralSwim#191 found.
+- **In TypeScript an out or ref argument of a local passes through a static scratch cell**, where Dart and Java keep the
+  array of one element: the profile's capability `OutCells` selects the pass `OutsAsCells`. The callee takes nothing
+  for an out parameter and the value for a ref one, works in a local of the parameter's name, and writes the cell right
+  before each return, after it evaluates the value it returns. The caller reads the cell into its local right after the
+  call, before anything else runs. A call that is a statement or a local's value is followed by the reads, and a call
+  inside an expression is a comma expression, `($t1 = call, v = cell, $t1)`. A double's cell is a slot of the class's
+  static `Float64Array` `$doubles`, because V8 boxes a double written to a field, and any other value's is the class's
+  static field `Method$parameter`. A recursive call writes the cell, and its caller reads it before it writes the cell
+  itself. JavaScript runs one realm on one thread, so no code runs between the write and the read. C# allows no out or
+  ref parameter on an iterator or an async method, neither of which the subset lowers, and no lambda or local function
+  captures one. `Dictionary.TryGetValue` and `double.TryParse` pass the array `dictionaryValueCell` or
+  `doubleParsedCell` that their feature exports, which the caller reads right after the call. A method has one form,
+  so it takes cells only where every call of it is in the run and can take them. **What keeps the array:**
+  - A method visible outside its assembly, public or protected in types that are all public, because a caller outside
+    the run passes an array. A method of a feature
+    of C# that is not private, because a binding calls it from the units of another run, as with a published runtime.
+  - A virtual, abstract or override method, a member of an interface and a method that implements one, because a call
+    reaches it through its declaration. A method that a method reference names, because a delegate passes the array.
+  - A method with a `finally` in its body, which may change the parameter after a return wrote the cell.
+  - A parameter of a type that names a type parameter, which a static field may not, and of a struct that is not
+    readonly, which is one object in the output.
+  - A method that a call passes an out or ref argument of a field, an element or a parameter passed by value. The
+    output copies such a place back in a `finally`, so the place holds what the callee wrote before it threw, which a
+    cell written on return would not give.
+  - A method that a call passes a local inside a `try` with a `catch` or a `finally` of its function, where C# shows
+    the handler what the callee wrote before it threw. A method that a call passes a local that a lambda or a local
+    function names, which the callee may run before the cell is written. A method that one call passes a local twice,
+    as `Both(out x, out x)`, whose two parameters alias the local in C#. A method that a call passes a local that
+    another call passes to a method that keeps the array, or a local that one function of its member declares twice.
+  - An out or ref span and an out of a type parameter, which have forms of their own, and a parameter of a lambda or a
+    local function.
+
+  **The cost** is a static field or a slot per parameter, which holds its last value until the next call writes it.
+  `tests/InauguralSwim.Tests/Samples/OutCells.cs` calls such methods recursively, from a lambda, from a local function,
+  in a loop's condition, inside other expressions and with discards. It passes an out of a field, a local inside a
+  `try`, a local that a callback reads and one local twice, and calls a method with a `finally` and an override. Its
+  probes `OutCells.ProbeRecursion`, `OutCells.ProbeCallers`, `OutCells.ProbeKept`, `OutCells.ProbeLookups` and
+  `OutCells.ProbeSpans` give .NET's results in every target.
 - **A nested type or delegate is a type of its own** in every target, named with the names of the types around it
   joined, as `AccountEntry` for `Account.Entry`, in a file of its own. When a type of the unit that is not nested has
   that name, the names are joined with an underscore, `Account_Entry`. It reads the private members of the types around

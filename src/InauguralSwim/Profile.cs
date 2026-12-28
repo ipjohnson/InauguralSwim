@@ -112,4 +112,12 @@ internal sealed record Profile
 	/// first read.
 	/// </summary>
 	public required bool LazyStaticFields { get; init; }
+
+	/// <summary>
+	/// An out or ref argument of a local passes through a static scratch cell, which the callee writes right before it
+	/// returns and the caller reads right after the call, as in TypeScript, whose code runs on one thread and whose engine
+	/// makes each array of one element. Without it, as in Dart, whose AOT compiler removes the array of a callee it inlines,
+	/// and in Java, whose threads would share a static cell, each is an array of one element.
+	/// </summary>
+	public required bool OutCells { get; init; }
 }

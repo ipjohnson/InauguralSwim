@@ -34,6 +34,12 @@ export function doubleParseSpan(units: Uint16Array, offset: number, count: numbe
 	return doubleParse(stringFromChars(units, offset, count), styles);
 }
 
+/**
+ * The out argument that a call passes in place of a new array when the local it writes is a scratch cell, which the
+ * caller reads right after the call.
+ */
+export const doubleParsedCell = new Float64Array(1);
+
 /** double.TryParse of a string, which writes the value, or 0, to the out argument's array. */
 export function doubleTryParse(s: string | null, styles: number, result: Float64Array): boolean {
 	const value = s === null ? null : scan(s, styles);

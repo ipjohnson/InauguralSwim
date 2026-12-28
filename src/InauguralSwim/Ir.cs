@@ -376,6 +376,13 @@ internal enum IntrinsicKind
 	DictionaryTryGetValue,
 
 	/// <summary>
+	/// The array of one element that the feature dictionary_try_get_value exports, which a target with
+	/// <see cref="Profile.OutCells"/> passes to <see cref="DictionaryTryGetValue"/> in place of a new one and reads right
+	/// after the call.
+	/// </summary>
+	DictionaryValueCell,
+
+	/// <summary>
 	/// <c>GetValueOrDefault</c> of a dictionary, which gives the value of a key, or the default when the dictionary has no
 	/// such key: the dictionary, the key and the default, which is null or .NET's default of the value's type when the call
 	/// names none.
@@ -420,6 +427,13 @@ internal enum IntrinsicKind
 	/// whether the text is a number: the arguments of <see cref="DoubleParse"/>, then the array.
 	/// </summary>
 	DoubleTryParse,
+
+	/// <summary>
+	/// The Float64Array of one element that the feature double_parse exports, which a target with
+	/// <see cref="Profile.OutCells"/> passes to <see cref="DoubleTryParse"/> in place of a new one and reads right after
+	/// the call.
+	/// </summary>
+	DoubleParsedCell,
 
 	/// <summary><c>o is string</c> of an <c>object</c>, which is false for null: the object.</summary>
 	IsString,
@@ -621,6 +635,12 @@ internal sealed record MessageOf(Expr Exception) : Expr(IrType.String);
 /// </summary>
 internal sealed record ThrowExpr(Stmt Thrown, IrType Type) : Expr(Type);
 
+/// <summary>
+/// <see cref="Effects"/> in order, then <see cref="Value"/>, which the expression gives: TypeScript's comma expression.
+/// Only <see cref="OutsAsCells"/> makes one, for a target with <see cref="Profile.OutCells"/>.
+/// </summary>
+internal sealed record Sequence(IReadOnlyList<Expr> Effects, Expr Value) : Expr(Value.Type);
+
 /// <summary>What an <see cref="Atomic"/> does to its location.</summary>
 internal enum AtomicOp
 {
@@ -666,6 +686,12 @@ internal sealed record LockStatement(Expr Monitor, IReadOnlyList<Stmt> Body) : S
 internal sealed record Declare(string Identifier, IrType Type, Expr? Value) : Stmt
 {
 	public Place? Held { get; init; }
+
+	/// <summary>
+	/// A local that C# passes as <c>out</c>, or by <c>ref</c> to a parameter of <see cref="Passing.Ref"/>, which is this
+	/// array of one element for its whole life.
+	/// </summary>
+	public bool IsBox { get; init; }
 }
 
 internal sealed record Evaluate(Expr Expression) : Stmt;
@@ -783,6 +809,21 @@ internal sealed record BaseCall(TypeReference Owner, IReadOnlyList<string> Signa
 internal sealed record Parameter(string Identifier, IrType Type)
 {
 	public HeldParameter? Held { get; init; }
+
+	/// <summary>
+	/// An <c>out</c> or a <c>ref</c> parameter whose type is an array of one element, which the callee writes and the
+	/// caller reads. It is <see cref="Passing.Value"/> for any other parameter, and for the three arrays of an out or ref
+	/// span.
+	/// </summary>
+	public Passing Passed { get; init; }
+}
+
+/// <summary>How C# passes a parameter that the output holds in an array of one element.</summary>
+internal enum Passing
+{
+	Value,
+	Out,
+	Ref,
 }
 
 /// <summary>
@@ -816,6 +857,13 @@ internal sealed record MethodDecl(
 
 	/// <summary>A getter that a pass made of a field, which keeps the field's name, so a read of the field reads it.</summary>
 	public bool IsField { get; init; }
+
+	/// <summary>
+	/// A method that only direct calls of the run's sources reach: one that is neither virtual, abstract nor an override,
+	/// implements no member of an interface, and is not visible outside its assembly, or that is private in a feature of
+	/// C#, whose other members a binding calls from units of another run.
+	/// </summary>
+	public bool IsDirect { get; init; }
 }
 
 /// <summary>

@@ -17,7 +17,7 @@ public sealed partial class CommandTests
 	private const string Wide = "internal static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static float Twice(float value) => value * 2;\n}\n";
 
 	private const string Sides =
-		"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n}\n";
+		"internal enum Side\n{\n\tNorth,\n}\n\ninternal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(Side side) => 1;\n}\n";
 
 	private const string Clock =
 		"using InauguralSwim;\n\n[Native]\ninternal sealed class Clock\n{\n\tpublic int Now() => Environment.TickCount;\n}\n";
@@ -244,7 +244,7 @@ public sealed partial class CommandTests
 		lines[0].Should().StartWith(Path.Combine(folder.Path, file.Replace('/', Path.DirectorySeparatorChar)) + expected);
 	}
 
-	/// <summary>Java refuses two constructors that take the same types, which TypeScript and Dart name apart.</summary>
+	/// <summary>Java refuses two overloads that take the same types, which TypeScript and Dart name apart.</summary>
 	[VerifyTest]
 	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" }, "java": { "out": "out/java" } }""", 1)]
 	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" } }""", 0)]
@@ -261,7 +261,7 @@ public sealed partial class CommandTests
 		if (expected == 0)
 			error.Should().BeEmpty();
 		else
-			error.Should().Contain($"{Path.Combine(folder.Path, "src", "Sides.cs")}:12: overload: Two constructors of Sample take the same types in the output");
+			error.Should().Contain($"{Path.Combine(folder.Path, "src", "Sides.cs")}:10: overload: Two overloads of Sample.Pick take the same types in the output");
 		folder.Exists("out").Should().BeFalse();
 	}
 

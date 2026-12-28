@@ -2,13 +2,8 @@
   "units": [
     { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout"] },
     {
-      "name": "dread",
-      "uses": ["layout"],
-      "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/DeathRattleDazzle"]
-    },
-    {
       "name": "probe",
-      "uses": ["layout", "dread"],
+      "uses": ["layout"],
       "folders": ["../../.artifacts/stm/tests/SplashTheMusical.Tests/Transpile/Probe"]
     }
   ],

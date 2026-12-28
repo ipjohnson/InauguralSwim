@@ -8,8 +8,9 @@ internal sealed record Profile
 {
 	/// <summary>
 	/// A class has several constructors and several methods of one name that differ by the types of their parameters, as
-	/// Java's do. Without them each of a type's several constructors is named, and so is each overload of a method, and
-	/// two that take the same types in the output are allowed.
+	/// Java's do. With them a constructor that takes an earlier constructor's types in the output takes a parameter that
+	/// tells it apart. Without them each of a type's several constructors is named, and so is each overload of a method,
+	/// and two that take the same types in the output are allowed.
 	/// </summary>
 	public required bool Overloads { get; init; }
 

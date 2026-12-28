@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Prints what .NET gives for SplashTheMusical's layout probe, LayoutProbe.Lines(). It compiles the three folders of
+  <!-- Prints what .NET gives for SplashTheMusical's layout probe, LayoutProbe.Lines(). It compiles the two folders of
        tests/stm/layout-probe.swim.json from a checkout of SplashTheMusical, so it is not in InauguralSwim.slnx.
        tests/stm/run.sh runs it. -->
   <PropertyGroup>
@@ -18,7 +18,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="$(StmRoot)src/SplashTheMusical.Layout/**/*.cs" />
-    <Compile Include="$(StmRoot)tests/SplashTheMusical.Tests/Transpile/DeathRattleDazzle/**/*.cs" />
     <Compile Include="$(StmRoot)tests/SplashTheMusical.Tests/Transpile/Probe/**/*.cs" />
     <Compile Remove="$(StmRoot)**/bin/**;$(StmRoot)**/obj/**" />
     <!-- The sources that the layout project's PackageReferences of InauguralSwim.Portable and InauguralSwim.Annotations

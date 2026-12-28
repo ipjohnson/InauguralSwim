@@ -48,10 +48,10 @@ pin, and deletes the file of a project at 0. `tests/stm/run.sh --app` measures o
 flag. `tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
 
 Both projects reached 0 problems, so both are built and neither has a refusals file. Any problem of one fails the run.
-STM's probe of the layout, `tests/SplashTheMusical.Tests/Transpile/Probe` with the folder `DeathRattleDazzle` beside it,
-runs each layout on a small input. `tests/stm/run.sh` builds the units of `tests/stm/layout-probe.swim.json` with
-`swim build`. It type-checks the TypeScript with tsc, analyzes the Dart with `dart analyze --fatal-infos` and compiles
-the Java with `javac -Xlint:all -Werror`. It runs the main of each target in `tests/stm/main`, which prints
+STM's probe of the layout, `tests/SplashTheMusical.Tests/Transpile/Probe`, runs each layout on a small input.
+`tests/stm/run.sh` builds the units of `tests/stm/layout-probe.swim.json` with `swim build`. It type-checks the
+TypeScript with tsc, analyzes the Dart with `dart analyze --fatal-infos` and compiles the Java with
+`javac -Xlint:all -Werror`. It runs the main of each target in `tests/stm/main`, which prints
 `LayoutProbe.Lines()`, and compares its lines with those of `tests/stm/Expected`, which runs the probe in .NET on the
 same checkout.
 

@@ -72,14 +72,7 @@ public sealed partial class CSharpFeatureTests
 	public void TheFeatureMathFusedMultiplyAddGivesTheBitsOfMathFusedMultiplyAdd()
 	{
 		var differ = new List<string>();
-
-		void Check(double x, double y, double z)
-		{
-			var actual = MathFusedMultiplyAdd.FusedMultiplyAdd(x, y, z);
-			var expected = Math.FusedMultiplyAdd(x, y, z);
-			if (double.IsNaN(actual) ? !double.IsNaN(expected) : Bits(actual) != Bits(expected))
-				differ.Add($"FusedMultiplyAdd({x:R}, {y:R}, {z:R}) is {actual:R}, and Math.FusedMultiplyAdd gives {expected:R}.");
-		}
+		void Check(double x, double y, double z) => CheckFused(differ, x, y, z);
 
 		foreach (var x in Edges)
 		{
@@ -119,6 +112,81 @@ public sealed partial class CSharpFeatureTests
 		}
 
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The feature math_fused_multiply_add rounds a tie of x times y plus z to even, and past a tie when the bits below the
+	/// product's double break it, in the normals and the subnormals. It gives Math.FusedMultiplyAdd's bits on both sides of
+	/// each bound where its sum in doubles hands over to its sum in longs: x and y at the least normal and at 1e299, a
+	/// product at 1e-270 and 1e307, and z at the least normal and at 1e307.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureMathFusedMultiplyAddRoundsTiesAndCrossesTheBoundsOfItsSumInDoubles()
+	{
+		var differ = new List<string>();
+		var random = new Random(5);
+		for (var i = 0; i < 200000; i++)
+		{
+			// z's half step to the next double, times an odd number, is an exact tie, and near it a product of x and y that
+			// is only close to it is a tie of its double that the product's last bits break.
+			var z = Math.Abs(Spread(random, i % 4 == 0 ? 1100 : 60));
+			if (z == 0.0 || z >= double.MaxValue / 2)
+				continue;
+			var half = (Math.BitIncrement(z) - z) / 2.0;
+			var sign = random.Next(2) == 0 ? 1.0 : -1.0;
+			var odd = 2 * random.Next(1, 1 << 20) + 1;
+			if (half >= double.Epsilon)
+				CheckFused(differ, odd * sign, half, z * sign);
+			CheckFused(differ, odd * sign, Math.ScaleB(half, random.Next(-3, 1)), -z * sign);
+			var x = 1.0 + random.NextDouble();
+			var y = half / x * (1.0 + random.Next(-3, 4) * 2.220446049250313E-16);
+			CheckFused(differ, x * sign, y, z * sign);
+			CheckFused(differ, x * sign, y, -z * sign);
+			CheckFused(differ, x, -y, z * sign);
+		}
+
+		double[] bounds = [2.2250738585072014E-308, 1e299, 1e-270, 1e307];
+		for (var i = 0; i < 200000; i++)
+		{
+			var bound = bounds[i % 4] * (1.0 + (random.NextDouble() - 0.5) * Math.ScaleB(1.0, -random.Next(0, 52))) * (random.Next(2) == 0 ? 1.0 : -1.0);
+			var other = Spread(random, 60);
+			var z = Spread(random, i % 3 == 0 ? 1100 : 60);
+			switch (i % 4)
+			{
+				case 0:
+					// x or z at the least normal, and a product at the least normal.
+					CheckFused(differ, bound, other, z);
+					CheckFused(differ, other, z, bound);
+					CheckFused(differ, bound / other, other, -bound * (1.0 + random.NextDouble() * 1e-10));
+					break;
+				case 1:
+					// x at 1e299 times a y below 2, and its product cancelled.
+					var small = random.NextDouble() + 0.5;
+					CheckFused(differ, bound, small, z);
+					CheckFused(differ, small, bound, -(bound * small) * (1.0 + (random.NextDouble() - 0.5) * 1e-12));
+					break;
+				default:
+					// A product at 1e-270 or 1e307, with z near it, below it or of any size, and z itself at 1e307.
+					var x = Math.Sqrt(Math.Abs(bound)) * (random.NextDouble() + 0.5);
+					var y = bound / x;
+					var product = x * y;
+					CheckFused(differ, x, y, z);
+					CheckFused(differ, x, y, -product * (1.0 + (random.NextDouble() - 0.5) * 1e-14));
+					CheckFused(differ, x, y, product * Math.ScaleB(random.NextDouble() - 0.5, -random.Next(0, 120)));
+					CheckFused(differ, other, z, bound);
+					break;
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	private static void CheckFused(List<string> differ, double x, double y, double z)
+	{
+		var actual = MathFusedMultiplyAdd.FusedMultiplyAdd(x, y, z);
+		var expected = Math.FusedMultiplyAdd(x, y, z);
+		if (double.IsNaN(actual) ? !double.IsNaN(expected) : Bits(actual) != Bits(expected))
+			differ.Add($"FusedMultiplyAdd({x:R}, {y:R}, {z:R}) is {actual:R}, and Math.FusedMultiplyAdd gives {expected:R}.");
 	}
 
 	/// <summary>The feature number_compare gives CompareTo of int, of long and of double: -1, 0 or 1, with NaN first.</summary>

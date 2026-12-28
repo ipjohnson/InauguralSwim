@@ -79,7 +79,9 @@
 | `sbyte`, `new sbyte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
 | `(sbyte)i`, `(sbyte)l`, `(sbyte)u` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
 | `s++`, `s += i` of an sbyte | `s = (s + 1) << 24 >> 24` | `s = (s + 1).toSigned(8)` | `s = (int) (byte) (s + 1)` |
-| `byte`, `new byte[n]` | `number`, `new Uint8Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `byte`, `new byte[n]` | `number`, `new Uint8Array(n)` | `int`, `Int32List(n)` | `int`, `new byte[n]` |
+| `a[i]`, `a[i] = v`, `a[i] = 200`, `a[i] = b[j]` of a `byte[]` | `a[i]`, `a[i] = v`, the same | the same | `a[i] & 0xFF`, `a[i] = (byte) v`, `a[i] = (byte) 200`, `a[i] = b[j]` |
+| `int n = a[i] = v;`, `a[i] += 3` of a `byte[]` | `let n = a[i] = v;`, `a[i] = (a[i] + 3) & 0xFF` | the same | `int n = (a[i] = (byte) v) & 0xFF;`, `a[i] = (byte) ((a[i] & 0xFF) + 3)` |
 | `(byte)i`, `(byte)l`, `(byte)u`, `(byte)c` | `i & 0xFF` | `i & 0xFF` | `i & 0xFF` |
 | `(byte)d` of a double from 0 to 255 | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `b++`, `b += i` of a byte | `b = (b + 1) & 0xFF` | the same | the same |
@@ -105,14 +107,27 @@
   `sbyte[]` takes four bytes for each element, where .NET takes one.
 - **A `byte` is an int that every conversion to byte wraps to 0 to 255** with `& 0xFF`, as an sbyte is wrapped: a cast
   from an int, a char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A
-  `byte[]` and a span of bytes are TypeScript's `Uint8Array`, of one byte for each element, as the profile's capability
-  `ByteArrays` gives, and an array of ints in Dart and Java, which the pass `BytesAsInts` writes. Either way a read of an
-  element is a number from 0 to 255 and needs nothing more, and Java's own signed `byte` is not used. Arithmetic of bytes is int arithmetic, as C# computes it. A default value of a byte parameter and
+  `byte[]` and a span of bytes are TypeScript's `Uint8Array` and Java's `byte[]`, of one byte for each element, as the
+  profile's capability `ByteArrays` gives, and an array of ints in Dart, which the pass `BytesAsInts` writes. A read of
+  an element of a `Uint8Array` or of an array of ints is a number from 0 to 255 and needs nothing more. Java's byte is
+  signed, as the capability `SignedBytes` says, so the pass `BytesAsSigned` masks each read of an element with `& 0xFF`
+  and casts each write with `(byte)`, which keeps the low 8 bits, as C#'s wrap does. A write drops a wrap to a byte, which
+  the cast makes. A constant from -128 to 127 in an assignment or an array's initializer, and an element copied from
+  another array of bytes, are written without the cast, because Java narrows them there. An assignment of an element
+  whose value is read is masked, because Java gives the byte it wrote. A byte read from an array is an int everywhere
+  else, so a list, a dictionary's key and a type argument of bytes hold an `Integer` from 0 to 255 in Java, as they hold
+  an int in the other targets. Arithmetic of bytes is int arithmetic, as C# computes it. A default value of a byte parameter and
   a constant of byte are folded. A byte is a key of a dictionary and a part of a string, as an int is. The rules of an
   sbyte's steps above hold for a byte. A cast from a double is of a value in range, as a cast from a double to an int
   is, and truncates it without a wrap. `Samples/ByteArrays.cs` reads and writes bytes above 127, and its probe
-  `ByteArrays.ProbeHighBytes` gives .NET's result in every target. **The cost** is an `& 0xFF` at each conversion, and
-  in Dart and Java a `byte[]` takes four bytes for each element, where .NET takes one. That was not measured.
+  `ByteArrays.ProbeHighBytes` gives .NET's result in every target. Its probe `ByteArrays.ProbeWrites` writes bytes
+  above 127 where the write's value is read, by steps, compound assignments and a loop's incrementor, through a list
+  view, and reads them into spreads, a dictionary's key, a generic method and switches, and gives .NET's result in every
+  target. **The cost** is an `& 0xFF` at each conversion, and in Java at each read of an element, and in Dart a `byte[]`
+  takes four bytes for each element, where .NET takes one. In Java on JDK 21, 20 rounds of
+  `Encoding.UTF8.GetBytes` and `GetString` of a text of 260,000 bytes and a loop that sums its bytes took a median of
+  13.2 ms with `byte[]` and 13.8 ms with an array of ints, the same within the noise of the host, so the mask costs no
+  time there and the array is a quarter of the size.
 - **A `short` and a `ushort` are ints that every conversion to them wraps to 16 bits**, a short with a shift pair, a
   call of `toSigned(16)` or Java's `(short)`, and a ushort with `& 0xFFFF`, as a byte is wrapped: a cast from an int, a
   char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A cast from a type

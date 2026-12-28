@@ -287,6 +287,13 @@ internal enum Conversion
 
 	/// <summary>An int to C#'s <c>ushort</c>, which keeps its low 16 bits as a number from 0 to 65535, held as an int.</summary>
 	IntToUShort,
+
+	/// <summary>
+	/// An int written to an element of the language's own signed array of bytes, Java's <c>(byte)</c>, which keeps its low
+	/// 8 bits. The pass bytes-as-signed writes it, and masks each read of the element back to 0 to 255 with
+	/// <see cref="IntToByte"/>.
+	/// </summary>
+	IntToByteElement,
 }
 
 internal enum IntrinsicKind

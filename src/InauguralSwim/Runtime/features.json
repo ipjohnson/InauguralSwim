@@ -13,6 +13,7 @@
   "binary_primitives": { "needs": [], "sources": ["BinaryPrimitives.cs"] },
   "bit_converter": { "needs": [] },
   "bit_count": { "needs": [], "sources": ["BitCount.cs"] },
+  "byte_list": { "needs": [] },
   "cancellation_token": { "needs": [], "sources": ["CancellationToken.cs"] },
   "cancellation_token_source": { "needs": [], "sources": ["CancellationTokenSource.cs"] },
   "captured_local": { "needs": [] },

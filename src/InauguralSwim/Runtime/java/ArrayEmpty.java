@@ -5,6 +5,7 @@ package swim.runtime;
 public final class ArrayEmpty {
 	public static final char[] EMPTY_U16 = new char[0];
 	public static final int[] EMPTY_I32 = new int[0];
+	public static final byte[] EMPTY_U8 = new byte[0];
 	public static final double[] EMPTY_F64 = new double[0];
 	public static final long[] EMPTY_I64 = new long[0];
 

@@ -21,6 +21,10 @@ public final class ListViews {
 		return array == null ? null : new Ints(array);
 	}
 
+	public static java.util.List<Integer> of(byte[] array) {
+		return array == null ? null : new Bytes(array);
+	}
+
 	public static java.util.List<Long> of(long[] array) {
 		return array == null ? null : new Longs(array);
 	}
@@ -57,6 +61,32 @@ public final class ListViews {
 		public Integer set(int index, Integer value) {
 			int previous = array[index];
 			array[index] = value;
+			return previous;
+		}
+
+		@Override
+		public int size() {
+			return array.length;
+		}
+	}
+
+	/** An array of Java's signed bytes as a list of C#'s bytes, from 0 to 255. */
+	private static final class Bytes extends java.util.AbstractList<Integer> implements java.util.RandomAccess {
+		private final byte[] array;
+
+		Bytes(byte[] array) {
+			this.array = array;
+		}
+
+		@Override
+		public Integer get(int index) {
+			return array[index] & 0xFF;
+		}
+
+		@Override
+		public Integer set(int index, Integer value) {
+			int previous = array[index] & 0xFF;
+			array[index] = (byte) value.intValue();
 			return previous;
 		}
 

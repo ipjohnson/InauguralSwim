@@ -123,7 +123,16 @@ internal sealed record Profile
 
 	/// <summary>
 	/// A <c>byte[]</c> and a span of bytes are the language's own array of bytes, of <see cref="Kind.Byte"/>, as
-	/// TypeScript's <c>Uint8Array</c> is. Without it each is an array of ints, which the pass bytes-as-ints writes.
+	/// TypeScript's <c>Uint8Array</c> and Java's <c>byte[]</c> are. Without it each is an array of ints, which the pass
+	/// bytes-as-ints writes.
 	/// </summary>
 	public required bool ByteArrays { get; init; }
+
+	/// <summary>
+	/// The language's own byte is signed, from -128 to 127, as Java's is, so the pass bytes-as-signed masks each read of an
+	/// element of an array of bytes with <c>&amp; 0xFF</c> and casts each write to the byte. It acts only with
+	/// <see cref="ByteArrays"/>. Without it, as in TypeScript, whose <c>Uint8Array</c> holds 0 to 255, an element is read
+	/// and written as it stands.
+	/// </summary>
+	public required bool SignedBytes { get; init; }
 }

@@ -60,7 +60,8 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	/// <summary>The feature an intrinsic is written with, or null when Java's own API writes it.</summary>
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
-		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long => Feature.ArrayEmpty,
+		IntrinsicKind.EmptyArray when intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double or Kind.Long => Feature.ArrayEmpty,
+		IntrinsicKind.ListToArray when intrinsic.Type.Element == Kind.Byte => Feature.ByteList,
 		IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => Feature.GenericArray,
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
@@ -189,6 +190,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 	{
 		Kind.Char => "char",
 		Kind.Int or Kind.UInt => "int",
+		Kind.Byte => "byte",
 		Kind.Long => "long",
 		Kind.Double => "double",
 		Kind.String => "String",
@@ -746,6 +748,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Conversion.IntToChar => "(char) " + Operand(conversion.Operand),
 		Conversion.IntToSByte => "(int) (byte) " + Operand(conversion.Operand),
 		Conversion.IntToByte => $"{Operand(conversion.Operand)} & 0xFF",
+		Conversion.IntToByteElement => "(byte) " + Operand(conversion.Operand),
 		Conversion.IntToShort => "(int) (short) " + Operand(conversion.Operand),
 		Conversion.IntToUShort => $"{Operand(conversion.Operand)} & 0xFFFF",
 		Conversion.IntToLong or Conversion.DoubleToLong => "(long) " + Operand(conversion.Operand),
@@ -789,6 +792,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.ListToArray => intrinsic.Type.Element switch
 			{
 				Kind.Int => $"{Operand(intrinsic.Arguments[0])}.stream().mapToInt(Integer::intValue).toArray()",
+				Kind.Byte => $"{JavaTarget.FeatureClass(Feature.ByteList)}.toArray({arguments})",
 				Kind.Double => $"{Operand(intrinsic.Arguments[0])}.stream().mapToDouble(Double::doubleValue).toArray()",
 				_ when intrinsic.Arguments.Count == 2 => $"{Operand(intrinsic.Arguments[0])}.toArray({Expression(intrinsic.Arguments[1])})",
 				_ => $"{Operand(intrinsic.Arguments[0])}.toArray({NewArrayOf(intrinsic.Type, "0")})",

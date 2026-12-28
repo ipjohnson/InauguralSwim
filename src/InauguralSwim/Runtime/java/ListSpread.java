@@ -5,7 +5,8 @@ package swim.runtime;
 /**
  * Makes a list of a collection expression's elements and spreads, as {@code [a, .. items]}, in one expression: each call
  * adds its value or copies its collection where Java evaluates it. A spread of an array of a primitive type adds each
- * element boxed, and the caller's element type is that box, so the cast to it is unchecked.
+ * element boxed, and the caller's element type is that box, so the cast to it is unchecked. A byte is added as an
+ * Integer from 0 to 255, as C#'s byte holds.
  */
 public final class ListSpread<T> {
 	private final java.util.ArrayList<T> items = new java.util.ArrayList<>();
@@ -29,6 +30,14 @@ public final class ListSpread<T> {
 	public ListSpread<T> addAll(int[] source) {
 		for (int value : source) {
 			items.add((T) (Object) value);
+		}
+		return this;
+	}
+
+	@SuppressWarnings("unchecked")
+	public ListSpread<T> addAll(byte[] source) {
+		for (byte value : source) {
+			items.add((T) (Object) (value & 0xFF));
 		}
 		return this;
 	}

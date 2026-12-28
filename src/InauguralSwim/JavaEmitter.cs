@@ -71,6 +71,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
 		IntrinsicKind.DictionaryPairs => Feature.DictionaryPairs,
 		IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList => Feature.ListViews,
+		IntrinsicKind.Utf8Decode or IntrinsicKind.Utf8Encode or IntrinsicKind.Utf8EncodeInto or IntrinsicKind.Utf8ByteCount => Feature.EncodingUtf8,
 		_ => null,
 	};
 
@@ -828,6 +829,12 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.DictionaryTryGetValue => $"{JavaTarget.FeatureClass(Feature.DictionaryTryGetValue)}.tryGetValue({List(intrinsic.Arguments.Take(intrinsic.Arguments[3] is New ? 4 : 3).ToList())})",
 			IntrinsicKind.DoubleParse => $"{JavaTarget.FeatureClass(Feature.DoubleParse)}.parse({arguments})",
 			IntrinsicKind.DoubleTryParse => $"{JavaTarget.FeatureClass(Feature.DoubleParse)}.tryParse({arguments})",
+
+			// Java's methods have an overload for a string and for an array of chars.
+			IntrinsicKind.Utf8Decode => $"{JavaTarget.FeatureClass(Feature.EncodingUtf8)}.decode({arguments})",
+			IntrinsicKind.Utf8Encode => $"{JavaTarget.FeatureClass(Feature.EncodingUtf8)}.encode({arguments})",
+			IntrinsicKind.Utf8EncodeInto => $"{JavaTarget.FeatureClass(Feature.EncodingUtf8)}.encodeInto({arguments})",
+			IntrinsicKind.Utf8ByteCount => $"{JavaTarget.FeatureClass(Feature.EncodingUtf8)}.byteCount({arguments})",
 			IntrinsicKind.IsString => $"{Operand(intrinsic.Arguments[0])} instanceof String",
 			IntrinsicKind.IsBool => $"{Operand(intrinsic.Arguments[0])} instanceof Boolean",
 			IntrinsicKind.IsDouble => $"{Operand(intrinsic.Arguments[0])} instanceof Double",

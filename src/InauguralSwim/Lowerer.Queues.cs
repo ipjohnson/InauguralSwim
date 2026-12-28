@@ -182,6 +182,8 @@ internal sealed partial class Lowerer
 			return LowerHashAdd(invocation, method);
 		if (FeatureMember(method) is not IMethodSymbol member)
 			return null;
+		if (LowerHostUtf8(invocation, member) is { } converted)
+			return converted;
 		if (IsSpan(member.ReturnType))
 		{
 			if (invocation.Parent is ExpressionStatementSyntax)
@@ -204,6 +206,52 @@ internal sealed partial class Lowerer
 		lowered.Add(OutArgument(arguments[^1].Expression, member.Parameters[^2]));
 		lowered.Add(AbsentOf(outValue.Type, invocation));
 		return new Call(receiver, Owner(member.ContainingType, invocation), member.Name, lowered, false, IrType.Bool, Signature(member));
+	}
+
+	/// <summary>
+	/// <c>GetString</c>, <c>GetBytes</c> or <c>GetByteCount</c> of <c>Encoding.UTF8</c> as an intrinsic that each target
+	/// writes with its own UTF-8 codec, or null for another member, another receiver and a call with named arguments,
+	/// which call the feature utf8_encoding. <paramref name="member"/> is the feature's member that replaces the call's.
+	/// </summary>
+	private Intrinsic? LowerHostUtf8(InvocationExpressionSyntax invocation, IMethodSymbol member)
+	{
+		if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var receiver }
+			|| _model.GetSymbolInfo(receiver).Symbol is not IPropertySymbol { Name: "UTF8", IsStatic: true, ContainingType: { Name: "Encoding" } encoding }
+			|| !IsSystemText(encoding) || invocation.ArgumentList.Arguments.Any(argument => argument.NameColon is not null))
+			return null;
+		var given = invocation.ArgumentList.Arguments.Select(argument => argument.Expression).ToList();
+		static bool IsText(ITypeSymbol type) => type.SpecialType == SpecialType.System_String;
+		switch (member.Name, member.Parameters.Select(parameter => parameter.Type).ToList())
+		{
+			case ("GetString", [IArrayTypeSymbol]):
+			case ("GetString", [var span]) when IsSpan(span):
+				{
+					var bytes = SpanOf(given[0]);
+					return new Intrinsic(IntrinsicKind.Utf8Decode, [bytes.Array, bytes.Offset, bytes.Count], IrType.String);
+				}
+
+			case ("GetStringOfRun", [_, _, _]):
+				return new Intrinsic(IntrinsicKind.Utf8Decode, [.. given.Select(LowerValue)], IrType.String);
+			case ("GetBytes", [var text]) when IsText(text):
+				return new Intrinsic(IntrinsicKind.Utf8Encode, [LowerValue(given[0])], IrType.ArrayOf(Kind.Byte));
+			case ("GetBytes", [var chars, var bytes]) when IsSpan(chars) && IsSpan(bytes):
+				{
+					var from = TextOrSpanOf(given[0]);
+					var into = SpanOf(given[1]);
+					return new Intrinsic(IntrinsicKind.Utf8EncodeInto, [from.Array, from.Offset, from.Count, into.Array, into.Offset, into.Count], IrType.Int);
+				}
+
+			case ("GetByteCount", [var text]) when IsText(text):
+				return new Intrinsic(IntrinsicKind.Utf8ByteCount, [LowerValue(given[0])], IrType.Int);
+			case ("GetByteCount", [var chars]) when IsSpan(chars):
+				{
+					var from = TextOrSpanOf(given[0]);
+					return new Intrinsic(IntrinsicKind.Utf8ByteCount, [from.Array, from.Offset, from.Count], IrType.Int);
+				}
+
+			default:
+				return null;
+		}
 	}
 
 	/// <summary>

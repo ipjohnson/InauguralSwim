@@ -41,6 +41,7 @@
   "double_parse": { "needs": ["exceptions", "string_from_chars"] },
   "double_tests": { "needs": [], "sources": ["DoubleTests.cs"] },
   "double_to_string": { "needs": [], "sources": ["DoubleToString.cs"] },
+  "encoding_utf8": { "needs": ["exceptions", "string_from_chars"] },
   "enum_text": { "needs": ["number_format"], "sources": ["EnumText.cs"] },
   "exceptions": { "needs": [] },
   "float_round": { "needs": [] },

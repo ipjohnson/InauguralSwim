@@ -233,7 +233,8 @@ and a method that returns a slice of such a table is refused with the rule `span
 
 A span over a string is the string, its offset and its length where the span goes straight to a member that reads a
 string: a member of `MemoryExtensions` that the features `char_span`, `span_index_of` and `search_values` replace, an
-element read, `new string(span)` and `ToString()`. A span over a string is a string, a constant, `AsSpan()`,
+element read, `new string(span)`, `ToString()`, and `GetBytes` and `GetByteCount` of `Encoding.UTF8`, as
+[UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives. A span over a string is a string, a constant, `AsSpan()`,
 `AsSpan(i)` or `AsSpan(i, n)` of a string, a cast of a string to a span, or a slice of any of those, `Slice(i)`,
 `Slice(i, n)` or `[a..b]`.
 

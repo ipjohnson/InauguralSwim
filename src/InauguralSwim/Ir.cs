@@ -457,6 +457,28 @@ internal enum IntrinsicKind
 	/// </summary>
 	DoubleParsedCell,
 
+	/// <summary>
+	/// <c>Encoding.UTF8.GetString</c>, the text of a run of an array of bytes with one U+FFFD for each maximal part of an
+	/// invalid sequence, which throws as .NET's does for a run out of the array: the array, the offset and the length.
+	/// </summary>
+	Utf8Decode,
+
+	/// <summary><c>Encoding.UTF8.GetBytes</c> of a string, a new array of its bytes with EF BF BD for a lone surrogate: the string.</summary>
+	Utf8Encode,
+
+	/// <summary>
+	/// <c>Encoding.UTF8.GetBytes</c> of a span of chars into a span of bytes, which gives the count of bytes it writes and
+	/// throws, writing nothing, when they do not fit: the string or the array of the chars, their offset and length, and
+	/// the array of the bytes, its offset and length.
+	/// </summary>
+	Utf8EncodeInto,
+
+	/// <summary>
+	/// <c>Encoding.UTF8.GetByteCount</c> of a string or a span of chars: the string or the array of the chars, their offset
+	/// and their length.
+	/// </summary>
+	Utf8ByteCount,
+
 	/// <summary><c>o is string</c> of an <c>object</c>, which is false for null: the object.</summary>
 	IsString,
 

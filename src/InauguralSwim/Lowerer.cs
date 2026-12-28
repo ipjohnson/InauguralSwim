@@ -726,6 +726,7 @@ internal sealed partial class Lowerer(
 						break;
 					case MethodDeclarationSyntax declaration:
 						methods.Add(LowerMethod(declaration));
+						methods.AddRange(TextBodies(declaration));
 						break;
 					case PropertyDeclarationSyntax declaration:
 						LowerProperty(declaration, fields, methods);
@@ -1721,7 +1722,7 @@ internal sealed partial class Lowerer(
 
 			if (IsSpan(parameter.Type))
 			{
-				parameters.Add(new Parameter(name + "_a", SpanArray(parameter.Type, at)));
+				parameters.Add(new Parameter(name + "_a", _textParameters.Contains(parameter) ? IrType.String : SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
 				continue;

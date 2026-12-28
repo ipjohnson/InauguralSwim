@@ -25,9 +25,8 @@
 # and app are built.
 #
 # layout's probe is STM's tests/SplashTheMusical.Tests/Transpile/Probe, whose LayoutProbe.Lines() runs each layout of the
-# project on a small input, with the folder DeathRattleDazzle beside it. swim build writes the three units of
-# tests/stm/layout-probe.swim.json, layout, dread and probe, to TypeScript, Dart and Java. The main of each target is in
-# tests/stm/main, and tests/stm/Expected runs the probe in .NET.
+# project on a small input. swim build writes the two units of tests/stm/layout-probe.swim.json, layout and probe, to
+# TypeScript, Dart and Java. The main of each target is in tests/stm/main, and tests/stm/Expected runs the probe in .NET.
 #
 # app's probe is STM's tests/SplashTheMusical.Tests/Transpile/App, whose AppProbe.Lines() renders a diagram of each type
 # through Mermaid.Default.RenderSvg and gives each SVG as a line. swim build writes the three units of
@@ -81,7 +80,7 @@ uses_of() {
 # The folders of STM's tests that a built project's probe reads. A project that is not built has none.
 probe_folders_of() {
 	case "$1" in
-		layout) echo tests/SplashTheMusical.Tests/Transpile/DeathRattleDazzle tests/SplashTheMusical.Tests/Transpile/Probe ;;
+		layout) echo tests/SplashTheMusical.Tests/Transpile/Probe ;;
 		app) echo tests/SplashTheMusical.Tests/Transpile/App ;;
 	esac
 }

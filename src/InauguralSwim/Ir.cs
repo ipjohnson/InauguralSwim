@@ -886,6 +886,12 @@ internal sealed record MethodDecl(
 	/// C#, whose other members a binding calls from units of another run.
 	/// </summary>
 	public bool IsDirect { get; init; }
+
+	/// <summary>
+	/// A body of a method of a feature of C# that takes one or more of its spans of chars as a string, its offset and its
+	/// length. A run writes it only when a call reaches it.
+	/// </summary>
+	public bool IsTextBody { get; init; }
 }
 
 /// <summary>

@@ -10,6 +10,7 @@
 | `enum E { A, B = 7 }` | a class of `static readonly` numbers | an `abstract final class` of `static const int` | a `final class` of `static final int` |
 | a value of an enum type | `number` | `int` | `int` |
 | several constructors | a method each: `new Foo().ofInt(1)` | a named constructor each: `Foo.ofInt(1)` | overloads: `new Foo(1)` |
+| `Foo(Side side)` beside `Foo(int value)`, `new Foo(Side.North)` | `new Foo().ofSide(0)` | `Foo.ofSide(0)` | `Foo(int side, boolean $overload)`, `new Foo(0, false)` |
 | `: this(1)` | `this.ofInt(1);`, the first statement | the called body is `initOfInt`, which both constructors call | `this(1);` |
 | `new(1)`, target-typed | as `new Foo(1)` | as `Foo(1)` | as `new Foo(1)` |
 | `var f = new Foo(1) { X = 2 };`, `return new() { X = 2 };`, `Use(new Foo { X = 2 })` | `let f = new Foo(1); f.x = 2;`, a local `t1_new` and `return t1_new;`, `let t1_new = new Foo(); t1_new.x = 2; use(t1_new);` | the same | the same |
@@ -177,10 +178,18 @@
 - **A type with several constructors is made by name** in TypeScript and Dart, which have one constructor each. The name
   is `of` and the name of each parameter's type, such as `ofIntArrayInt` for `(int[] items, int count)`. TypeScript
   makes the object with its field initializers, then calls the constructor's method, which returns `this`, so a field
-  that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads, so when `java` is a target two
-  constructors whose parameters are the same types in the output are refused, as `(int)` and `(NodeKind)` are. When
+  that is `readonly` in C# is not in TypeScript. Java keeps C#'s overloads. A constructor whose parameters are the
+  types of an earlier constructor's in the output, as `(Side)` is of `(int)` where an enum is an int, takes a last
+  parameter `boolean $overload`, and each `new`, `this(...)` and `super(...)` of it passes `false`. A constructor
+  whose types with that parameter are still another's takes `$overload2` too, and so on, until its types are its own.
+  C# has no identifier with a `$`, so the parameter's name is no other. It costs Java one argument per call. When
   `ts` or `dart` is a target, a constructor's name is not a method's or a field's, an auto-property's included.
   [Interfaces and inheritance](interfaces-and-inheritance.md) gives the names in a class that extends another.
+  `tests/InauguralSwim.Tests/Samples/Scalars.cs` holds private constructors of two enums, one of byte, and of other
+  types, as SplashTheMusical's `TomlValue` has. They chain with `: this(...)`, into and out of a constructor that
+  takes `$overload`, one takes `$overload2`, and static methods call them. A derived class calls each of two
+  constructors of its base that take the same types in Java. The probes `Scalar.Probe` and `ScalarLeaf.Probe` give
+  .NET's results in every target.
 - **A constructor may call another with `: this(...)`**, whose arguments the output evaluates first, as C# does.
   Java writes `this(...)`, and TypeScript calls the other constructor's method. A Dart constructor cannot run another's
   body, so the body of a constructor that another calls is a method, `init` and the constructor's name, such as

@@ -12,7 +12,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 |---|---|---|---|
 | `ReadOnlySpan<char> s`, `Span<char> s` | `s_a: Uint16Array`, `s_o`, `s_n` | `Uint16List s_a`, `s_o`, `s_n` | `char[] s_a`, `s_o`, `s_n` |
 | `Span<int>`, `Span<double>` | `Int32Array`, `Float64Array` | `Int32List`, `Float64List` | `int[]`, `double[]` |
-| `Span<byte>` | `Uint8Array` | `Int32List` | `byte[]` |
+| `Span<byte>` | `Uint8Array` | `Uint8List` | `byte[]` |
 | `Span<sbyte>`, `Span<short>`, `Span<ushort>` | `Int32Array` | `Int32List` | `int[]` |
 | `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
 | `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
@@ -41,7 +41,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
 | `var s = CollectionsMarshal.AsSpan(list);`, `s[i]`, `s[i] = v` | `let s_a: number[] = list; let s_n = s_a.length;`, `s_a[i]`, `s_a[i] = v` | `List<int> s_a = list;`, the same | `java.util.List<Integer> s_a = list;`, `s_a.get(i)`, `s_a.set(i, v)` |
-| `Write("<a"u8)` in a type `Page` | `Page.U8_1`, `0`, `2`, of `private static readonly U8_1: Uint8Array = new Uint8Array([60, 97]);` | `Page.U8_1`, `0`, `2`, of `static final Int32List U8_1 = Int32List.fromList([60, 97]);` | `Page.U8_1`, `0`, `2`, of `private static final byte[] U8_1 = new byte[] {60, 97};` |
+| `Write("<a"u8)` in a type `Page` | `Page.U8_1`, `0`, `2`, of `private static readonly U8_1: Uint8Array = new Uint8Array([60, 97]);` | `Page.U8_1`, `0`, `2`, of `static final Uint8List U8_1 = Uint8List.fromList([60, 97]);` | `Page.U8_1`, `0`, `2`, of `private static final byte[] U8_1 = new byte[] {60, 97};` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` | `css_a: (Uint16Array \| null)[]`, `css_o: Int32Array`, `css_n: Int32Array` | `List<Uint16List?> css_a`, `Int32List css_o`, `Int32List css_n` | `char[][] css_a`, `int[] css_o`, `int[] css_n` |
 | `Block(ref css)` of a span local | `block(css_a, css_o, css_n)`, whose local is the three arrays for its whole life | the same | the same |
@@ -231,17 +231,47 @@ and a method that returns a slice of such a table is refused with the rule `span
 
 ## A string as a span
 
-A string becomes a span by a copy of its UTF-16 units, `chars(text)` or `toCharArray()`. This is the one place a
-target allocates where .NET does not. `ReadOnlySpan<char> s = text;` makes the copy once in a local's declaration, and
-a parser makes it once for its source.
+A span over a string is the string, its offset and its length where the span goes straight to a member that reads a
+string: a member of `MemoryExtensions` that the features `char_span`, `span_index_of` and `search_values` replace, an
+element read, `new string(span)` and `ToString()`. A span over a string is a string, a constant, `AsSpan()`,
+`AsSpan(i)` or `AsSpan(i, n)` of a string, a cast of a string to a span, or a slice of any of those, `Slice(i)`,
+`Slice(i, n)` or `[a..b]`.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `text.AsSpan(1).StartsWith("-->")` | `CharSpan.startsWithOnTextText(text, 1, text.length - 1, "-->", 0, 3)` | the same | the same, with `length()` |
+| `array.AsSpan().StartsWith("-->")` | `CharSpan.startsWithOnCharsText(array, 0, array.length, "-->", 0, 3)` | the same | the same |
+| `text.AsSpan().IndexOf('B')` | `SpanIndexOf.indexOfOnText(text, 0, text.length, 66)` | the same | the same |
+| `text.AsSpan().IndexOfAny(values)` | `SearchValues.indexOfAnyOnText(text, 0, text.length, values)` | the same | the same |
+| `text.AsSpan(7, 5)[i]` | `text.charCodeAt(7 + i)` | `text.codeUnitAt(7 + i)` | `text.charAt(7 + i)` |
+| `new string(text.AsSpan(7, 5))`, `text.AsSpan(7, 5).ToString()` | `text.substring(7, 7 + 5)` | the same | the same |
+
+- **Each static method of `char_span`, `span_index_of` and `search_values` has a body for each kind of each of its
+  `ReadOnlySpan<char>` parameters**, an array or a string. The body over arrays has the method's name. Another body's
+  name is the method's with `On` and `Text` or `Chars` for each span, in the order of the parameters, as
+  `startsWithOnCharsText`. Each body is the transpiled C# of the feature, in which a span over a string reads its chars
+  with `charCodeAt`, `codeUnitAt` or `charAt` and a slice of it is a substring. The call site knows the kind of each
+  span, so it calls the body of those kinds, with no test at run time. A run writes only the bodies that its calls
+  reach. A runtime published by `swim runtime` holds every body.
+- **Every other span over a string is a copy of its UTF-16 units**, `chars(text)` or `toCharArray()`: a span local, a
+  span parameter or a span field of a method of the sources, a span passed to a method of the sources, `Trim` and the
+  other members of .NET that take a span. This is where a target allocates where .NET does not. `ReadOnlySpan<char> s
+  = text;` makes the copy once in a local's declaration, and a parser makes it once for its source. The later steps of
+  [#193](https://github.com/ipjohnson/InauguralSwim/issues/193) pass the string to methods of the sources too.
 
 - **A string is a span anywhere a span is**: an argument, `AsSpan()`, `AsSpan(i)` and `AsSpan(i, n)`, a slice and the
-  receiver of a call of `MemoryExtensions`. A constant, a name or a field is copied where the span is, and its length is
-  the string's. Another string, as `Count(Make())`, is copied into a local before its statement, under the rule of an
-  array that is not a name, and elsewhere it is refused with the rule `span`.
-- **A string that may be null is the empty span**, as in .NET: the copy is of `text ?? ""`.
+  receiver of a call of `MemoryExtensions`. A constant, a name or a field is the string, or is copied, where the span
+  is, and its length is the string's. Another string, as `Count(Make())` or `Make().AsSpan().EndsWith("3")`, is read
+  into a local before its statement, under the rule of an array that is not a name, and elsewhere it is refused with
+  the rule `span`.
+- **A string that may be null is the empty span**, as in .NET: the span is over `text ?? ""`.
 - **`AsSpan()` of a type of the sources is its own method**, which returns a span as [a span that a method
   returns](#a-span-that-a-method-returns) gives.
+
+`Samples/TextSpans.cs` passes spans over strings, over arrays and one of each in one call to the members of `char_span`,
+`span_index_of` and `search_values`, reads and slices spans over strings, tests one in a switch, splits one in `foreach`
+and makes strings of them. Its probes `TextSpans.ProbeTextSpanCompares`, `TextSpans.ProbeTextSpanSearches` and
+`TextSpans.ProbeTextSpanStrings` hold every target to .NET's results.
 
 ## ReadOnlyMemory of chars
 
@@ -291,7 +321,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s[r]`, `text.AsSpan(r)`, `text[r]` of a string, `r.Start.GetOffset(n)`, `r.End.GetOffset(n)`, `r.Start.Value`, `r.End.Value` of the loop's `r` | `a`, `o + t1_s`, `t2_e - t1_s`, the substring of `text` from `t1_s` of length `t2_e - t1_s`, and `t1_s`, `t2_e` | the same | the same |
 
 - **Each member calls the method of the feature `char_span` of its name**, of the same parameters, and `Equals` calls
-  `SequenceEqual`. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
+  `SequenceEqual`. A span over a string calls the body of the method that takes it as a string, as [A string as a
+  span](#a-string-as-a-span) gives. A span of another element and an `IEqualityComparer` have no lowering, and are refused with the
   rule `call`. A `SearchValues<char>` calls the feature `search_values`, as [SearchValues of
   chars](#searchvalues-of-chars) gives. `IndexOf` of one char calls `span_index_of`, as
   [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
@@ -312,9 +343,10 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   value is its length. When it does not, the call gives false and 0 and writes nothing, where .NET may leave the part
   that fitted in the span. .NET does not promise that part, so a caller reads the span only after a true.
 - **`Overlaps` compares the two spans' arrays by reference** and their runs, and gives where the second starts from the
-  start of the first, as .NET does. A string as a span is a copy that the output makes where the span is, which
-  overlaps no other span, so a span that is a string, `AsSpan` of one or a slice of one is refused with the rule `span`.
-  Two span locals made from one string are two copies in the output, which do not overlap where .NET's do.
+  start of the first, as .NET does. A span that is a string, `AsSpan` of one or a slice of one is refused with the rule
+  `span`, because TypeScript compares strings by value and has no reference of a string to compare, where .NET's spans
+  of one string overlap. Two span locals made from one string are two copies in the output, which do not overlap where
+  .NET's do.
 - **`Split` and `SplitAny` write the range of each part into the span of ranges** and give the number they wrote, as
   .NET's do: until the last slot of the span, which takes the rest of the source, with `RemoveEmptyEntries` past the
   separators of empty parts. `Split` of an empty run splits nothing, and `SplitAny` of no chars splits at white space.
@@ -382,7 +414,8 @@ that returns a span, as `text.Trim() is "nowrap"` or `Text(_text) switch`, is re
 | `switch (s) { case "a": ... }` | an `if` chain of the tests, as of any switch | the same | the same |
 
 - **A constant string matches a span of the same chars**, as `SequenceEqual` compares them. `IsText` compares the
-  span with the string without a copy.
+  span with the string without a copy, and a span over a string, as `text.AsSpan(7, 5) is "click"`, calls
+  `CharSpan.isTextOnText(text, 7, 5, "click")`.
 - **A list pattern of a span of chars tests its length and each char**: the number of its patterns, or at least that with
   one `..`, and each char at its index from the start before the `..` and from the end after it, by the pattern of a
   char. A `..` with a pattern of its own, and more than one, are refused with the rule `span`.
@@ -435,7 +468,7 @@ initializer is refused with the rule `span`.
   condition, it is refused with the rule `span`. **The cost:** the output allocates where .NET takes the stack.
 
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
-  `finally`. TypeScript's arena holds bytes in a `Uint8Array` of their own, and Dart's in its array of ints. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
+  `finally`. TypeScript's arena holds bytes in a `Uint8Array` of their own, and Dart's in a `Uint8List` of their own. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
   safe. A run that does not fit starts a longer array, and the runs handed out before stay in the old one.
 - **Java** writes `new char[n]`, and `new byte[n]` of bytes. The arena would be shared between threads there, and the JVM allocates a short-lived
   array cheaply.
@@ -548,7 +581,7 @@ every target.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of
   sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. A span of bytes, a
-  `Uint8Array` in TypeScript and a `byte[]` in Java, calls `IndexOfByte`, and so does an array of bytes that is not a name, of
+  `Uint8Array` in TypeScript, a `Uint8List` in Dart and a `byte[]` in Java, calls `IndexOfByte`, and so does an array of bytes that is not a name, of
   `array_index_of`. A span of chars to find in
   a span of chars, and `Contains` of a char, call `char_span`, as
   [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, and of another element they have
@@ -557,7 +590,7 @@ every target.
   feature `span_sequence`, which compares each element as its `Equals` does, as .NET does, so NaN equals NaN and -0.0
   equals 0.0. `IndexOf` of a span of ints in another gives the start of the first run equal to it, and 0 for an empty
   one, as .NET does. Spans of bytes call the methods of bytes, `StartsWithBytes` and the others, which are named apart
-  from those of ints, because Dart holds bytes as ints and would write both with one signature. Of chars they
+  from those of ints, because a target that holds bytes as ints would write both with one signature. Of chars they
   call `char_span`. A span of another element, as a span of records whose `Equals` .NET calls, and a comparer are
   refused with the rule `call`, whose message asks for a loop that compares each element.
 - **`IndexOfAny` of a span of int, byte, sbyte, short or ushort and two or three values** calls the feature

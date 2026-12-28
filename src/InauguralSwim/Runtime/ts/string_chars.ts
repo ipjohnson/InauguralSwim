@@ -2,8 +2,9 @@
 
 /** The UTF-16 units of a string, which is the one copy a span over a string costs. */
 export function chars(text: string): Uint16Array {
-	const units = new Uint16Array(text.length);
-	for (let i = 0; i < text.length; i++) {
+	const count = text.length;
+	const units = new Uint16Array(count);
+	for (let i = 0; i < count; i++) {
 		units[i] = text.charCodeAt(i);
 	}
 	return units;

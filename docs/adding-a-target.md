@@ -37,8 +37,9 @@ The rule for where a difference between languages goes:
 
 `NameConstructors` is the example. Java has `Overloads`, and TypeScript and Dart do not. `NameConstructors` and
 `NameMethods` are selected without it and name each constructor of a type with several, such as `ofIntArrayInt`, and
-each overload of a method, such as `scaleDouble`. `CheckOverloads` is selected with it and refuses two constructors or
-two overloads that take the same types in the output.
+each overload of a method, such as `scaleDouble`. `MarkConstructors` is selected with it and gives a constructor that
+takes an earlier constructor's types in the output a last parameter `$overload`. `CheckOverloads` is selected with it
+too and refuses two overloads of a method that take the same types in the output.
 
 The other capabilities are `Properties`, which TypeScript and Dart have and Java does not, and `ConstructorCalls`,
 which TypeScript and Java have and Dart does not. `NameSetters` is selected without `Properties` and makes each setter
@@ -93,10 +94,10 @@ argument of a local through a static scratch cell that the callee writes before 
 after the call, where it keeps C#'s meaning. It runs after `StaticFieldsAsGetters`, so a cell is a plain static field.
 Dart's AOT compiler and Java's C2 remove the array of a callee they inline, and Java's threads would share a cell.
 
-`ByteArrays`, which TypeScript and Java have and Dart does not yet, selects `BytesAsInts` without it, which writes each
-`byte[]`, span of bytes and stackalloc of bytes as an array of ints. With it they are the language's own array of
-bytes, as TypeScript's `Uint8Array` and Java's `byte[]`. It runs first, so no other pass sees an array of bytes in such a
-target.
+`ByteArrays`, which TypeScript, Dart and Java have, selects `BytesAsInts` without it, which writes each `byte[]`, span
+of bytes and stackalloc of bytes as an array of ints. With it they are the language's own array of bytes, as
+TypeScript's `Uint8Array`, Dart's `Uint8List` and Java's `byte[]`. It runs first, so no other pass sees an array of
+bytes in such a target.
 
 `SignedBytes`, which Java has, selects `BytesAsSigned` with `ByteArrays`, which masks each read of an element of an
 array of bytes with `& 0xFF` and casts each write with `(byte)`, because Java's byte is signed. It runs last, so it sees

@@ -59,6 +59,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `string.Concat(a, b, c, d, e)`, `string.Concat(s.AsSpan(0, i), " ", s.AsSpan(j))`, `string.Concat(c1, c2)` of chars | `` `${a ?? ""}${b ?? ""}...` ``, `` `${s.substring(0, 0 + i)} ${s.substring(j)}` ``, `` `${String.fromCharCode(c1)}${String.fromCharCode(c2)}` `` | an interpolated string, the same | `a + b + ...`, `s.substring(0, 0 + i) + " " + s.substring(j)`, `"" + c1 + c2` |
 | `string.Concat(parts)` of an array or a list of strings | `StringJoin.Join("", parts)` of the feature `string_join`, C# | the same | the same |
 | `new string(span)`, `new string(chars)`, `new string(chars, i, n)`, `span.ToString()` | `stringFromChars(a, o, n)` of the feature `string_from_chars` | `String.fromCharCodes(a, o, o + n)` | `new String(a, o, n)` |
+| `new string(text.AsSpan(i, n))`, `text.AsSpan(i, n).ToString()` of a span over a string | `text.substring(i, i + n)` | the same | the same |
 | `new string(c, n)` | `StringRepeat.Repeat(c, n)` of the feature `string_repeat`, C# | the same | the same |
 | `s[i..j]`, `s[..j]`, `s[i..]`, `s[1..^1]` | `s.substring(i, j)`, `s.substring(0, j)`, `s.substring(i, s.length)`, `s.substring(1, s.length - 1)` | the same | `s.substring(i, j)` and so on, with `s.length()` |
 | `new StringBuilder()`, `new StringBuilder(capacity)` | `new StringBuilder()` of the feature `string_builder` | `StringBuffer()` | `new StringBuilder()` |
@@ -85,7 +86,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 - **A part of a string is a string, a char, an int, a long, a bool, a double or a span of chars**, of `+`, `+=` and an
   interpolation. A char is its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a long is its digits, a double
   is its text as the next item gives it, a span of chars is a new string of its units, as its `ToString` gives, and a
-  string that is null is empty. `1 + 2 + s` adds before it
+  string that is null is empty. A span over a string is its substring, with no copy into chars. `1 + 2 + s` adds before it
   joins, as C# does. A hole of an interpolation has no alignment. Its format is `D` or `X` of an int, a byte or a ushort,
   as `ToString` of an int takes them below, `N0` of a long, which writes its digits in groups of three with `,` and a
   `-` before a negative one, or `R` or `G` of a double, which is the double's text. Another format, as `{d:F2}` or
@@ -275,7 +276,10 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   `string.CompareOrdinal(a, i, b, j, n)` compares a run of at most `n` units of each from its index, and gives the
   difference of the first units that differ or of the runs' lengths. A negative index or length, or an index past the
   end of its string, throws `ArgumentOutOfRangeException`, as .NET does.
-- **`ToCharArray()` is a new array of the string's UTF-16 units**, as `AsSpan` copies one for a span. An overload of a
+- **`ToCharArray()` is a new array of the string's UTF-16 units**, as `AsSpan` copies one for a span that a member of
+  the sources takes. A span over a string that a member of `MemoryExtensions` takes is the string, as
+  [Spans](spans.md#a-string-as-a-span) gives, and a span passed to a method of the sources is a copy until the later
+  steps of [#193](https://github.com/ipjohnson/InauguralSwim/issues/193). An overload of a
   run is refused as a member of .NET.
 - **`PadLeft` and `PadRight` call the feature `string_pad`**: the text with the char, or a space, before or after it
   until it is the total width long. A text that long or longer is itself, and a negative width throws.

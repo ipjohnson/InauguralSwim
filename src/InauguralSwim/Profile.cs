@@ -8,8 +8,9 @@ internal sealed record Profile
 {
 	/// <summary>
 	/// A class has several constructors and several methods of one name that differ by the types of their parameters, as
-	/// Java's do. Without them each of a type's several constructors is named, and so is each overload of a method, and
-	/// two that take the same types in the output are allowed.
+	/// Java's do. With them a constructor that takes an earlier constructor's types in the output takes a parameter that
+	/// tells it apart. Without them each of a type's several constructors is named, and so is each overload of a method,
+	/// and two that take the same types in the output are allowed.
 	/// </summary>
 	public required bool Overloads { get; init; }
 
@@ -123,16 +124,16 @@ internal sealed record Profile
 
 	/// <summary>
 	/// A <c>byte[]</c> and a span of bytes are the language's own array of bytes, of <see cref="Kind.Byte"/>, as
-	/// TypeScript's <c>Uint8Array</c> and Java's <c>byte[]</c> are. Without it each is an array of ints, which the pass
-	/// bytes-as-ints writes.
+	/// TypeScript's <c>Uint8Array</c>, Dart's <c>Uint8List</c> and Java's <c>byte[]</c> are. Without it each is an array
+	/// of ints, which the pass bytes-as-ints writes.
 	/// </summary>
 	public required bool ByteArrays { get; init; }
 
 	/// <summary>
 	/// The language's own byte is signed, from -128 to 127, as Java's is, so the pass bytes-as-signed masks each read of an
 	/// element of an array of bytes with <c>&amp; 0xFF</c> and casts each write to the byte. It acts only with
-	/// <see cref="ByteArrays"/>. Without it, as in TypeScript, whose <c>Uint8Array</c> holds 0 to 255, an element is read
-	/// and written as it stands.
+	/// <see cref="ByteArrays"/>. Without it, as in TypeScript and Dart, whose <c>Uint8Array</c> and <c>Uint8List</c> hold 0
+	/// to 255, an element is read and written as it stands.
 	/// </summary>
 	public required bool SignedBytes { get; init; }
 }

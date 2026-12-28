@@ -44,7 +44,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort`, `uint` and `char`, and of `string` with `StringComparer.Ordinal`, and `MemoryExtensions.BinarySearch` of a span of `int`, of `byte` and of `char` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy`, and `arrayCopyBytes` of bytes, which copies a run of 32 or more with `set` | none, `setRange` | none, `System.arraycopy` |
-| `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_U8`, `EMPTY_F64`, `EMPTY_I64` |
+| `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_U8`, `EMPTY_F64`, `EMPTY_I64` |
 | `array_index_of`, C# | `Array.IndexOf` and `Array.LastIndexOf` of `int`, `double`, `char`, `string` and `bool`, `Array.IndexOf` of objects compared by reference, by `FindIndex`, and `MemoryExtensions.IndexOf` of a whole array of `byte` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `array_pool`, C# | the length of the array of `ArrayPool<T>.Shared.Rent`, which the transpiler makes a new array of | `array_pool.ts`: `ArrayPool` | `array_pool.dart`: `ArrayPool` | `ArrayPool.java` |
 | `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
@@ -55,7 +55,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `binary_primitives`, C# | `BinaryPrimitives.ReadInt16`, `ReadUInt16` and `ReadUInt32`, little-endian and big-endian, of a span of bytes | `binary_primitives.ts`: `BinaryPrimitives` | `binary_primitives.dart`: `BinaryPrimitives` | `BinaryPrimitives.java` |
 | `bit_converter` | `BitConverter.DoubleToInt64Bits` and `Int64BitsToDouble` | `bit_converter.ts`: `doubleToInt64Bits`, `int64BitsToDouble` | `bit_converter.dart`: `doubleToInt64Bits`, `int64BitsToDouble` | none, `Double.doubleToRawLongBits` and `Double.longBitsToDouble` |
 | `bit_count`, C# | `BitOperations.PopCount` of a `uint` | `bit_count.ts`: `BitCount` | `bit_count.dart`: `BitCount` | `BitCount.java` |
-| `byte_list` | `List<byte>.ToArray()` and a collection expression of bytes with a spread | none, `Uint8Array.from` | none, `Int32List.fromList` | `ByteList.java`: `ByteList.toArray`, a new `byte[]` of the list's Integers, because Java's streams make no array of bytes |
+| `byte_list` | `List<byte>.ToArray()` and a collection expression of bytes with a spread | none, `Uint8Array.from` | none, `Uint8List.fromList` | `ByteList.java`: `ByteList.toArray`, a new `byte[]` of the list's Integers, because Java's streams make no array of bytes |
 | `cancellation_token`, C# | `CancellationToken`, a readonly struct over the source that cancels it, which polls it | `cancellation_token.ts`: `CancellationToken` | `cancellation_token.dart`: `CancellationToken` | `CancellationToken.java` |
 | `cancellation_token_source`, C# | `CancellationTokenSource`, its `Cancel`, `CancelAfter`, `CreateLinkedTokenSource` and `Token` | `cancellation_token_source.ts`: `CancellationTokenSource` | `cancellation_token_source.dart`: `CancellationTokenSource` | `CancellationTokenSource.java` |
 | `captured_local` | the holder of a local or a parameter that a lambda or a local function captures and that changes, of a type Java makes no array of | none, a closure captures the local | none, a closure captures the local | `CapturedLocal.java`: `CapturedLocal<T>` and its field `value` |
@@ -228,7 +228,8 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
 `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
 `char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/SpanRanges.cs` the `Split` of
-`char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/ByteBuffers.cs` an
+`char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/TextSpans.cs`
+the bodies of `char_span`, `span_index_of` and `search_values` that take spans over strings, `Samples/ByteBuffers.cs` an
 `ArrayBufferWriter<byte>`, `Samples/Shorts.cs` the reads of `BinaryPrimitives`, `Samples/JsonReading.cs` a
 `Utf8JsonReader` and a `JsonDocument`, and `Samples/JsonWriting.cs` a `Utf8JsonWriter`, a `TextWriter`, a
 `TextReader`, streams and `ArrayPool<T>`, and `Samples/PortableMath.cs` calls each function of `JsMath`. Every target
@@ -388,8 +389,10 @@ this pack, and every target runs `Samples/Framework.cs`, which calls `Math.Round
 
 ## Who trims
 
-Under the runtime vendored, the transpiler leaves out each feature the units do not use, in every target. Within a written feature, and within the
-written types, each target's own tools drop what a program does not reach:
+Under the runtime vendored, the transpiler leaves out each feature the units do not use, in every target, and each body
+of a method of `char_span`, `span_index_of` and `search_values` that takes a span over a string and that no call
+reaches, as [Spans](subset/spans.md#a-string-as-a-span) gives. Within a written feature, and within the written types,
+each target's own tools drop what a program does not reach:
 
 | Target | Who trims | What it needs |
 |---|---|---|

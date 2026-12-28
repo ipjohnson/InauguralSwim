@@ -8,13 +8,201 @@ internal sealed partial class Lowerer
 	private const string CharSpanFeature = "char_span";
 	private const string SearchValuesFeatureName = "search_values";
 
-	private static bool IsCharSpan(ITypeSymbol type) =>
-		IsSpan(type) && ((INamedTypeSymbol)type).TypeArguments[0].SpecialType == SpecialType.System_Char;
+	private static bool IsCharSpan(ITypeSymbol? type) =>
+		IsSpan(type) && ((INamedTypeSymbol)type!).TypeArguments[0].SpecialType == SpecialType.System_Char;
 
 	// The members of char_span that write their span, whose method takes a Span<char> where the others take a ReadOnlySpan<char>.
 	private static readonly HashSet<string> CharSpanWrites = ["Reverse", "TryWrite"];
 
 	private static bool IsRangeSpan(ITypeSymbol type) => IsSpan(type) && IsSystemRange(((INamedTypeSymbol)type).TypeArguments[0]);
+
+	// The features whose static methods have a body per kind of each of their spans of chars, an array or a string.
+	private static readonly HashSet<string> TextBodiedFeatures = [CharSpanFeature, SearchValuesFeatureName, SpanIndexOfFeature];
+
+	// The span parameters that the body being lowered takes as a string, its offset and its length.
+	private readonly HashSet<IParameterSymbol> _textParameters = new(SymbolEqualityComparer.Default);
+
+	// The list that the next call of Arguments adds to whether each argument of a ReadOnlySpan<char> parameter is over a
+	// string, for a call of a method that has text bodies, or null.
+	private List<bool>? _textArguments;
+
+	// The spans over strings that a statement reads into locals, by their expression, as _heldSpans holds the others.
+	private readonly Dictionary<ExpressionSyntax, (List<Stmt> Before, Triple Span)> _heldTexts = [];
+
+	private static bool IsTextParameter(IParameterSymbol parameter) =>
+		parameter is { RefKind: RefKind.None, IsParams: false, Type: INamedTypeSymbol { Name: "ReadOnlySpan" } } && IsCharSpan(parameter.Type);
+
+	/// <summary>
+	/// Whether a method has a body per kind of each of its <c>ReadOnlySpan&lt;char&gt;</c> parameters: a static method of
+	/// a feature of <see cref="TextBodiedFeatures"/> that returns no span.
+	/// </summary>
+	private bool HasTextBodies(IMethodSymbol method) =>
+		method is { IsStatic: true, MethodKind: MethodKind.Ordinary, IsGenericMethod: false } && !IsSpan(method.ReturnType) && IsSource(method.ContainingType)
+		&& UnitOf(method.ContainingType) is var unit && TextBodiedFeatures.Contains(unit) && _featureUnits.ContainsKey(unit) && method.Parameters.Any(IsTextParameter);
+
+	/// <summary>
+	/// The name of the body of a method that takes each of its spans of chars as a string or an array, in the order of the
+	/// parameters: the method's own for arrays only, and else the name with <c>On</c> and <c>Text</c> or <c>Chars</c> for
+	/// each span, as <c>StartsWithOnCharsText</c>.
+	/// </summary>
+	private static string TextBodyName(string name, IReadOnlyList<bool> texts) =>
+		texts.Contains(true) ? name + "On" + string.Concat(texts.Select(text => text ? "Text" : "Chars")) : name;
+
+	private static bool IsOverText(Triple span) => span.Array.Type.Kind == Kind.String;
+
+	/// <summary>A call of a method of <see cref="HasTextBodies"/>, made the call of the body of the kinds of its spans.</summary>
+	private static Expr WithTextBody(Expr call, IEnumerable<Triple> spans) =>
+		call is Call made ? made with { Method = TextBodyName(made.Method, [.. spans.Select(IsOverText)]) } : call;
+
+	/// <summary>
+	/// The bodies of a method of <see cref="HasTextBodies"/> that take one or more of its spans as a string: one for each
+	/// set of them. A body that no call reaches is pruned by <see cref="PruneTextBodies"/>.
+	/// </summary>
+	private List<MethodDecl> TextBodies(MethodDeclarationSyntax declaration)
+	{
+		var bodies = new List<MethodDecl>();
+		var method = (IMethodSymbol)_model.GetDeclaredSymbol(declaration)!;
+		if (!HasTextBodies(method))
+			return bodies;
+		var spans = method.Parameters.Where(IsTextParameter).ToList();
+		for (var kinds = 1; kinds < 1 << spans.Count; kinds++)
+		{
+			var texts = spans.Select((_, i) => (kinds & (1 << i)) != 0).ToList();
+			_textParameters.UnionWith(spans.Where((_, i) => texts[i]));
+			_written.RemoveWhere(function => function.Ancestors().Contains(declaration));
+			bodies.Add(LowerMethod(declaration) with { Identifier = TextBodyName(method.Name, texts), IsTextBody = true });
+			_textParameters.Clear();
+		}
+
+		return bodies;
+	}
+
+	/// <summary>
+	/// The units with only the bodies of <see cref="MethodDecl.IsTextBody"/> that a call reaches, from a method that is not
+	/// such a body or from a body that one reaches. With <paramref name="keepPublic"/>, as for a published runtime, which
+	/// another run calls, a body that is not private is kept too.
+	/// </summary>
+	internal static List<LoweredUnit> PruneTextBodies(IReadOnlyList<LoweredUnit> units, bool keepPublic = false)
+	{
+		var reached = new Reached();
+		var bodies = units.SelectMany(unit => unit.Classes.SelectMany(declaration => declaration.Methods.Where(method => method.IsTextBody)
+			.Select(method => (Key: (unit.Unit, declaration.Identifier, method.Identifier), Method: method)))).ToList();
+		foreach (var unit in units)
+		{
+			reached.Rewrite(unit with
+			{
+				Classes = [.. unit.Classes.Select(declaration => declaration with { Methods = [.. declaration.Methods.Where(method => !method.IsTextBody || (keepPublic && !method.IsPrivate))] })],
+			});
+		}
+
+		if (keepPublic)
+			reached.Calls.UnionWith(bodies.Where(body => !body.Method.IsPrivate).Select(body => body.Key));
+		var kept = new HashSet<(string, string, string)>();
+		for (var grew = true; grew;)
+		{
+			grew = false;
+			foreach (var (key, method) in bodies.Where(body => reached.Calls.Contains(body.Key) && kept.Add(body.Key)))
+			{
+				reached.Rewrite(method);
+				grew = true;
+			}
+		}
+
+		return [.. units.Select(unit => unit with
+		{
+			Classes = [.. unit.Classes.Select(declaration => declaration with
+			{
+				Methods = [.. declaration.Methods.Where(method => !method.IsTextBody || kept.Contains((unit.Unit, declaration.Identifier, method.Identifier)))],
+			})],
+		})];
+	}
+
+	/// <summary>The methods that the trees it rewrites call or name, by unit, type and name.</summary>
+	private sealed class Reached : Rewriter
+	{
+		public HashSet<(string Unit, string Type, string Method)> Calls { get; } = [];
+
+		public override Expr Rewrite(Call node)
+		{
+			Calls.Add((node.Owner.Unit, node.Owner.Name, node.Method));
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(MethodReference node)
+		{
+			Calls.Add((node.Owner.Unit, node.Owner.Name, node.Method));
+			return base.Rewrite(node);
+		}
+	}
+
+	/// <summary>
+	/// A span of chars over a string: the string, its offset and its length. It is a string, <c>AsSpan</c> of one, a
+	/// parameter that the body being lowered takes as a string, or a slice of any of those. Null for another span, which
+	/// <see cref="SpanOf"/> gives, and for a string with a side effect that cannot be read into a local before its statement.
+	/// </summary>
+	private Triple? TextSpanOf(ExpressionSyntax syntax)
+	{
+		syntax = Unwrap(syntax);
+		if (_before is not null && _heldTexts.TryGetValue(syntax, out var held) && ReferenceEquals(held.Before, _before))
+			return held.Span;
+		var type = _model.GetTypeInfo(syntax).Type;
+		if (type?.SpecialType == SpecialType.System_String)
+			return TextOfString(syntax);
+		if (!IsCharSpan(type))
+			return null;
+		var hoisted = _before?.Count;
+		var span = syntax switch
+		{
+			CastExpressionSyntax { Expression: var operand } => TextSpanOf(operand),
+			ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged
+				=> TextSpanOf(ranged.Expression) is { } whole ? Slice(whole, range.LeftOperand, range.RightOperand, isEnd: true) : null,
+			_ => FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol) switch
+			{
+				IParameterSymbol parameter when _textParameters.Contains(parameter) => new Triple(
+					new Name(Rename(parameter.Name) + "_a", IrType.String), new Name(Rename(parameter.Name) + "_o", IrType.Int), new Name(Rename(parameter.Name) + "_n", IrType.Int)),
+				IMethodSymbol { Name: "Slice" or "AsSpan" } method when (method.Name == "Slice" ? IsSpan(method.ContainingType) : IsSystemType(method.ContainingType, "MemoryExtensions"))
+					&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: <= 2 } arguments }
+					&& (method.Name == "AsSpan" || arguments.Count > 0)
+					&& arguments.All(argument => argument.NameColon is null && _model.GetTypeInfo(argument.Expression).Type?.SpecialType == SpecialType.System_Int32)
+					=> TextSpanOf(access.Expression) is { } whole
+						? arguments.Count == 0 ? whole : Slice(whole, arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false)
+						: null,
+				_ => null,
+			},
+		};
+		if (span is { } text && _before is not null && _before.Count != hoisted)
+			_heldTexts[syntax] = (_before, text);
+		return span;
+	}
+
+	/// <summary>
+	/// A string as a span: the string, 0 and its length, and the empty string of a string that may be null, as in .NET. A
+	/// string with a side effect is read into a local before the statement.
+	/// </summary>
+	private Triple? TextOfString(ExpressionSyntax syntax)
+	{
+		if (_model.GetConstantValue(syntax) is { HasValue: true, Value: string constant })
+			return new Triple(LowerValue(syntax), Zero, new Literal(constant.Length, IrType.Int));
+		var pure = IsPure(syntax);
+		if (!pure && (_before is null || !Hoists(syntax)))
+			return null;
+		var text = LowerValue(syntax);
+		if (FlowState(syntax) == NullableFlowState.MaybeNull)
+			text = new Coalesce(text, new Literal("", IrType.String), IrType.String, PlaceOf(syntax));
+		if (pure)
+			return new Triple(text, Zero, new Length(text));
+		var held = new Name(Fresh("t"), IrType.String);
+		_before!.Add(new Declare(held.Identifier, IrType.String, text));
+		return new Triple(held, Zero, new Length(held));
+	}
+
+	/// <summary>A span of chars as <see cref="TextSpanOf"/> gives it, else as <see cref="SpanOf"/> gives it.</summary>
+	private Triple TextOrSpanOf(ExpressionSyntax syntax) => TextSpanOf(syntax) ?? SpanOf(syntax);
+
+	/// <summary>The string of a span's chars: a substring of a span over a string, and a new string of another's.</summary>
+	private static Intrinsic TextOf(Triple span) => IsOverText(span)
+		? new(IntrinsicKind.Substring, [span.Array, span.Offset, span.Count], IrType.String)
+		: new(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
 
 	/// <summary>
 	/// The name of the method of the feature char_span that replaces a member of <c>MemoryExtensions</c> of a span of chars
@@ -63,13 +251,14 @@ internal sealed partial class Lowerer
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			given.Insert(0, access.Expression);
 		if (plain.Parameters is [{ Type: var spanned }, { Type: var values }] && IsCharSpan(spanned) && IsSearchValues(values) && given.Count == 2)
-			return SearchValuesCall(invocation, plain, first ?? SpanOf(given[0]), given[1]);
+			return SearchValuesCall(invocation, plain, first ?? TextOrSpanOf(given[0]), given[1]);
 		if (plain.Name == "Overlaps")
 			return CharSpanOverlaps(invocation, plain, given);
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		var name = member;
 		var parameters = new List<ITypeSymbol>();
 		var arguments = new List<Expr>();
+		var spans = new List<Triple>();
 		foreach (var parameter in plain.Parameters)
 		{
 			var value = parameter.Ordinal < given.Count ? given[parameter.Ordinal] : null;
@@ -117,9 +306,11 @@ internal sealed partial class Lowerer
 			}
 			else if (IsCharSpan(parameter.Type))
 			{
-				var span = parameter.Ordinal == 0 && first is { } lowered ? lowered : SpanOf(value);
+				var writes = CharSpanWrites.Contains(plain.Name);
+				var span = parameter.Ordinal == 0 && first is { } lowered ? lowered : writes || IsSpan(plain.ReturnType) ? SpanOf(value) : TextOrSpanOf(value);
 				arguments.AddRange([span.Array, span.Offset, span.Count]);
-				parameters.Add(CharSpanWrites.Contains(plain.Name) ? parameter.Type : charSpan);
+				parameters.Add(writes ? parameter.Type : charSpan);
+				spans.Add(span);
 			}
 			else if (parameter.RefKind == RefKind.Ref && Unwrap(value) is InterpolatedStringExpressionSyntax interpolation)
 			{
@@ -144,7 +335,7 @@ internal sealed partial class Lowerer
 		}
 
 		var returned = IsSpan(plain.ReturnType) ? charSpan : plain.ReturnType;
-		return FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, arguments, invocation, irType);
+		return WithTextBody(FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, arguments, invocation, irType), spans);
 	}
 
 	/// <summary>
@@ -293,8 +484,9 @@ internal sealed partial class Lowerer
 
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var source = Held(SpanOf(given[0]), into);
+		var source = Held(TextOrSpanOf(given[0]), into);
 		List<Expr> separators;
+		Triple? separatorSpan = null;
 		if (plain.Name == "Split")
 		{
 			var held = new Name(Fresh("c"), IrType.Char);
@@ -304,18 +496,21 @@ internal sealed partial class Lowerer
 		else
 		{
 			var chars = given.Count == 2 && _model.GetTypeInfo(given[1]).Type?.SpecialType != SpecialType.System_Char
-				? SpanOf(given[1])
+				? TextOrSpanOf(given[1])
 				: new Triple(new ArrayLiteral([.. given.Skip(1).Select(LowerValue)], IrType.ArrayOf(Kind.Char)), Zero, new Literal(given.Count - 1, IrType.Int));
 			var spanOfSeparators = Held(chars, into);
 			separators = [spanOfSeparators.Array, spanOfSeparators.Offset, spanOfSeparators.Count];
+			separatorSpan = spanOfSeparators;
 		}
 
 		var start = new Name(Fresh("s"), IrType.Int);
 		var end = new Name(Fresh("e"), IrType.Int);
 		var name = plain.Name + "End";
-		Expr End() => FeatureMethod(
-			CharSpanFeature, $"MemoryExtensions.{plain.Name}", name, intType, [charSpan, intType, plain.Name == "Split" ? separator : charSpan],
-			[source.Array, source.Offset, source.Count, start, .. separators], invocation);
+		Expr End() => WithTextBody(
+			FeatureMethod(
+				CharSpanFeature, $"MemoryExtensions.{plain.Name}", name, intType, [charSpan, intType, plain.Name == "Split" ? separator : charSpan],
+				[source.Array, source.Offset, source.Count, start, .. separators], invocation),
+			separatorSpan is { } held ? [source, held] : [source]);
 		into.Add(new Declare(start.Identifier, IrType.Int, Zero));
 		into.Add(new Declare(end.Identifier, IrType.Int, End()));
 		_splitRanges[item] = (start, end);
@@ -460,6 +655,7 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		return new Call(null, Owner(feature, invocation), method.Name, [span.Array, span.Offset, span.Count, LowerValue(values)], false, Map(method.ReturnType, invocation), Signature(method));
+		var call = new Call(null, Owner(feature, invocation), method.Name, [span.Array, span.Offset, span.Count, LowerValue(values)], false, Map(method.ReturnType, invocation), Signature(method));
+		return WithTextBody(call, [span]);
 	}
 }

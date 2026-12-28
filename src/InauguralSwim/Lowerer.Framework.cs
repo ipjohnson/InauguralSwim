@@ -558,10 +558,11 @@ internal sealed partial class Lowerer
 		}
 		else
 		{
-			var span = SpanOf(arguments[0]);
+			var span = Primitive(element) == Kind.Char ? TextOrSpanOf(arguments[0]) : SpanOf(arguments[0]);
 			var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
-			index = FeatureMethod(
-				SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", name, intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+			index = WithTextBody(
+				FeatureMethod(SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", name, intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation),
+				[span]);
 		}
 
 		return plain.Name == "Contains" ? new Binary(BinaryOp.GreaterOrEqual, index, Zero, false, IrType.Bool) : index;

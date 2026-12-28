@@ -1029,23 +1029,6 @@ public sealed partial class TranspileTests
 			}
 			""", "expression", 12),
 		("""
-			internal enum Side
-			{
-				North,
-			}
-
-			internal sealed class Sample
-			{
-				public Sample(int value)
-				{
-				}
-
-				public Sample(Side side)
-				{
-				}
-			}
-			""", "overload", 12),
-		("""
 			internal sealed class Sample
 			{
 				static Sample()
@@ -1471,28 +1454,112 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
-	public void TwoConstructorsOfTheSameTypesInJavaAreRefusedOnlyWhenJavaIsATarget()
+	public void TwoConstructorsOfTheSameTypesInJavaAreToldApartByAParameterThatOnlyJavaHas()
+	{
+		var marking = Pass.All.OfType<MarkConstructors>().Single();
+		var source = new SourceFile(
+			"Sample.cs",
+			"""
+			internal enum Side
+			{
+				North,
+			}
+
+			internal class Sample
+			{
+				public Sample(int value)
+				{
+				}
+
+				public Sample(Side side)
+					: this((int)side)
+				{
+				}
+
+				public Sample(Side side, int value)
+					: this(side)
+				{
+				}
+
+				public static Sample Make() => new Sample(Side.North);
+			}
+
+			internal sealed class Derived : Sample
+			{
+				public Derived()
+					: base(Side.North)
+				{
+				}
+			}
+
+			""");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], Target.All);
+
+		marking.Selects(Target.ByName["java"].Profile).Should().BeTrue();
+		marking.Selects(Target.ByName["ts"].Profile).Should().BeFalse();
+		marking.Selects(Target.ByName["dart"].Profile).Should().BeFalse();
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		java.Should().Contain("\tpublic Sample(int value) {");
+		java.Should().Contain("\tpublic Sample(int side, boolean $overload) {\n\t\tthis(side);");
+		java.Should().Contain("\tpublic Sample(int side, int value) {\n\t\tthis(side, false);");
+		java.Should().Contain("new Sample(0, false)");
+		result.Files["java"]["swim/code/Derived.java"].Should().Contain("super(0, false);");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("\tofSide(side: number): Sample {");
+		result.Files["ts"]["code/Sample.ts"].Should().NotContain("$overload");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("Sample.ofSide(0)");
+		result.Files["dart"]["code/sample.dart"].Should().NotContain("$overload");
+	}
+
+	[VerifyTest]
+	public void AParameterThatTellsAConstructorApartIsAddedUntilItsTypesAreItsOwn()
 	{
 		var source = new SourceFile(
 			"Sample.cs",
-			"internal enum Side\n{\n\tNorth,\n}\n\ninternal sealed class Sample\n{\n\tpublic Sample(int value)\n\t{\n\t}\n\n\tpublic Sample(Side side)\n\t{\n\t}\n\n\tpublic static Sample Make() => new Sample(Side.North);\n}\n");
-		var units = new[] { new Unit("code", [], [source]) };
+			"""
+			internal enum Side
+			{
+				North,
+			}
 
-		var withJava = Transpiler.Run(units, Target.All);
-		var withoutJava = Transpiler.Run(units, [Target.ByName["ts"], Target.ByName["dart"]]);
+			internal enum Turn
+			{
+				Left,
+			}
 
-		withJava.Files.Should().BeEmpty();
-		withJava.Problems.Should().Equal(
-		[
-			new Problem(
-				"Sample.cs", 12, "overload",
-				"Two constructors of Sample take the same types in the output, where an enum is an int, and a target with constructor overloads cannot tell them apart."),
-		]);
-		withoutJava.Problems.Should().BeEmpty($"{string.Join('\n', withoutJava.Problems)}");
-		withoutJava.Files["ts"]["code/Sample.ts"].Should().Contain("\tofSide(_side: number): Sample {");
-		withoutJava.Files["ts"]["code/Sample.ts"].Should().Contain("new Sample().ofSide(0)");
-		withoutJava.Files["dart"]["code/sample.dart"].Should().Contain("\tSample.ofSide(int side) {");
-		withoutJava.Files["dart"]["code/sample.dart"].Should().Contain("Sample.ofSide(0)");
+			internal sealed class Sample
+			{
+				public Sample(int value)
+				{
+				}
+
+				public Sample(Side side)
+				{
+				}
+
+				public Sample(int value, bool flag)
+				{
+				}
+
+				public Sample(Turn turn)
+				{
+				}
+
+				public static Sample Make(bool which) => which ? new Sample(Side.North) : new Sample(Turn.Left);
+			}
+
+			""");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], [Target.ByName["java"]]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		java.Should().Contain("\tpublic Sample(int value) {");
+		java.Should().Contain("\tpublic Sample(int side, boolean $overload, boolean $overload2) {");
+		java.Should().Contain("\tpublic Sample(int value, boolean flag) {");
+		java.Should().Contain("\tpublic Sample(int turn, boolean $overload, boolean $overload2, boolean $overload3) {");
+		java.Should().Contain("return which ? (new Sample(0, false, false)) : (new Sample(0, false, false, false));");
 	}
 
 	[VerifyTest]
@@ -1506,15 +1573,11 @@ public sealed partial class TranspileTests
 				North,
 			}
 
-			internal sealed class Sample
+			internal static class Sample
 			{
-				public Sample(int value)
-				{
-				}
+				public static int Pick(int value) => value;
 
-				public Sample(Side side)
-				{
-				}
+				public static int Pick(Side side) => 1;
 			}
 
 			internal sealed class Log
@@ -1531,10 +1594,10 @@ public sealed partial class TranspileTests
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Equal(
 		[
-			new Problem("Sample.cs", 19, "member", "A type has no static constructor."),
+			new Problem("Sample.cs", 15, "member", "A type has no static constructor."),
 			new Problem(
-				"Sample.cs", 12, "overload",
-				"Two constructors of Sample take the same types in the output, where an enum is an int, and a target with constructor overloads cannot tell them apart."),
+				"Sample.cs", 10, "overload",
+				"Two overloads of Sample.Pick take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart."),
 		]);
 	}
 

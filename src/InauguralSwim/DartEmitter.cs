@@ -82,7 +82,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string[] Platform(References references, List<string> bound)
 	{
 		var typedData = references.Allocations.Count > 0
-			|| references.Written.Any(type => type.Kind == Kind.Array && type.Element is Kind.Char or Kind.Int or Kind.Double);
+			|| references.Written.Any(type => type.Kind == Kind.Array && IsTyped(type.Element));
 		return [.. (typedData ? [$"import '{TypedDataLibrary}';"] : Array.Empty<string>()).Concat(bound.Where(IsPlatform)).Distinct().Order(StringComparer.Ordinal)];
 	}
 
@@ -203,6 +203,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	{
 		Kind.Char => "Uint16List",
 		Kind.Int => "Int32List",
+		Kind.Byte => "Uint8List",
 		Kind.UInt => "Uint32List",
 		Kind.Double => "Float64List",
 		Kind.Long => "List<int>",
@@ -211,7 +212,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	};
 
 	/// <summary>Whether Dart holds an array of the element in a list of <c>dart:typed_data</c>.</summary>
-	private static bool IsTyped(Kind element) => element is Kind.Char or Kind.Int or Kind.Double;
+	private static bool IsTyped(Kind element) => element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double;
 
 	/// <summary>The type of an element of an array, as a list's type argument.</summary>
 	private string ElementText(IrType array) => array.Element switch
@@ -700,7 +701,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Same => $"identical({arguments})",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"{Operand(intrinsic.Arguments[0])} ~/ {PackFactor}",
-			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.fromList({arguments})",
+			IntrinsicKind.ListToArray when IsTyped(intrinsic.Type.Element) => $"{ArrayName(intrinsic.Type.Element)}.fromList({arguments})",
 			IntrinsicKind.ListToArray => $"{TypeName(intrinsic.Type with { Nullable = false })}.of({arguments}, growable: false)",
 			IntrinsicKind.Spread => "..." + Operand(intrinsic.Arguments[0]),
 

@@ -35,6 +35,21 @@ internal static class ArrayIndexOf
 		return -1;
 	}
 
+	/// <summary>
+	/// <c>MemoryExtensions.IndexOf</c> of a whole array of bytes, which is a target's own array of bytes where its profile has
+	/// one, so it is named apart from the method of ints.
+	/// </summary>
+	public static int IndexOfByte(byte[] array, byte value)
+	{
+		for (var i = 0; i < array.Length; i++)
+		{
+			if (array[i] == value)
+				return i;
+		}
+
+		return -1;
+	}
+
 	public static int IndexOf(double[] array, double value) => IndexOf(array, value, 0, array.Length);
 
 	public static int IndexOf(double[] array, double value, int startIndex)

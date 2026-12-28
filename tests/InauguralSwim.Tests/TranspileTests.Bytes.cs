@@ -11,11 +11,22 @@ public sealed partial class TranspileTests
 			public static byte[] Made(int count) => new byte[count];
 		}
 
+		internal class Base
+		{
+			public virtual bool Opens(System.ReadOnlySpan<byte> text) => text.StartsWith("<"u8);
+		}
+
+		internal sealed class Derived : Base
+		{
+			public override bool Opens(System.ReadOnlySpan<byte> text) => text.StartsWith("<"u8) || text.StartsWith("</"u8);
+		}
+
 		""";
 
 	/// <summary>
 	/// A UTF-8 literal is a private static readonly field of its type, which the literals of one text share, in every
-	/// target, and a byte array is a Uint8Array in TypeScript and an array of ints in Dart and Java.
+	/// target, and a byte array is a Uint8Array in TypeScript and an array of ints in Dart and Java. A derived class names
+	/// its fields apart from its base's, which TypeScript requires of a private static field.
 	/// </summary>
 	[VerifyTest]
 	public void AUtf8LiteralIsAStaticFieldOfItsTypeAndAByteArrayIsTheTargetsOwn()
@@ -36,5 +47,10 @@ public sealed partial class TranspileTests
 		java.Should().Contain("return new int[count];");
 		foreach (var file in new[] { ts, dart, java })
 			file.Should().Contain("Sample.U8_1, 0, 2");
+		result.Files["ts"]["code/Base.ts"].Should().Contain("private static readonly U8_1: Uint8Array = new Uint8Array([60]);");
+		var derived = result.Files["ts"]["code/Derived.ts"];
+		derived.Should().Contain("private static readonly U8_1_1: Uint8Array = new Uint8Array([60]);");
+		derived.Should().Contain("private static readonly U8_1_2: Uint8Array = new Uint8Array([60, 47]);");
+		derived.Should().NotContain(" U8_1:");
 	}
 }

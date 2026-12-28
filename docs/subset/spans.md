@@ -58,12 +58,15 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
   which the transpiler encodes, as a collection expression of those bytes is. The output makes the array once, as .NET
   reads the literal from the assembly's data, and each evaluation reads the field. Its fields are `U8_1`, `U8_2` and on,
   in the order of their first literal, past any name of a member of the type, and the literals of one text in a type
-  share one. They come first among the type's fields, so a static field whose value reads one, as
+  share one. A class with base classes names them `U8_d_1` and on, d the number of its bases, because TypeScript refuses
+  a private static field of a derived class that its base class declares too: `ClosingByteTag : ByteTag` has `U8_1_1`
+  where `ByteTag` has `U8_1`. They come first among the type's fields, so a static field whose value reads one, as
   `static readonly byte[] Marker = "<"u8.ToArray();`, finds it made in TypeScript and Java, which make static fields in
   their order. C# gives the literal as a `ReadOnlySpan<byte>`, through which nothing writes, so the shared array never
   changes. A literal in a default method of an interface, whose output has no field, is a new array each time it is
-  evaluated. `Samples/ByteArrays.cs` reads literals in a loop, from a generic class and a struct, and from a static
-  field's value, and its probe `ByteArrays.ProbeLiterals` gives .NET's result in every target.
+  evaluated. `Samples/ByteArrays.cs` reads literals in a loop, from a generic class, a struct, a base class and two
+  classes derived from it, and from a static field's value, and its probe `ByteArrays.ProbeLiterals` gives .NET's
+  result in every target.
 - **A span local without an initializer is the empty span** until it is assigned, which C# does before any read.
 - **A span parameter is three parameters**, and a span field of a `ref struct` is three fields. An out or ref span
   parameter is three arrays of one element, which the callee reads and writes at index 0, and a span local passed as

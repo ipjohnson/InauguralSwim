@@ -8,6 +8,24 @@ internal sealed class TaggedBytes<T>(T value)
 	public int Tagged(ReadOnlySpan<byte> bytes) => bytes.SequenceEqual("<tag>"u8) ? 1 : bytes.StartsWith("<"u8) ? 2 : 3;
 }
 
+/// <summary>A base class whose method reads a UTF-8 literal, which a class derived from it reads one of too.</summary>
+internal class ByteTag
+{
+	public virtual int Score(ReadOnlySpan<byte> bytes) => bytes.StartsWith("<"u8) ? 1 : 0;
+}
+
+/// <summary>A class derived from <see cref="ByteTag"/> whose override reads UTF-8 literals of its own.</summary>
+internal class ClosingByteTag : ByteTag
+{
+	public override int Score(ReadOnlySpan<byte> bytes) => base.Score(bytes) + (bytes.EndsWith(">"u8) ? 2 : 0) + (bytes.StartsWith("</"u8) ? 4 : 0);
+}
+
+/// <summary>A class two bases down from <see cref="ByteTag"/>, with a literal of a text its bases read too.</summary>
+internal sealed class EmptyByteTag : ClosingByteTag
+{
+	public override int Score(ReadOnlySpan<byte> bytes) => base.Score(bytes) + (bytes.EndsWith("/>"u8) ? 8 : 0) + (bytes.SequenceEqual("<"u8) ? 16 : 0);
+}
+
 /// <summary>A struct that is not readonly whose method reads a UTF-8 literal above 127.</summary>
 internal struct ByteCursor
 {
@@ -97,7 +115,10 @@ internal static class ByteArrays
 		return Mix(sum, Sum(part));
 	}
 
-	/// <summary>UTF-8 literals read in a loop, one shared by two methods, one in a generic type and one in a struct.</summary>
+	/// <summary>
+	/// UTF-8 literals read in a loop, one shared by two methods, one in a generic type, one in a struct, and ones in a base
+	/// class and in the classes derived from it.
+	/// </summary>
 	public static int ProbeLiterals()
 	{
 		var sum = 0;
@@ -127,6 +148,14 @@ internal static class ByteArrays
 		{
 			sum = Mix(sum, next);
 			next = cursor.Next(text);
+		}
+
+		ByteTag[] tags = [new ByteTag(), new ClosingByteTag(), new EmptyByteTag()];
+		foreach (var tag in tags)
+		{
+			sum = Mix(sum, tag.Score("</a>"u8));
+			sum = Mix(sum, tag.Score("<br/>"u8));
+			sum = Mix(sum, tag.Score("<"u8));
 		}
 
 		return Mix(sum, ""u8.Length);

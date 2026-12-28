@@ -592,7 +592,9 @@ internal sealed partial class Lowerer
 	/// A UTF-8 string literal, <c>"&lt;a"u8</c>: a private static readonly field of the type being lowered that holds its
 	/// bytes, made once, as .NET reads the literal from the assembly's data. C# gives the literal as a ReadOnlySpan, which
 	/// nothing writes through, so every evaluation shares the field's array, and so do the literals of one text in the
-	/// type. In an interface, whose output has no field, it is a new array each time.
+	/// type. In an interface, whose output has no field, it is a new array each time. A type without a base names its
+	/// fields <c>U8_1</c> and on, and a type with bases <c>U8_d_1</c> and on, d the number of its bases, because
+	/// TypeScript refuses a private static field of a derived class that its base class declares too.
 	/// </summary>
 	private Triple Utf8Literal(LiteralExpressionSyntax literal, IrType arrayType)
 	{
@@ -605,10 +607,14 @@ internal sealed partial class Lowerer
 		var field = fields.FirstOrDefault(held => held.Text == text).Field;
 		if (field is null)
 		{
+			var depth = 0;
+			for (var based = _type.BaseType; based is { SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) }; based = based.BaseType)
+				depth++;
+			var prefix = depth == 0 ? "U8_" : $"U8_{depth}_";
 			var count = fields.Count + 1;
-			while (_type.MemberNames.Contains($"U8_{count}"))
+			while (_type.MemberNames.Contains(prefix + count))
 				count++;
-			field = new FieldDecl($"U8_{count}", arrayType, true, true, true, array, PlaceOf(literal));
+			field = new FieldDecl(prefix + count, arrayType, true, true, true, array, PlaceOf(literal));
 			fields.Add((text, field));
 		}
 

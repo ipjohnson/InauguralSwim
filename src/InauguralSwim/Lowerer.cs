@@ -725,7 +725,7 @@ internal sealed partial class Lowerer(
 							constructors.Add(constructor);
 						break;
 					case MethodDeclarationSyntax declaration:
-						methods.Add(LowerMethod(declaration));
+						methods.AddRange(LowerMethods(declaration));
 						methods.AddRange(TextBodies(declaration));
 						break;
 					case PropertyDeclarationSyntax declaration:
@@ -1176,7 +1176,9 @@ internal sealed partial class Lowerer(
 				continue;
 			}
 
-			LowerField(field.Name, field.Type, field.IsStatic, field.IsReadOnly && !IsWrittenByInit(field), field.IsConst, IsPrivate(field) && !IsSpanRoot(field), variable.Initializer?.Value, variable, fields);
+			LowerField(
+				field.Name, field.Type, field.IsStatic, field.IsReadOnly && !IsWrittenByInit(field), field.IsConst, IsPrivate(field) && !IsSpanRoot(field), variable.Initializer?.Value, variable, fields,
+				IsSpan(field.Type) ? GlobalKind(field) : SpanKind.Chars);
 		}
 	}
 
@@ -1192,14 +1194,20 @@ internal sealed partial class Lowerer(
 			})));
 
 	private void LowerField(
-		string name, ITypeSymbol fieldType, bool isStatic, bool isReadOnly, bool isConst, bool isPrivate, ExpressionSyntax? initializer, SyntaxNode at, List<FieldDecl> fields)
+		string name, ITypeSymbol fieldType, bool isStatic, bool isReadOnly, bool isConst, bool isPrivate, ExpressionSyntax? initializer, SyntaxNode at, List<FieldDecl> fields,
+		SpanKind spanKind = SpanKind.Chars)
 	{
 		// An instance field initialized with null! is set before it is read, as C# has checked, so it has no initializer.
 		if (!isStatic && IsForgivenNull(initializer))
 			initializer = null;
 		if (IsSpan(fieldType))
 		{
-			var arrayType = SpanArray(fieldType, at);
+			var arrayType = spanKind switch
+			{
+				SpanKind.Text => IrType.String,
+				SpanKind.Either => IrType.TextOrChars,
+				_ => SpanArray(fieldType, at),
+			};
 
 			// An initializer is three assignments in each constructor that calls no other, where a struct's initializers run. C#
 			// gives a struct with an initializer a constructor, so the field's ref struct has one.
@@ -1208,11 +1216,12 @@ internal sealed partial class Lowerer(
 				var owner = Owner(_type, at);
 				var before = _before;
 				_before = _structInitializers;
-				AssignSpan(
-					new Triple(
-						new FieldRef(This(), owner, ArrayField(name), arrayType), new FieldRef(This(), owner, name + "_o", IrType.Int),
-						new FieldRef(This(), owner, name + "_n", IrType.Int)),
-					initializer, _structInitializers!);
+				var target = new Triple(
+					new FieldRef(This(), owner, ArrayField(name), arrayType), new FieldRef(This(), owner, name + "_o", IrType.Int), new FieldRef(This(), owner, name + "_n", IrType.Int));
+				if (spanKind is SpanKind.Text or SpanKind.Either)
+					AssignText(target, initializer, _structInitializers!);
+				else
+					AssignSpan(target, initializer, _structInitializers!);
 				_before = before;
 			}
 
@@ -1722,7 +1731,7 @@ internal sealed partial class Lowerer(
 
 			if (IsSpan(parameter.Type))
 			{
-				parameters.Add(new Parameter(name + "_a", HoldsText(parameter) ? IrType.String : SpanArray(parameter.Type, at)));
+				parameters.Add(new Parameter(name + "_a", HoldsText(parameter) ? IrType.String : HoldsEither(parameter) ? IrType.TextOrChars : SpanArray(parameter.Type, at)));
 				parameters.Add(new Parameter(name + "_o", IrType.Int));
 				parameters.Add(new Parameter(name + "_n", IrType.Int));
 				continue;
@@ -2097,7 +2106,7 @@ internal sealed partial class Lowerer(
 				LowerLock(locked, into);
 				break;
 			case LocalFunctionStatementSyntax function:
-				into.Add(LowerLocalFunction(function));
+				into.AddRange(LowerLocalFunctions(function));
 				break;
 			case EmptyStatementSyntax:
 				break;
@@ -2166,10 +2175,11 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		if (IsTextSpan(local))
+		if (HoldsText(local) || HoldsEither(local))
 		{
-			var over = value is null ? new Triple(new Literal("", IrType.String), Zero, Zero) : AsText(value);
-			into.Add(new Declare(name + "_a", IrType.String, over.Array));
+			var arrayKind = HoldsText(local) ? IrType.String : IrType.TextOrChars;
+			var over = value is null ? new Triple(new Literal("", IrType.String), Zero, Zero) : arrayKind.Kind == Kind.String ? AsText(value) : KindedSpanOf(value);
+			into.Add(new Declare(name + "_a", arrayKind, over.Array));
 			into.Add(new Declare(name + "_o", IrType.Int, over.Offset));
 			into.Add(new Declare(name + "_n", IrType.Int, over.Count));
 			return;
@@ -2328,8 +2338,13 @@ internal sealed partial class Lowerer(
 
 		if (expression is AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } spanAssignment && IsSpan(_model.GetTypeInfo(spanAssignment.Left).Type))
 		{
-			if (HoldsText(_model.GetSymbolInfo(spanAssignment.Left).Symbol))
-				AssignText(TextNames(Rename(_model.GetSymbolInfo(spanAssignment.Left).Symbol!.Name)), spanAssignment.Right, into);
+			var assigned = _model.GetSymbolInfo(spanAssignment.Left).Symbol;
+			if (HoldsText(assigned))
+				AssignText(TextNames(Rename(assigned!.Name)), spanAssignment.Right, into);
+			else if (HoldsEither(assigned))
+				AssignText(new Triple(new Name(Rename(assigned!.Name) + "_a", IrType.TextOrChars), new Name(Rename(assigned.Name) + "_o", IrType.Int), new Name(Rename(assigned.Name) + "_n", IrType.Int)), spanAssignment.Right, into);
+			else if (assigned is IFieldSymbol { IsStatic: false } spanField && FieldSpan(spanAssignment.Left, spanField, held: true) is { } fieldTarget)
+				AssignText(fieldTarget, spanAssignment.Right, into);
 			else
 				AssignSpan(SpanOf(spanAssignment.Left), spanAssignment.Right, into);
 			return;
@@ -2743,17 +2758,20 @@ internal sealed partial class Lowerer(
 		into.Add(new Evaluate(new Assign(target.Count, count, IrType.Int)));
 	}
 
-	/// <summary>An assignment of a span parameter or a span local that holds a string, whose value is over a string too.</summary>
+	/// <summary>
+	/// An assignment of a span parameter, a span local or a span field that holds a string, whose value is over a string
+	/// too, or that holds either kind, whose value is of any kind.
+	/// </summary>
 	private void AssignText(Triple target, ExpressionSyntax value, List<Stmt> into)
 	{
 		// The new offset and length are read before any part is written, because the value may be a slice of the target.
-		var span = AsText(value);
+		var span = target.Array.Type.Kind == Kind.String ? AsText(value) : KindedSpanOf(value);
 		var offset = new Name(Fresh("o"), IrType.Int);
 		var count = new Name(Fresh("n"), IrType.Int);
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
 		if (span.Array != target.Array)
-			into.Add(new Evaluate(new Assign(target.Array, span.Array, IrType.String)));
+			into.Add(new Evaluate(new Assign(target.Array, span.Array, target.Array.Type)));
 		into.Add(new Evaluate(new Assign(target.Offset, offset, IrType.Int)));
 		into.Add(new Evaluate(new Assign(target.Count, count, IrType.Int)));
 	}
@@ -2762,15 +2780,19 @@ internal sealed partial class Lowerer(
 	{
 		if (_carried is { } carried)
 		{
-			var whole = SpanOf(value);
+			var whole = carried.Elements![0].Kind == Kind.TextOrChars ? KindedSpanOf(value) : SpanOf(value);
 			return new ReturnValue(new TupleNew([whole.Array, whole.Offset, whole.Count], carried));
 		}
 
 		if (SpanCall(value, text: true) is { Array: not null } call)
 			return new ReturnValue(call.Value);
 
-		// The caller takes the array of a slice of a parameter from what it passed, so the span over a string gives its offset and length alone.
-		var span = IsCharSpan(_model.GetTypeInfo(value).Type) ? TextOrSpanOf(value) : SpanOf(value);
+		// The caller takes the array of a slice of a parameter from what it passed, so the span over a string gives its offset and length alone,
+		// and a copy of a span over a string is of the whole string, whose offsets are the string's.
+		var keeps = _keepsOffsets;
+		_keepsOffsets = true;
+		var span = IsCharSpan(_model.GetTypeInfo(value).Type) ? KindedSpanOf(value) : SpanOf(value);
+		_keepsOffsets = keeps;
 		if (span is { Offset: Literal { Value: 0 }, Count: Literal { Value: 0 } })
 			return new ReturnValue(new Literal(0, IrType.Packed));
 		return new ReturnValue(new Intrinsic(IntrinsicKind.Pack, [span.Offset, span.Count], IrType.Packed));
@@ -2862,7 +2884,7 @@ internal sealed partial class Lowerer(
 		}
 		else
 		{
-			span = IsCharSpan(type) ? TextOrSpanOf(loop.Expression) : SpanOf(loop.Expression);
+			span = IsCharSpan(type) ? KindedSpanOf(loop.Expression) : SpanOf(loop.Expression);
 			array = new Name(Fresh("a"), span.Array.Type);
 			into.Add(new Declare(array.Identifier, array.Type, span.Array));
 		}
@@ -2872,7 +2894,7 @@ internal sealed partial class Lowerer(
 		var index = new Name(Fresh("i"), IrType.Int);
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
-		var elementType = IsOverText(span) ? IrType.Char : span.Array.Type.ElementType();
+		var elementType = IsOverText(span) || IsEither(span) ? IrType.Char : span.Array.Type.ElementType();
 		if (IsTuple(item.Type) && elementType.Kind == Kind.Tuple)
 		{
 			var held = new Name(Fresh("e"), elementType with { Nullable = false });
@@ -2889,7 +2911,7 @@ internal sealed partial class Lowerer(
 		}
 
 		var itemType = LocalType(item, loop);
-		Expr element = IsOverText(span) ? new CharAt(array, Add(offset, index)) : new Element(array, Add(offset, index), elementType);
+		Expr element = CharOfSpan(span with { Array = array, Offset = offset }, index) ?? new Element(array, Add(offset, index), elementType);
 		if (elementType.Nullable && !itemType.Nullable)
 			element = new NonNull(element, itemType);
 		if (IsCopiedStruct(item.Type))
@@ -2971,7 +2993,7 @@ internal sealed partial class Lowerer(
 		(Expr, Expr?) call = Carries(current)
 			? (new Call(enumerator, owner, current.Name, [], true, CarriedType(current.Type, current, at)), null)
 			: (new Call(enumerator, owner, current.Name, [], true, IrType.Packed),
-				root.Kind is RootKind.Field or RootKind.ArrayField ? RootArray(enumerator, owner, root, arrayType) : Empty(arrayType).Array);
+				root.Kind is RootKind.Field or RootKind.ArrayField ? FieldRootArray(enumerator, owner, root, arrayType, current.ContainingType, text: false) : Empty(arrayType).Array);
 		HoldSpanCall(call, arrayType, into, name);
 	}
 

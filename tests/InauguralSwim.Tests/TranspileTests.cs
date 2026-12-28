@@ -241,15 +241,15 @@ public sealed partial class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var sample = result.Files["ts"]["code/Sample.ts"];
-		sample.Should().Contain("import { chars } from '../runtime/string_chars.ts';");
+		sample.Should().NotContain("import ");
 		sample.Should().Contain("let word_a: string = \"ab\";");
-		sample.Should().Contain("Sample.first(chars(word_a), word_o, word_n)");
+		sample.Should().Contain("Sample.firstOnText(word_a, word_o, word_n)");
 		result.Files["ts"]["code/Plain.ts"].Should().NotContain("runtime");
 		sample.Should().NotContain("Limit");
 		sample.Should().Contain("static readonly Shown: number = 3;");
-		sample.Should().Contain("first(text_a: Uint16Array, text_o: number, _text_n: number): number");
+		sample.Should().Contain("firstOnChars(text_a: Uint16Array, text_o: number, _text_n: number): number");
 		sample.Should().NotContain("let ignored");
-		sample.Should().Contain("\tSample.first(text_a, text_o, text_n);\n");
+		sample.Should().Contain("\tSample.firstOnChars(text_a, text_o, text_n);\n");
 		sample.Should().NotContain("rest_a");
 		sample.Should().NotContain("rest_o");
 		result.Files["dart"]["code/sample.dart"].Should().NotContain("Limit");
@@ -278,12 +278,44 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("return text_a.substring(text_o, text_o + text_n);");
 		result.Files["ts"]["src/samples/TextSpanParametersReader.ts"].Should().Contain("abstract read(text_a: string, text_o: number, text_n: number): number;");
 		result.Files["java"]["src/main/java/example/swim/samples/TextSpanParametersReader.java"].Should().Contain("public abstract int read(String text_a, int text_o, int text_n);");
-		ts.Should().Contain("static vowels(text_a: Uint16Array, text_o: number, text_n: number): number");
-		dart.Should().Contain("static int vowels(Uint16List text_a, int text_o, int text_n)");
-		java.Should().Contain("static int vowels(char[] text_a, int text_o, int text_n)");
-		Regex.Matches(ts, @"chars\(").Count.Should().Be(1, ts);
-		Regex.Matches(dart, @"chars\(").Count.Should().Be(1, dart);
-		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(1, java);
+		ts.Should().Contain("static vowelsOnText(text_a: string, text_o: number, text_n: number): number");
+		ts.Should().Contain("static vowelsOnChars(text_a: Uint16Array, text_o: number, text_n: number): number");
+		dart.Should().Contain("static int vowelsOnChars(Uint16List text_a, int text_o, int text_n)");
+		java.Should().Contain("static int vowelsOnText(String text_a, int text_o, int text_n)");
+		Regex.Matches(ts, @"chars\(").Count.Should().Be(0, ts);
+		Regex.Matches(dart, @"chars\(").Count.Should().Be(0, dart);
+		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(0, java);
+	}
+
+	/// <summary>
+	/// A method whose span receives spans over strings and over arrays has a body per kind, which a call of known kinds
+	/// calls, and the entry of a public method or of a ref struct's method tests the kind once. No target copies a string.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanOfBothKindsHasABodyPerKindInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/TextAndArraySpans.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/text_and_array_spans.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpans.java"];
+		ts.Should().Contain("static commonOnTextChars(left_a: string, left_o: number, left_n: number, right_a: Uint16Array, right_o: number, right_n: number): number");
+		ts.Should().Contain("TextAndArraySpans.commonOnCharsText(chars_, 0, chars_.length, \"ab\", 0, 2)");
+		ts.Should().NotContain("static common(", "every call of Common has kinds known where it is written, so its entry is dropped");
+		ts.Should().Contain("static three(first_a: string | Uint16Array, first_o: number, first_n: number,");
+		ts.Should().Contain("charOf(first_a, first_o)");
+		dart.Should().Contain("static int scoreOnText(String text_a, int text_o, int text_n)");
+		java.Should().Contain("static int scoreOnChars(char[] text_a, int text_o, int text_n)");
+		result.Files["ts"]["src/samples/PublicSpans.ts"].Should().Contain("static fields(text_a: string | Uint16Array, text_o: number, text_n: number): number {\n\t\tif (typeof text_a === \"string\") {");
+		result.Files["dart"]["lib/src/samples/public_spans.dart"].Should().Contain("static int fields(Object text_a, int text_o, int text_n) {\n\t\tif (text_a is String) {\n\t\t\treturn PublicSpans.fieldsOnText(text_a, text_o, text_n);");
+		result.Files["java"]["src/main/java/example/swim/samples/PublicSpans.java"].Should().Contain("return PublicSpans.fieldsOnChars((char[]) text_a, text_o, text_n);");
+		result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpansLexer.java"].Should().Contain("if (this.text_a instanceof String) {");
+		foreach (var (target, files) in result.Files)
+		{
+			foreach (var (path, text) in files.Where(file => file.Key.Contains("TextAndArraySpans", StringComparison.Ordinal) || file.Key.Contains("text_and_array_spans", StringComparison.Ordinal)))
+				Regex.Matches(text, @"\bchars\(|charsOf\(|toCharArray\(\)").Count.Should().Be(0, $"{target} {path}");
+		}
 	}
 
 	/// <summary>

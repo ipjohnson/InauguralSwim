@@ -79,9 +79,9 @@ public sealed class RuntimeTests
 			Runtime(text, target.Name).Where(path => path.Contains("stack_arena", StringComparison.Ordinal)).Should().BeEmpty(target.Name);
 		}
 
-		Runtime(text, "ts").Should().Equal(["runtime/string_chars.ts"]);
-		Runtime(text, "dart").Should().Equal(["runtime/string_chars.dart"]);
-		Runtime(text, "java").Should().BeEmpty();
+		Runtime(text, "ts").Should().Equal(["runtime/text_or_chars.ts"]);
+		Runtime(text, "dart").Should().Equal(["runtime/text_or_chars.dart"]);
+		Runtime(text, "java").Should().Equal(["swim/runtime/TextOrChars.java"]);
 		Runtime(scratch, "ts").Should().Equal(["runtime/stack_arena.ts"]);
 		Runtime(scratch, "dart").Should().Equal(["runtime/stack_arena.dart"]);
 		Runtime(scratch, "java").Should().BeEmpty();

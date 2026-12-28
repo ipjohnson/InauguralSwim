@@ -279,8 +279,8 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   end of its string, throws `ArgumentOutOfRangeException`, as .NET does.
 - **`ToCharArray()` is a new array of the string's UTF-16 units**, as `AsSpan` copies one for a span that a member of
   the sources takes. A span over a string that a member of `MemoryExtensions` takes is the string, as
-  [Spans](spans.md#a-string-as-a-span) gives, and a span passed to a method of the sources is a copy until the later
-  steps of [#193](https://github.com/ipjohnson/InauguralSwim/issues/193). An overload of a
+  [Spans](spans.md#a-string-as-a-span) gives, and so is a span passed to a method of the sources, whose parameter holds a
+  string or either kind. An overload of a
   run is refused as a member of .NET.
 - **`PadLeft` and `PadRight` call the feature `string_pad`**: the text with the char, or a space, before or after it
   until it is the total width long. A text that long or longer is itself, and a negative width throws.

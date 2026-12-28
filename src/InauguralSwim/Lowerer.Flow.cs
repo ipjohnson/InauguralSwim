@@ -357,7 +357,7 @@ internal sealed partial class Lowerer
 	private void WriteLocalFunctions(IReadOnlyList<StatementSyntax> statements, int position, List<Stmt> into)
 	{
 		foreach (var function in Plan(statements).Where(planned => planned.Position <= position && _written.Add(planned.Function)))
-			into.Add(LowerLocalFunction(function.Function));
+			into.AddRange(LowerLocalFunctions(function.Function));
 	}
 
 	private List<(LocalFunctionStatementSyntax Function, int Position)> Plan(IReadOnlyList<StatementSyntax> statements)

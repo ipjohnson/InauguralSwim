@@ -111,6 +111,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Chars => Feature.StringChars,
+		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither => Feature.TextOrChars,
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
@@ -182,7 +183,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			Kind.Map => $"Map<{TypeName(type.KeyType())}, {TypeName(type.ValueType())}>",
 			Kind.Set => $"Set<{TypeName(type.ElementType())}>",
 			Kind.Tuple => $"({string.Join(", ", type.Elements!.Select(TypeName))})",
-			Kind.Any => "Object",
+			Kind.Any or Kind.TextOrChars => "Object",
 			Kind.BigInteger => "BigInt",
 			Kind.Object or Kind.Delegate => ReferenceText(type.Reference!),
 			Kind.Parameter => type.Reference!.Name,
@@ -540,7 +541,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	protected override string TypeAsText(TypeAs test) =>
 		$"{Operand(test.Operand)} is {ReferenceName(test.Tested)} ? {Operand(test.Operand)} as {ReferenceName(test.Tested)} : null";
 
-	protected override string CastText(Cast cast) => $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
+	protected override string CastText(Cast cast) => cast.Narrowed ? Operand(cast.Operand) : $"{Operand(cast.Operand)} as {TypeName(cast.Type)}";
 
 	protected override string NewText(New creation) =>
 		$"{ReferenceText(creation.Owner)}{(creation.Constructor is null ? "" : "." + creation.Constructor)}({List(creation.Arguments)})";
@@ -688,6 +689,9 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.Copy =>
 				$"{Operand(intrinsic.Arguments[2])}.setRange({Expression(intrinsic.Arguments[3])}, {End(intrinsic.Arguments[3], intrinsic.Arguments[4])}, {Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.Chars => $"chars({arguments})",
+			IntrinsicKind.CharOf => $"charOf({arguments})",
+			IntrinsicKind.CharsOf => $"charsOf({arguments})",
+			IntrinsicKind.TextOfEither => $"textOf({arguments})",
 			IntrinsicKind.CopyValue => $"copyValue({arguments})",
 			IntrinsicKind.CopyValues => $"copyValues({arguments})",
 			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",

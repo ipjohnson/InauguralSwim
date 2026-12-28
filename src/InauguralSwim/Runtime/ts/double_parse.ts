@@ -34,15 +34,21 @@ export function doubleParseSpan(units: Uint16Array, offset: number, count: numbe
 	return doubleParse(stringFromChars(units, offset, count), styles);
 }
 
+/**
+ * The out argument that a call passes in place of a new array when the local it writes is a scratch cell, which the
+ * caller reads right after the call.
+ */
+export const doubleParsedCell: number[] = [0];
+
 /** double.TryParse of a string, which writes the value, or 0, to the out argument's array. */
-export function doubleTryParse(s: string | null, styles: number, result: Float64Array): boolean {
+export function doubleTryParse(s: string | null, styles: number, result: { [index: number]: number }): boolean {
 	const value = s === null ? null : scan(s, styles);
 	result[0] = value ?? 0;
 	return value !== null;
 }
 
 /** double.TryParse of a run of UTF-16 units. */
-export function doubleTryParseSpan(units: Uint16Array, offset: number, count: number, styles: number, result: Float64Array): boolean {
+export function doubleTryParseSpan(units: Uint16Array, offset: number, count: number, styles: number, result: { [index: number]: number }): boolean {
 	return doubleTryParse(stringFromChars(units, offset, count), styles, result);
 }
 

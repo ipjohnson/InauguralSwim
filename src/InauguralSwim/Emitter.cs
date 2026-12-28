@@ -473,8 +473,12 @@ internal abstract class Emitter
 		MessageOf message => MessageText(message),
 		ThrowExpr thrown => ThrowExprText(thrown),
 		Atomic atomic => AtomicText(atomic),
+		Sequence sequence => SequenceText(sequence),
 		_ => throw new InvalidOperationException(expression.GetType().Name),
 	};
+
+	/// <summary>A comma expression. A target without <see cref="Profile.OutCells"/> never sees one, because only <see cref="OutsAsCells"/> makes it.</summary>
+	protected virtual string SequenceText(Sequence sequence) => throw new InvalidOperationException($"{GetType().Name} writes no sequence.");
 
 	/// <summary><c>Volatile</c> or <c>Interlocked</c> of a location. A target without threads never sees one, because <see cref="AtomicsAsPlain"/> writes it plainly.</summary>
 	protected virtual string AtomicText(Atomic atomic) => throw new InvalidOperationException($"{GetType().Name} writes no atomic.");
@@ -522,11 +526,11 @@ internal abstract class Emitter
 			|| (expression is Literal && !text.StartsWith('-'))
 			|| (expression is MethodReference && !text.Contains(' '))
 			|| (expression is BoundCall call && call.Bindings[TargetName].IsTerm)
-			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone or IntrinsicKind.CopyOfRange or IntrinsicKind.Substring }
+			|| expression is Intrinsic { Function: IntrinsicKind.Chars or IntrinsicKind.Clone or IntrinsicKind.CopyOfRange or IntrinsicKind.Substring or IntrinsicKind.DictionaryValueCell or IntrinsicKind.DoubleParsedCell }
 			|| (expression is Intrinsic { Function: IntrinsicKind.EmptyArray } && !text.Contains(' '))
 			|| (expression is Intrinsic { Function: IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList } view && ListViewIsTerm(view))
 			|| (expression is Concat && ConcatIsTerm)
-			|| expression is TupleNew or TupleItem or LocalCall or MessageOf;
+			|| expression is TupleNew or TupleItem or LocalCall or MessageOf or Sequence;
 		return isTerm ? text : $"({text})";
 	}
 

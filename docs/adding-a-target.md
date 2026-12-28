@@ -88,6 +88,11 @@ emitter writes `Atomics` of the feature `atomics` and `synchronized`.
 makes a static field whose value names another type of its unit a static getter that makes the value on its first
 read, because a TypeScript module that the class's module imports may not have run when the class is defined.
 
+`OutCells`, which TypeScript has and Dart and Java do not, selects `OutsAsCells` with it, which passes an out or ref
+argument of a local through a static scratch cell that the callee writes before each return and the caller reads right
+after the call, where it keeps C#'s meaning. It runs after `StaticFieldsAsGetters`, so a cell is a plain static field.
+Dart's AOT compiler and Java's C2 remove the array of a callee they inline, and Java's threads would share a cell.
+
 ## What a target supplies
 
 | What | Where | Example |

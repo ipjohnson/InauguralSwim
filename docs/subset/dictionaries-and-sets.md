@@ -345,7 +345,9 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
 - **`TryGetValue` writes its out value as an out argument of the sources does**, an array of one element of any type
   that [an out parameter](types-members-and-statements.md) takes. A missing key writes .NET's default of the value's type:
   0, false, `'\0'`, the zero of a struct, or null. A struct with constructors has no zero in the output, so a dictionary
-  of it has no `TryGetValue`, which the rule `struct` refuses.
+  of it has no `TryGetValue`, which the rule `struct` refuses. In TypeScript a discard and a local that takes a scratch
+  cell, as [an out parameter](types-members-and-statements.md) gives, pass the array `dictionaryValueCell` that the
+  feature exports, which the caller reads right after the call, so the call allocates nothing.
 - **`foreach` runs over a set, over a dictionary's `Keys` or `Values`, or over a dictionary's pairs**, as the target's own
   loop. A pair is read as `pair.Key` and `pair.Value` or deconstructed as `var (key, value)`, and the output declares only
   what the body reads. A pair the body reads whole, as `list.Add(pair)`, is a new KeyValuePair of the entry's key and

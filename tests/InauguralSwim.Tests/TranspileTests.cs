@@ -1320,6 +1320,84 @@ public sealed partial class TranspileTests
 			getters.Selects(target.Profile).Should().Be(target.Name == "ts", target.Name);
 	}
 
+	[VerifyTest]
+	public void OutsAreCellsOnlyForATargetWithOutCells()
+	{
+		var cells = Pass.All.OfType<OutsAsCells>().Single();
+
+		foreach (var target in Target.All)
+			cells.Selects(target.Profile).Should().Be(target.Name == "ts", target.Name);
+	}
+
+	/// <summary>
+	/// TypeScript passes an out argument of a local through a static cell of a method that only the run's calls reach, and
+	/// keeps the array of a public method, an override, a method that a call passes a field, a local inside a try or a
+	/// local a lambda names. Dart and Java keep every array.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptPassesAnOutOfALocalThroughACellWhereEveryCallCanTakeOne()
+	{
+		var source = """
+			using System;
+
+			public sealed class Sample
+			{
+				private int _field;
+
+				internal static bool Half(int value, out int half, out double exact)
+				{
+					half = value / 2;
+					exact = value / 2.0;
+					return value % 2 == 0;
+				}
+
+				public static void Open(out int value) => value = 1;
+
+				internal static void Fielded(out int value) => value = 2;
+
+				internal static void Tried(out int value) => value = 3;
+
+				internal static void Named(out int value) => value = 4;
+
+				public int Run()
+				{
+					var sum = Half(7, out var half, out var exact) ? 1 : half + (int)exact;
+					Half(4, out _, out _);
+					Open(out var open);
+					Fielded(out _field);
+					var tried = 0;
+					try
+					{
+						Tried(out tried);
+					}
+					catch (InvalidOperationException)
+					{
+					}
+
+					Named(out var named);
+					Func<int> read = () => named;
+					return sum + open + tried + read();
+				}
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		ts.Should().Contain("\tstatic readonly $doubles: Float64Array = new Float64Array(1);\n\tstatic Half$half: number = 0;\n");
+		ts.Should().Contain("\tstatic half(value: number): boolean {\n\t\tlet half: number = 0;\n\t\tlet exact: number = 0.0;\n");
+		ts.Should().Contain("\t\t\tSample.Half$half = half;\n\t\t\tSample.$doubles[0] = exact;\n\t\t\treturn (value % 2) === 0;\n");
+		ts.Should().Contain("Sample.half(7), half = Sample.Half$half, exact = Sample.$doubles[0], ");
+		ts.Should().Contain("\t\tSample.half(4);\n");
+		ts.Should().Contain("\tstatic open(value: (number)[]): void {\n");
+		ts.Should().Contain("\tstatic fielded(value: (number)[]): void {\n");
+		ts.Should().Contain("\tstatic tried(value: (number)[]): void {\n");
+		ts.Should().Contain("\tstatic named(value: (number)[]): void {\n");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("static bool half(int value, Int32List half, Float64List exact) {");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("static boolean half(int value, int[] half, double[] exact) {");
+	}
+
 	/// <summary>
 	/// An array that a call takes in a static readonly field's value is the call's, so its elements need not be constants,
 	/// and a params call makes its array there too.
@@ -1529,12 +1607,13 @@ public sealed partial class TranspileTests
 		javaProbe.Should().Contain("Ledger.scale(4, 5)");
 
 		// Out parameters.
-		tsAccount.Should().Contain("\ttryWithdraw(amount: number, left: Int32Array): boolean {");
+		tsAccount.Should().Contain("\tstatic TryWithdraw$left: number = 0;");
+		tsAccount.Should().Contain("\ttryWithdraw(amount: number): boolean {\n\t\tlet left: number = 0;");
 		dartAccount.Should().Contain("\tbool tryWithdraw(int amount, Int32List left) {");
 		javaAccount.Should().Contain("\tpublic boolean tryWithdraw(int amount, int[] left) {");
-		tsAccount.Should().Contain("\t\tleft[0] = this.balance;");
-		tsProbe.Should().Contain("\t\tlet left: Int32Array = new Int32Array(1);\n\t\tif (checking.tryWithdraw(20, left)) {");
-		tsProbe.Should().Contain("Ledger.tryParseDigit(52, new Int32Array(1))");
+		tsAccount.Should().Contain("\t\tleft = this.balance;\n\t\t{\n\t\t\tAccount.TryWithdraw$left = left;\n\t\t\treturn true;\n\t\t}");
+		tsProbe.Should().Contain("\t\tlet left: number = 0;\n\t\tif (($t1 = checking.tryWithdraw(20), left = Account.TryWithdraw$left, $t1)) {");
+		tsProbe.Should().Contain("Ledger.tryParseDigit(52) ? 1 : 0");
 		dartProbe.Should().Contain("\t\tList<Account?> found = List<Account?>.filled(1, null);");
 		javaProbe.Should().Contain("\t\tAccount[] found = new Account[1];");
 

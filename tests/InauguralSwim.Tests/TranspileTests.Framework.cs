@@ -240,7 +240,7 @@ public sealed partial class TranspileTests
 	/// <summary>
 	/// double.Parse and double.TryParse call the feature double_parse with the bits of the style: of a string,
 	/// of a span of chars as its array, offset and length, and of AsSpan of a string as its Substring. TryParse's out value
-	/// is its array.
+	/// is its array, which TypeScript passes as the feature's cell when the value is a local that takes one.
 	/// </summary>
 	[VerifyTest]
 	public void DoubleParseAndTryParseCallTheFeatureDoubleParse()
@@ -269,12 +269,12 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["code/Sample.ts"];
 		var dart = result.Files["dart"]["code/sample.dart"];
 		var java = result.Files["java"]["swim/code/Sample.java"];
-		ts.Should().Contain("import { doubleParse, doubleTryParse, doubleTryParseSpan } from '../runtime/double_parse.ts';");
+		ts.Should().Contain("import { doubleParse, doubleParsedCell, doubleTryParse, doubleTryParseSpan } from '../runtime/double_parse.ts';");
 		ts.Should().Contain("return doubleParse(text, 167);");
 		ts.Should().Contain("return doubleParse(text, 231);");
-		ts.Should().Contain("return doubleTryParseSpan(span_a, span_o + at, span_n - at, 167, value);");
+		ts.Should().Contain("doubleTryParseSpan(span_a, span_o + at, span_n - at, 167, doubleParsedCell);\n\t\t\tvalue = doubleParsedCell[0];");
 		ts.Should().Contain("return doubleParse(text.substring(at, at + length), 167);");
-		ts.Should().Contain("return doubleTryParse(text, 36, value);");
+		ts.Should().Contain("doubleTryParse(text, 36, doubleParsedCell);\n\t\t\tvalue = doubleParsedCell[0];");
 		result.Files["ts"].Keys.Should().Contain("runtime/double_parse.ts");
 		result.Files["ts"].Keys.Should().Contain("runtime/exceptions.ts");
 		result.Files["ts"].Keys.Should().Contain("runtime/string_from_chars.ts");

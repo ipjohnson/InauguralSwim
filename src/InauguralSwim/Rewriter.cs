@@ -209,6 +209,7 @@ internal abstract class Rewriter
 		MessageOf node => Rewrite(node),
 		ThrowExpr node => Rewrite(node),
 		Atomic node => Rewrite(node),
+		Sequence node => Rewrite(node),
 		_ => throw new InvalidOperationException($"The rewriter has no rewrite of {expression.GetType().Name}."),
 	};
 
@@ -303,6 +304,8 @@ internal abstract class Rewriter
 	public virtual Expr Rewrite(MessageOf node) => node with { Exception = Expression(node.Exception) };
 
 	public virtual Expr Rewrite(ThrowExpr node) => node with { Thrown = Statement(node.Thrown) };
+
+	public virtual Expr Rewrite(Sequence node) => node with { Effects = Expressions(node.Effects), Value = Expression(node.Value) };
 
 	public virtual Expr Rewrite(Atomic node) => node with { Location = Expression(node.Location), Values = Expressions(node.Values), Type = Rewrite(node.Type) };
 

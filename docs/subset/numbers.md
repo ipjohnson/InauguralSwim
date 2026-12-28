@@ -79,7 +79,7 @@
 | `sbyte`, `new sbyte[n]` | `number`, `new Int32Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
 | `(sbyte)i`, `(sbyte)l`, `(sbyte)u` | `i << 24 >> 24` | `i.toSigned(8)` | `(int) (byte) i` |
 | `s++`, `s += i` of an sbyte | `s = (s + 1) << 24 >> 24` | `s = (s + 1).toSigned(8)` | `s = (int) (byte) (s + 1)` |
-| `byte`, `new byte[n]` | `number`, `new Uint8Array(n)` | `int`, `Int32List(n)` | `int`, `new int[n]` |
+| `byte`, `new byte[n]` | `number`, `new Uint8Array(n)` | `int`, `Uint8List(n)` | `int`, `new int[n]` |
 | `(byte)i`, `(byte)l`, `(byte)u`, `(byte)c` | `i & 0xFF` | `i & 0xFF` | `i & 0xFF` |
 | `(byte)d` of a double from 0 to 255 | `Math.trunc(d)` | `d.toInt()` | `(int) d` |
 | `b++`, `b += i` of a byte | `b = (b + 1) & 0xFF` | the same | the same |
@@ -105,14 +105,14 @@
   `sbyte[]` takes four bytes for each element, where .NET takes one.
 - **A `byte` is an int that every conversion to byte wraps to 0 to 255** with `& 0xFF`, as an sbyte is wrapped: a cast
   from an int, a char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A
-  `byte[]` and a span of bytes are TypeScript's `Uint8Array`, of one byte for each element, as the profile's capability
-  `ByteArrays` gives, and an array of ints in Dart and Java, which the pass `BytesAsInts` writes. Either way a read of an
+  `byte[]` and a span of bytes are TypeScript's `Uint8Array` and Dart's `Uint8List`, of one byte for each element, as the
+  profile's capability `ByteArrays` gives, and an array of ints in Java, which the pass `BytesAsInts` writes. Either way a read of an
   element is a number from 0 to 255 and needs nothing more, and Java's own signed `byte` is not used. Arithmetic of bytes is int arithmetic, as C# computes it. A default value of a byte parameter and
   a constant of byte are folded. A byte is a key of a dictionary and a part of a string, as an int is. The rules of an
   sbyte's steps above hold for a byte. A cast from a double is of a value in range, as a cast from a double to an int
   is, and truncates it without a wrap. `Samples/ByteArrays.cs` reads and writes bytes above 127, and its probe
   `ByteArrays.ProbeHighBytes` gives .NET's result in every target. **The cost** is an `& 0xFF` at each conversion, and
-  in Dart and Java a `byte[]` takes four bytes for each element, where .NET takes one. That was not measured.
+  in Java a `byte[]` takes four bytes for each element, where .NET takes one. That was not measured.
 - **A `short` and a `ushort` are ints that every conversion to them wraps to 16 bits**, a short with a shift pair, a
   call of `toSigned(16)` or Java's `(short)`, and a ushort with `& 0xFFFF`, as a byte is wrapped: a cast from an int, a
   char, a uint or a long, `++`, `--` and a compound assignment, of a local, a field or an element. A cast from a type

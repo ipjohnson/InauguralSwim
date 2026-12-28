@@ -9,6 +9,8 @@ final class StackArena {
 	int u16Top = 0;
 	Int32List i32 = Int32List(1024);
 	int i32Top = 0;
+	Uint8List u8 = Uint8List(1024);
+	int u8Top = 0;
 	Float64List f64 = Float64List(1024);
 	int f64Top = 0;
 
@@ -43,6 +45,23 @@ final class StackArena {
 	void freeI32(Int32List array, int offset) {
 		if (identical(array, i32)) {
 			i32Top = offset;
+		}
+	}
+
+	int allocU8(int count) {
+		if (u8Top + count > u8.length) {
+			u8 = Uint8List(u8.length * 2 > count ? u8.length * 2 : count);
+			u8Top = 0;
+		}
+		final offset = u8Top;
+		u8Top = offset + count;
+		u8.fillRange(offset, offset + count, 0);
+		return offset;
+	}
+
+	void freeU8(Uint8List array, int offset) {
+		if (identical(array, u8)) {
+			u8Top = offset;
 		}
 	}
 

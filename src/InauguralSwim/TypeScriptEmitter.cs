@@ -205,12 +205,12 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.OrderedDictionaryGetAt => "orderedDictionaryGetAt",
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => DoubleParseFunction(intrinsic),
 		IntrinsicKind.IdentityHash => "identityHash",
-		IntrinsicKind.Copy => "arrayCopy",
+		IntrinsicKind.Copy => intrinsic.Arguments is [{ Type.Element: Kind.Byte }, ..] ? "arrayCopyBytes" : "arrayCopy",
 		IntrinsicKind.CopyValue => "copyValue",
 		IntrinsicKind.CopyValues => "copyValues",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
-		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : intrinsic.Type.Element == Kind.UInt ? null : "emptyList",
+		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : intrinsic.Type.Element == Kind.UInt ? null : "emptyList",
 		_ => null,
 	};
 
@@ -324,6 +324,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	{
 		Kind.Char => "Uint16Array",
 		Kind.Int => "Int32Array",
+		Kind.Byte => "Uint8Array",
 		Kind.UInt => "Uint32Array",
 		Kind.Double => "Float64Array",
 		Kind.Long => "BigInt64Array",
@@ -1014,7 +1015,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.Same => $"{Operand(intrinsic.Arguments[0])} === {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.Pack => $"{Operand(intrinsic.Arguments[0])} * {PackFactor} + {Operand(intrinsic.Arguments[1])}",
 			IntrinsicKind.PackedOffset => $"Math.floor({arguments} / {PackFactor})",
-			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
+			IntrinsicKind.ListToArray when intrinsic.Type.Element is Kind.Int or Kind.Byte or Kind.Double or Kind.Char => $"{ArrayName(intrinsic.Type.Element)}.from({arguments})",
 			IntrinsicKind.ListToArray => $"{Typed(intrinsic.Arguments[0])}.slice()",
 			IntrinsicKind.Spread => "..." + Typed(intrinsic.Arguments[0]),
 			IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList when ListViewIsTerm(intrinsic) => Operand(intrinsic.Arguments[0]),

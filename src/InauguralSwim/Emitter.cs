@@ -12,7 +12,7 @@ internal abstract class Emitter
 	// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
 	internal static readonly HashSet<string> RuntimeFunctions =
 	[
-		"chars", "stack", "math", "arrayCopy", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
+		"chars", "stack", "math", "arrayCopy", "arrayCopyBytes", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
 		"dictionaryRemove", "hashSetAdd",
 	];
 
@@ -233,6 +233,7 @@ internal abstract class Emitter
 		Kind.Char => "U16",
 		Kind.Double => "F64",
 		Kind.Long => "I64",
+		Kind.Byte => "U8",
 		_ => "I32",
 	};
 

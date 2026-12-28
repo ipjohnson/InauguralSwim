@@ -66,10 +66,7 @@ internal sealed partial class Lowerer
 		if (syntax.IsKind(SyntaxKind.DefaultLiteralExpression) || syntax is DefaultExpressionSyntax)
 			return Empty(arrayType);
 		if (syntax is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.Utf8StringLiteralExpression } utf8)
-		{
-			var bytes = System.Text.Encoding.UTF8.GetBytes(utf8.Token.ValueText);
-			return new Triple(new ArrayLiteral([.. bytes.Select(value => (Expr)new Literal((int)value, IrType.Int))], arrayType), Zero, new Literal(bytes.Length, IrType.Int));
-		}
+			return Utf8Literal(utf8, arrayType);
 
 		if (syntax is ConditionalExpressionSyntax conditional)
 			return ConditionalSpan(conditional, arrayType);
@@ -589,6 +586,33 @@ internal sealed partial class Lowerer
 			&& collection.Elements.All(item => item is ExpressionElementSyntax { Expression: var value } && model.GetConstantValue(value).HasValue)
 				? collection
 				: null;
+	}
+
+	/// <summary>
+	/// A UTF-8 string literal, <c>"&lt;a"u8</c>: a private static readonly field of the type being lowered that holds its
+	/// bytes, made once, as .NET reads the literal from the assembly's data. C# gives the literal as a ReadOnlySpan, which
+	/// nothing writes through, so every evaluation shares the field's array, and so do the literals of one text in the
+	/// type. In an interface, whose output has no field, it is a new array each time.
+	/// </summary>
+	private Triple Utf8Literal(LiteralExpressionSyntax literal, IrType arrayType)
+	{
+		var text = literal.Token.ValueText;
+		var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+		var length = new Literal(bytes.Length, IrType.Int);
+		var array = new ArrayLiteral([.. bytes.Select(value => (Expr)new Literal((int)value, IrType.Int))], arrayType);
+		if (_utf8Fields is not { } fields || _type.TypeKind == TypeKind.Interface)
+			return new Triple(array, Zero, length);
+		var field = fields.FirstOrDefault(held => held.Text == text).Field;
+		if (field is null)
+		{
+			var count = fields.Count + 1;
+			while (_type.MemberNames.Contains($"U8_{count}"))
+				count++;
+			field = new FieldDecl($"U8_{count}", arrayType, true, true, true, array, PlaceOf(literal));
+			fields.Add((text, field));
+		}
+
+		return new Triple(new FieldRef(null, Owner(_type, literal).Erased(), field.Identifier, arrayType), Zero, length);
 	}
 
 	/// <summary>

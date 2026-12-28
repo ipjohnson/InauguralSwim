@@ -227,7 +227,8 @@ the results, and holds each to transpile on every target. `Samples/Framework.cs`
 and `Rune`, `Samples/DoubleText.cs` the text of a double, `Samples/SpanSearch.cs` the members of `MemoryExtensions` that
 `char_span` replaces, `Samples/SpanChoices.cs` a `SearchValues<char>`, `Samples/SpanReturns.cs` the members that
 `char_span`, `span_index_of` and `span_sequence` added for SplashTheMusical, `Samples/SpanRanges.cs` the `Split` of
-`char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/ByteBuffers.cs` an
+`char_span`, a span sliced by a `Range` of `range` and the case of a span of `invariant_case`, `Samples/TextSpans.cs`
+the bodies of `char_span`, `span_index_of` and `search_values` that take spans over strings, `Samples/ByteBuffers.cs` an
 `ArrayBufferWriter<byte>`, `Samples/Shorts.cs` the reads of `BinaryPrimitives`, `Samples/JsonReading.cs` a
 `Utf8JsonReader` and a `JsonDocument`, and `Samples/JsonWriting.cs` a `Utf8JsonWriter`, a `TextWriter`, a
 `TextReader`, streams and `ArrayPool<T>`, and `Samples/PortableMath.cs` calls each function of `JsMath`. Every target
@@ -387,8 +388,10 @@ this pack, and every target runs `Samples/Framework.cs`, which calls `Math.Round
 
 ## Who trims
 
-Under the runtime vendored, the transpiler leaves out each feature the units do not use, in every target. Within a written feature, and within the
-written types, each target's own tools drop what a program does not reach:
+Under the runtime vendored, the transpiler leaves out each feature the units do not use, in every target, and each body
+of a method of `char_span`, `span_index_of` and `search_values` that takes a span over a string and that no call
+reaches, as [Spans](subset/spans.md#a-string-as-a-span) gives. Within a written feature, and within the written types,
+each target's own tools drop what a program does not reach:
 
 | Target | Who trims | What it needs |
 |---|---|---|

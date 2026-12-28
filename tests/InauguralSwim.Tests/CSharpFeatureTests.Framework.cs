@@ -405,6 +405,62 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 
+	/// <summary>
+	/// The methods of bytes of the features span_index_of, array_index_of, span_sequence and array_binary_search give
+	/// MemoryExtensions' IndexOf, IndexOfAny, StartsWith, EndsWith, SequenceEqual and BinarySearch of each run of an array
+	/// of bytes above and below 128.
+	/// </summary>
+	[VerifyTest]
+	public void TheMethodsOfBytesOfTheSpanFeaturesGiveMemoryExtensions()
+	{
+		byte[] bytes = [200, 0, 200, 0, 127, 255];
+		byte[] sorted = [0, 3, 127, 128, 200, 255];
+		byte[] values = [0, 3, 127, 128, 200, 201, 255];
+		var differ = new List<string>();
+		foreach (var value in values)
+		{
+			if (ArrayIndexOf.IndexOfByte(bytes, value) != bytes.AsSpan().IndexOf(value))
+				differ.Add($"array index of {value}");
+		}
+
+		for (var start = 0; start <= bytes.Length; start++)
+		{
+			for (var count = 0; start + count <= bytes.Length; count++)
+			{
+				var span = bytes.AsSpan(start, count);
+				foreach (var value in values)
+				{
+					if (SpanIndexOf.IndexOfByte(span, value) != span.IndexOf(value))
+						differ.Add($"index of {value} in {start}, {count}");
+					if (ArrayBinarySearch.SearchByteSpan(sorted.AsSpan(start, count), value) != sorted.AsSpan(start, count).BinarySearch(value))
+						differ.Add($"binary search of {value} in {start}, {count}");
+					foreach (var second in values)
+					{
+						if (SpanIndexOf.IndexOfAnyByte(span, value, second) != span.IndexOfAny(value, second))
+							differ.Add($"any of {value}, {second} in {start}, {count}");
+						if (SpanIndexOf.IndexOfAnyByte(span, value, second, 127) != span.IndexOfAny(value, second, (byte)127))
+							differ.Add($"any of {value}, {second}, 127 in {start}, {count}");
+					}
+				}
+
+				for (var otherStart = 0; otherStart <= bytes.Length; otherStart++)
+				{
+					for (var otherCount = 0; otherStart + otherCount <= bytes.Length; otherCount++)
+					{
+						var other = bytes.AsSpan(otherStart, otherCount);
+						if (SpanSequence.StartsWithBytes(span, other) != span.StartsWith(other)
+							|| SpanSequence.EndsWithBytes(span, other) != span.EndsWith(other)
+							|| SpanSequence.SequenceEqualBytes(span, other) != span.SequenceEqual(other)
+							|| SpanSequence.IndexOfBytes(span, other) != span.IndexOf(other))
+							differ.Add($"{start}, {count} and {otherStart}, {otherCount}");
+					}
+				}
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
 	/// <summary>The feature span_try_copy_to copies as TryCopyTo does, into a destination longer, as long and shorter.</summary>
 	[VerifyTest]
 	public void TheFeatureSpanTryCopyToCopiesAsTryCopyTo()

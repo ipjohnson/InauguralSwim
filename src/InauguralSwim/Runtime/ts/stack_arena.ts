@@ -10,6 +10,8 @@ class StackArena {
 	u16Top: number = 0;
 	i32: Int32Array = new Int32Array(1024);
 	i32Top: number = 0;
+	u8: Uint8Array = new Uint8Array(1024);
+	u8Top: number = 0;
 	f64: Float64Array = new Float64Array(1024);
 	f64Top: number = 0;
 
@@ -44,6 +46,23 @@ class StackArena {
 	freeI32(array: Int32Array, offset: number): void {
 		if (array === this.i32) {
 			this.i32Top = offset;
+		}
+	}
+
+	allocU8(count: number): number {
+		if (this.u8Top + count > this.u8.length) {
+			this.u8 = new Uint8Array(Math.max(this.u8.length * 2, count));
+			this.u8Top = 0;
+		}
+		const offset = this.u8Top;
+		this.u8Top = offset + count;
+		this.u8.fill(0, offset, offset + count);
+		return offset;
+	}
+
+	freeU8(array: Uint8Array, offset: number): void {
+		if (array === this.u8) {
+			this.u8Top = offset;
 		}
 	}
 

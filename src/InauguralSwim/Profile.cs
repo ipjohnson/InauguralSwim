@@ -120,4 +120,10 @@ internal sealed record Profile
 	/// and in Java, whose threads would share a static cell, each is an array of one element.
 	/// </summary>
 	public required bool OutCells { get; init; }
+
+	/// <summary>
+	/// A <c>byte[]</c> and a span of bytes are the language's own array of bytes, of <see cref="Kind.Byte"/>, as
+	/// TypeScript's <c>Uint8Array</c> is. Without it each is an array of ints, which the pass bytes-as-ints writes.
+	/// </summary>
+	public required bool ByteArrays { get; init; }
 }

@@ -96,6 +96,29 @@ internal static class ArrayBinarySearch
 		return ~low;
 	}
 
+	/// <summary>
+	/// <c>MemoryExtensions.BinarySearch</c> of a span of bytes, which is a target's own array of bytes where its profile has
+	/// one, so it is named apart from the method of ints.
+	/// </summary>
+	public static int SearchByteSpan(ReadOnlySpan<byte> span, byte value)
+	{
+		var low = 0;
+		var high = span.Length - 1;
+		while (low <= high)
+		{
+			var middle = low + ((high - low) >> 1);
+			var element = span[middle];
+			if (element == value)
+				return middle;
+			if (element < value)
+				low = middle + 1;
+			else
+				high = middle - 1;
+		}
+
+		return ~low;
+	}
+
 	public static int SearchSpan(ReadOnlySpan<char> span, char value)
 	{
 		var low = 0;

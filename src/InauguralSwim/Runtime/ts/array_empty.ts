@@ -2,6 +2,7 @@
 
 export const emptyU16 = /* @__PURE__ */ new Uint16Array(0);
 export const emptyI32 = /* @__PURE__ */ new Int32Array(0);
+export const emptyU8 = /* @__PURE__ */ new Uint8Array(0);
 export const emptyF64 = /* @__PURE__ */ new Float64Array(0);
 export const emptyI64 = /* @__PURE__ */ new BigInt64Array(0);
 

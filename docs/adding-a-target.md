@@ -94,9 +94,15 @@ argument of a local through a static scratch cell that the callee writes before 
 after the call, where it keeps C#'s meaning. It runs after `StaticFieldsAsGetters`, so a cell is a plain static field.
 Dart's AOT compiler and Java's C2 remove the array of a callee they inline, and Java's threads would share a cell.
 
-`ByteArrays`, which TypeScript and Dart have and Java does not yet, selects `BytesAsInts` without it, which writes each
-`byte[]`, span of bytes and stackalloc of bytes as an array of ints. With it they are the language's own array of
-bytes, as TypeScript's `Uint8Array` and Dart's `Uint8List`. It runs first, so no other pass sees an array of bytes in such a target.
+`ByteArrays`, which TypeScript, Dart and Java have, selects `BytesAsInts` without it, which writes each `byte[]`, span
+of bytes and stackalloc of bytes as an array of ints. With it they are the language's own array of bytes, as
+TypeScript's `Uint8Array`, Dart's `Uint8List` and Java's `byte[]`. It runs first, so no other pass sees an array of
+bytes in such a target.
+
+`SignedBytes`, which Java has, selects `BytesAsSigned` with `ByteArrays`, which masks each read of an element of an
+array of bytes with `& 0xFF` and casts each write with `(byte)`, because Java's byte is signed. It runs last, so it sees
+each read and write that the other passes leave, and whether an assignment is a statement, which Java writes without
+the mask.
 
 ## What a target supplies
 

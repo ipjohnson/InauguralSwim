@@ -12,7 +12,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 |---|---|---|---|
 | `ReadOnlySpan<char> s`, `Span<char> s` | `s_a: Uint16Array`, `s_o`, `s_n` | `Uint16List s_a`, `s_o`, `s_n` | `char[] s_a`, `s_o`, `s_n` |
 | `Span<int>`, `Span<double>` | `Int32Array`, `Float64Array` | `Int32List`, `Float64List` | `int[]`, `double[]` |
-| `Span<byte>` | `Uint8Array` | `Uint8List` | `int[]` |
+| `Span<byte>` | `Uint8Array` | `Uint8List` | `byte[]` |
 | `Span<sbyte>`, `Span<short>`, `Span<ushort>` | `Int32Array` | `Int32List` | `int[]` |
 | `Span<long>` | `BigInt64Array` | `List<int>` | `long[]` |
 | `Span<bool>`, `Span<string>`, `Span<Foo>` of a class, an interface or a struct | `boolean[]`, `(string \| null)[]`, `(Foo \| null)[]` | `List<bool>`, `List<String?>`, `List<Foo?>` | `boolean[]`, `String[]`, `Foo[]` |
@@ -41,7 +41,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
 | `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
 | `var s = CollectionsMarshal.AsSpan(list);`, `s[i]`, `s[i] = v` | `let s_a: number[] = list; let s_n = s_a.length;`, `s_a[i]`, `s_a[i] = v` | `List<int> s_a = list;`, the same | `java.util.List<Integer> s_a = list;`, `s_a.get(i)`, `s_a.set(i, v)` |
-| `Write("<a"u8)` in a type `Page` | `Page.U8_1`, `0`, `2`, of `private static readonly U8_1: Uint8Array = new Uint8Array([60, 97]);` | `Page.U8_1`, `0`, `2`, of `static final Uint8List U8_1 = Uint8List.fromList([60, 97]);` | `Page.U8_1`, `0`, `2`, of `private static final int[] U8_1 = new int[] {60, 97};` |
+| `Write("<a"u8)` in a type `Page` | `Page.U8_1`, `0`, `2`, of `private static readonly U8_1: Uint8Array = new Uint8Array([60, 97]);` | `Page.U8_1`, `0`, `2`, of `static final Uint8List U8_1 = Uint8List.fromList([60, 97]);` | `Page.U8_1`, `0`, `2`, of `private static final byte[] U8_1 = new byte[] {60, 97};` |
 | `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` | `css_a: (Uint16Array \| null)[]`, `css_o: Int32Array`, `css_n: Int32Array` | `List<Uint16List?> css_a`, `Int32List css_o`, `Int32List css_n` | `char[][] css_a`, `int[] css_o`, `int[] css_n` |
 | `Block(ref css)` of a span local | `block(css_a, css_o, css_n)`, whose local is the three arrays for its whole life | the same | the same |
@@ -470,7 +470,7 @@ initializer is refused with the rule `span`.
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
   `finally`. TypeScript's arena holds bytes in a `Uint8Array` of their own, and Dart's in a `Uint8List` of their own. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
   safe. A run that does not fit starts a longer array, and the runs handed out before stay in the old one.
-- **Java** writes `new char[n]`. The arena would be shared between threads there, and the JVM allocates a short-lived
+- **Java** writes `new char[n]`, and `new byte[n]` of bytes. The arena would be shared between threads there, and the JVM allocates a short-lived
   array cheaply.
 
 ## Fill, Clear and CopyTo
@@ -479,6 +479,7 @@ initializer is refused with the rule `span`.
 |---|---|---|---|
 | `s.Fill(v)`, `Array.Fill(a, v)`, `Array.Fill(a, v, i, n)` | `a.fill(v, o, o + n)` | `a.fillRange(o, o + n, v)` | `java.util.Arrays.fill(a, o, o + n, v)` |
 | `s.Clear()`, `Array.Clear(a)`, `Array.Clear(a, i, n)` | the same, with `0`, `0n`, `false` or `null` | the same, with `0`, `false` or `null` | the same, with `0`, `0L`, `false` or `null` |
+| `s.Fill(v)`, `s.Clear()` of bytes | the same | the same | `java.util.Arrays.fill(a, o, o + n, (byte) v)`, with `(byte) 0` |
 | `s.CopyTo(t)`, `a.CopyTo(b, i)`, `Array.Copy(a, b, n)`, `Array.Copy(a, i, b, j, n)` | `arrayCopy(a, o, b, p, n)` | `b.setRange(p, p + n, a, o)` | `System.arraycopy(a, o, b, p, n)` |
 | the same of bytes | `arrayCopyBytes(a, o, b, p, n)` | the same | the same |
 | `s.TryCopyTo(t)` of int, double or char | `SpanTryCopyTo.tryCopyToCharSpanCharSpan(a, o, n, b, p, m)` of the feature `span_try_copy_to`, C# | the same | `SpanTryCopyTo.tryCopyTo(a, o, n, b, p, m)` |
@@ -580,7 +581,7 @@ every target.
   `IndexOf` of a span is `MemoryExtensions.IndexOf` of one value, which gives the index in the span, and finds an int,
   a double, a char or a string the same way. `Contains` of a span is whether that index is 0 or more. A span of
   sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. A span of bytes, a
-  `Uint8Array` in TypeScript, calls `IndexOfByte`, and so does an array of bytes that is not a name, of
+  `Uint8Array` in TypeScript, a `Uint8List` in Dart and a `byte[]` in Java, calls `IndexOfByte`, and so does an array of bytes that is not a name, of
   `array_index_of`. A span of chars to find in
   a span of chars, and `Contains` of a char, call `char_span`, as
   [MemoryExtensions of a span of chars](#memoryextensions-of-a-span-of-chars) gives, and of another element they have
@@ -589,7 +590,7 @@ every target.
   feature `span_sequence`, which compares each element as its `Equals` does, as .NET does, so NaN equals NaN and -0.0
   equals 0.0. `IndexOf` of a span of ints in another gives the start of the first run equal to it, and 0 for an empty
   one, as .NET does. Spans of bytes call the methods of bytes, `StartsWithBytes` and the others, which are named apart
-  from those of ints, because Java holds bytes as ints and would write both with one signature. Of chars they
+  from those of ints, because a target that holds bytes as ints would write both with one signature. Of chars they
   call `char_span`. A span of another element, as a span of records whose `Equals` .NET calls, and a comparer are
   refused with the rule `call`, whose message asks for a loop that compares each element.
 - **`IndexOfAny` of a span of int, byte, sbyte, short or ushort and two or three values** calls the feature

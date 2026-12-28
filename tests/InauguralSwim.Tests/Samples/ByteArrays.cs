@@ -192,5 +192,62 @@ internal static class ByteArrays
 		return Mix(sum, Sum(fromList));
 	}
 
+	/// <summary>
+	/// Bytes above 127 written where the write's value is read, by steps and compound assignments and in a loop's
+	/// incrementor, through a list view of the array, and read into spreads, a dictionary's key, a generic method and
+	/// switches.
+	/// </summary>
+	public static int ProbeWrites()
+	{
+		var bytes = new byte[8];
+		int chained = bytes[0] = 200;
+		var sum = Mix(0, chained);
+		sum = Mix(sum, bytes[1] = bytes[2] = unchecked((byte)(chained + 100)));
+		for (var i = 3; i < bytes.Length; i++, bytes[7]++)
+			bytes[i] = unchecked((byte)(i * 50));
+		bytes[3] |= 0x81;
+		unchecked
+		{
+			bytes[4] <<= 1;
+		}
+
+		bytes[5]--;
+		++bytes[6];
+		sum = Mix(sum, Sum(bytes));
+		IList<byte> view = bytes;
+		view[1] = 255;
+		sum = Mix(sum, view[1] + bytes[1] + view[0] + view.Count);
+		List<byte> spread = [.. bytes, 129];
+		sum = Mix(sum, spread[spread.Count - 1] + spread[0] + Pick(bytes[1], bytes[0]));
+		byte[] joined = [.. spread, 7, bytes[0]];
+		sum = Mix(sum, Sum(joined));
+		var counts = new Dictionary<byte, int> { [bytes[0]] = 1 };
+		counts[bytes[1]] = 2;
+		sum = Mix(sum, counts[200] + counts[255] + (counts.ContainsKey(bytes[2]) ? 1 : 0));
+		var kind = bytes[2] switch
+		{
+			44 => 1,
+			200 => 2,
+			_ => 3,
+		};
+		switch (bytes[0])
+		{
+			case 200:
+				sum = Mix(sum, 9);
+				break;
+			default:
+				sum = Mix(sum, 8);
+				break;
+		}
+
+		Array.Fill(bytes, (byte)170);
+		bytes.AsSpan(2, 3).Fill(129);
+		bytes.AsSpan(0, 2).Clear();
+		sum = Mix(sum, Sum(bytes) + (bytes[7] == 170 ? 1 : 0));
+		return Mix(sum, kind);
+	}
+
+	private static T Pick<T>(T first, T second) => first is null ? second : first;
+
 	private static byte[] Copied(byte[] bytes) => (byte[])bytes.Clone();
 }

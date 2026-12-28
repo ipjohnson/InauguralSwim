@@ -14,6 +14,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `List<int>`, `IList<Racer>`, `IReadOnlyList<string>`, `IEnumerable<int>`, `ICollection<int>`, `IReadOnlyCollection<int>` | `number[]`, `Racer[]`, `string[]`, `number[]` | `List<int>`, `List<Racer>`, `List<String>`, `List<int>` | `java.util.List<Integer>`, `java.util.List<Racer>` and so on |
 | `List<Racer?>` | `(Racer \| null)[]` | `List<Racer?>` | `java.util.List<Racer>` |
 | `IReadOnlyList<int> l = ints;` of an `int[]`, as of a `double[]`, a `long[]` or a `char[]` | `ints as unknown as number[]` | `ints` | `ListViews.of(ints)` of the feature `list_views` |
+| `IList<byte> l = bytes;` of a `byte[]` | `bytes as unknown as number[]` | `bytes` | `ListViews.of(bytes)`, whose elements are Integers from 0 to 255 |
 | `IReadOnlyList<bool> l = flags;`, `IList<Spot> l = spots;` of an array of structs | `flags`, `spots` | `flags`, `spots` | `ListViews.of(flags)`, `ListViews.<Spot>of(spots)` |
 | `IEnumerable<Racer> l = racers;` of a `Racer[]`, as of a `string[]` | `racers as unknown as Racer[]` | `racers.cast<Racer>()` | `ListViews.<Racer>of(racers)` |
 | `IReadOnlyList<Shape> l = circles;` of a `List<Circle>` | `circles` | `circles` | `ListViews.<Shape>readOnly(circles)` |
@@ -27,6 +28,7 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
 | `List<int> l = [.. s];` of a span | `[...s_a.slice(s_o, s_o + s_n)]` | `<int>[...s_a.sublist(s_o, s_o + s_n)]` | `new ListSpread<Integer>().addAll(java.util.Arrays.copyOfRange(s_a, s_o, s_o + s_n)).toList()` |
 | `List<TimeSpan> l = [.. times];` of a `SortedSet<TimeSpan>`, `[.. lanes.Values]` of a `SortedDictionary<int, Lane>` | `[...times.items]`, `[...lanes.valueItems]` | the same | `.addAll(times.items())`, `.addAll(lanes.valueItems())` |
 | `int[] c = [.. l, 1];`, `Racer[] r = [.. l];` | `Int32Array.from([...l, 1])`, `[...l].slice()` | `Int32List.fromList(<int>[...l, 1])`, `List<Racer?>.of(<Racer?>[...l], growable: false)` | as `ToArray` of the `ListSpread`'s list |
+| `List<byte> l = [.. bytes, 129];`, `byte[] b = [.. l, 7];`, `l.ToArray()` | `[...bytes, 129]`, `Uint8Array.from([...l, 7])`, `Uint8Array.from(l)` | `<int>[...bytes, 129]`, `Uint8List.fromList(<int>[...l, 7])`, `Uint8List.fromList(l)` | `new ListSpread<Integer>().addAll(bytes).add(129).toList()`, which adds Integers from 0 to 255, `ByteList.toArray(new ListSpread<Integer>().addAll(l).add(7).toList())` and `ByteList.toArray(l)` of the feature `byte_list` |
 | `new List<int>(other)` | `Array.from(other)` | `List.of(other)` | `new java.util.ArrayList<>(other)` |
 | `new List<int>(other) { 1, x }` | `[...other, 1, x]` | `<int>[...other, 1, x]` | `new ListSpread<Integer>().addAll(other).add(1).add(x).toList()` |
 | `l.Count` | `l.length` | `l.length` | `l.size()` |

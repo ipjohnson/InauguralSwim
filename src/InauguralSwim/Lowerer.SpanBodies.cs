@@ -14,27 +14,24 @@ internal sealed partial class Lowerer
 	/// The places of either kind that a method or a local function takes per kind, its span parameters of
 	/// <see cref="SpanKind.Either"/> and then the span fields of either kind of this that it reads, or an empty list when it
 	/// has such places and takes them in one body of either kind: a constructor, a virtual, abstract, override or
-	/// interface member, a generic one, one with an escape hatch, one that assigns such a field, and one of more than two
-	/// places. Null for one without such places.
+	/// interface member, a generic one, one with an escape hatch, and one of more than two places. A field that a member
+	/// other than a constructor may give another kind, as <see cref="KeepsKind"/> says, is no place, because a call in the
+	/// body may assign it, and every body reads it as either kind. Null for one without such places.
 	/// </summary>
 	private List<ISymbol>? BodySlots(IMethodSymbol method, SyntaxNode declaration)
 	{
 		List<ISymbol> slots = [.. method.Parameters.Where(parameter => IsCharSpan(parameter.Type) && parameter.RefKind == RefKind.None && GlobalKind(parameter) == SpanKind.Either)];
-		var assigns = false;
 		if (method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType.IsRefLikeType: true })
 		{
 			var model = Model(declaration.SyntaxTree);
 			foreach (var name in declaration.DescendantNodes().OfType<IdentifierNameSyntax>())
 			{
-				if (model.GetSymbolInfo(name).Symbol is not IFieldSymbol { IsStatic: false } field || !SymbolEqualityComparer.Default.Equals(field.ContainingType, method.ContainingType)
-					|| GlobalKind(field) != SpanKind.Either)
+				// A name after a receiver other than this, in an object initializer or in a pattern is another object's field.
+				if (name.Parent is MemberAccessExpressionSyntax { Expression: not ThisExpressionSyntax } access && access.Name == name
+					|| name.Parent is NameColonSyntax or AssignmentExpressionSyntax { Parent: InitializerExpressionSyntax })
 					continue;
-				SyntaxNode read = name.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access && access.Name == name ? access : name;
-				if (read != name && read.Parent is MemberAccessExpressionSyntax)
-					continue;
-				if (read.Parent is AssignmentExpressionSyntax assignment && assignment.Left == read)
-					assigns = true;
-				if (!slots.Contains(field, SymbolEqualityComparer.Default))
+				if (model.GetSymbolInfo(name).Symbol is { } field && IsHeldMember(field) && SymbolEqualityComparer.Default.Equals(field.ContainingType, method.ContainingType)
+					&& GlobalKind(field) == SpanKind.Either && KeepsKind(field) && !slots.Contains(field, SymbolEqualityComparer.Default))
 					slots.Add(field);
 			}
 		}
@@ -44,7 +41,7 @@ internal sealed partial class Lowerer
 		var direct = method.MethodKind is MethodKind.Ordinary or MethodKind.LocalFunction && !method.IsVirtual && !method.IsAbstract && !method.IsOverride
 			&& method.ExplicitInterfaceImplementations.Length == 0 && method.ContainingType.TypeKind != TypeKind.Interface
 			&& !method.ContainingType.AllInterfaces.SelectMany(face => face.GetMembers()).Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method));
-		return direct && !method.IsGenericMethod && !method.IsExtensionMethod && !HasEscapeHatch(method) && !assigns && slots.Count <= 2 ? slots : [];
+		return direct && !method.IsGenericMethod && !method.IsExtensionMethod && !HasEscapeHatch(method) && slots.Count <= 2 ? slots : [];
 	}
 
 	/// <summary>Each set of kinds of the places of <see cref="BodySlots"/>, text first, as true for a string.</summary>
@@ -61,7 +58,7 @@ internal sealed partial class Lowerer
 		for (var i = 0; i < slots.Count; i++)
 			_boundKinds[slots[i]] = texts[i] ? SpanKind.Text : SpanKind.Chars;
 		BindLocals(declaration);
-		_written.RemoveWhere(function => function.Ancestors().Contains(declaration));
+		ResetBody(declaration);
 		try
 		{
 			return lower();
@@ -72,6 +69,16 @@ internal sealed partial class Lowerer
 			foreach (var (symbol, kind) in outer)
 				_boundKinds[symbol] = kind;
 		}
+	}
+
+	/// <summary>
+	/// Forgets what an earlier body of a declaration left: its local functions that are written, and its arguments that are
+	/// read into locals, which this body reads into its own.
+	/// </summary>
+	private void ResetBody(SyntaxNode declaration)
+	{
+		_written.RemoveWhere(function => function.Ancestors().Contains(declaration));
+		_heldArguments.RemoveWhere(argument => argument.Ancestors().Contains(declaration));
 	}
 
 	/// <summary>Binds each span local of a declaration to the join of the kinds of its values with the places bound so far.</summary>
@@ -162,7 +169,7 @@ internal sealed partial class Lowerer
 			indices.Add(index);
 		}
 
-		return (parameters, new SpanEntry(indices, slots.Any(slot => slot is IFieldSymbol), IsVisibleOutside(method)));
+		return (parameters, new SpanEntry(indices, slots.Any(IsHeldMember), IsVisibleOutside(method)));
 	}
 
 	/// <summary>
@@ -182,9 +189,9 @@ internal sealed partial class Lowerer
 			Expr tested;
 			var whenText = arguments;
 			var whenChars = arguments;
-			if (slots[at] is IFieldSymbol field)
+			if (IsHeldMember(slots[at]))
 			{
-				tested = new FieldRef(This(), Owner(field.ContainingType, method.DeclaringSyntaxReferences[0].GetSyntax()), ArrayField(field.Name), IrType.TextOrChars);
+				tested = HeldSpan(This(), slots[at], method.DeclaringSyntaxReferences[0].GetSyntax()).Array;
 			}
 			else
 			{

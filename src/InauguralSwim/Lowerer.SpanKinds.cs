@@ -7,9 +7,13 @@ namespace InauguralSwim;
 
 internal sealed partial class Lowerer
 {
-	// The kind of each span parameter, span local and span field of a ref struct of the sources, by the file and the position
-	// of its declaration, which the compilation of every unit shares. Found once, by FindSpanKinds.
+	// The kind of each span parameter, span local, and span field or span auto-property of a ref struct of the sources, by the
+	// file and the position of its declaration, which the compilation of every unit shares. Found once, by FindSpanKinds.
 	private Dictionary<(string Path, int Start), SpanKind>? _spanKinds;
+
+	// The span fields and span auto-properties that a member other than a constructor may give a span of another kind, by the
+	// same key. Found by FindSpanKinds.
+	private readonly HashSet<(string Path, int Start)> _reassigned = [];
 
 	// The kinds that the body being lowered gives its span parameters, the span fields of this and its span locals, over
 	// those of FindSpanKinds: one of the bodies per kind of a method, or a local whose values in that body are of one kind.
@@ -19,13 +23,26 @@ internal sealed partial class Lowerer
 		symbol.OriginalDefinition.DeclaringSyntaxReferences is [var reference, ..] ? (reference.SyntaxTree.FilePath, reference.Span.Start) : null;
 
 	/// <summary>
-	/// The kind that <see cref="FindSpanKinds"/> gives a span parameter, a span local or a span field of the sources, the
-	/// same in every body: <see cref="SpanKind.Chars"/> for another symbol.
+	/// The kind that <see cref="FindSpanKinds"/> gives a span parameter, a span local, a span field or a span auto-property
+	/// of the sources, the same in every body: <see cref="SpanKind.Chars"/> for another symbol.
 	/// </summary>
 	private SpanKind GlobalKind(ISymbol symbol) =>
-		symbol is IParameterSymbol or ILocalSymbol or IFieldSymbol && DeclarationKey(symbol) is { } key && (_spanKinds ??= FindSpanKinds()).TryGetValue(key, out var kind)
+		symbol is IParameterSymbol or ILocalSymbol or IFieldSymbol or IPropertySymbol && DeclarationKey(symbol) is { } key && (_spanKinds ??= FindSpanKinds()).TryGetValue(key, out var kind)
 			? kind
 			: SpanKind.Chars;
+
+	/// <summary>
+	/// Whether the span field or span auto-property holds one kind from the end of its constructor on, so a body of a method
+	/// may take it as that kind: no other member assigns it anything but a slice of itself.
+	/// </summary>
+	private bool KeepsKind(ISymbol member) => GlobalKind(member) != SpanKind.Chars && DeclarationKey(member) is { } key && !_reassigned.Contains(key);
+
+	/// <summary>Whether a symbol is an instance field or an instance auto-property of the sources, which the output writes as fields.</summary>
+	private static bool IsHeldMember(ISymbol? symbol) =>
+		symbol is IFieldSymbol { IsStatic: false } || (symbol is IPropertySymbol { IsStatic: false } auto && IsSource(auto) && IsAuto(auto));
+
+	/// <summary>The name of the output's fields of a span field or a span auto-property.</summary>
+	private static string HeldName(ISymbol member) => member is IPropertySymbol auto ? AutoName(auto) : member.Name;
 
 	/// <summary>The kind of a span parameter, a span local or a span field in the body being lowered: its bound kind, else its <see cref="GlobalKind"/>.</summary>
 	private SpanKind KindIn(ISymbol symbol) => _boundKinds.TryGetValue(symbol, out var bound) ? bound : GlobalKind(symbol);
@@ -61,19 +78,20 @@ internal sealed partial class Lowerer
 		left == SpanKind.None ? right : right == SpanKind.None || right == left ? left : SpanKind.Either;
 
 	/// <summary>
-	/// A place that holds spans of chars: a span local, a span field, or a span parameter of a method and of every method
+	/// A place that holds spans of chars: a span local, a span field or auto-property, or a span parameter of a method and of every method
 	/// that overrides it, implements it or is implemented by it, which share one signature in every target. A local's is
-	/// its declaration's place with the ordinal -1, a field's with -2, and a parameter's is the place of the first method
+	/// its declaration's place with the ordinal -1, a field's or an auto-property's with -2, and a parameter's is the place of the first method
 	/// of its methods with its ordinal.
 	/// </summary>
 	private readonly record struct TextSlot(string Path, int Start, int Ordinal);
 
 	/// <summary>
-	/// The kind of each span parameter, span local and span field of a ref struct of the units of the run, not of the
-	/// features. A <c>ReadOnlySpan&lt;char&gt;</c> by value takes the join of the kinds of every value it receives: a string,
+	/// The kind of each span parameter, span local, and span field or span auto-property of a ref struct of the units of the
+	/// run, not of the features. A <c>ReadOnlySpan&lt;char&gt;</c> by value takes the join of the kinds of every value it receives: a string,
 	/// <c>AsSpan</c> of one, a cast, a slice, <c>Trim</c>, <c>TrimStart</c> or <c>TrimEnd</c> of a span is of the span's
 	/// kind, a conditional is of the join of its two spans, a place of the run is of its kind, a call of the sources that returns a slice of a parameter is of what it passes
-	/// there, an empty span is of any kind, and any other value is over an array. It starts each place at none and joins
+	/// there, the local of a <c>foreach</c> over an enumerator of the sources is of the kind of its <c>Current</c>, an empty
+	/// span is of any kind, and any other value is over an array. It starts each place at none and joins
 	/// until no kind changes. A parameter of a method that a caller outside the run may call is either. A parameter of a
 	/// method with an escape hatch, of a method that no call of the run reaches, or that the method passes by ref, holds
 	/// an array, and so does a parameter of a method that overrides or implements one of those.
@@ -85,6 +103,7 @@ internal sealed partial class Lowerer
 		var types = new List<INamedTypeSymbol>();
 		var locals = new Dictionary<(string, int), TextSlot>();
 		var fields = new Dictionary<(string, int), TextSlot>();
+		var currents = new Dictionary<TextSlot, IPropertySymbol>();
 		var values = new Dictionary<TextSlot, List<(ExpressionSyntax? Value, SemanticModel Model)>>();
 		var calls = new List<(SyntaxNode Node, SemanticModel Model)>();
 		var assignments = new List<(AssignmentExpressionSyntax Node, SemanticModel Model)>();
@@ -120,6 +139,26 @@ internal sealed partial class Lowerer
 							var slot = new TextSlot(place.Path, place.Start, -2);
 							fields[place] = slot;
 							values[slot] = variable.Initializer is { } initializer ? [(initializer.Value, model)] : [];
+						}
+
+						break;
+					case PropertyDeclarationSyntax property:
+						if (model.GetDeclaredSymbol(property) is { ContainingType.IsRefLikeType: true } auto && IsReadOnlyCharSpan(auto.Type) && IsHeldMember(auto) && DeclarationKey(auto) is { } propertyPlace)
+						{
+							var slot = new TextSlot(propertyPlace.Path, propertyPlace.Start, -2);
+							fields[propertyPlace] = slot;
+							values[slot] = property.Initializer is { } initializer ? [(initializer.Value, model)] : [];
+						}
+
+						break;
+					case ForEachStatementSyntax loop:
+						if (model.GetDeclaredSymbol(loop) is { } item && IsReadOnlyCharSpan(item.Type) && !IsBoxed(item) && DeclarationKey(item) is { } loopPlace
+							&& model.GetForEachStatementInfo(loop).CurrentProperty is { } current && IsSource(current) && IsReadOnlyCharSpan(current.Type))
+						{
+							var slot = new TextSlot(loopPlace.Path, loopPlace.Start, -1);
+							locals[loopPlace] = slot;
+							currents[slot] = current;
+							values[slot] = [];
 						}
 
 						break;
@@ -222,7 +261,7 @@ internal sealed partial class Lowerer
 			{
 				IParameterSymbol when parameters.TryGetValue(key, out var slot) => slot,
 				ILocalSymbol when locals.TryGetValue(key, out var slot) => slot,
-				IFieldSymbol when fields.TryGetValue(key, out var slot) => slot,
+				IFieldSymbol or IPropertySymbol when fields.TryGetValue(key, out var slot) => slot,
 				_ => null,
 			}
 			: null;
@@ -262,8 +301,13 @@ internal sealed partial class Lowerer
 
 		foreach (var (assignment, model) in assignments)
 		{
-			if (model.GetSymbolInfo(assignment.Left).Symbol is { } assigned && SlotOf(assigned) is { } slot)
-				values[slot].Add((assignment.Right, model));
+			if (Unwrap(assignment.Left) is ThisExpressionSyntax && model.GetTypeInfo(assignment.Left).Type is { } whole)
+				_reassigned.UnionWith(whole.GetMembers().Where(member => SlotOf(member) is not null).Select(member => DeclarationKey(member)!.Value));
+			if (model.GetSymbolInfo(assignment.Left).Symbol is not { } assigned || SlotOf(assigned) is not { } slot)
+				continue;
+			values[slot].Add((assignment.Right, model));
+			if (IsHeldMember(assigned) && !IsConstruction(assignment, assigned, model) && !IsSliceOf(assignment.Right, assignment.Left, model))
+				_reassigned.Add(DeclarationKey(assigned)!.Value);
 		}
 
 		// A parameter that no call reaches and a field that nothing assigns hold the array.
@@ -284,6 +328,8 @@ internal sealed partial class Lowerer
 				if (fixedKinds.ContainsKey(slot))
 					continue;
 				var kind = given.Aggregate(SpanKind.None, (joinedKind, value) => JoinKinds(joinedKind, ValueKind(value.Value, value.Model, PlaceKind)));
+				if (currents.TryGetValue(slot, out var current))
+					kind = MemberKind(current, PlaceKind);
 				var next = JoinKinds(kinds[slot], kind);
 				if (next != kinds[slot])
 				{
@@ -299,6 +345,46 @@ internal sealed partial class Lowerer
 			result[key] = kinds[slot] == SpanKind.None ? SpanKind.Text : kinds[slot];
 
 		return result;
+	}
+
+	/// <summary>
+	/// Whether an assignment of a field or an auto-property is part of making its object: in a constructor of its type, of
+	/// this, or in an object initializer.
+	/// </summary>
+	private static bool IsConstruction(AssignmentExpressionSyntax assignment, ISymbol member, SemanticModel model) =>
+		assignment.Parent is InitializerExpressionSyntax
+		|| (IsOnThis(Unwrap(assignment.Left)) && assignment.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault() is ConstructorDeclarationSyntax constructor
+			&& SymbolEqualityComparer.Default.Equals(model.GetDeclaredSymbol(constructor)?.ContainingType.OriginalDefinition, member.ContainingType.OriginalDefinition));
+
+	/// <summary>Whether a value is the span that <paramref name="place"/> names or a slice of it, whose array is the same.</summary>
+	private static bool IsSliceOf(ExpressionSyntax value, ExpressionSyntax place, SemanticModel model)
+	{
+		value = Unwrap(value);
+		if (value is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax }] } ranged)
+			return IsSliceOf(ranged.Expression, place, model);
+		if (model.GetSymbolInfo(value).Symbol is IMethodSymbol method)
+			return SlicedReceiver(value, method, model) is { } receiver && IsSliceOf(receiver, place, model);
+		place = Unwrap(place);
+		return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(value).Symbol, model.GetSymbolInfo(place).Symbol)
+			&& ((IsOnThis(value) && IsOnThis(place)) || (IsPure(place) && value.IsEquivalentTo(place, topLevel: false)));
+	}
+
+	/// <summary>
+	/// The kind of the span that a field, an auto-property, a getter or a method of the sources gives: of the place that
+	/// holds it, of the field whose slice it returns, or either where it carries one, by <paramref name="placeKind"/>.
+	/// <paramref name="read"/> is the expression that reads it, or null for a <c>foreach</c>, because the body being lowered
+	/// binds the kind of a member of this and not of another object's.
+	/// </summary>
+	private SpanKind MemberKind(ISymbol? symbol, Func<ISymbol, SpanKind> placeKind, ExpressionSyntax? read = null)
+	{
+		if ((IsHeldMember(symbol) ? symbol : FieldRoot(symbol)) is { } held)
+		{
+			var name = read is InvocationExpressionSyntax invocation ? invocation.Expression : read;
+			return _boundKinds.ContainsKey(held) && (name is null || !IsOnThis(name)) ? SpanKind.Either : placeKind(held);
+		}
+
+		// What a member carries is one type in every body, so once the kinds are known it does not depend on the body.
+		return symbol is IMethodSymbol or IPropertySymbol && IsSource(symbol) && CarriesEither(symbol, _spanKinds is null ? placeKind : GlobalKind) ? SpanKind.Either : SpanKind.Chars;
 	}
 
 	/// <summary>
@@ -328,7 +414,6 @@ internal sealed partial class Lowerer
 		{
 			IPropertySymbol { Name: "Empty", IsStatic: true } empty when IsSpan(empty.ContainingType) => SpanKind.None,
 			IParameterSymbol or ILocalSymbol => placeKind(symbol),
-			IFieldSymbol { IsStatic: false } field => placeKind(field),
 			IMethodSymbol method when SlicedReceiver(value, method, model) is { } receiver
 				=> ValueKind(receiver, model, placeKind),
 			IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && value is InvocationExpressionSyntax invocation && TextRoot(method, invocation) is { } parameter
@@ -337,9 +422,7 @@ internal sealed partial class Lowerer
 					SpanKind.Either => ValueKind(invocation.ArgumentList.Arguments[parameter.Ordinal].Expression, model, placeKind),
 					var kind => kind,
 				},
-			_ when FieldRoot(symbol) is { } root => placeKind(root),
-			IMethodSymbol or IPropertySymbol when IsSource(symbol) && CarriesEither(symbol, placeKind) => SpanKind.Either,
-			_ => SpanKind.Chars,
+			_ => MemberKind(symbol, placeKind, value),
 		};
 	}
 

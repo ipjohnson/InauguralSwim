@@ -319,6 +319,46 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// An auto-property of a ref struct holds a span of the kind of the field it is assigned from, so MoveNext of an
+	/// enumerator copies no string, and foreach reads it as that kind.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanAutoPropertyHoldsTheKindOfItsValuesInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var lines = new[] { result.Files["ts"]["src/samples/CarriedLines.ts"], result.Files["dart"]["lib/src/samples/carried_lines.dart"], result.Files["java"]["src/main/java/example/swim/samples/CarriedLines.java"] };
+		lines[0].Should().Contain("current_a!: string;");
+		lines[1].Should().Contain("late String current_a;");
+		lines[2].Should().Contain("String current_a");
+		foreach (var text in lines)
+			Regex.Matches(text, @"\bchars\(|charsOf\(|toCharArray\(\)").Count.Should().Be(0, text);
+		var parts = result.Files["ts"]["src/samples/TextAndArraySpansParts.ts"];
+		parts.Should().Contain("current_a!: string | Uint16Array;");
+		parts.Should().Contain("this.current_a = this.rest_a as string;");
+		result.Files["ts"]["src/samples/TextAndArraySpans.ts"].Should().Contain("let part__a: string = ");
+	}
+
+	/// <summary>
+	/// A method of a ref struct has a body per kind of a field that keeps its kind, however the field is read, and reads a
+	/// field that another method assigns a span of another kind as either kind.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanFieldThatAMethodReassignsIsReadAsEitherKind()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var cursor = result.Files["ts"]["src/samples/TextAndArraySpansCursor.ts"];
+		cursor.Should().Contain("sizeOnText(): number");
+		cursor.Should().Contain("SpanIndexOf.indexOfOnText(this.first_a as string, ");
+		cursor.Should().Contain("aroundOnText(next_a: string, next_o: number, next_n: number): number");
+		cursor.Should().Contain("charOf(this.text_a, this._text_o)");
+		cursor.Should().NotContain("(this.text_a as string).charCodeAt(");
+	}
+
+	/// <summary>
 	/// TypeScript declares no local that the statements after it never read, though another block reads a local of its
 	/// name, and writes an assignment of a local that is never read as its value.
 	/// </summary>

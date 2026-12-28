@@ -98,7 +98,7 @@ internal sealed partial class Lowerer
 			case IParameterSymbol or ILocalSymbol when HoldsEither(symbol):
 				var either = new Name(Rename(symbol.Name) + "_a", IrType.TextOrChars);
 				return new Triple(new Intrinsic(IntrinsicKind.CharsOf, [either], arrayType), new Name(Rename(symbol.Name) + "_o", IrType.Int), new Name(Rename(symbol.Name) + "_n", IrType.Int));
-			case IFieldSymbol { IsStatic: false } spanField when FieldSpan(syntax, spanField) is { } fieldSpan:
+			case IFieldSymbol or IPropertySymbol when IsHeldMember(symbol) && FieldSpan(syntax, symbol) is { } fieldSpan:
 				return fieldSpan.Array.Type.Kind switch
 				{
 					Kind.String => CharsOfText(fieldSpan, arrayType),
@@ -110,14 +110,8 @@ internal sealed partial class Lowerer
 				if (symbol is ILocalSymbol spanLocal && _listSpans.TryGetValue(spanLocal, out var listType))
 					return new Triple(new Name(name + "_a", listType), Zero, new Name(name + "_n", IrType.Int));
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
-			case IFieldSymbol { IsStatic: false } field:
-				var target = FieldTarget(Receiver(syntax));
-				var owner = Owner(field.ContainingType, syntax);
-				return new Triple(
-					new FieldRef(target, owner, ArrayField(field.Name), arrayType), new FieldRef(target, owner, field.Name + "_o", IrType.Int),
-					new FieldRef(target, owner, field.Name + "_n", IrType.Int));
-			case IPropertySymbol { IsStatic: false } auto when IsSource(auto) && IsAuto(auto):
-				return AutoSpan(FieldTarget(Receiver(syntax)), auto, syntax);
+			case IFieldSymbol or IPropertySymbol when IsHeldMember(symbol):
+				return HeldSpan(FieldTarget(Receiver(syntax)), symbol, syntax);
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
@@ -162,13 +156,22 @@ internal sealed partial class Lowerer
 		return Empty(arrayType);
 	}
 
-	/// <summary>The three fields of a span auto-property of a ref struct, which the output writes as a span field of its name.</summary>
-	private Triple AutoSpan(Expr? target, IPropertySymbol auto, SyntaxNode at)
+	/// <summary>The type of the array of a span field or a span auto-property: a string, either kind, or an array of its elements.</summary>
+	private IrType HeldArrayType(ISymbol member, ITypeSymbol span, SyntaxNode at) => GlobalKind(member) switch
 	{
-		var name = AutoName(auto);
-		var owner = Owner(auto.ContainingType, at);
+		SpanKind.Text => IrType.String,
+		SpanKind.Either => IrType.TextOrChars,
+		_ => SpanArray(span, at),
+	};
+
+	/// <summary>The three fields of a span field of a ref struct, or of a span auto-property, which the output writes as a span field of its name.</summary>
+	private Triple HeldSpan(Expr? target, ISymbol member, SyntaxNode at)
+	{
+		var name = HeldName(member);
+		var owner = Owner(member.ContainingType, at);
+		var type = member is IPropertySymbol auto ? auto.Type : ((IFieldSymbol)member).Type;
 		return new Triple(
-			new FieldRef(target, owner, ArrayField(name), SpanArray(auto.Type, at)), new FieldRef(target, owner, name + "_o", IrType.Int), new FieldRef(target, owner, name + "_n", IrType.Int));
+			new FieldRef(target, owner, ArrayField(name), HeldArrayType(member, type, at)), new FieldRef(target, owner, name + "_o", IrType.Int), new FieldRef(target, owner, name + "_n", IrType.Int));
 	}
 
 	private static bool IsCollectionsMarshal(INamedTypeSymbol? type) =>
@@ -695,9 +698,10 @@ internal sealed partial class Lowerer
 	/// A call that returns a span where it cannot be read into locals before its statement, as in a loop's condition or a
 	/// <c>when</c>, written in place for each part of the span: <c>t.Low</c> is the field's array, the offset of the call
 	/// and the length of the call. So the call is a getter or a method that assigns nothing and calls nothing but AsSpan
-	/// and Slice, and its object and arguments have no side effect. Null when it is not such a call.
+	/// and Slice, and its object and arguments have no side effect. Null when it is not such a call. With
+	/// <paramref name="text"/>, the array is of the kind the field holds, as <see cref="SpanCall"/> gives it.
 	/// </summary>
-	private Triple? InPlaceSpanCall(ExpressionSyntax syntax)
+	private Triple? InPlaceSpanCall(ExpressionSyntax syntax, bool text = false)
 	{
 		syntax = Unwrap(syntax);
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
@@ -715,13 +719,13 @@ internal sealed partial class Lowerer
 			_ => default,
 		};
 		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
-			|| arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || !IsPure(argument.Expression)) || !ReadsOnly(symbol) || SpanCall(syntax) is not { } call)
+			|| arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || !IsPure(argument.Expression)) || !ReadsOnly(symbol) || SpanCall(syntax, text) is not { } call)
 			return null;
 		if (call.Array is not { } array)
 		{
 			var arrayType = call.Value.Type.Elements![0];
 			Expr carried = new TupleItem(call.Value, 0, arrayType);
-			if (arrayType.Kind == Kind.TextOrChars)
+			if (arrayType.Kind == Kind.TextOrChars && !text)
 				carried = new Intrinsic(IntrinsicKind.CharsOf, [carried], IrType.ArrayOf(Kind.Char));
 			return new Triple(carried, new TupleItem(call.Value, 1, IrType.Int), new TupleItem(call.Value, 2, IrType.Int));
 		}
@@ -761,10 +765,10 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr FieldRootArray(Expr? target, TypeReference owner, Root root, IrType arrayType, INamedTypeSymbol type, bool text)
 	{
-		if (root.Kind != RootKind.Field || type.GetMembers(root.Field!).OfType<IFieldSymbol>().FirstOrDefault() is not { } field || GlobalKind(field) is not (SpanKind.Text or SpanKind.Either))
+		if (root.Kind != RootKind.Field || HeldMember(type, root.Field!) is not { } field || GlobalKind(field) is not (SpanKind.Text or SpanKind.Either))
 			return RootArray(target, owner, root, arrayType);
 		var global = GlobalKind(field);
-		Expr array = new FieldRef(target, owner, ArrayField(field.Name), global == SpanKind.Text ? IrType.String : IrType.TextOrChars);
+		Expr array = new FieldRef(target, owner, ArrayField(root.Field!), global == SpanKind.Text ? IrType.String : IrType.TextOrChars);
 		if (global == SpanKind.Either && target is ThisRef && _boundKinds.TryGetValue(field, out var bound) && bound != SpanKind.Either)
 			array = new Cast(array, bound == SpanKind.Text ? IrType.String : IrType.ArrayOf(Kind.Char));
 		return text || array.Type.Kind == Kind.Array ? array
@@ -1477,9 +1481,9 @@ internal sealed partial class Lowerer
 		{
 			var receiver = _model.GetTypeInfo(access.Expression).Type;
 			if (IsSpan(receiver) && member == "Length")
-				return SpanOf(access.Expression).Count;
+				return (IsCharSpan(receiver) ? KindedSpanOf(access.Expression) : SpanOf(access.Expression)).Count;
 			if (IsSpan(receiver) && member == "IsEmpty")
-				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
+				return new Binary(BinaryOp.Equal, (IsCharSpan(receiver) ? KindedSpanOf(access.Expression) : SpanOf(access.Expression)).Count, Zero, false, IrType.Bool);
 			if (receiver is IArrayTypeSymbol { Rank: > 1 } && member is "Length" or "Rank")
 				return LowerMatrixProperty(access, member);
 

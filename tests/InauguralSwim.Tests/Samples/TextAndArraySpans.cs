@@ -3,8 +3,9 @@ namespace InauguralSwim.Tests.Samples;
 /// <summary>
 /// Spans over strings and over arrays passed to one method, to a method of two span parameters, to a ref struct's
 /// constructor and through a public method, each of which takes a body per kind behind an entry, and to a virtual method
-/// and a method of three span parameters, which take either kind in one body, as a sample the transpiler's tests run in
-/// every target.
+/// and a method of three span parameters, which take either kind in one body. Ref structs hold them in an auto-property
+/// that a foreach reads and in a field that a method gives another kind. A sample the transpiler's tests run in every
+/// target.
 /// </summary>
 internal static class TextAndArraySpans
 {
@@ -120,6 +121,141 @@ internal static class TextAndArraySpans
 		return Mix(sum, tail.Length + (tail.Length > 0 ? tail[0] : 0));
 	}
 
+	/// <summary>The parts of a text between bars. MoveNext gives Current, an auto-property, a slice of the rest each time.</summary>
+	private ref struct Parts
+	{
+		private ReadOnlySpan<char> _rest;
+		private bool _done;
+
+		public Parts(ReadOnlySpan<char> text)
+		{
+			_rest = text;
+			Current = default;
+		}
+
+		public ReadOnlySpan<char> Current { get; private set; }
+
+		public readonly ReadOnlySpan<char> Head => Current[..Math.Min(2, Current.Length)];
+
+		public readonly ReadOnlySpan<char> Rest => _rest[..];
+
+		public readonly Parts GetEnumerator() => this;
+
+		public bool MoveNext()
+		{
+			if (_done)
+				return false;
+			var bar = _rest.IndexOf('|');
+			_done = bar < 0;
+			Current = _done ? _rest : _rest[..bar];
+			_rest = _rest[(bar + 1)..];
+			return true;
+		}
+	}
+
+	/// <summary>The parts of a text that only strings reach.</summary>
+	private ref struct TextParts
+	{
+		private ReadOnlySpan<char> _rest;
+
+		public TextParts(ReadOnlySpan<char> text)
+		{
+			_rest = text;
+			Current = default;
+		}
+
+		public ReadOnlySpan<char> Current { get; private set; }
+
+		public readonly TextParts GetEnumerator() => this;
+
+		public bool MoveNext()
+		{
+			var bar = this._rest.IndexOf('|');
+			if (bar < 0)
+				return false;
+			this.Current = this._rest.Slice(0, bar);
+			this._rest = this._rest.Slice(bar + 1);
+			return true;
+		}
+	}
+
+	/// <summary>A struct that reads the auto-property and the getters of the struct it holds, some where no local can be read before the statement.</summary>
+	private ref struct Holder
+	{
+		private Parts _parts;
+
+		public Holder(ReadOnlySpan<char> text) => _parts = new Parts(text);
+
+		public int Until(ReadOnlySpan<char> end)
+		{
+			var sum = 0;
+			while (_parts.MoveNext() && !_parts.Rest.StartsWith(end))
+				sum = Mix(sum, this._parts.Current.Length + (this._parts.Current.EndsWith("d") ? 1 : 0));
+			return sum;
+		}
+	}
+
+	private static int Joined(ReadOnlySpan<char> text)
+	{
+		var sum = 0;
+		foreach (var part in new Parts(text))
+		{
+			sum = Mix(sum, part.IsEmpty ? -1 : part[^1]);
+			sum = Mix(sum, part.TrimStart("ab").Length + part.ToString().Length);
+			sum = Mix(sum, Words(part));
+		}
+
+		var parts = new Parts(text);
+		while (parts.MoveNext())
+			sum = Mix(Mix(sum, parts.Current.IndexOf('b')), parts.Head.Length > 0 ? parts.Head[0] : 0);
+		return sum;
+	}
+
+	/// <summary>A place in a text that a method moves to another text, over a string or over an array.</summary>
+	private ref struct Cursor
+	{
+		private ReadOnlySpan<char> _text;
+		private readonly ReadOnlySpan<char> _first;
+		private int _at;
+
+		public Cursor(ReadOnlySpan<char> text)
+		{
+			_text = text;
+			_first = text;
+		}
+
+		public bool Reset(ReadOnlySpan<char> text)
+		{
+			_text = text;
+			_at = 0;
+			return true;
+		}
+
+		public int Around(ReadOnlySpan<char> next)
+		{
+			var sum = Mix(_text[0], _text.IndexOf('c'));
+			Reset(next);
+			sum = Mix(Mix(sum, _text[0]), _text.IndexOf('c'));
+			return Mix(sum, _text.ToString().Length + (_text.StartsWith("ab") ? 1 : 0));
+		}
+
+		public int InOneStatement(ReadOnlySpan<char> next) => _text.StartsWith("xb") && Reset(next) && _text.StartsWith("ab") ? 1 : 2;
+
+		public readonly int Size() => this._first.Length;
+
+		public readonly int Bar() => this._first.IndexOf('c');
+
+		public int Step() => ++_at;
+
+		public int Stepped(ReadOnlySpan<char> text)
+		{
+			var sum = Pair(Step(), text[_at..].Trim(' '));
+			return Mix(sum, Pair(Step(), text[_at..].TrimEnd()));
+		}
+
+		private static int Pair(int first, ReadOnlySpan<char> second) => Mix(Mix(first, second.Length), second.Length > 0 ? second[0] : 0);
+	}
+
 	/// <summary>Spans over strings and over arrays into one method, which forwards them to another and to a local function.</summary>
 	public static int ProbeOneMethodOfBothKinds()
 	{
@@ -153,6 +289,41 @@ internal static class TextAndArraySpans
 		var sum = Lex("let a  = bc");
 		sum = Mix(sum, Lex(chars));
 		return Mix(sum, Lex(chars.AsSpan(4)));
+	}
+
+	/// <summary>An auto-property of a ref struct that holds spans of both kinds, which foreach and a loop over MoveNext read, and one that holds only strings.</summary>
+	public static int ProbeSpanAutoProperty()
+	{
+		char[] chars = ['a', ' ', 'c', '|', '|', 'b', 'd'];
+		var sum = Joined("ab|c d||ef");
+		sum = Mix(sum, Joined(chars));
+		foreach (var part in new TextParts("one|two three|four"))
+			sum = Mix(Mix(sum, part.Length), part[0] + part.IndexOf('t'));
+		sum = Mix(sum, new Holder("ab|c d||ef").Until("ef"));
+		return Mix(sum, new Holder(chars).Until("bd"));
+	}
+
+	/// <summary>A span field that a method moves from a string to an array and back, inside a method that reads it before and after.</summary>
+	public static int ProbeSpanFieldOfAnotherKind()
+	{
+		char[] chars = ['a', 'b', 'c'];
+		var cursor = new Cursor("xbyc");
+		var sum = Mix(cursor.InOneStatement(chars), cursor.Around("zc"));
+		sum = Mix(sum, cursor.Around(chars));
+		sum = Mix(sum, cursor.Around("abc"));
+		var other = new Cursor(chars);
+		sum = Mix(sum, other.Around("xb"));
+		sum = Mix(sum, other.InOneStatement(chars));
+		return Mix(Mix(sum, cursor.Size() + cursor.Bar()), other.Size() + other.Bar());
+	}
+
+	/// <summary>An argument with a side effect that a later argument, a trimmed slice, depends on, in each body of a method of both kinds.</summary>
+	public static int ProbeSideEffectBeforeSpan()
+	{
+		char[] chars = ['p', 'q', ' ', 'r', ' ', 's', ' '];
+		var cursor = new Cursor("-");
+		var sum = cursor.Stepped("a  b c ");
+		return Mix(sum, cursor.Stepped(chars));
 	}
 
 	/// <summary>A public method, whose entry a caller outside the run may call with either kind, called with both.</summary>

@@ -1178,7 +1178,7 @@ internal sealed partial class Lowerer(
 
 			LowerField(
 				field.Name, field.Type, field.IsStatic, field.IsReadOnly && !IsWrittenByInit(field), field.IsConst, IsPrivate(field) && !IsSpanRoot(field), variable.Initializer?.Value, variable, fields,
-				IsSpan(field.Type) ? GlobalKind(field) : SpanKind.Chars);
+				field);
 		}
 	}
 
@@ -1195,19 +1195,14 @@ internal sealed partial class Lowerer(
 
 	private void LowerField(
 		string name, ITypeSymbol fieldType, bool isStatic, bool isReadOnly, bool isConst, bool isPrivate, ExpressionSyntax? initializer, SyntaxNode at, List<FieldDecl> fields,
-		SpanKind spanKind = SpanKind.Chars)
+		ISymbol? member = null)
 	{
 		// An instance field initialized with null! is set before it is read, as C# has checked, so it has no initializer.
 		if (!isStatic && IsForgivenNull(initializer))
 			initializer = null;
 		if (IsSpan(fieldType))
 		{
-			var arrayType = spanKind switch
-			{
-				SpanKind.Text => IrType.String,
-				SpanKind.Either => IrType.TextOrChars,
-				_ => SpanArray(fieldType, at),
-			};
+			var arrayType = member is null ? SpanArray(fieldType, at) : HeldArrayType(member, fieldType, at);
 
 			// An initializer is three assignments in each constructor that calls no other, where a struct's initializers run. C#
 			// gives a struct with an initializer a constructor, so the field's ref struct has one.
@@ -1218,7 +1213,7 @@ internal sealed partial class Lowerer(
 				_before = _structInitializers;
 				var target = new Triple(
 					new FieldRef(This(), owner, ArrayField(name), arrayType), new FieldRef(This(), owner, name + "_o", IrType.Int), new FieldRef(This(), owner, name + "_n", IrType.Int));
-				if (spanKind is SpanKind.Text or SpanKind.Either)
+				if (arrayType.Kind != Kind.Array)
 					AssignText(target, initializer, _structInitializers!);
 				else
 					AssignSpan(target, initializer, _structInitializers!);
@@ -1409,7 +1404,7 @@ internal sealed partial class Lowerer(
 			if (property.IsStatic && property.SetMethod is not null)
 				Report(declaration, "static-state", "A static property that changes is global mutable state.");
 			else
-				LowerField(name, property.Type, property.IsStatic, property.SetMethod is null, false, IsPrivate(property), declaration.Initializer?.Value, declaration, fields);
+				LowerField(name, property.Type, property.IsStatic, property.SetMethod is null, false, IsPrivate(property), declaration.Initializer?.Value, declaration, fields, property);
 			return;
 		}
 
@@ -2343,7 +2338,7 @@ internal sealed partial class Lowerer(
 				AssignText(TextNames(Rename(assigned!.Name)), spanAssignment.Right, into);
 			else if (HoldsEither(assigned))
 				AssignText(new Triple(new Name(Rename(assigned!.Name) + "_a", IrType.TextOrChars), new Name(Rename(assigned.Name) + "_o", IrType.Int), new Name(Rename(assigned.Name) + "_n", IrType.Int)), spanAssignment.Right, into);
-			else if (assigned is IFieldSymbol { IsStatic: false } spanField && FieldSpan(spanAssignment.Left, spanField, held: true) is { } fieldTarget)
+			else if (IsHeldMember(assigned) && FieldSpan(spanAssignment.Left, assigned!, held: true) is { } fieldTarget)
 				AssignText(fieldTarget, spanAssignment.Right, into);
 			else
 				AssignSpan(SpanOf(spanAssignment.Left), spanAssignment.Right, into);
@@ -2770,7 +2765,7 @@ internal sealed partial class Lowerer(
 		var count = new Name(Fresh("n"), IrType.Int);
 		into.Add(new Declare(offset.Identifier, IrType.Int, span.Offset));
 		into.Add(new Declare(count.Identifier, IrType.Int, span.Count));
-		if (span.Array != target.Array)
+		if ((span.Array is Cast { Operand: var uncast } ? uncast : span.Array) != target.Array)
 			into.Add(new Evaluate(new Assign(target.Array, span.Array, target.Array.Type)));
 		into.Add(new Evaluate(new Assign(target.Offset, offset, IrType.Int)));
 		into.Add(new Evaluate(new Assign(target.Count, count, IrType.Int)));
@@ -2954,7 +2949,7 @@ internal sealed partial class Lowerer(
 		var body = new List<Stmt>();
 		if (IsSpan(current.Type))
 		{
-			EnumeratorSpan(enumerator, current, loop, Rename(item.Name), body);
+			EnumeratorSpan(enumerator, current, loop, item, body);
 		}
 		else if (IsTuple(item.Type) && !_aliases.ContainsKey(item) && !IsBoxed(item))
 		{
@@ -2974,14 +2969,15 @@ internal sealed partial class Lowerer(
 
 	/// <summary>
 	/// The span local of a <c>foreach</c> over an enumerator whose <c>Current</c> is a span: its three locals, of the
-	/// fields of an auto-property, or of what the getter returns.
+	/// fields of an auto-property, or of what the getter returns, of the kind that <c>Current</c> gives.
 	/// </summary>
-	private void EnumeratorSpan(Name enumerator, IPropertySymbol current, SyntaxNode at, string name, List<Stmt> into)
+	private void EnumeratorSpan(Name enumerator, IPropertySymbol current, SyntaxNode at, ILocalSymbol item, List<Stmt> into)
 	{
-		var arrayType = SpanArray(current.Type, at);
+		var name = Rename(item.Name);
+		var arrayType = HeldArrayType(item, current.Type, at);
 		if (IsAuto(current))
 		{
-			var fields = AutoSpan(FieldTarget(enumerator), current, at);
+			var fields = HeldSpan(FieldTarget(enumerator), current, at);
 			into.Add(new Declare(name + "_a", arrayType, fields.Array));
 			into.Add(new Declare(name + "_o", IrType.Int, fields.Offset));
 			into.Add(new Declare(name + "_n", IrType.Int, fields.Count));
@@ -2993,7 +2989,7 @@ internal sealed partial class Lowerer(
 		(Expr, Expr?) call = Carries(current)
 			? (new Call(enumerator, owner, current.Name, [], true, CarriedType(current.Type, current, at)), null)
 			: (new Call(enumerator, owner, current.Name, [], true, IrType.Packed),
-				root.Kind is RootKind.Field or RootKind.ArrayField ? FieldRootArray(enumerator, owner, root, arrayType, current.ContainingType, text: false) : Empty(arrayType).Array);
+				root.Kind is RootKind.Field or RootKind.ArrayField ? FieldRootArray(enumerator, owner, root, arrayType, current.ContainingType, text: arrayType.Kind != Kind.Array) : Empty(arrayType).Array);
 		HoldSpanCall(call, arrayType, into, name);
 	}
 

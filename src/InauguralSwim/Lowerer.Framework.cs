@@ -134,7 +134,7 @@ internal sealed partial class Lowerer
 				return length;
 			case "Empty" when isArray && method.IsGenericMethod:
 				var type = Map(method.ReturnType, invocation);
-				return type.Element is Kind.Char or Kind.Int or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
+				return type.Element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
 			case "IndexOf" or "LastIndexOf" when isArray:
 				return IndexOf(invocation, method);
 			case "Exists" or "TrueForAll" or "Reverse" when isArray:
@@ -514,9 +514,10 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>MemoryExtensions.IndexOf</c> of a span of int, double, char or string and one value, which calls the feature
-	/// span_index_of with the span, and <c>Contains</c> of one, which is whether that index is 0 or more. A span of byte,
-	/// sbyte, short or ushort is an array of ints in every target, so it calls the method of ints. An array that is not a
-	/// name, as <c>text.Split(' ').Contains("a")</c>, calls the feature array_index_of with it, which compares the same way.
+	/// span_index_of with the span, and <c>Contains</c> of one, which is whether that index is 0 or more. A span of sbyte,
+	/// short or ushort is an array of ints in every target, so it calls the method of ints, and a span of bytes, which is a
+	/// target's own array of bytes where its profile has one, calls the method of bytes. An array that is not a name, as
+	/// <c>text.Split(' ').Contains("a")</c>, calls the feature array_index_of with it, which compares the same way.
 	/// </summary>
 	private Expr SpanIndexOf(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -528,9 +529,10 @@ internal sealed partial class Lowerer
 		{
 			var whole = SpanOf(arguments[0]);
 			var found = SpanOf(arguments[1]);
-			var ints = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Int32));
+			var isBytes = run.SpecialType == SpecialType.System_Byte;
+			var runs = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(isBytes ? run : Compilation.GetSpecialType(SpecialType.System_Int32));
 			return FeatureMethod(
-				SpanSequenceFeature, "MemoryExtensions.IndexOf", "IndexOf", Compilation.GetSpecialType(SpecialType.System_Int32), [ints, ints],
+				SpanSequenceFeature, "MemoryExtensions.IndexOf", isBytes ? "IndexOfBytes" : "IndexOf", Compilation.GetSpecialType(SpecialType.System_Int32), [runs, runs],
 				[whole.Array, whole.Offset, whole.Count, found.Array, found.Offset, found.Count], invocation);
 		}
 
@@ -544,20 +546,22 @@ internal sealed partial class Lowerer
 		}
 
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var held = Primitive(element) == Kind.Int ? intType : element;
+		var isByte = element.SpecialType == SpecialType.System_Byte;
+		var held = Primitive(element) == Kind.Int && !isByte ? intType : element;
+		var name = isByte ? "IndexOfByte" : "IndexOf";
 		Expr index;
 		if (_model.GetTypeInfo(arguments[0]).Type is IArrayTypeSymbol && !IsPure(arguments[0]))
 		{
 			// An array that is not a name is passed whole, so it is evaluated once wherever the call is.
 			index = FeatureMethod(
-				ArrayIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [Compilation.CreateArrayTypeSymbol(held), held], [LowerValue(arguments[0]), LowerValue(arguments[1])], invocation);
+				ArrayIndexOfFeature, $"MemoryExtensions.{plain.Name}", name, intType, [Compilation.CreateArrayTypeSymbol(held), held], [LowerValue(arguments[0]), LowerValue(arguments[1])], invocation);
 		}
 		else
 		{
 			var span = Primitive(element) == Kind.Char ? TextOrSpanOf(arguments[0]) : SpanOf(arguments[0]);
 			var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
 			index = WithTextBody(
-				FeatureMethod(SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", "IndexOf", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation),
+				FeatureMethod(SpanIndexOfFeature, $"MemoryExtensions.{plain.Name}", name, intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation),
 				[span]);
 		}
 
@@ -566,8 +570,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>MemoryExtensions.IndexOfAny</c> of a span of int, byte, sbyte, short or ushort and two or three values of its
-	/// element, each an int in every target, which calls the feature span_index_of. Of chars it calls char_span, as
-	/// <see cref="CharSpanMember"/> gives.
+	/// element, each an int in every target, which calls the feature span_index_of, a span of bytes its method of bytes.
+	/// Of chars it calls char_span, as <see cref="CharSpanMember"/> gives.
 	/// </summary>
 	private Expr SpanIndexOfAny(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -585,9 +589,11 @@ internal sealed partial class Lowerer
 
 		var span = SpanOf(arguments[0]);
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(intType);
+		var isByte = element.SpecialType == SpecialType.System_Byte;
+		var held = isByte ? element : intType;
+		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
 		return FeatureMethod(
-			SpanIndexOfFeature, "MemoryExtensions.IndexOfAny", "IndexOfAny", intType, [readOnly, .. parameters.Skip(1).Select(_ => intType)],
+			SpanIndexOfFeature, "MemoryExtensions.IndexOfAny", isByte ? "IndexOfAnyByte" : "IndexOfAny", intType, [readOnly, .. parameters.Skip(1).Select(_ => held)],
 			[span.Array, span.Offset, span.Count, .. arguments.Skip(1).Select(LowerValue)], invocation);
 	}
 
@@ -631,7 +637,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>MemoryExtensions.BinarySearch</c> of a sorted span of int, byte, sbyte, short, ushort or char for a value of its
-	/// element, which calls the feature array_binary_search with the span. It gives the index in the span, as .NET does.
+	/// element, which calls the feature array_binary_search with the span, a span of bytes its method of bytes. It gives
+	/// the index in the span, as .NET does.
 	/// A comparer and an <c>IComparable&lt;T&gt;</c> of another type have no lowering.
 	/// </summary>
 	private Expr SpanBinarySearch(InvocationExpressionSyntax invocation, IMethodSymbol method)
@@ -650,15 +657,17 @@ internal sealed partial class Lowerer
 
 		var span = SpanOf(arguments[0]);
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
-		var held = Primitive(element) == Kind.Int ? intType : element;
+		var isByte = element.SpecialType == SpecialType.System_Byte;
+		var held = Primitive(element) == Kind.Int && !isByte ? intType : element;
 		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
 		return FeatureMethod(
-			ArrayBinarySearchFeature, "MemoryExtensions.BinarySearch", "SearchSpan", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+			ArrayBinarySearchFeature, "MemoryExtensions.BinarySearch", isByte ? "SearchByteSpan" : "SearchSpan", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
 	}
 
 	/// <summary>
 	/// <c>MemoryExtensions.StartsWith</c>, <c>EndsWith</c> and <c>SequenceEqual</c> of two spans of int, byte, sbyte, short,
-	/// ushort, each an array of ints in every target, or double, which call the feature span_sequence with both spans.
+	/// ushort, or double, which call the feature span_sequence with both spans: the methods of bytes for spans of bytes,
+	/// and those of ints for the others but double, which are arrays of ints in every target.
 	/// </summary>
 	private Expr SpanSequence(InvocationExpressionSyntax invocation, IMethodSymbol method)
 	{
@@ -675,9 +684,12 @@ internal sealed partial class Lowerer
 
 		var span = SpanOf(arguments[0]);
 		var other = SpanOf(arguments[1]);
-		var held = Compilation.GetSpecialType(Primitive(element) == Kind.Double ? SpecialType.System_Double : SpecialType.System_Int32);
+		var isBytes = element.SpecialType == SpecialType.System_Byte;
+		var held = isBytes ? element : Compilation.GetSpecialType(Primitive(element) == Kind.Double ? SpecialType.System_Double : SpecialType.System_Int32);
 		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
-		return FeatureMethod(SpanSequenceFeature, plain, [readOnly, readOnly], [span.Array, span.Offset, span.Count, other.Array, other.Offset, other.Count], invocation);
+		return FeatureMethod(
+			SpanSequenceFeature, $"MemoryExtensions.{plain.Name}", isBytes ? plain.Name + "Bytes" : plain.Name, plain.ReturnType, [readOnly, readOnly],
+			[span.Array, span.Offset, span.Count, other.Array, other.Offset, other.Count], invocation);
 	}
 
 	private static bool IsBinaryPrimitives(INamedTypeSymbol? type) =>

@@ -118,6 +118,9 @@ internal sealed partial class Lowerer(
 	// The methods that give the values of the static fields of the type being lowered whose values read values into locals.
 	private readonly List<MethodDecl> _fieldMethods = [];
 
+	// The fields of the UTF-8 string literals of the type being lowered, each with its text, or null outside a type.
+	private List<(string Text, FieldDecl Field)>? _utf8Fields;
+
 	// The full names of the records that a record of any unit extends, read once.
 	private HashSet<string>? _extendedRecords;
 
@@ -590,10 +593,12 @@ internal sealed partial class Lowerer(
 		|| IsKeyValuePair(element) || NullablePair(element) is not null || NullableStruct(element) is not null
 		|| (element is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface, IsGenericType: true } named && IsSource(named));
 
-	/// <summary>The array of an element that <see cref="HasArray"/> gives.</summary>
-	private IrType ArrayType(ITypeSymbol element, SyntaxNode at) => Primitive(element) is var kind && kind != Kind.Object
-		? IrType.ArrayOf(kind)
-		: new IrType(Kind.Array, Kind.Object, Owner((INamedTypeSymbol)element, at));
+	/// <summary>The array of an element that <see cref="HasArray"/> gives. An array of bytes is of <see cref="Kind.Byte"/>.</summary>
+	private IrType ArrayType(ITypeSymbol element, SyntaxNode at) => element.SpecialType == SpecialType.System_Byte
+		? IrType.ArrayOf(Kind.Byte)
+		: Primitive(element) is var kind && kind != Kind.Object
+			? IrType.ArrayOf(kind)
+			: new IrType(Kind.Array, Kind.Object, Owner((INamedTypeSymbol)element, at));
 
 	/// <summary>The array that holds the elements of a span.</summary>
 	private IrType SpanArray(ITypeSymbol type, SyntaxNode at)
@@ -616,7 +621,9 @@ internal sealed partial class Lowerer(
 	private ClassDecl? LowerType(INamedTypeSymbol symbol)
 	{
 		var outer = _model;
+		var outerUtf8Fields = _utf8Fields;
 		_type = symbol;
+		_utf8Fields = [];
 		var fields = new List<FieldDecl>();
 		var methods = new List<MethodDecl>();
 		var constructors = new List<ConstructorDecl>();
@@ -631,6 +638,7 @@ internal sealed partial class Lowerer(
 			if (type is not (ClassDeclarationSyntax or InterfaceDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
 			{
 				Report(type, "type", $"An {type.Keyword.Text} is allowed by the subset and not emitted yet.");
+				_utf8Fields = outerUtf8Fields;
 				return null;
 			}
 
@@ -740,6 +748,10 @@ internal sealed partial class Lowerer(
 		_fieldMethods.Clear();
 		if (!isInterface)
 			LowerDefaultMembers(symbol, fields, methods);
+
+		// A static field's value may read a literal's field, which TypeScript and Java make in the order of the fields.
+		fields.InsertRange(0, _utf8Fields.Select(held => held.Field));
+		_utf8Fields = outerUtf8Fields;
 		_model = outer;
 		_primary = null;
 		_primaryBody = null;
@@ -1959,7 +1971,7 @@ internal sealed partial class Lowerer(
 				return into;
 			}
 
-			if (StackAllocation(statements[i]) is { } allocation && SpanArray(allocation.Local.Type, allocation.Creation).Element is Kind.Char or Kind.Int or Kind.Double)
+			if (StackAllocation(statements[i]) is { } allocation && SpanArray(allocation.Local.Type, allocation.Creation).Element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double)
 			{
 				var (local, creation) = allocation;
 				var element = SpanArray(local.Type, creation).Element;

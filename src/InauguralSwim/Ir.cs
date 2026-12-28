@@ -67,6 +67,13 @@ internal enum Kind
 	Any,
 
 	/// <summary>
+	/// C#'s <c>byte</c> as the element of an array, of <c>byte[]</c> and of a span of bytes, which a target whose profile has
+	/// <see cref="Profile.ByteArrays"/> holds in its own array of bytes. An element read is an int from 0 to 255, so no
+	/// value of the tree is of this kind, and the pass bytes-as-ints makes it <see cref="Int"/> for another target.
+	/// </summary>
+	Byte,
+
+	/// <summary>
 	/// <c>HashSet&lt;T&gt;</c>: a <c>Set</c> in TypeScript and Dart and a <c>LinkedHashSet</c> in Java. Its element type is
 	/// the one of <see cref="IrType.Elements"/>.
 	/// </summary>
@@ -183,6 +190,7 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 		Kind.String => new IrType(Kind.String, Nullable: true),
 		Kind.Array when Elements![0].IsPrimitive => Elements[0],
 		Kind.Array => Elements![0] with { Nullable = true },
+		Kind.Byte => Int,
 		_ => new IrType(Element),
 	};
 

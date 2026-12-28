@@ -41,11 +41,11 @@ The table lists each built-in feature in the order of its name, and a new row go
 
 | Feature | Replaces | TypeScript | Dart | Java |
 |---|---|---|---|---|
-| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort`, `uint` and `char`, and of `string` with `StringComparer.Ordinal`, and `MemoryExtensions.BinarySearch` of a span of `int` and of `char` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
+| `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort`, `uint` and `char`, and of `string` with `StringComparer.Ordinal`, and `MemoryExtensions.BinarySearch` of a span of `int`, of `byte` and of `char` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
-| `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy` | none, `setRange` | none, `System.arraycopy` |
-| `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
-| `array_index_of`, C# | `Array.IndexOf` and `Array.LastIndexOf` of `int`, `double`, `char`, `string` and `bool`, and `Array.IndexOf` of objects compared by reference, by `FindIndex` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
+| `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy`, and `arrayCopyBytes` of bytes, which copies a run of 32 or more with `set` | none, `setRange` | none, `System.arraycopy` |
+| `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_F64`, `EMPTY_I64` |
+| `array_index_of`, C# | `Array.IndexOf` and `Array.LastIndexOf` of `int`, `double`, `char`, `string` and `bool`, `Array.IndexOf` of objects compared by reference, by `FindIndex`, and `MemoryExtensions.IndexOf` of a whole array of `byte` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `array_pool`, C# | the length of the array of `ArrayPool<T>.Shared.Rent`, which the transpiler makes a new array of | `array_pool.ts`: `ArrayPool` | `array_pool.dart`: `ArrayPool` | `ArrayPool.java` |
 | `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
 | `ascii`, C# | `System.Text.Ascii`: `IsValid`, `FromUtf16`, `ToUtf16` and `EqualsIgnoreCase` | `ascii.ts`: `Ascii` | `ascii.dart`: `Ascii` | `Ascii.java` |
@@ -134,8 +134,8 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `set_members`, C# | `HashSet<T>.SetEquals` | `set_members.ts`: `SetMembers` | `set_members.dart`: `SetMembers` | `SetMembers.java` |
 | `sorted_dictionary`, C# | `SortedDictionary<TKey, TValue>`, sorted lists of keys and values ordered by .NET's default comparer of the key type | `sorted_dictionary.ts`: `SortedDictionary` | `sorted_dictionary.dart`: `SortedDictionary` | `SortedDictionary.java` |
 | `sorted_set`, C# | `SortedSet<T>`, a sorted list ordered by .NET's default comparer of its element type | `sorted_set.ts`: `SortedSet` | `sorted_set.dart`: `SortedSet` | `SortedSet.java` |
-| `span_index_of`, C# | `MemoryExtensions.IndexOf` and `Contains` of a span of `int`, `double`, `char` and `string` | `span_index_of.ts`: `SpanIndexOf` | `span_index_of.dart`: `SpanIndexOf` | `SpanIndexOf.java` |
-| `span_sequence`, C# | `MemoryExtensions.StartsWith`, `EndsWith` and `SequenceEqual` of spans of `int` | `span_sequence.ts`: `SpanSequence` | `span_sequence.dart`: `SpanSequence` | `SpanSequence.java` |
+| `span_index_of`, C# | `MemoryExtensions.IndexOf` and `Contains` of a span of `int`, `byte`, `double`, `char` and `string`, and `IndexOfAny` of a span of `int` and of `byte` | `span_index_of.ts`: `SpanIndexOf` | `span_index_of.dart`: `SpanIndexOf` | `SpanIndexOf.java` |
+| `span_sequence`, C# | `MemoryExtensions.StartsWith`, `EndsWith`, `SequenceEqual` and `IndexOf` of spans of `int` and of `byte`, and the first three of `double` | `span_sequence.ts`: `SpanSequence` | `span_sequence.dart`: `SpanSequence` | `SpanSequence.java` |
 | `span_try_copy_to`, C# | `TryCopyTo` of a span of `int`, `double` and `char` | `span_try_copy_to.ts`: `SpanTryCopyTo` | `span_try_copy_to.dart`: `SpanTryCopyTo` | `SpanTryCopyTo.java` |
 | `stack`, C# | `Stack<T>`, a list whose end is the top | `stack.ts`: `Stack` | `stack.dart`: `Stack` | `Stack.java` |
 | `stack_arena` | `stackalloc` | `stack_arena.ts`: `stackArena` | `stack_arena.dart`: `stack` | none, a new array |

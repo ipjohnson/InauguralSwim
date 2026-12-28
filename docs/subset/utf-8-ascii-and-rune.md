@@ -40,7 +40,7 @@ of `utf8_encoding` that replaces what is invalid. An encoding made to throw and 
   `new String(bytes, offset, length, UTF_8)`. Java reads ED A0 to ED BF, the start of a surrogate's bytes, and what
   follows as one U+FFFD, where .NET writes one for each byte, so where its text holds a U+FFFD the feature decodes the
   run apart after each such ED. Java encodes with `getBytes(UTF_8)`, which writes `?` for a lone surrogate, so a text
-  with a surrogate takes an encoder of `UTF_8` whose replacement is EF BF BD. `GetByteCount` counts the chars in a loop
+  with a lone surrogate takes an encoder of `UTF_8` whose replacement is EF BF BD. `GetByteCount` counts the chars in a loop
   in every target, because no codec counts without writing. No case keeps the C# path for want of a match.
 - **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
   .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as

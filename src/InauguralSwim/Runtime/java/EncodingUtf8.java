@@ -48,8 +48,13 @@ public final class EncodingUtf8 {
 	/** The bytes of a string. */
 	public static byte[] encode(String text) {
 		for (int i = 0, n = text.length(); i < n; i++) {
-			if (Character.isSurrogate(text.charAt(i))) {
-				return encodeReplacing(text);
+			char c = text.charAt(i);
+			if (Character.isSurrogate(c)) {
+				if (Character.isHighSurrogate(c) && i + 1 < n && Character.isLowSurrogate(text.charAt(i + 1))) {
+					i++;
+				} else {
+					return encodeReplacing(text);
+				}
 			}
 		}
 		return text.getBytes(StandardCharsets.UTF_8);
@@ -115,7 +120,7 @@ public final class EncodingUtf8 {
 		return bytes;
 	}
 
-	/** The bytes of a text with a surrogate, which String.getBytes would write as ? where it is alone. */
+	/** The bytes of a text with a lone surrogate, which String.getBytes would write as ?. */
 	private static byte[] encodeReplacing(String text) {
 		try {
 			ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()

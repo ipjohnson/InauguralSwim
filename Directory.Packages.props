@@ -9,8 +9,8 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Test dependencies -->
-    <PackageVersion Include="VerificationGlue.Tests" Version="1.0.0" />
-    <PackageVersion Include="VerificationGlue" Version="1.0.0" />
-    <PackageVersion Include="VerificationGlue.Mocks" Version="1.0.0" />
+    <PackageVersion Include="VerificationGlue.Tests" Version="1.0.1" />
+    <PackageVersion Include="VerificationGlue" Version="1.0.1" />
+    <PackageVersion Include="VerificationGlue.Mocks" Version="1.0.1" />
   </ItemGroup>
 </Project>

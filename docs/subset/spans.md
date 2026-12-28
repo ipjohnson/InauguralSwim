@@ -253,11 +253,38 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
   with `charCodeAt`, `codeUnitAt` or `charAt` and a slice of it is a substring. The call site knows the kind of each
   span, so it calls the body of those kinds, with no test at run time. A run writes only the bodies that its calls
   reach. A runtime published by `swim runtime` holds every body.
-- **Every other span over a string is a copy of its UTF-16 units**, `chars(text)` or `toCharArray()`: a span local, a
-  span parameter or a span field of a method of the sources, a span passed to a method of the sources, `Trim` and the
-  other members of .NET that take a span. This is where a target allocates where .NET does not. `ReadOnlySpan<char> s
-  = text;` makes the copy once in a local's declaration, and a parser makes it once for its source. The later steps of
-  [#193](https://github.com/ipjohnson/InauguralSwim/issues/193) pass the string to methods of the sources too.
+- **A span parameter or a span local of the sources that holds only spans over strings is the string, its offset and
+  its length**, `text_a: string`, `String text_a` and `String text_a`, as a body of a feature takes one. A whole-run
+  analysis finds them before the units are lowered. It starts from every `ReadOnlySpan<char>` parameter by value of a
+  method, a constructor or a local function, and from every span local, and drops each that receives another value,
+  until none drops. A value over a string is a string, `AsSpan` of one, a cast of one, a slice, `Trim`, `TrimStart` or
+  `TrimEnd` of such a span, a parameter or a local that holds a string, or a call of the sources that returns a slice
+  of such a parameter. `default`, `ReadOnlySpan<char>.Empty` and `[]` are the empty string. A value the analysis
+  cannot prove is over a string, as a conditional or a span over an array, keeps the array in what receives it. In
+  such a body, an element read and `foreach` use `charCodeAt`, `codeUnitAt` or `charAt`, `new string(span)` and
+  `ToString()` are a substring, a slice moves the offset and the length, and the calls of `char_span`,
+  `span_index_of` and `search_values` call their bodies over a string. A call that returns a slice of such a parameter
+  returns its packed offset and length as before, and its caller's span is over the string it passed.
+- **A method keeps the array where a caller outside the run may call it or the run cannot see every call**: a method
+  that is public or protected in types that are all public or protected, a method with `[Bind]`, `[Native]` or
+  `[DotNetOnly]` on it or on a type around it, a method that no call of the run reaches, a parameter that the method
+  passes by `ref` or `out`, a `params`, `ref`, `out` or `in` parameter, and a `Span<char>`. A method that overrides,
+  implements or is implemented by another shares its signature with it in every target, so a parameter of one takes
+  the string only when every call of every one of them passes a span over a string, and none of them keeps the array
+  for another reason. A span field of a ref struct keeps the array.
+- **Every other span over a string is a copy of its UTF-16 units**, `chars(text)` or `toCharArray()`: a span passed
+  to a parameter that keeps the array, as one that receives spans over strings and over arrays, a span field, and
+  the members of .NET outside the features above that take a span, as `int.Parse`. Where a parameter or a local holds
+  a string, `SpanOf` writes its copy only where an array is read, so its length and its slices copy nothing. The next
+  step of [#193](https://github.com/ipjohnson/InauguralSwim/issues/193) gives a method that receives both kinds a body
+  per kind.
+
+| C# | TypeScript | Dart | Java |
+|---|---|---|---|
+| `static int Digits(ReadOnlySpan<char> text)`, called only with spans over strings | `static digits(text_a: string, text_o: number, text_n: number): number` | `static int digits(String text_a, int text_o, int text_n)` | `static int digits(String text_a, int text_o, int text_n)` |
+| `Digits(line.AsSpan(5))` | `TextSpanParameters.digits(line, 5, line.length - 5)` | the same | the same, with `length()` |
+| `ReadOnlySpan<char> trimmed = span.Trim();` of a span that holds a string | `CharSpan.trimOnTextCharSpan(span_a, span_o, span_n)` into a packed local, and `trimmed_a: string = span_a` with its offset and length | the same | the same |
+| `static int Vowels(ReadOnlySpan<char> text)`, called with a string and with an array | `vowels(text_a: Uint16Array, ...)`, called with `chars("one two")` | `Uint16List text_a` | `char[] text_a`, called with `"one two".toCharArray()` |
 
 - **A string is a span anywhere a span is**: an argument, `AsSpan()`, `AsSpan(i)` and `AsSpan(i, n)`, a slice and the
   receiver of a call of `MemoryExtensions`. A constant, a name or a field is the string, or is copied, where the span
@@ -272,6 +299,13 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
 `span_index_of` and `search_values`, reads and slices spans over strings, tests one in a switch, splits one in `foreach`
 and makes strings of them. Its probes `TextSpans.ProbeTextSpanCompares`, `TextSpans.ProbeTextSpanSearches` and
 `TextSpans.ProbeTextSpanStrings` hold every target to .NET's results.
+
+`Samples/TextSpanParameters.cs` passes spans over strings to private methods, a constructor, two overrides of an
+abstract method and a local function, through locals, a local assigned after its declaration, slices, `Trim`, a
+parameter that its method assigns, a default argument and spans that methods return. Its probe
+`TextSpanParameters.ProbeTextSpanParameters` holds every target to .NET's result, and
+`TextSpanParameters.ProbeTextAndArraySpanParameter` passes spans over strings and over arrays to one method, which
+keeps the array.
 
 ## ReadOnlyMemory of chars
 
@@ -331,7 +365,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   surrogate pair by its code point's upper case. Another comparison is refused with the rule `culture`.
 - **`Trim` returns a slice of its span** as a method of the sources does, so the call is read into locals before its
   statement. Where it cannot be, as in a loop's condition, it is refused with the rule `span-return`. A span that is a copy
-  of a string is read into a local first, so the trimmed span and its slice view one copy. `Trim` of no chars trims
+  of a string is read into a local first, so the trimmed span and its slice view one copy. `Trim`, `TrimStart` and
+  `TrimEnd` of a span over a string call their body over a string, and the trimmed span is over the same string. `Trim` of no chars trims
   white space, as in .NET.
 - **An empty value is found at the start by `IndexOf` and at the end by `LastIndexOf`**, and `Count` of it is 0, as in
   .NET.

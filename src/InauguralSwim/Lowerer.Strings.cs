@@ -934,8 +934,7 @@ internal sealed partial class Lowerer
 			}
 			else if (IsCharSpan(hashed))
 			{
-				var span = SpanOf(argument);
-				text = new Intrinsic(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
+				text = TextOf(TextOrSpanOf(argument));
 			}
 			else
 			{

@@ -14,7 +14,7 @@ public sealed class RuntimeTests
 	private const string Scratch =
 		"internal static class Scratch\n{\n\tpublic static int Count(int size)\n\t{\n\t\tSpan<int> scratch = stackalloc int[size];\n\t\treturn scratch.Length;\n\t}\n}\n";
 
-	private const string Text = "internal static class Text\n{\n\tpublic static int First(string text)\n\t{\n\t\tReadOnlySpan<char> units = text;\n\t\treturn units[0];\n\t}\n}\n";
+	private const string Text = "internal static class Text\n{\n\tpublic static int First(string text)\n\t{\n\t\tReadOnlySpan<char> units = text;\n\t\tif (text.Length == 0)\n\t\t\tunits = new char[1];\n\t\treturn units[0];\n\t}\n}\n";
 
 	private const string Cube = "internal static class Sample\n{\n\tpublic static double Root(double value) => Math.Cbrt(value);\n}\n";
 

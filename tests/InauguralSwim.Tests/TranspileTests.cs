@@ -234,7 +234,7 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile(
 			"Sample.cs",
-			"internal static class Sample\n{\n\tprivate const int Limit = 7;\n\tpublic const int Shown = 3;\n\n\tpublic static int First(ReadOnlySpan<char> text) => text[0] + Limit;\n\n\tpublic static int Rest(ReadOnlySpan<char> text)\n\t{\n\t\tvar ignored = First(text);\n\t\tvar rest = text.Slice(1);\n\t\treturn rest.Length;\n\t}\n\n\tpublic static int Word()\n\t{\n\t\tReadOnlySpan<char> word = \"ab\";\n\t\treturn word.Length + Shown;\n\t}\n}\n");
+			"internal static class Sample\n{\n\tprivate const int Limit = 7;\n\tpublic const int Shown = 3;\n\n\tpublic static int First(ReadOnlySpan<char> text) => text[0] + Limit;\n\n\tpublic static int Rest(ReadOnlySpan<char> text)\n\t{\n\t\tvar ignored = First(text);\n\t\tvar rest = text.Slice(1);\n\t\treturn rest.Length;\n\t}\n\n\tpublic static int Word()\n\t{\n\t\tReadOnlySpan<char> word = \"ab\";\n\t\treturn First(word) + word.Length + Shown;\n\t}\n}\n");
 		var plain = new SourceFile("Plain.cs", "internal static class Plain\n{\n\tpublic static int One() => 1;\n}\n");
 
 		var result = Transpile([source, plain]);
@@ -242,6 +242,8 @@ public sealed partial class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var sample = result.Files["ts"]["code/Sample.ts"];
 		sample.Should().Contain("import { chars } from '../runtime/string_chars.ts';");
+		sample.Should().Contain("let word_a: string = \"ab\";");
+		sample.Should().Contain("Sample.first(chars(word_a), word_o, word_n)");
 		result.Files["ts"]["code/Plain.ts"].Should().NotContain("runtime");
 		sample.Should().NotContain("Limit");
 		sample.Should().Contain("static readonly Shown: number = 3;");
@@ -252,6 +254,36 @@ public sealed partial class TranspileTests
 		sample.Should().NotContain("rest_o");
 		result.Files["dart"]["code/sample.dart"].Should().NotContain("Limit");
 		result.Files["java"]["swim/code/Sample.java"].Should().NotContain("Limit");
+	}
+
+	/// <summary>
+	/// A span parameter or a span local of the sources that holds only spans over strings is the string, its offset and its
+	/// length in every target, through locals, slices, Trim, returned spans and overrides, so the sample copies a string
+	/// only into the method that also receives spans over arrays, which keeps the array.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanThatHoldsOnlyStringsIsTheStringInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/TextSpanParameters.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/text_span_parameters.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/TextSpanParameters.java"];
+		ts.Should().Contain("static digits(text_a: string, text_o: number, text_n: number): number");
+		dart.Should().Contain("static int digits(String text_a, int text_o, int text_n)");
+		java.Should().Contain("static int digits(String text_a, int text_o, int text_n)");
+		ts.Should().Contain("TextSpanParameters.count(line, 0, line.length, 32)");
+		ts.Should().Contain("let trimmed_a: string = span_a;");
+		ts.Should().Contain("return text_a.substring(text_o, text_o + text_n);");
+		result.Files["ts"]["src/samples/TextSpanParametersReader.ts"].Should().Contain("abstract read(text_a: string, text_o: number, text_n: number): number;");
+		result.Files["java"]["src/main/java/example/swim/samples/TextSpanParametersReader.java"].Should().Contain("public abstract int read(String text_a, int text_o, int text_n);");
+		ts.Should().Contain("static vowels(text_a: Uint16Array, text_o: number, text_n: number): number");
+		dart.Should().Contain("static int vowels(Uint16List text_a, int text_o, int text_n)");
+		java.Should().Contain("static int vowels(char[] text_a, int text_o, int text_n)");
+		Regex.Matches(ts, @"chars\(").Count.Should().Be(1, ts);
+		Regex.Matches(dart, @"chars\(").Count.Should().Be(1, dart);
+		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(1, java);
 	}
 
 	/// <summary>
@@ -2830,7 +2862,7 @@ public sealed partial class TranspileTests
 		NeedTool(Runs("npm", "--version") && Runs("node", "--version"), "This needs node and npm on the path.");
 		string[] sources =
 		[
-			"internal static class Text\n{\n\tpublic static int First(string text)\n\t{\n\t\tReadOnlySpan<char> units = text;\n\t\treturn units[0];\n\t}\n}\n",
+			"internal static class Text\n{\n\tpublic static int First(string text)\n\t{\n\t\tReadOnlySpan<char> units = text;\n\t\tif (text.Length == 0)\n\t\t\tunits = new char[1];\n\t\treturn units[0];\n\t}\n}\n",
 			"internal static class Scratch\n{\n\tpublic static int Count(int size)\n\t{\n\t\tSpan<int> scratch = stackalloc int[size];\n\t\treturn scratch.Length;\n\t}\n}\n",
 			"internal static class Copier\n{\n\tpublic static void Shift(int[] items) => Array.Copy(items, 0, items, 1, items.Length - 1);\n}\n",
 			"internal static class None\n{\n\tpublic static int Count()\n\t{\n\t\tReadOnlySpan<double> none = default;\n\t\treturn none.Length;\n\t}\n}\n",

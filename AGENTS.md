@@ -102,6 +102,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.Patterns.cs` | The front end's part for patterns. |
 | `src/InauguralSwim/Lowerer.Threading.cs` | The front end's part for `Volatile`, `Interlocked` and `lock`. |
 | `src/InauguralSwim/Lowerer.CharSpans.cs` | The front end's part for spans of chars. |
+| `src/InauguralSwim/Lowerer.SpanKinds.cs` | The whole-run analysis of the span parameters and span locals that hold only spans over strings. |
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`. |
 | `src/InauguralSwim/Lowerer.Framework.cs` | The front end's part for the members of .NET that no binding can bind, and the refusals of those the subset does not take. |
 | `src/InauguralSwim/Lowerer.Numbers.cs` | The front end's part for the members of numbers and enums that no binding writes. |

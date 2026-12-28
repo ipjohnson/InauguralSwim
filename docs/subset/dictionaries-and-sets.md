@@ -278,8 +278,9 @@ made once and never written. `IReadOnlySet<T>` is the same set too, because the 
   so a lookup held in a field finds a key added to the dictionary after it was made, as in .NET. Its members are those
   of the collection with the span's text as the key: `TryGetValue`, `ContainsKey`, `Contains`, the indexer, which
   throws for a missing key and writes a key, `TryAdd`, `Add` and `Remove`, and `Dictionary` and `Set`, which give the
-  collection. The text is the string a span of a string is, as `AsSpan` gives its `Substring`, or a new string of the
-  span's chars. Every target compares a string by its UTF-16 units, as the ordinal comparer the subset takes does, so
+  collection. The text is the string a span of a string is, as `AsSpan` gives its `Substring`, the substring of a span
+  parameter or local that holds a string, as [Spans](spans.md#a-string-as-a-span) gives, or a new string of the span's
+  chars. Every target compares a string by its UTF-16 units, as the ordinal comparer the subset takes does, so
   each finds what .NET finds. `TryGetValue` of a dictionary with the actual key, `TryGetValue(span, out actualKey, out
   value)`, and of a set, `TryGetValue(span, out actualValue)`, write the text as the actual key, or null when it is
   missing. They are read into locals before their statement, as a call that returns a span is, and refused with the rule

@@ -178,8 +178,7 @@ internal sealed partial class Lowerer
 				: text;
 		}
 
-		var run = SpanOf(span);
-		return new Intrinsic(IntrinsicKind.StringOf, [run.Array, run.Offset, run.Count], IrType.String);
+		return TextOf(TextOrSpanOf(span));
 	}
 
 	/// <summary>

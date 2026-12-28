@@ -228,6 +228,21 @@ internal abstract class Emitter
 	protected static string DoubleParseFunction(Intrinsic intrinsic) =>
 		(intrinsic.Function == IntrinsicKind.DoubleParse ? "doubleParse" : "doubleTryParse") + (intrinsic.Arguments[0].Type.Kind == Kind.String ? "" : "Span");
 
+	/// <summary>
+	/// The function of the feature encoding_utf8 that TypeScript and Dart call for an intrinsic of UTF-8, of a string or of
+	/// an array of chars, and of a whole string where <see cref="IntrinsicKind.Utf8ByteCount"/> takes one argument. Null for
+	/// another intrinsic.
+	/// </summary>
+	protected static string? Utf8Function(Intrinsic intrinsic) => intrinsic.Function switch
+	{
+		IntrinsicKind.Utf8Decode => "utf8Decode",
+		IntrinsicKind.Utf8Encode => "utf8Encode",
+		IntrinsicKind.Utf8EncodeInto => intrinsic.Arguments[0].Type.Kind == Kind.String ? "utf8EncodeInto" : "utf8EncodeCharsInto",
+		IntrinsicKind.Utf8ByteCount when intrinsic.Arguments.Count == 1 => "utf8ByteCount",
+		IntrinsicKind.Utf8ByteCount => intrinsic.Arguments[0].Type.Kind == Kind.String ? "utf8ByteCountOf" : "utf8ByteCountOfChars",
+		_ => null,
+	};
+
 	protected static string Suffix(Kind element) => element switch
 	{
 		Kind.Char => "U16",

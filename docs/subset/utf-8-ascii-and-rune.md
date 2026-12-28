@@ -4,14 +4,19 @@
 is the class `Ascii` of the feature `ascii`, and `System.Text.Rune` is the readonly struct `Rune` of the feature `rune`,
 C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target writes in its runtime, as `CSharpFeatureTests`
 holds each to .NET's. A member is the feature's member of its name, and of its parameters where the feature declares
-more than one of the name. The encoder is C# and not each target's own, because `TextEncoder`, Dart's `utf8` and Java's
-`getBytes` do not all write .NET's bytes for a lone surrogate or .NET's text for invalid bytes.
+more than one of the name. `GetString`, `GetBytes` and `GetByteCount` of `Encoding.UTF8` convert through each target's
+own UTF-8 codec, the functions of the feature `encoding_utf8` written by hand in each target, and so does every encoding
+of `utf8_encoding` that replaces what is invalid. An encoding made to throw and `Encoding.ASCII` convert in the C# of
+`utf8_encoding`.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `Encoding`, `UTF8Encoding` | `Utf8Encoding` | the same | the same |
 | `Encoding.UTF8`, `new UTF8Encoding(false, true)` | `Utf8Encoding.uTF8`, `new Utf8Encoding().ofBoolBool(false, true)` | `Utf8Encoding.uTF8`, `Utf8Encoding.ofBoolBool(false, true)` | `Utf8Encoding.uTF8()`, `new Utf8Encoding(false, true)` |
 | `Encoding.ASCII` | `Utf8Encoding.aSCII` | the same | `Utf8Encoding.aSCII()` |
+| `Encoding.UTF8.GetString(bytes)`, `Encoding.UTF8.GetString(span)`, `Encoding.UTF8.GetString(bytes, i, n)` | `utf8Decode(bytes, 0, bytes.length)`, `utf8Decode(a, o, n)`, `utf8Decode(bytes, i, n)` | the same | `EncodingUtf8.decode(...)` of the same arguments |
+| `Encoding.UTF8.GetBytes(text)`, `Encoding.UTF8.GetBytes(text.AsSpan(1), bytes)`, `Encoding.UTF8.GetBytes(chars, bytes)` | `utf8Encode(text)`, `utf8EncodeInto(text, 1, text.length - 1, bytes, 0, bytes.length)`, `utf8EncodeCharsInto(c_a, c_o, c_n, b_a, b_o, b_n)` | the same | `EncodingUtf8.encode(text)`, `EncodingUtf8.encodeInto(...)` of either |
+| `Encoding.UTF8.GetByteCount(text)`, `Encoding.UTF8.GetByteCount(text.AsSpan(1))`, `Encoding.UTF8.GetByteCount(chars)` | `utf8ByteCount(text)`, `utf8ByteCountOf(text, 1, text.length - 1)`, `utf8ByteCountOfChars(a, o, n)` | the same | `EncodingUtf8.byteCount(...)` of each |
 | `e.GetBytes(text)`, `e.GetBytes(chars, bytes)` | `e.getBytesString(text)`, `e.getBytesCharSpanByteSpan(c_a, c_o, c_n, b_a, b_o, b_n)` | the same | `e.getBytes(text)`, `e.getBytes(c_a, c_o, c_n, b_a, b_o, b_n)` |
 | `e.GetString(bytes)`, `e.GetString(span)` | `e.getStringByteArray(bytes)`, `e.getStringByteSpan(a, o, n)` | the same | `e.getString(bytes)`, `e.getString(a, o, n)` |
 | `e.GetString(bytes, i, n)` | `e.getStringOfRun(bytes, i, n)` | the same | the same |
@@ -23,6 +28,20 @@ more than one of the name. The encoder is C# and not each target's own, because 
 | `Rune.IsValid(i)`, `Rune.ReplacementChar`, `r.Value`, `r.EncodeToUtf16(chars)`, `r.EncodeToUtf8(bytes)` | `Rune.isValid(i)`, `Rune.replacementChar`, `r.value`, `r.encodeToUtf16(a, o, n)`, `r.encodeToUtf8(a, o, n)` | the same | `Rune.isValid(i)`, `Rune.replacementChar()`, `r.value()` and so on |
 | `r.ToString()`, `r < s`, `r == s`, `default`, `new Rune[n]` | `r.toUtf16String()`, `Rune.lessThan(r, s)`, `r.equals(s)`, `new Rune()`, `Rune.newArray(n)` | the same, with `r == s` | the same |
 
+- **A call of `Encoding.UTF8` is a call of `encoding_utf8`**, where the receiver is `Encoding.UTF8` itself and the call
+  names no argument. A span over a string is the string, its offset and its length, as in [Spans](spans.md#a-string-as-a-span),
+  so `GetBytes(text, span)` copies no char. Another receiver, as an `Encoding` local or a `new UTF8Encoding()`, calls
+  the method of `utf8_encoding`, which calls the same function when the encoding replaces what is invalid.
+- **Each target's codec gives .NET's results.** TypeScript decodes with one `TextDecoder` of `utf-8` with `ignoreBOM`,
+  over a `subarray` of the bytes with no copy, and encodes with `TextEncoder`'s `encode` and `encodeInto`. Their WHATWG
+  codec writes one U+FFFD for each maximal part of an invalid sequence and EF BF BD for a lone surrogate, as .NET does.
+  Dart decodes with `Utf8Decoder(allowMalformed: true)` over the run and encodes with `Utf8Encoder`. Dart's decoder
+  skips a leading byte order mark, so the feature puts U+FEFF back where the run starts with EF BB BF. Java decodes with
+  `new String(bytes, offset, length, UTF_8)`. Java reads ED A0 to ED BF, the start of a surrogate's bytes, and what
+  follows as one U+FFFD, where .NET writes one for each byte, so where its text holds a U+FFFD the feature decodes the
+  run apart after each such ED. Java encodes with `getBytes(UTF_8)`, which writes `?` for a lone surrogate, so a text
+  with a lone surrogate takes an encoder of `UTF_8` whose replacement is EF BF BD. `GetByteCount` counts the chars in a loop
+  in every target, because no codec counts without writing. No case keeps the C# path for want of a match.
 - **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
   .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as
   .NET's are. `GetBytes` into a span shorter than the text's bytes throws `ArgumentException` and writes nothing, where
@@ -40,7 +59,7 @@ more than one of the name. The encoder is C# and not each target's own, because 
 - **`GetString(bytes, i, n)` is the method `GetStringOfRun`**, because a span is an array, an offset and a count in the
   output, so `GetString` of a span and of a run of an array take the same types. It throws
   `ArgumentOutOfRangeException` for a run out of the array, as .NET does.
-- **`Encoding.UTF8`, `Encoding.ASCII` and `new UTF8Encoding(...)` make an object each time**, which holds whether it throws and whether its
+- **`Encoding.UTF8` as a value, `Encoding.ASCII` and `new UTF8Encoding(...)` make an object each time**, which holds whether it throws and whether its
   preamble is the byte order mark, so the feature makes no state at load. **The cost** is an allocation for each, where
   .NET shares `Encoding.UTF8`.
 - **`Ascii`'s results are .NET's**: `FromUtf16` and `ToUtf16` copy up to the first char that is not ASCII or the end
@@ -73,4 +92,9 @@ with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. 
 gives .NET's result in every target. `CSharpFeatureTests` holds `EnumeratedAt` to `EnumerateRunes`.
 `Samples/AppText.cs` encodes a text with an accent and an astral char with `Encoding.ASCII`, decodes it, decodes a
 slice of a span of bytes with `Encoding.ASCII` and a run of an array with `Encoding.UTF8`, and its probe
-`AppText.ProbeAsciiEncoding` gives .NET's results in every target.
+`AppText.ProbeAsciiEncoding` gives .NET's results in every target. `Samples/Utf8Malformed.cs` decodes the malformed
+sequences of .NET's tests of `UTF8Encoding`, truncated sequences, overlong forms, surrogates encoded in UTF-8, code
+points past U+10FFFF and the bytes F5 to FF, through each overload of `GetString`, an `Encoding` local and a
+`new UTF8Encoding()`, decodes byte order marks, and encodes texts with lone high and low surrogates into arrays and into
+spans over strings and over chars. Its probes `Utf8Malformed.ProbeMalformedDecodes`,
+`Utf8Malformed.ProbeLoneSurrogateEncodes` and `Utf8Malformed.ProbeByteOrderMarks` give .NET's results in every target.

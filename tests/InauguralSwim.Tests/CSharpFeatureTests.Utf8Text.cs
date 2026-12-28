@@ -19,8 +19,9 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature utf8_encoding gives the bytes and the counts Encoding.UTF8 gives for each char alone, each pair of the edge
-	/// chars and random texts of them, a lone surrogate as U+FFFD among them, and throws where it throws: for a destination
-	/// too short, and for a lone surrogate of a UTF8Encoding made to throw.
+	/// chars and random texts of them, and throws where it throws: for a destination too short, and for a lone surrogate of
+	/// a UTF8Encoding made to throw. An encoding that replaces a lone surrogate converts through Encoding.UTF8, which each
+	/// target writes with its own codec, as Samples/Utf8Malformed.cs holds to .NET's.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureUtf8EncodingEncodesWhatEncodingUtf8Encodes()
@@ -58,8 +59,9 @@ public sealed partial class CSharpFeatureTests
 
 	/// <summary>
 	/// The feature utf8_encoding gives the text Encoding.UTF8 gives for every sequence of one and two bytes, every sequence
-	/// of three from a lead of more than one byte, and random sequences, with one U+FFFD for each maximal part of an invalid
-	/// one, and a UTF8Encoding made to throw throws DecoderFallbackException where .NET's does.
+	/// of three from a lead of more than one byte, and random sequences, and a UTF8Encoding made to throw throws
+	/// DecoderFallbackException where .NET's does. An encoding that replaces an invalid sequence converts through
+	/// Encoding.UTF8, which each target writes with its own codec, as Samples/Utf8Malformed.cs holds to .NET's.
 	/// </summary>
 	[VerifyTest]
 	public void TheFeatureUtf8EncodingDecodesWhatEncodingUtf8Decodes()

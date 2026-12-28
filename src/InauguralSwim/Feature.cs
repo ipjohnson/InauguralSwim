@@ -50,6 +50,9 @@ internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs,
 	/// <summary><c>double.Parse</c> and <c>double.TryParse</c> with the invariant culture, of a string or a span of chars.</summary>
 	public const string DoubleParse = "double_parse";
 
+	/// <summary><c>GetString</c>, <c>GetBytes</c> and <c>GetByteCount</c> of <c>Encoding.UTF8</c> through each target's own UTF-8 codec.</summary>
+	public const string EncodingUtf8 = "encoding_utf8";
+
 	/// <summary>A list's array of bytes, which Java's streams do not make.</summary>
 	public const string ByteList = "byte_list";
 

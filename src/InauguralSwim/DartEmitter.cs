@@ -120,6 +120,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
 		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
 		IntrinsicKind.DictionaryPairs => Feature.DictionaryPairs,
+		IntrinsicKind.Utf8Decode or IntrinsicKind.Utf8Encode or IntrinsicKind.Utf8EncodeInto or IntrinsicKind.Utf8ByteCount => Feature.EncodingUtf8,
 		_ => null,
 	};
 
@@ -727,6 +728,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.OrderedDictionaryGetAt => $"orderedDictionaryGetAt<{MapArguments(intrinsic.Arguments[0].Type)}>({arguments})",
 			IntrinsicKind.DictionarySet => $"{Operand(intrinsic.Arguments[0])}[{Expression(intrinsic.Arguments[1])}] = {Expression(intrinsic.Arguments[2])}",
 			IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => $"{DoubleParseFunction(intrinsic)}({arguments})",
+			IntrinsicKind.Utf8Decode or IntrinsicKind.Utf8Encode or IntrinsicKind.Utf8EncodeInto or IntrinsicKind.Utf8ByteCount => $"{Utf8Function(intrinsic)}({arguments})",
 			IntrinsicKind.IsString => $"{Operand(intrinsic.Arguments[0])} is String",
 			IntrinsicKind.IsBool => $"{Operand(intrinsic.Arguments[0])} is bool",
 			IntrinsicKind.IsDouble => $"{Operand(intrinsic.Arguments[0])} is double",

@@ -189,6 +189,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DoubleParsedCell => Feature.DoubleParse,
 		IntrinsicKind.OrderedDictionaryIndexOf or IntrinsicKind.OrderedDictionaryGetAt => Feature.OrderedDictionary,
 		IntrinsicKind.IdentityHash => Feature.IdentityHash,
+		IntrinsicKind.Utf8Decode or IntrinsicKind.Utf8Encode or IntrinsicKind.Utf8EncodeInto or IntrinsicKind.Utf8ByteCount => Feature.EncodingUtf8,
 		_ => null,
 	};
 
@@ -205,6 +206,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.OrderedDictionaryGetAt => "orderedDictionaryGetAt",
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => DoubleParseFunction(intrinsic),
 		IntrinsicKind.IdentityHash => "identityHash",
+		IntrinsicKind.Utf8Decode or IntrinsicKind.Utf8Encode or IntrinsicKind.Utf8EncodeInto or IntrinsicKind.Utf8ByteCount => Utf8Function(intrinsic),
 		IntrinsicKind.Copy => intrinsic.Arguments is [{ Type.Element: Kind.Byte }, ..] ? "arrayCopyBytes" : "arrayCopy",
 		IntrinsicKind.CopyValue => "copyValue",
 		IntrinsicKind.CopyValues => "copyValues",
@@ -1024,7 +1026,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => throw new InvalidOperationException("TypeScript makes an array of a generic type with new."),
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{RuntimeName(intrinsic)}({List(intrinsic.Arguments.Take(2).ToList())})",
 			IntrinsicKind.DictionaryGet or IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse or IntrinsicKind.DictionaryGetValueOrDefault
-				or IntrinsicKind.IdentityHash => $"{RuntimeName(intrinsic)}({arguments})",
+				or IntrinsicKind.IdentityHash or IntrinsicKind.Utf8Decode or IntrinsicKind.Utf8Encode or IntrinsicKind.Utf8EncodeInto or IntrinsicKind.Utf8ByteCount
+				=> $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.FloatRound => $"Math.fround({arguments})",
 			IntrinsicKind.DictionaryValueCell => $"({RuntimeName(intrinsic)} as {TypeName(intrinsic.Type)})",
 			IntrinsicKind.DoubleParsedCell => RuntimeName(intrinsic)!,

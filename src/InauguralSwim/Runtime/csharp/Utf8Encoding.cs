@@ -1,17 +1,15 @@
 namespace InauguralSwim.Features;
 
 /// <summary>
-/// <c>System.Text.Encoding.UTF8</c> and <c>System.Text.UTF8Encoding</c> as .NET has them. The encoder writes a lone
-/// surrogate as U+FFFD, and the decoder writes U+FFFD for each maximal part of an invalid sequence, as the Unicode
-/// Standard recommends and .NET does. An encoding made to throw on invalid bytes throws EncoderFallbackException for a lone
-/// surrogate and DecoderFallbackException for an invalid sequence instead. <c>Encoding.ASCII</c> is an encoding of this
-/// class too, which writes each char past U+007F as the byte of '?' and reads each byte past 0x7F as '?'. Each result is
-/// .NET's.
+/// <c>System.Text.Encoding.UTF8</c> and <c>System.Text.UTF8Encoding</c> as .NET has them. An encoding that replaces what
+/// is invalid converts through <c>Encoding.UTF8</c>, which each target writes with its own UTF-8 codec through the feature
+/// encoding_utf8: a lone surrogate is U+FFFD, and so is each maximal part of an invalid sequence. An encoding made to throw
+/// on invalid bytes converts here, and throws EncoderFallbackException for a lone surrogate and DecoderFallbackException
+/// for an invalid sequence. <c>Encoding.ASCII</c> is an encoding of this class too, which writes each char past U+007F as
+/// the byte of '?' and reads each byte past 0x7F as '?'. Each result is .NET's.
 /// </summary>
 internal sealed class Utf8Encoding
 {
-	private const char Replacement = '�';
-
 	private readonly bool _emitsIdentifier;
 	private readonly bool _throwsOnInvalid;
 	private readonly bool _ascii;
@@ -64,12 +62,14 @@ internal sealed class Utf8Encoding
 		return _ascii ? byteCount : byteCount + 1;
 	}
 
-	public int GetByteCount(string s) => ByteCount(s, int.MaxValue);
+	public int GetByteCount(string s) => Replaces ? System.Text.Encoding.UTF8.GetByteCount(s) : ByteCount(s, int.MaxValue);
 
-	public int GetByteCount(ReadOnlySpan<char> chars) => ByteCount(chars, int.MaxValue);
+	public int GetByteCount(ReadOnlySpan<char> chars) => Replaces ? System.Text.Encoding.UTF8.GetByteCount(chars) : ByteCount(chars, int.MaxValue);
 
 	public byte[] GetBytes(string s)
 	{
+		if (Replaces)
+			return System.Text.Encoding.UTF8.GetBytes(s);
 		var bytes = new byte[ByteCount(s, int.MaxValue)];
 		Encode(s, bytes);
 		return bytes;
@@ -78,13 +78,15 @@ internal sealed class Utf8Encoding
 	/// <summary>The chars' bytes at the start of the destination, which throws, and writes nothing, when it is shorter.</summary>
 	public int GetBytes(ReadOnlySpan<char> chars, Span<byte> bytes)
 	{
+		if (Replaces)
+			return System.Text.Encoding.UTF8.GetBytes(chars, bytes);
 		ByteCount(chars, bytes.Length);
 		return Encode(chars, bytes);
 	}
 
-	public string GetString(byte[] bytes) => Decode(bytes);
+	public string GetString(byte[] bytes) => Replaces ? System.Text.Encoding.UTF8.GetString(bytes) : Decode(bytes);
 
-	public string GetString(ReadOnlySpan<byte> bytes) => Decode(bytes);
+	public string GetString(ReadOnlySpan<byte> bytes) => Replaces ? System.Text.Encoding.UTF8.GetString(bytes) : Decode(bytes);
 
 	/// <summary>
 	/// <c>GetString(bytes, index, count)</c>, the text of a run of the bytes, which throws when the run is not in the array.
@@ -96,8 +98,11 @@ internal sealed class Utf8Encoding
 			throw new ArgumentOutOfRangeException(index < 0 ? nameof(index) : nameof(count));
 		if (index > bytes.Length - count)
 			throw new ArgumentOutOfRangeException(nameof(bytes));
-		return Decode(bytes.AsSpan(index, count));
+		return Replaces ? System.Text.Encoding.UTF8.GetString(bytes, index, count) : Decode(bytes.AsSpan(index, count));
 	}
+
+	/// <summary>Whether this is UTF-8 that replaces what is invalid, which converts through <c>Encoding.UTF8</c>.</summary>
+	private bool Replaces => !_throwsOnInvalid && !_ascii;
 
 	/// <summary>
 	/// The count of the chars' bytes, which throws ArgumentException at the first char past the room, or a lone surrogate's
@@ -161,10 +166,7 @@ internal sealed class Utf8Encoding
 				i++;
 			}
 			else if (IsSurrogate(chars[i]))
-			{
 				RefuseSurrogate();
-				c = Replacement;
-			}
 
 			if (c <= 0x7F)
 				bytes[at++] = (byte)c;
@@ -193,10 +195,7 @@ internal sealed class Utf8Encoding
 		return at;
 	}
 
-	/// <summary>
-	/// The text of the bytes. A sequence that is not UTF-8 is replaced by one U+FFFD for its maximal part: the longest run
-	/// from its lead byte that starts a valid sequence, or the one byte when there is none.
-	/// </summary>
+	/// <summary>The text of the bytes, or ASCII's, which throws at the first sequence that is not UTF-8.</summary>
 	private string Decode(ReadOnlySpan<byte> bytes)
 	{
 		var chars = new char[bytes.Length];
@@ -266,12 +265,8 @@ internal sealed class Utf8Encoding
 			}
 
 			if (!valid)
-			{
-				if (_throwsOnInvalid)
-					throw new System.Text.DecoderFallbackException("Unable to translate bytes from specified code page to Unicode.");
-				chars[written++] = Replacement;
-			}
-			else if (value <= 0xFFFF)
+				throw new System.Text.DecoderFallbackException("Unable to translate bytes from specified code page to Unicode.");
+			if (value <= 0xFFFF)
 				chars[written++] = (char)value;
 			else
 			{
@@ -285,10 +280,9 @@ internal sealed class Utf8Encoding
 		return new string(chars, 0, written);
 	}
 
-	private void RefuseSurrogate()
+	private static void RefuseSurrogate()
 	{
-		if (_throwsOnInvalid)
-			throw new System.Text.EncoderFallbackException("Unable to translate a Unicode character to specified code page.");
+		throw new System.Text.EncoderFallbackException("Unable to translate a Unicode character to specified code page.");
 	}
 
 	private static bool IsHighSurrogate(char c) => c >= 0xD800 && c <= 0xDBFF;

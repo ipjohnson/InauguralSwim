@@ -1796,7 +1796,9 @@ internal sealed partial class Lowerer(
 	/// char and a bool are in a <see cref="IrType.BoxOf"/> too, because the callee's array is of its type parameter. A span
 	/// is in the three arrays of <see cref="SpanBoxes"/>.
 	/// </summary>
-	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false)
+	private IrType BoxOf(ITypeSymbol type, SyntaxNode at, bool generic = false) => BoxType(type, at, generic) with { IsBox = true };
+
+	private IrType BoxType(ITypeSymbol type, SyntaxNode at, bool generic)
 	{
 		var kind = Primitive(type);
 		if (NullableValue(type) is not null || NullableStruct(type) is not null || NullableTuple(type) is not null)
@@ -1841,7 +1843,8 @@ internal sealed partial class Lowerer(
 	/// local passed as one, named as the three parts of a span are. A ref span's caller writes them before the call.
 	/// </summary>
 	private Triple SpanBoxes(string name, ITypeSymbol type, SyntaxNode at) =>
-		new(new Name(name + "_a", IrType.BoxOf(SpanArray(type, at))), new Name(name + "_o", IrType.ArrayOf(Kind.Int)), new Name(name + "_n", IrType.ArrayOf(Kind.Int)));
+		new(new Name(name + "_a", IrType.BoxOf(SpanArray(type, at)) with { IsBox = true }), new Name(name + "_o", IrType.ArrayOf(Kind.Int) with { IsBox = true }),
+			new Name(name + "_n", IrType.ArrayOf(Kind.Int) with { IsBox = true }));
 
 	/// <summary>The span that <see cref="SpanBoxes"/> hold, whose array C# has assigned before it is read.</summary>
 	private static Triple Unboxed(Triple boxes)

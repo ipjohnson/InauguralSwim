@@ -32,19 +32,19 @@
 | `int Sum(params int[] v)`, `Sum()`, `Sum(4)`, `Sum(1, 2)`, `Sum(given)` | `sum(new Int32Array([]))`, `sum(new Int32Array([4]))`, `sum(new Int32Array([1, 2]))`, `sum(given)` | `sum(Int32List.fromList([]))`, the same with `[4]` and `[1, 2]`, `sum(given)` | `sum(new int[] {})`, `sum(new int[] {4})`, `sum(new int[] {1, 2})`, `sum(given)` |
 | `Sizes(params ReadOnlySpan<Tag?> t)`, `Sizes(a, null)` | `sizes([a, null], 0, 2)` | `sizes(<Tag?>[a, null], 0, 2)` | `sizes(new Tag[] {a, null}, 0, 2)` |
 | `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
-| `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: Int32Array`, `let v = new Int32Array(1); tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
-| `out Foo f`, `out _` | `f: (Foo \| null)[]`, a new array of one element | `List<Foo?> f`, the same | `Foo[] f`, the same |
+| `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: (number)[]`, `let v: (number)[] = [0]; tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
+| `out Foo f`, `out _` | `f: (Foo \| null)[]`, `[null]` | `List<Foo?> f`, the same | `Foo[] f`, the same |
 | `if (!d.TryGetValue(k, out var f)) return; var (w, h) = Size(f);` | `size(f[0]!)` | the same | `size(f[0])` |
-| `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: BigInt64Array`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
+| `out string s`, `out long n`, `out Extent e` of a readonly struct | `s: (string \| null)[]`, `n: (bigint)[]`, `e: (Extent \| null)[]` | `List<String?> s`, `List<int> n`, `List<Extent?> e` | `String[] s`, `long[] n`, `Extent[] e` |
 | `out List<int> l`, `out int[] a`, `out T v` | `l: (number[] \| null)[]`, `a: (Int32Array \| null)[]`, `v: (T \| null)[]` | `List<List<int>?> l`, `List<Int32List?> a`, `List<T?> v` | `java.util.List<Integer>[] l`, `int[][] a`, `T[] v` |
-| a new array of `out List<int> l` and of `out T v` | `new Array<number[] \| null>(1).fill(null)`, `new Array<T \| null>(1).fill(null)` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
-| `out Side? s` of an enum, `out bool? w`, `out Rect? r` of a struct | `s: (number \| null)[]`, `w: (boolean \| null)[]`, `r: (Rect \| null)[]`, each `new Array<…>(1).fill(null)` | `List<int?> s`, `List<bool?> w`, `List<Rect?> r`, each `List<…>.filled(1, null)` | `Integer[] s`, `Boolean[] w`, `Rect[] r` |
-| `bool TryGet(out ReadOnlySpan<char> v)`, `TryGet(out var v)`, `v.Length` | `v_a: (Uint16Array \| null)[], v_o: Int32Array, v_n: Int32Array`, `tryGet(v_a, v_o, v_n)`, `v_n[0]`, with the array `v_a[0]!` | `List<Uint16List?> v_a, Int32List v_o, Int32List v_n`, the same | `char[][] v_a, int[] v_o, int[] v_n`, the same, with the array `v_a[0]` |
-| `void Bump(ref int at)`, `Bump(ref at)`, `at++` in `Bump` | `at: Int32Array`, `let at = new Int32Array(1); at[0] = 0; bump(at)`, `at[0]++` | `Int32List at`, the same with `Int32List(1)` | `int[] at`, the same with `new int[1]` |
+| a new array of `out List<int> l` and of `out T v` | `[null]`, `[null]` | `List<List<int>?>.filled(1, null)`, `List<T?>.filled(1, null)` | `GenericArray.<java.util.List<Integer>>of(java.util.List.class, 1)` of the feature `generic_array`, `GenericArray.<T>of(Object.class, 1)` |
+| `out Side? s` of an enum, `out bool? w`, `out Rect? r` of a struct | `s: (number \| null)[]`, `w: (boolean \| null)[]`, `r: (Rect \| null)[]`, each `[null]` | `List<int?> s`, `List<bool?> w`, `List<Rect?> r`, each `List<…>.filled(1, null)` | `Integer[] s`, `Boolean[] w`, `Rect[] r` |
+| `bool TryGet(out ReadOnlySpan<char> v)`, `TryGet(out var v)`, `v.Length` | `v_a: (Uint16Array \| null)[], v_o: (number)[], v_n: (number)[]`, `tryGet(v_a, v_o, v_n)`, `v_n[0]`, with the array `v_a[0]!` | `List<Uint16List?> v_a, Int32List v_o, Int32List v_n`, the same | `char[][] v_a, int[] v_o, int[] v_n`, the same, with the array `v_a[0]` |
+| `void Bump(ref int at)`, `Bump(ref at)`, `at++` in `Bump` | `at: (number)[]`, `let at: (number)[] = [0]; at[0] = 0; bump(at)`, `at[0]++` | `Int32List at`, the same with `Int32List(1)` | `int[] at`, the same with `new int[1]` |
 | `ref Foo f`, `ref string s` | `f: (Foo \| null)[]`, `s: (string \| null)[]` | `List<Foo?> f`, `List<String?> s` | `Foo[] f`, `String[] s` |
 | `ref Spot s` of a struct that is not readonly | `s: Spot` | `Spot s` | `Spot s` |
 | `in int v`, `in Extent e`, `ref readonly Spot s` | `v: number`, `e: Extent`, `s: Spot` | `int v`, `Extent e`, `Spot s` | `int v`, `Extent e`, `Spot s` |
-| `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = new Array<number>(1).fill(0)` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
+| `slot.TryGet(out var n)` of an `out T` with `T` an int | `let n: (number)[] = [0]` | `List<int> n = List<int>.filled(1, 0)` | `Integer[] n = new Integer[1]`, read as `(int) n[0]` |
 | `bool TryGet(out int v)` of `Lookup` whose every call takes a cell, `if (TryGet(out var v))` | `static TryGet$v: number = 0;`, `tryGet(): boolean` with `let v: number = 0;` and `Lookup.TryGet$v = v;` before each return, `let v: number = 0;`, `if (($t1 = Lookup.tryGet(), v = Lookup.TryGet$v, $t1))` | the array, as `TryGet(out int v)` above | the same |
 | `void TwoSum(double a, double b, out double s, out double e)` of such a method, `TwoSum(a, b, out var s, out var e);` | `static readonly $doubles: Float64Array = new Float64Array(2);`, `Lookup.$doubles[0] = s;` and `Lookup.$doubles[1] = e;` before each return, `twoSum(a, b); s = Lookup.$doubles[0]; e = Lookup.$doubles[1];` | the array | the same |
 | `void Bump(ref int at)` of such a method, `Bump(ref at);` | `bump(at: number): void`, `bump(at); at = Lookup.Bump$at;` | the array | the same |
@@ -449,6 +449,13 @@
     another call passes to a method that keeps the array, or a local that one function of its member declares twice.
   - An out or ref span and an out of a type parameter, which have forms of their own, and a parameter of a lambda or a
     local function.
+
+  TypeScript writes each array of one element that it keeps, of a value or of an out or ref span, as a plain array made
+  as a literal of its zero, `[0]`, `[0n]`, `[false]` or `[null]`, of the type `(number)[]` and the like. V8 allocates a
+  literal faster than a typed array of one element, which costs about 33 ns to make, as ipjohnson/InauguralSwim#191
+  measured. An int, a long or a char in a plain array does not wrap to its width when it is written, as a typed array
+  did. That matches their locals, whose arithmetic the output wraps only inside `unchecked`, as [Numbers](numbers.md)
+  gives. Dart and Java keep their typed arrays.
 
   **The cost** is a static field or a slot per parameter, which holds its last value until the next call writes it.
   `tests/InauguralSwim.Tests/Samples/OutCells.cs` calls such methods recursively, from a lambda, from a local function,

@@ -127,6 +127,13 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static readonly IrType String = new(Kind.String);
 	public static readonly IrType Packed = new(Kind.Packed);
 
+	/// <summary>
+	/// An array of one element that holds an out or ref value or a part of an out or ref span, which the callee writes
+	/// and the caller reads, as <see cref="BoxOf"/> and the arrays of an out local are. TypeScript writes it as a plain
+	/// array, made as a literal of its zero. Two types that differ only here are equal.
+	/// </summary>
+	public bool IsBox { get; init; }
+
 	public static IrType ArrayOf(Kind element) => new(Kind.Array, element);
 
 	public static IrType ListOf(IrType element, bool nullable = false) => new(Kind.List, Nullable: nullable, Elements: [element]);

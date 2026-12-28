@@ -1390,10 +1390,10 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("\t\t\tSample.Half$half = half;\n\t\t\tSample.$doubles[0] = exact;\n\t\t\treturn (value % 2) === 0;\n");
 		ts.Should().Contain("Sample.half(7), half = Sample.Half$half, exact = Sample.$doubles[0], ");
 		ts.Should().Contain("\t\tSample.half(4);\n");
-		ts.Should().Contain("\tstatic open(value: Int32Array): void {\n");
-		ts.Should().Contain("\tstatic fielded(value: Int32Array): void {\n");
-		ts.Should().Contain("\tstatic tried(value: Int32Array): void {\n");
-		ts.Should().Contain("\tstatic named(value: Int32Array): void {\n");
+		ts.Should().Contain("\tstatic open(value: (number)[]): void {\n");
+		ts.Should().Contain("\tstatic fielded(value: (number)[]): void {\n");
+		ts.Should().Contain("\tstatic tried(value: (number)[]): void {\n");
+		ts.Should().Contain("\tstatic named(value: (number)[]): void {\n");
 		result.Files["dart"]["code/sample.dart"].Should().Contain("static bool half(int value, Int32List half, Float64List exact) {");
 		result.Files["java"]["swim/code/Sample.java"].Should().Contain("static boolean half(int value, int[] half, double[] exact) {");
 	}

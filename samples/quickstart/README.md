@@ -93,8 +93,9 @@ public static class Luhn
 }
 ```
 
-A span parameter is three in every target: the array, the offset into it and the length. A caller passes a string's
-UTF-16 units. [docs/subset/spans.md](../../docs/subset/spans.md) gives the lowering of each construct.
+A span parameter is three in every target: the string or the array of chars, the offset into it and the length. A public
+method tests which of the two it received and calls the body for it, so a string is not copied.
+[docs/subset/spans.md](../../docs/subset/spans.md) gives the lowering of each construct.
 
 `out/ts/src/logic/Luhn.ts`:
 
@@ -103,17 +104,64 @@ UTF-16 units. [docs/subset/spans.md](../../docs/subset/spans.md) gives the lower
 
 export class Luhn {
 
-	static isValid(number_a: Uint16Array, number_o: number, number_n: number): boolean {
-		let sum: number = Luhn.sum(number_a, number_o, number_n, false);
+	static isValid(number_a: string | Uint16Array, number_o: number, number_n: number): boolean {
+		if (typeof number_a === "string") {
+			return Luhn.isValidOnText(number_a as string, number_o, number_n);
+		} else {
+			return Luhn.isValidOnChars(number_a as Uint16Array, number_o, number_n);
+		}
+	}
+
+	static isValidOnText(number_a: string, number_o: number, number_n: number): boolean {
+		let sum: number = Luhn.sumOnText(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) === 0);
 	}
 
-	static checkDigit(payload_a: Uint16Array, payload_o: number, payload_n: number): number {
-		let sum: number = Luhn.sum(payload_a, payload_o, payload_n, true);
+	static isValidOnChars(number_a: Uint16Array, number_o: number, number_n: number): boolean {
+		let sum: number = Luhn.sumOnChars(number_a, number_o, number_n, false);
+		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) === 0);
+	}
+
+	static checkDigit(payload_a: string | Uint16Array, payload_o: number, payload_n: number): number {
+		if (typeof payload_a === "string") {
+			return Luhn.checkDigitOnText(payload_a as string, payload_o, payload_n);
+		} else {
+			return Luhn.checkDigitOnChars(payload_a as Uint16Array, payload_o, payload_n);
+		}
+	}
+
+	static checkDigitOnText(payload_a: string, payload_o: number, payload_n: number): number {
+		let sum: number = Luhn.sumOnText(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
 	}
 
-	private static sum(digits_a: Uint16Array, digits_o: number, digits_n: number, doubleLast: boolean): number {
+	static checkDigitOnChars(payload_a: Uint16Array, payload_o: number, payload_n: number): number {
+		let sum: number = Luhn.sumOnChars(payload_a, payload_o, payload_n, true);
+		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
+	}
+
+	private static sumOnText(digits_a: string, digits_o: number, digits_n: number, doubleLast: boolean): number {
+		let sum: number = 0;
+		let twice: boolean = doubleLast;
+		for (let i: number = digits_n - 1; i >= 0; i--) {
+			let c: number = digits_a.charCodeAt(digits_o + i);
+			if ((c < 48) || (c > 57)) {
+				return -1;
+			}
+			let digit: number = c - 48;
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+
+	private static sumOnChars(digits_a: Uint16Array, digits_o: number, digits_n: number, doubleLast: boolean): number {
 		let sum: number = 0;
 		let twice: boolean = doubleLast;
 		for (let i: number = digits_n - 1; i >= 0; i--) {
@@ -145,17 +193,64 @@ part of '../../logic.dart';
 
 abstract final class Luhn {
 
-	static bool isValid(Uint16List number_a, int number_o, int number_n) {
-		int sum = Luhn.sum(number_a, number_o, number_n, false);
+	static bool isValid(Object number_a, int number_o, int number_n) {
+		if (number_a is String) {
+			return Luhn.isValidOnText(number_a, number_o, number_n);
+		} else {
+			return Luhn.isValidOnChars(number_a as Uint16List, number_o, number_n);
+		}
+	}
+
+	static bool isValidOnText(String number_a, int number_o, int number_n) {
+		int sum = Luhn.sumOnText(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum.remainder(10)) == 0);
 	}
 
-	static int checkDigit(Uint16List payload_a, int payload_o, int payload_n) {
-		int sum = Luhn.sum(payload_a, payload_o, payload_n, true);
+	static bool isValidOnChars(Uint16List number_a, int number_o, int number_n) {
+		int sum = Luhn.sumOnChars(number_a, number_o, number_n, false);
+		return ((number_n > 1) && (sum >= 0)) && ((sum.remainder(10)) == 0);
+	}
+
+	static int checkDigit(Object payload_a, int payload_o, int payload_n) {
+		if (payload_a is String) {
+			return Luhn.checkDigitOnText(payload_a, payload_o, payload_n);
+		} else {
+			return Luhn.checkDigitOnChars(payload_a as Uint16List, payload_o, payload_n);
+		}
+	}
+
+	static int checkDigitOnText(String payload_a, int payload_o, int payload_n) {
+		int sum = Luhn.sumOnText(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum.remainder(10))).remainder(10));
 	}
 
-	static int sum(Uint16List digits_a, int digits_o, int digits_n, bool doubleLast) {
+	static int checkDigitOnChars(Uint16List payload_a, int payload_o, int payload_n) {
+		int sum = Luhn.sumOnChars(payload_a, payload_o, payload_n, true);
+		return (sum < 0) ? (-1) : ((10 - (sum.remainder(10))).remainder(10));
+	}
+
+	static int sumOnText(String digits_a, int digits_o, int digits_n, bool doubleLast) {
+		int sum = 0;
+		bool twice = doubleLast;
+		for (int i = digits_n - 1; i >= 0; i--) {
+			int c = digits_a.codeUnitAt(digits_o + i);
+			if ((c < 48) || (c > 57)) {
+				return -1;
+			}
+			int digit = c - 48;
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+
+	static int sumOnChars(Uint16List digits_a, int digits_o, int digits_n, bool doubleLast) {
 		int sum = 0;
 		bool twice = doubleLast;
 		for (int i = digits_n - 1; i >= 0; i--) {
@@ -189,17 +284,64 @@ public final class Luhn {
 	private Luhn() {
 	}
 
-	public static boolean isValid(char[] number_a, int number_o, int number_n) {
-		int sum = Luhn.sum(number_a, number_o, number_n, false);
+	public static boolean isValid(Object number_a, int number_o, int number_n) {
+		if (number_a instanceof String) {
+			return Luhn.isValidOnText((String) number_a, number_o, number_n);
+		} else {
+			return Luhn.isValidOnChars((char[]) number_a, number_o, number_n);
+		}
+	}
+
+	public static boolean isValidOnText(String number_a, int number_o, int number_n) {
+		int sum = Luhn.sumOnText(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) == 0);
 	}
 
-	public static int checkDigit(char[] payload_a, int payload_o, int payload_n) {
-		int sum = Luhn.sum(payload_a, payload_o, payload_n, true);
+	public static boolean isValidOnChars(char[] number_a, int number_o, int number_n) {
+		int sum = Luhn.sumOnChars(number_a, number_o, number_n, false);
+		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) == 0);
+	}
+
+	public static int checkDigit(Object payload_a, int payload_o, int payload_n) {
+		if (payload_a instanceof String) {
+			return Luhn.checkDigitOnText((String) payload_a, payload_o, payload_n);
+		} else {
+			return Luhn.checkDigitOnChars((char[]) payload_a, payload_o, payload_n);
+		}
+	}
+
+	public static int checkDigitOnText(String payload_a, int payload_o, int payload_n) {
+		int sum = Luhn.sumOnText(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
 	}
 
-	private static int sum(char[] digits_a, int digits_o, int digits_n, boolean doubleLast) {
+	public static int checkDigitOnChars(char[] payload_a, int payload_o, int payload_n) {
+		int sum = Luhn.sumOnChars(payload_a, payload_o, payload_n, true);
+		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
+	}
+
+	private static int sumOnText(String digits_a, int digits_o, int digits_n, boolean doubleLast) {
+		int sum = 0;
+		boolean twice = doubleLast;
+		for (int i = digits_n - 1; i >= 0; i--) {
+			char c = digits_a.charAt(digits_o + i);
+			if ((c < (char) 48) || (c > (char) 57)) {
+				return -1;
+			}
+			int digit = c - (char) 48;
+			if (twice) {
+				digit *= 2;
+				if (digit > 9) {
+					digit -= 9;
+				}
+			}
+			sum += digit;
+			twice = !twice;
+		}
+		return sum;
+	}
+
+	private static int sumOnChars(char[] digits_a, int digits_o, int digits_n, boolean doubleLast) {
 		int sum = 0;
 		boolean twice = doubleLast;
 		for (int i = digits_n - 1; i >= 0; i--) {

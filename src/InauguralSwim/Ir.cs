@@ -943,13 +943,18 @@ internal sealed record MethodDecl(
 
 /// <summary>
 /// What the entry of a method or a local function with a body per kind of its spans tests: the index in its parameters of
-/// the array of each span parameter it tests, and whether it tests span fields of <c>this</c> too, after them. A body's name
-/// is the entry's with <c>On</c> and <c>Text</c> or <c>Chars</c> for each, in that order, as <c>WriteOnText</c>.
-/// <see cref="IsPublished"/> is the entry of a method that a caller outside the run may call.
+/// the array of each span parameter it tests, and whether it tests span fields of <c>this</c> too, after them.
+/// <see cref="IsPublished"/> is the entry of a method that a caller outside the run may call. A body's name, which
+/// <see cref="BodyName"/> gives, is <see cref="Method"/> with <c>On</c>, <c>Text</c> or <c>Chars</c> for each, in that
+/// order, and <see cref="Number"/> unless it is 0, as <c>WriteOnText</c> and <c>WriteOnText2</c>.
 /// </summary>
-internal sealed record SpanEntry(IReadOnlyList<int> Parameters, bool ReadsFields, bool IsPublished = false)
+internal sealed record SpanEntry(string Method, IReadOnlyList<int> Parameters, bool ReadsFields, bool IsPublished = false)
 {
-	public static string BodyName(string name, IEnumerable<bool> texts) => name + "On" + string.Concat(texts.Select(text => text ? "Text" : "Chars"));
+	/// <summary>0, or the number that sets the bodies' names apart from the names of the source.</summary>
+	public int Number { get; init; }
+
+	public string BodyName(IEnumerable<bool> texts) =>
+		Method + "On" + string.Concat(texts.Select(text => text ? "Text" : "Chars")) + (Number == 0 ? "" : Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }
 
 /// <summary>

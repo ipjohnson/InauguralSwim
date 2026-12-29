@@ -319,6 +319,47 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A body per kind takes a number after its name where a member of its class, of a class or an interface above or below
+	/// it, or a local or a local function beside it has the name, and each of those keeps its own.
+	/// </summary>
+	[VerifyTest]
+	public void ABodyPerKindTakesANameThatNoOtherMemberHas()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var names = result.Files["ts"]["src/samples/SpanBodyNames.ts"];
+		names.Should().Contain("counter.sumOnText2(\"abd\", 0, 3)");
+		names.Should().Contain("counter.sumOnChars2(chars_, 0, chars_.length)");
+		names.Should().Contain("adder.addOnText2(\"abd\", 0, 3)");
+		names.Should().Contain("members.sumOnText3(\"abd\", 0, 3)");
+		names.Should().Contain("const sumOnText2 = (value_a: string, ");
+		names.Should().Contain("const innerOnText = (rest_a: string, ");
+		var counter = result.Files["ts"]["src/samples/SpanBodyNamesCounter.ts"];
+		counter.Should().Contain("sumOnText2(text_a: string, ");
+		counter.Should().Contain("sumOnText(_text_a: string | Uint16Array, ");
+		result.Files["dart"]["lib/src/samples/span_body_names_counter.dart"].Should().Contain("int sumOnText2(String text_a, ");
+		result.Files["java"]["src/main/java/example/swim/samples/SpanBodyNamesCounter.java"].Should().Contain("int sumOnText2(String text_a, ");
+		result.Files["ts"]["src/samples/SpanBodyNamesMembers.ts"].Should().Contain("scaleOnText2CharSpan(text_a: string, ");
+	}
+
+	/// <summary>
+	/// A span keeps the array where an overload takes a string or an object in its place, because Java would call the
+	/// overload with a string and has one method of the two with an object.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanWithAnOverloadInItsPlaceKeepsTheArray()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var overloads = result.Files["java"]["src/main/java/example/swim/samples/SpanBodyNamesOverloads.java"];
+		overloads.Should().Contain("int read(char[] text_a, int text_o, int text_n)");
+		overloads.Should().Contain("int read(String text, int start, int length)");
+		overloads.Should().Contain("SpanBodyNamesOverloads(char[] text_a, int text_o, int text_n)");
+	}
+
+	/// <summary>
 	/// An auto-property of a ref struct holds a span of the kind of the field it is assigned from, so MoveNext of an
 	/// enumerator copies no string, and foreach reads it as that kind.
 	/// </summary>

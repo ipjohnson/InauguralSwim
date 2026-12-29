@@ -319,26 +319,42 @@ internal sealed partial class Lowerer
 				fixedKinds.TryAdd(slot, SpanKind.Chars);
 		}
 
-		foreach (var slot in values.Keys)
-			kinds[slot] = fixedKinds.TryGetValue(slot, out var given) ? given : SpanKind.None;
 		SpanKind PlaceKind(ISymbol symbol) => SlotOf(symbol) is { } slot ? kinds[slot] : SpanKind.Chars;
-		for (var changed = true; changed;)
+
+		var rivals = methods.Where(method => HasRival(method.Value))
+			.SelectMany(method => method.Value.Parameters.Where(parameter => IsCharSpan(parameter.Type)).Select(parameter => new TextSlot(Find(method.Key).Item1, Find(method.Key).Item2, parameter.Ordinal))).ToList();
+		void FindKinds()
 		{
-			changed = false;
-			foreach (var (slot, given) in values)
+			foreach (var slot in values.Keys)
+				kinds[slot] = fixedKinds.TryGetValue(slot, out var given) ? given : SpanKind.None;
+			for (var changed = true; changed;)
 			{
-				if (fixedKinds.ContainsKey(slot))
-					continue;
-				var kind = given.Aggregate(SpanKind.None, (joinedKind, value) => JoinKinds(joinedKind, ValueKind(value.Value, value.Model, PlaceKind)));
-				if (currents.TryGetValue(slot, out var current))
-					kind = MemberKind(current, PlaceKind);
-				var next = JoinKinds(kinds[slot], kind);
-				if (next != kinds[slot])
+				changed = false;
+				foreach (var (slot, given) in values)
 				{
-					kinds[slot] = next;
-					changed = true;
+					if (fixedKinds.ContainsKey(slot))
+						continue;
+					var kind = given.Aggregate(SpanKind.None, (joinedKind, value) => JoinKinds(joinedKind, ValueKind(value.Value, value.Model, PlaceKind)));
+					if (currents.TryGetValue(slot, out var current))
+						kind = MemberKind(current, PlaceKind);
+					var next = JoinKinds(kinds[slot], kind);
+					if (next != kinds[slot])
+					{
+						kinds[slot] = next;
+						changed = true;
+					}
 				}
 			}
+		}
+
+		FindKinds();
+
+		// Either kind is an Object in Java, where an overload could take the place of the method, so there it keeps the array.
+		while (rivals.Where(slot => kinds[slot] == SpanKind.Either).ToList() is { Count: > 0 } either)
+		{
+			foreach (var slot in either)
+				fixedKinds[slot] = SpanKind.Chars;
+			FindKinds();
 		}
 
 		// A place that receives only empty spans holds a string.

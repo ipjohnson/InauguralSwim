@@ -112,8 +112,8 @@ This is `Luhn` and what each target writes for it:
 
 :::
 
-A `ReadOnlySpan<char>` parameter is three parameters in every target: an array of UTF-16 units, an offset into it and
-a length. [Spans](/reference/subset/spans) gives the lowering of each span construct.
+A `ReadOnlySpan<char>` parameter of a public method is three parameters in every target: a string or an array of UTF-16
+units, an offset into it and a length. [Spans](/reference/subset/spans) gives the lowering of each span construct.
 
 ## Build each package
 
@@ -167,7 +167,7 @@ Console.WriteLine(Bearing.Degrees(0, 0, -1, -1));
 ```ts [TypeScript]
 import { Bearing, Luhn, RunningStats } from 'quickstart/logic';
 
-// A span parameter takes an array of UTF-16 units, an offset and a length.
+// A span parameter takes a string or an array of UTF-16 units, an offset and a length.
 const number = '79927398713';
 const units = new Uint16Array(number.length);
 for (let i = 0; i < number.length; i++) units[i] = number.charCodeAt(i);
@@ -186,7 +186,7 @@ import 'dart:typed_data';
 import 'package:quickstart/logic.dart';
 
 void main() {
-  // A span parameter takes a list of UTF-16 units, an offset and a length.
+  // A span parameter takes a string or a list of UTF-16 units, an offset and a length.
   final units = Uint16List.fromList('79927398713'.codeUnits);
   print(Luhn.isValid(units, 0, units.length));
 
@@ -207,7 +207,7 @@ import com.example.quickstart.logic.RunningStats;
 
 public final class Main {
 	public static void main(String[] args) {
-		// A span parameter takes an array of chars, an offset and a length.
+		// A span parameter takes a string or an array of chars, an offset and a length.
 		char[] units = "79927398713".toCharArray();
 		System.out.println(Luhn.isValid(units, 0, units.length));
 

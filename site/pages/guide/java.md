@@ -53,7 +53,7 @@ import com.example.quickstart.logic.RunningStats;
 
 public final class Main {
 	public static void main(String[] args) {
-		// A span parameter takes an array of chars, an offset and a length.
+		// A span parameter takes a string or an array of chars, an offset and a length.
 		char[] units = "79927398713".toCharArray();
 		System.out.println(Luhn.isValid(units, 0, units.length));
 
@@ -77,7 +77,7 @@ public final class Main {
 | a method `IsValid`, a property `Mean` | a method `isValid`, a method `mean()` |
 | `int`, `long`, `double`, `char` | `int`, `long`, `double`, `char` |
 | `uint` | an `int` of the same bits |
-| a parameter `ReadOnlySpan<char> s` | three parameters, `char[] s_a`, `s_o` and `s_n` |
+| a parameter `ReadOnlySpan<char> s` of a public method | three parameters, `Object s_a`, a `String` or a `char[]`, `s_o` and `s_n` |
 
 [Types, members and statements](/reference/subset/types-members-and-statements), [Numbers](/reference/subset/numbers)
 and [Spans](/reference/subset/spans) give the whole lowering.

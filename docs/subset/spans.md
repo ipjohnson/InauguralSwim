@@ -289,6 +289,13 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
   arguments are of known kinds calls the body, and a call of a span of either kind calls the entry. The pass
   `span-bodies`, which every target takes after the calls of the features, points the calls and then drops each body
   and entry that no call reaches, except the entry of a method that a caller outside the run may call.
+- **A body takes a name that the source does not have.** Where another member has the body's name in the output, every
+  body of the method takes the first number from 2 that makes its names free, as `sumOnText2` and `sumOnChars2` beside a
+  method `SumOnText`, and the other member keeps its name. A name is taken when a member of the method's type, or of a
+  type that it extends or implements, that extends or implements it, or that is joined to one of those the same way, has
+  it in any target: a method, alone or with the types of its parameters as an overload is named, a field, a property, the
+  field or the setter of a property, a constructor's name, or a name that `[TargetName]` gives. For a local function, the
+  names of the locals, the parameters and the other local functions of its member are taken.
 - **A method of a ref struct that reads its span field of either kind has a body per kind of the field**, with the
   field cast to its kind in each body, and its entry tests the field of `this` on each call. A field has bodies per
   kind only where it keeps its kind: outside the constructors of its type, nothing assigns it anything but a slice of
@@ -309,12 +316,15 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
   `new string(span)` and `ToString()` call `textOf`, both of the feature `text_or_chars`, and a call of `char_span` tests
   the kind and calls the body of each kind, as do `IndexOf` of a char, a call of `search_values` and `Trim`. A span of
   either kind that reaches a member of .NET that takes an array is copied by `charsOf` where its array is read.
-- **A method keeps the array where the run cannot see every call**: a method with `[Bind]`, `[Native]` or
-  `[DotNetOnly]` on it or on a type around it, a method that no call of the run reaches, a method that a name reads as
-  a method group, a parameter that the method passes by `ref` or `out`, a `params`, `ref`, `out` or `in` parameter, and
-  a `Span<char>`. A method that overrides, implements or is implemented by another shares its signature with it in
-  every target, so its parameters take the join of the kinds of every call of every one of them, and hold the array
-  when one of them keeps the array for another reason.
+- **A method keeps the array where the run cannot see every call**: a method with `[Bind]`, `[Native]` or `[DotNetOnly]`
+  on it or on a type around it, a method that no call of the run reaches, a method that a name reads as a method group,
+  a parameter that the method passes by `ref` or `out`, a `params`, `ref`, `out` or `in` parameter, and a `Span<char>`.
+  So does a method or a constructor of a span of either kind with an overload that Java could call in its place: one
+  with as many parameters in the output, of types that may take what the method takes, and with a string, an object, a
+  type parameter or an array of chars where the span is, as `Read(string text, int start, int length)` beside
+  `Read(ReadOnlySpan<char> text)`. A method that overrides, implements or is implemented by another shares its signature
+  with it in every target, so its parameters take the join of the kinds of every call of every one of them, and hold the
+  array when one of them keeps the array for another reason.
 - **Every other span over a string is a copy of its UTF-16 units**: a span passed to a parameter that keeps the array,
   and the members of .NET outside the features above that take a span, as `int.Parse`. A span that a parameter, a
   local or a field holds as a string is copied there by `chars(text.substring(o, o + n))` or
@@ -365,6 +375,12 @@ hold spans of both kinds, of strings and of arrays, `TextAndArraySpans.ProbePrim
 kinds to primary constructors from `new`, an initializer, `: this(...)` and a derived class, and
 `TextAndArraySpans.ProbeSideEffectBeforeSpan` passes an argument with a side effect before a trimmed slice that depends
 on it.
+
+`Samples/SpanBodyNames.cs` declares members named as the bodies of a method. `SpanBodyNames.ProbeBodyNameOfAnotherMethod`,
+`SpanBodyNames.ProbeBodyNameOfAnInheritedMethod`, `SpanBodyNames.ProbeBodyNameOfALocalFunction` and
+`SpanBodyNames.ProbeBodyNameOfAnotherMember` hold every target to .NET's results for them.
+`SpanBodyNames.ProbeOverloadInThePlaceOfASpan` calls methods and constructors that have an overload of a string or an
+object, and `SpanBodyNames.ProbeNestedLocalFunctions` calls a local function inside another, each with a body per kind.
 
 ## ReadOnlyMemory of chars
 

@@ -47,7 +47,7 @@ internal sealed class SpanBodies : Pass
 	};
 
 	/// <summary>The body of an entry for the kinds of a call's arguments, or null when one of them is known only when the program runs.</summary>
-	private static string? BodyOf(string name, SpanEntry entry, IReadOnlyList<Expr> arguments)
+	private static string? BodyOf(SpanEntry entry, IReadOnlyList<Expr> arguments)
 	{
 		var texts = new List<bool>();
 		foreach (var index in entry.Parameters)
@@ -57,7 +57,7 @@ internal sealed class SpanBodies : Pass
 			texts.Add(text);
 		}
 
-		return SpanEntry.BodyName(name, texts);
+		return entry.BodyName(texts);
 	}
 
 	private sealed class Pointer(Dictionary<(string Unit, string Type, string Method), List<(IReadOnlyList<string>? Signature, SpanEntry Entry)>> entries) : Rewriter
@@ -91,13 +91,13 @@ internal sealed class SpanBodies : Pass
 			if (!entries.TryGetValue((call.Owner.Unit, call.Owner.Name, call.Method), out var overloads))
 				return call;
 			var matched = overloads.Where(overload => call.Signature is null || overload.Signature is null || overload.Signature.SequenceEqual(call.Signature)).ToList();
-			return matched is [var (_, entry)] && BodyOf(call.Method, entry, call.Arguments) is { } body ? call with { Method = body } : call;
+			return matched is [var (_, entry)] && BodyOf(entry, call.Arguments) is { } body ? call with { Method = body } : call;
 		}
 
 		public override Expr Rewrite(LocalCall node)
 		{
 			var call = (LocalCall)base.Rewrite(node);
-			return _local.TryGetValue(call.Function, out var entry) && BodyOf(call.Function, entry, call.Arguments) is { } body ? call with { Function = body } : call;
+			return _local.TryGetValue(call.Function, out var entry) && BodyOf(entry, call.Arguments) is { } body ? call with { Function = body } : call;
 		}
 	}
 
@@ -203,54 +203,72 @@ internal sealed class SpanBodies : Pass
 		{
 			var calls = new LocalCalls();
 			calls.Walk(body);
-			if (calls.Held.Count == 0)
-				return [.. body];
-			for (var grew = true; grew;)
-			{
-				grew = false;
-				foreach (var function in calls.Held.Where(function => calls.Names.Contains(function.Identifier) && calls.Read.Add(function)).ToList())
-				{
-					calls.Walk(function.Body);
-					grew = true;
-				}
-			}
-
-			return new Dropper(calls).Walk(body);
+			return calls.Unreached.Count == 0 ? [.. body] : new Dropper(calls.Unreached).Walk(body);
 		}
 	}
 
-	/// <summary>The names of the local functions that a body calls, outside the bodies and entries it holds back.</summary>
+	/// <summary>
+	/// The local functions of <see cref="Prunable(LocalFunction)"/> of a body that no call of it reaches. A call reaches
+	/// the function of its name in the blocks around it, because a local function inside another that has a body per kind is
+	/// written once in each of those bodies.
+	/// </summary>
 	private sealed class LocalCalls : Rewriter
 	{
-		public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+		private readonly Dictionary<LocalFunction, Scope> _held = new(ReferenceEqualityComparer.Instance);
+		private readonly Queue<(LocalFunction Function, Scope Scope)> _reached = [];
+		private Scope? _scope;
 
-		public List<LocalFunction> Held { get; } = [];
+		public ICollection<LocalFunction> Unreached => _held.Keys;
 
-		public HashSet<LocalFunction> Read { get; } = new(ReferenceEqualityComparer.Instance);
+		public void Walk(IEnumerable<Stmt> statements)
+		{
+			Statements(statements);
+			while (_reached.TryDequeue(out var next))
+			{
+				_scope = next.Scope;
+				base.Rewrite(next.Function);
+			}
+		}
 
-		public void Walk(IEnumerable<Stmt> statements) => Statements(statements);
+		protected override List<Stmt> Statements(IEnumerable<Stmt> statements)
+		{
+			var outer = _scope;
+			var functions = statements.OfType<LocalFunction>().Where(Prunable).ToList();
+			if (functions.Count > 0)
+				_scope = new Scope(outer, functions);
+			foreach (var function in functions)
+				_held.Add(function, _scope!);
+			var rewritten = base.Statements(statements);
+			_scope = outer;
+			return rewritten;
+		}
 
 		public override Expr Rewrite(LocalCall node)
 		{
-			Names.Add(node.Function);
+			for (var scope = _scope; scope is not null; scope = scope.Outer)
+			{
+				if (scope.Functions.Find(function => function.Identifier == node.Function) is not { } function)
+					continue;
+				if (_held.Remove(function))
+					_reached.Enqueue((function, scope));
+				break;
+			}
+
 			return base.Rewrite(node);
 		}
 
-		public override Stmt Rewrite(LocalFunction node)
-		{
-			if (!Prunable(node) || Read.Contains(node))
-				return base.Rewrite(node);
-			if (!Held.Contains(node, ReferenceEqualityComparer.Instance))
-				Held.Add(node);
-			return node;
-		}
+		public override Stmt Rewrite(LocalFunction node) => Prunable(node) ? node : base.Rewrite(node);
+
+		private sealed record Scope(Scope? Outer, List<LocalFunction> Functions);
 	}
 
-	private sealed class Dropper(LocalCalls calls) : Rewriter
+	private sealed class Dropper(IEnumerable<LocalFunction> dropped) : Rewriter
 	{
+		private readonly HashSet<LocalFunction> _dropped = new(dropped, ReferenceEqualityComparer.Instance);
+
 		public List<Stmt> Walk(IEnumerable<Stmt> statements) => Statements(statements);
 
 		protected override List<Stmt> Statements(IEnumerable<Stmt> statements) =>
-			base.Statements(statements.Where(statement => statement is not LocalFunction function || !Prunable(function) || calls.Names.Contains(function.Identifier)));
+			base.Statements(statements.Where(statement => statement is not LocalFunction function || !_dropped.Contains(function)));
 	}
 }

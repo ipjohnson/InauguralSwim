@@ -130,15 +130,15 @@ internal sealed partial class Lowerer
 		var method = _model.GetDeclaredSymbol(declaration)!;
 		if (BodySlots(method, declaration) is not { Count: > 0 } slots)
 			return [LowerMethod(declaration)];
-		var bodies = KindSets(slots.Count).Select(texts => LowerBound(declaration, slots, texts, () => LowerMethod(declaration)) is var body
-			? body with { Identifier = SpanEntry.BodyName(body.Identifier, texts), IsSpanBody = true, IsDirect = true }
-			: null!).ToList();
-		var first = bodies[0];
+		var kinds = KindSets(slots.Count).ToList();
+		var lowered = kinds.Select(texts => LowerBound(declaration, slots, texts, () => LowerMethod(declaration))).ToList();
+		var first = lowered[0];
 		var (parameters, entry) = EntryParameters(method, first.Parameters, slots);
+		var bodies = lowered.Zip(kinds, (body, texts) => body with { Identifier = entry.BodyName(texts), IsSpanBody = true, IsDirect = true });
 		var owner = Owner(method.ContainingType, declaration);
-		var dispatch = Dispatch(method, slots, parameters, (name, arguments) =>
+		var dispatch = Dispatch(entry, method, slots, parameters, (name, arguments) =>
 			new Call(method.IsStatic ? null : This(), owner, name, arguments, false, first.ReturnType, first.Signature), first.ReturnType);
-		return [first with { Identifier = method.Name, Parameters = parameters, Body = [dispatch], IsSpanBody = false, IsDirect = IsDirect(method), SpanEntry = entry }, .. bodies];
+		return [first with { Identifier = entry.Method, Parameters = parameters, Body = [dispatch], IsSpanBody = false, IsDirect = IsDirect(method), SpanEntry = entry }, .. bodies];
 	}
 
 	/// <summary>A local function as C# declares it: one function, or a body per set of kinds of its spans of either kind and the entry.</summary>
@@ -147,14 +147,14 @@ internal sealed partial class Lowerer
 		var symbol = (IMethodSymbol)_model.GetDeclaredSymbol(function)!;
 		if (BodySlots(symbol, function) is not { Count: > 0 } slots)
 			return [LowerLocalFunction(function)];
-		var bodies = KindSets(slots.Count).Select(texts => LowerBound(function, slots, texts, () => LowerLocalFunction(function)) is var body
-			? body with { Identifier = SpanEntry.BodyName(body.Identifier, texts), IsSpanBody = true }
-			: null!).ToList();
-		var first = bodies[0];
+		var kinds = KindSets(slots.Count).ToList();
+		var lowered = kinds.Select(texts => LowerBound(function, slots, texts, () => LowerLocalFunction(function))).ToList();
+		var first = lowered[0];
 		var (parameters, entry) = EntryParameters(symbol, first.Parameters, slots);
-		var dispatch = Dispatch(symbol, slots, parameters, (name, arguments) => new LocalCall(name, arguments, first.ReturnType), first.ReturnType);
+		var bodies = lowered.Zip(kinds, (body, texts) => body with { Identifier = entry.BodyName(texts), IsSpanBody = true }).ToList();
+		var dispatch = Dispatch(entry, symbol, slots, parameters, (name, arguments) => new LocalCall(name, arguments, first.ReturnType), first.ReturnType);
 		var captures = bodies.SelectMany(body => body.Captures).DistinctBy(capture => capture.Identifier).ToList();
-		return [.. bodies, first with { Identifier = LocalFunctionName(symbol), Parameters = parameters, Body = [dispatch], Captures = captures, IsSpanBody = false, SpanEntry = entry }];
+		return [.. bodies, first with { Identifier = entry.Method, Parameters = parameters, Body = [dispatch], Captures = captures, IsSpanBody = false, SpanEntry = entry }];
 	}
 
 	/// <summary>The parameters of an entry, each span parameter of its places of either kind, and its <see cref="SpanEntry"/>.</summary>
@@ -169,20 +169,21 @@ internal sealed partial class Lowerer
 			indices.Add(index);
 		}
 
-		return (parameters, new SpanEntry(indices, slots.Any(IsHeldMember), IsVisibleOutside(method)));
+		var name = method.MethodKind == MethodKind.LocalFunction ? LocalFunctionName(method) : method.Name;
+		return (parameters, WithFreeNames(new SpanEntry(name, indices, slots.Any(IsHeldMember), IsVisibleOutside(method)), method, slots.Count));
 	}
 
 	/// <summary>
 	/// The body of an entry: a test of the kind of each place in turn, and in each branch the call of the body of those
 	/// kinds, with each span parameter's array cast to its kind.
 	/// </summary>
-	private Stmt Dispatch(IMethodSymbol method, List<ISymbol> slots, List<Parameter> parameters, Func<string, List<Expr>, Expr> call, IrType returnType)
+	private Stmt Dispatch(SpanEntry entry, IMethodSymbol method, List<ISymbol> slots, List<Parameter> parameters, Func<string, List<Expr>, Expr> call, IrType returnType)
 	{
 		Stmt Made(int at, List<bool> texts, List<Expr> arguments)
 		{
 			if (at == slots.Count)
 			{
-				var made = call(SpanEntry.BodyName(method.MethodKind == MethodKind.LocalFunction ? LocalFunctionName(method) : method.Name, texts), arguments);
+				var made = call(entry.BodyName(texts), arguments);
 				return returnType.Kind == Kind.Void ? new Evaluate(made) : new ReturnValue(made);
 			}
 

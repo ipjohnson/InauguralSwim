@@ -291,7 +291,7 @@ public sealed partial class TranspileTests
 	/// A double's text calls Format of the feature double_to_string: ToString() and "R" in the invariant culture, and a
 	/// double in an interpolated string and in +. TryFormat into a span of chars calls its TryFormat with the span's array,
 	/// offset and length, and the out value's array. The feature reads the digits of String in TypeScript, toString in Dart
-	/// and Double.toString in Java, and calls double_parse.
+	/// and Double.toString in Java, returns that text between the limits of each target, and calls double_parse.
 	/// </summary>
 	[VerifyTest]
 	public void ADoublesTextCallsTheFeatureDoubleToString()
@@ -325,14 +325,17 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("${DoubleToString.format(x)},${DoubleToString.format(y)}");
 		ts.Should().Contain("DoubleToString.tryFormat(value, text_a, text_o, text_n, written)");
 		result.Files["ts"]["runtime/double_to_string.ts"].Should().Contain("String(magnitude)");
+		result.Files["ts"]["runtime/double_to_string.ts"].Should().Contain("(magnitude >= (1e-4)) && (magnitude < 1e17)");
 		result.Files["ts"].Keys.Should().Contain("runtime/double_parse.ts");
 		result.Files["dart"]["code.dart"].Should().Contain("import 'runtime/double_to_string.dart';");
 		dart.Should().Contain("return DoubleToString.format(value);");
 		result.Files["dart"]["runtime/double_to_string.dart"].Should().Contain("magnitude.toString()");
+		result.Files["dart"]["runtime/double_to_string.dart"].Should().Contain("(magnitude >= (1e-4)) && (magnitude < 1e17)");
 		java.Should().Contain("import swim.runtime.DoubleToString;");
 		java.Should().Contain("return DoubleToString.format(value);");
 		java.Should().Contain("DoubleToString.tryFormat(value, text_a, text_o, text_n, written)");
 		result.Files["java"]["swim/runtime/DoubleToString.java"].Should().Contain("Double.toString(magnitude)");
+		result.Files["java"]["swim/runtime/DoubleToString.java"].Should().Contain("(magnitude >= (1e-3)) && (magnitude < 1e7)");
 	}
 
 	/// <summary>

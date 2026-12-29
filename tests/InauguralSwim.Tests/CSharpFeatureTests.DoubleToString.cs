@@ -56,6 +56,72 @@ public sealed partial class CSharpFeatureTests
 		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
 	}
 
+	/// <summary>
+	/// Between the limits of each target, its own text without a final ".0" is .NET's text, for a value of each sign: from
+	/// 1e-4 to below 1e17 in TypeScript and Dart, and from 1e-3 to below 1e7 in Java. Outside the limits of TypeScript and
+	/// Dart it never is.
+	/// </summary>
+	[VerifyTest]
+	public void TheTextOfEachTargetBetweenItsLimitsIsTheTextOfToString()
+	{
+		var differ = new List<string>();
+		foreach (var value in TextDoubles().Where(value => double.IsFinite(value) && value != 0.0))
+		{
+			var expected = value.ToString(CultureInfo.InvariantCulture);
+			var magnitude = Math.Abs(value);
+			var sign = value < 0.0 ? "-" : "";
+			var (digits, scale) = ShortestDigits(magnitude);
+			var within = magnitude is >= 1e-4 and < 1e17;
+			foreach (var (target, text) in new[] { ("ts", ScriptText(digits, scale)), ("dart", DartText(digits, scale)) })
+			{
+				var actual = DoubleToString.WithoutPointZero(sign + text);
+				if ((actual == expected) != within)
+					differ.Add($"{target}'s {text} for {Shown(value)} gives {actual}, and ToString gives {expected}.");
+			}
+
+			if (magnitude is >= 1e-3 and < 1e7 && DoubleToString.WithoutPointZero(sign + JavaText(digits, scale)) != expected)
+				differ.Add($"java's {JavaText(digits, scale)} for {Shown(value)} differs from ToString's {expected}.");
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
+	/// The text at both limits between which a target's own text is taken, one step to each side of them, for whole
+	/// numbers and for zeros, by ToString, "R" and TryFormat of .NET and by the feature.
+	/// </summary>
+	[VerifyTest]
+	[RowSource(nameof(LimitTexts))]
+	public void TheFeatureDoubleToStringWritesTheTextAtItsLimits(double value, string text)
+	{
+		var expected = new char[32];
+		var actual = new char[32];
+
+		value.ToString(CultureInfo.InvariantCulture).Should().Be(text);
+		value.ToString("R", CultureInfo.InvariantCulture).Should().Be(text);
+		DoubleToString.Format(value).Should().Be(text);
+		value.TryFormat(expected, out var expectedCount, "R", CultureInfo.InvariantCulture).Should().BeTrue();
+		DoubleToString.TryFormat(value, actual, out var actualCount).Should().BeTrue();
+		new string(expected, 0, expectedCount).Should().Be(text);
+		new string(actual, 0, actualCount).Should().Be(text);
+	}
+
+	public static IEnumerable<(double Value, string Text)> LimitTexts()
+	{
+		foreach (var (magnitude, text) in new[]
+		{
+			(0.0, "0"), (Math.BitDecrement(1e-4), "9.999999999999999E-05"), (1e-4, "0.0001"), (Math.BitIncrement(1e-4), "0.00010000000000000002"),
+			(Math.BitDecrement(1e-3), "0.0009999999999999998"), (1e-3, "0.001"), (Math.BitIncrement(1e-3), "0.0010000000000000002"),
+			(Math.BitDecrement(1e7), "9999999.999999998"), (1e7, "10000000"), (Math.BitIncrement(1e7), "10000000.000000002"),
+			(Math.BitDecrement(1e17), "99999999999999980"), (1e17, "1E+17"), (Math.BitIncrement(1e17), "1.0000000000000002E+17"),
+			(1.0, "1"), (10.0, "10"), (100.0, "100"), (10.05, "10.05"), (9007199254740992.0, "9007199254740992"),
+		})
+		{
+			yield return (magnitude, text);
+			yield return (-magnitude, "-" + text);
+		}
+	}
+
 	/// <summary>The layouts above of values whose text each target writes in a form of its own.</summary>
 	[VerifyTest]
 	[Row(1e21, "1e+21", "1e+21", "1.0E21")]
@@ -84,7 +150,7 @@ public sealed partial class CSharpFeatureTests
 	public void TheFeatureDoubleToStringTryFormatGivesTheResultsOfTryFormat()
 	{
 		var differ = new List<string>();
-		foreach (var value in new[] { 0.0, -0.0, 1.5, -1234.5678, 1e21, double.Epsilon, -double.MaxValue, double.NaN, double.NegativeInfinity })
+		foreach (var value in new[] { 0.0, -0.0, 1.5, 100.0, -100.0, -1234.5678, 1e-4, Math.BitDecrement(1e-4), Math.BitDecrement(1e17), 1e17, 1e21, double.Epsilon, -double.MaxValue, double.NaN, double.NegativeInfinity })
 		{
 			for (var length = 0; length < 26; length++)
 			{
@@ -132,7 +198,7 @@ public sealed partial class CSharpFeatureTests
 			values.Add(BitConverter.Int64BitsToDouble(random.NextInt64(1, 0x0010000000000000)));
 		for (var i = 0; i < 20_000; i++)
 			values.Add(Math.Round(random.NextDouble() * 100_000) / 100);
-		return values.Where(value => !double.IsNaN(value) && value != 0.0).Select(value => -value).Concat(values);
+		return values.Where(value => !double.IsNaN(value)).Select(value => -value).Concat(values);
 	}
 
 	/// <summary>The shortest digits of a positive finite double, as .NET's "R" writes them, and the scale: the value is 0.digits times 10^scale.</summary>

@@ -120,8 +120,11 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   whichever is further, as `0.0001`, `10000000000000000` and `99999999999999980`, and is `1E-05`, `1E+17` and
   `1.2345678901234568E+19` otherwise. A zero is `0` or `-0`, and the others are `NaN`, `Infinity` and `-Infinity`.
   The feature `double_to_string`, C#, takes the shortest digits from the target's own text, `String(d)` in TypeScript,
-  `d.toString()` in Dart and `Double.toString(d)` in Java, which each write them in a layout of their own, such as
-  `1e+21`, `1e+21` and `1.0E21`, and writes .NET's layout from them. Java writes the shortest digits from JDK 19 on,
+  `d.toString()` in Dart and `Double.toString(d)` in Java. Where neither .NET nor the target writes an exponent, that
+  text without the final `.0` of a whole number in Dart and Java is .NET's text, and the feature returns it. The
+  magnitude is then from 1e-4 to below 1e17 in TypeScript and Dart, and from 1e-3 to below 1e7 in Java. Outside that
+  range each target writes a layout of its own, such as `1e+21`, `1e+21` and `1.0E21`, and the feature writes .NET's
+  layout from its digits. Java writes the shortest digits from JDK 19 on,
   and of a subnormal it may write two digits where one reads back, as `4.9E-324` of `double.Epsilon`. The feature
   then takes the one digit that reads back, as .NET does, which it checks with `double_parse`. `TryFormat` writes
   nothing and gives false and 0 when the span is too short, as .NET's does. `ToString()` and a double in a string read
@@ -130,8 +133,8 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   Another format, as `"N2"` or `"0.00"`, and a hole of another format, as `{d:F2}`, are refused with the rule
   `format`, a culture other than the invariant one with the rule `culture`, and `TryFormat` into a span of UTF-8 bytes
   and `StringBuilder.Append(d)` with the rule `call`. A `float` and a `decimal` in a string are refused with the rule
-  `format`. **The cost** of a text is the target's own text of the double, a scan of it and an array of 32 chars, and
-  the parse of one digit for a subnormal of two.
+  `format`. **The cost** of a text is the target's own text of the double. Outside the range above it is also a
+  scan of that text and two arrays of chars, and the parse of one digit for a subnormal of two.
 - **`ToString` of a double with `F` or `G` and a count of digits, or with `0` and `#`s after the point, is .NET's**
   with the invariant culture. `F` and up to two digits, and `F` alone, which is `F2`, write the digits to that many places
   after the point, padded with zeros. `"F" + n.ToString(CultureInfo.InvariantCulture)` of an int `n` is `F` and `n`, and
@@ -430,7 +433,9 @@ chars, and appends slices, repeats and spans to a `StringBuilder` that it reads 
 `Samples/DoubleText.cs` writes the text of doubles at each bound of the layout without an exponent, of powers of ten,
 of subnormals, of integers above 2^53, of zeros of each sign, of NaN and of the infinities, in each form above, and its
 probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `DoubleText.ProbeDoubleTextSubnormals`,
-`DoubleText.ProbeDoubleTextIntegers` and `DoubleText.ProbeDoubleTextForms` give .NET's results in every target.
+`DoubleText.ProbeDoubleTextIntegers`, `DoubleText.ProbeDoubleTextForms` and `DoubleText.ProbeDoubleTextLimits`, which
+writes the doubles at and beside each limit of the range where the target's own text is .NET's, give .NET's results in
+every target.
 `Samples/StringBuilding.cs` makes strings of a char and a count, searches and cuts them with `LastIndexOf`, `IndexOfAny`
 and `Remove`, maps spans with `ToLowerInvariant` and `ToUpperInvariant`, joins strings with `Concat` and `Join` of each
 form above, writes longs and formatted holes, uses the `StringBuilder` members above with their throws, reads `char?`

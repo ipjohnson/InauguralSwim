@@ -94,6 +94,10 @@ argument of a local through a static scratch cell that the callee writes before 
 after the call, where it keeps C#'s meaning. It runs after `StaticFieldsAsGetters`, so a cell is a plain static field.
 Dart's AOT compiler and Java's C2 remove the array of a callee they inline, and Java's threads would share a cell.
 
+`PackedSpans`, which Dart and Java have and TypeScript does not, selects `SlicesAsReads` without it, which writes the
+offset and the length of a member that only slices what it reads at each call, because TypeScript's packed number is a
+double that each caller divides. It runs before `OutsAsCells`, after the passes that name overloads.
+
 `ByteArrays`, which TypeScript, Dart and Java have, selects `BytesAsInts` without it, which writes each `byte[]`, span
 of bytes and stackalloc of bytes as an array of ints. With it they are the language's own array of bytes, as
 TypeScript's `Uint8Array`, Dart's `Uint8List` and Java's `byte[]`. It runs first, so no other pass sees an array of

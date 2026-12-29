@@ -45,7 +45,7 @@ export:
 ```ts
 import { Bearing, Luhn, RunningStats } from 'quickstart/logic';
 
-// A span parameter takes an array of UTF-16 units, an offset and a length.
+// A span parameter takes a string or an array of UTF-16 units, an offset and a length.
 const number = '79927398713';
 const units = new Uint16Array(number.length);
 for (let i = 0; i < number.length; i++) units[i] = number.charCodeAt(i);
@@ -69,7 +69,7 @@ It prints `true`, then `5 2.138089935299395`, then `225`, as .NET does.
 | `int`, `uint`, `double` | `number` |
 | `long`, `ulong` | `bigint` |
 | `char` | `number`, a UTF-16 unit |
-| a parameter `ReadOnlySpan<char> s` | three parameters, `s_a: Uint16Array`, `s_o` and `s_n` |
+| a parameter `ReadOnlySpan<char> s` of a public method | three parameters, `s_a: string \| Uint16Array`, `s_o` and `s_n` |
 
 [Types, members and statements](/reference/subset/types-members-and-statements), [Numbers](/reference/subset/numbers)
 and [Spans](/reference/subset/spans) give the whole lowering.

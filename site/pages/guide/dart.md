@@ -51,7 +51,7 @@ import 'dart:typed_data';
 import 'package:quickstart/logic.dart';
 
 void main() {
-  // A span parameter takes a list of UTF-16 units, an offset and a length.
+  // A span parameter takes a string or a list of UTF-16 units, an offset and a length.
   final units = Uint16List.fromList('79927398713'.codeUnits);
   print(Luhn.isValid(units, 0, units.length));
 
@@ -76,7 +76,7 @@ its `.0`.
 | a method `IsValid`, a property `Mean` | a method `isValid`, a getter `mean` |
 | `int`, `uint`, `long`, `char` | `int` |
 | `double` | `double` |
-| a parameter `ReadOnlySpan<char> s` | three parameters, `Uint16List s_a`, `s_o` and `s_n` |
+| a parameter `ReadOnlySpan<char> s` of a public method | three parameters, `Object s_a`, a `String` or a `Uint16List`, `s_o` and `s_n` |
 
 [Types, members and statements](/reference/subset/types-members-and-statements), [Numbers](/reference/subset/numbers)
 and [Spans](/reference/subset/spans) give the whole lowering.

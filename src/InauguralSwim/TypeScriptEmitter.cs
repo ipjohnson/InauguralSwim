@@ -182,6 +182,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.Chars => Feature.StringChars,
 		IntrinsicKind.StringOf => Feature.StringFromChars,
+		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither => Feature.TextOrChars,
 		IntrinsicKind.EmptyArray when intrinsic.Type.Element != Kind.UInt => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue or IntrinsicKind.DictionaryValueCell => Feature.DictionaryTryGetValue,
@@ -212,6 +213,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		IntrinsicKind.CopyValues => "copyValues",
 		IntrinsicKind.Chars => "chars",
 		IntrinsicKind.StringOf => "stringFromChars",
+		IntrinsicKind.CharOf => "charOf",
+		IntrinsicKind.CharsOf => "charsOf",
+		IntrinsicKind.TextOfEither => "textOf",
 		IntrinsicKind.EmptyArray => intrinsic.Type.Element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double or Kind.Long ? "empty" + Suffix(intrinsic.Type.Element) : intrinsic.Type.Element == Kind.UInt ? null : "emptyList",
 		_ => null,
 	};
@@ -285,6 +289,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Kind.Long or Kind.ULong or Kind.BigInteger => "bigint",
 			Kind.Tuple => $"[{string.Join(", ", type.Elements!.Select(TypeName))}]",
 			Kind.Any => "unknown",
+			Kind.TextOrChars => "string | Uint16Array",
 			Kind.Array => ArrayName(type),
 			Kind.List => ListName(type.ElementType()),
 			Kind.Map => $"Map<{TypeName(type.KeyType())}, {TypeName(type.ValueType())}>",
@@ -1008,7 +1013,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])})",
 			IntrinsicKind.Fill =>
 				$"{Operand(intrinsic.Arguments[0])}.fill({Expression(intrinsic.Arguments[3])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",
-			IntrinsicKind.Copy or IntrinsicKind.CopyValue or IntrinsicKind.CopyValues or IntrinsicKind.Chars or IntrinsicKind.StringOf => $"{RuntimeName(intrinsic)}({arguments})",
+			IntrinsicKind.Copy or IntrinsicKind.CopyValue or IntrinsicKind.CopyValues or IntrinsicKind.Chars or IntrinsicKind.StringOf or IntrinsicKind.CharOf or IntrinsicKind.CharsOf
+				or IntrinsicKind.TextOfEither => $"{RuntimeName(intrinsic)}({arguments})",
 			IntrinsicKind.EmptyArray when intrinsic.Type.Element == Kind.UInt => "new Uint32Array(0)",
 			IntrinsicKind.EmptyArray => RuntimeName(intrinsic)!,
 			IntrinsicKind.Clone => $"{Operand(intrinsic.Arguments[0])}.slice()",

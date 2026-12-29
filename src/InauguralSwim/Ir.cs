@@ -78,6 +78,12 @@ internal enum Kind
 	/// the one of <see cref="IrType.Elements"/>.
 	/// </summary>
 	Set,
+
+	/// <summary>
+	/// The array of a span of chars that may be over a string or over an array of chars: <c>string | Uint16Array</c> in
+	/// TypeScript, <c>Object</c> in Dart and Java. <see cref="IntrinsicKind.IsString"/> tells the two apart.
+	/// </summary>
+	TextOrChars,
 }
 
 /// <summary>
@@ -133,6 +139,7 @@ internal readonly record struct IrType(Kind Kind, Kind Element = Kind.Void, Type
 	public static readonly IrType Char = new(Kind.Char);
 	public static readonly IrType String = new(Kind.String);
 	public static readonly IrType Packed = new(Kind.Packed);
+	public static readonly IrType TextOrChars = new(Kind.TextOrChars);
 
 	/// <summary>
 	/// An array of one element that holds an out or ref value or a part of an out or ref span, which the callee writes
@@ -482,6 +489,24 @@ internal enum IntrinsicKind
 	/// <summary><c>o is string</c> of an <c>object</c>, which is false for null: the object.</summary>
 	IsString,
 
+	/// <summary>
+	/// An element of a span of chars whose array is <see cref="Kind.TextOrChars"/>, read from either kind: the array and the
+	/// index. The feature text_or_chars writes it.
+	/// </summary>
+	CharOf,
+
+	/// <summary>
+	/// The array of chars of a span whose array is <see cref="Kind.TextOrChars"/>: the array itself, or a copy of the
+	/// string's UTF-16 units. The feature text_or_chars writes it.
+	/// </summary>
+	CharsOf,
+
+	/// <summary>
+	/// The string of a run of a span whose array is <see cref="Kind.TextOrChars"/>: a substring, or a new string of the
+	/// array's chars. The array, the offset and the length. The feature text_or_chars writes it.
+	/// </summary>
+	TextOfEither,
+
 	/// <summary><c>o is bool</c> of an <c>object</c>, which is false for null: the object.</summary>
 	IsBool,
 
@@ -551,7 +576,14 @@ internal sealed record TypeAs(Expr Operand, TypeReference Tested, IrType Type, P
 }
 
 /// <summary><c>(T)x</c> from a class or an interface of the sources to one that derives from it.</summary>
-internal sealed record Cast(Expr Operand, IrType Type) : Expr(Type);
+internal sealed record Cast(Expr Operand, IrType Type) : Expr(Type)
+{
+	/// <summary>
+	/// A cast to <c>string</c> of a local or a parameter of <see cref="Kind.TextOrChars"/> where a test of
+	/// <see cref="IntrinsicKind.IsString"/> holds, which Dart has promoted, so it writes the name alone.
+	/// </summary>
+	public bool Narrowed { get; init; }
+}
 
 /// <summary>A field. A static one has no <see cref="Target"/>.</summary>
 internal sealed record FieldRef(Expr? Target, TypeReference Owner, string Field, IrType Type) : Expr(Type);
@@ -822,6 +854,12 @@ internal sealed record LocalFunction(
 {
 	/// <summary>The type parameters of a generic local function, which each target infers from the arguments of a call.</summary>
 	public IReadOnlyList<TypeParameter> TypeParameters { get; init; } = [];
+
+	/// <summary>The entry of a local function whose bodies take its spans per kind, as <see cref="MethodDecl.SpanEntry"/>.</summary>
+	public SpanEntry? SpanEntry { get; init; }
+
+	/// <summary>A body of a local function per kind of its spans, as <see cref="MethodDecl.IsSpanBody"/>.</summary>
+	public bool IsSpanBody { get; init; }
 }
 
 /// <summary>A local or a parameter that a local function captures, which is <see cref="Held"/> as its <see cref="Name"/> is.</summary>
@@ -914,6 +952,31 @@ internal sealed record MethodDecl(
 	/// length. A run writes it only when a call reaches it.
 	/// </summary>
 	public bool IsTextBody { get; init; }
+
+	/// <summary>
+	/// The entry of a method of the sources whose bodies take its spans of either kind per kind, which tests the kind of each
+	/// and calls the body of those kinds. Null for another method.
+	/// </summary>
+	public SpanEntry? SpanEntry { get; init; }
+
+	/// <summary>A body of a method of the sources that takes its spans of either kind as one kind each, which only its entry and calls of known kinds reach.</summary>
+	public bool IsSpanBody { get; init; }
+}
+
+/// <summary>
+/// What the entry of a method or a local function with a body per kind of its spans tests: the index in its parameters of
+/// the array of each span parameter it tests, and whether it tests span fields of <c>this</c> too, after them.
+/// <see cref="IsPublished"/> is the entry of a method that a caller outside the run may call. A body's name, which
+/// <see cref="BodyName"/> gives, is <see cref="Method"/> with <c>On</c>, <c>Text</c> or <c>Chars</c> for each, in that
+/// order, and <see cref="Number"/> unless it is 0, as <c>WriteOnText</c> and <c>WriteOnText2</c>.
+/// </summary>
+internal sealed record SpanEntry(string Method, IReadOnlyList<int> Parameters, bool ReadsFields, bool IsPublished = false)
+{
+	/// <summary>0, or the number that sets the bodies' names apart from the names of the source.</summary>
+	public int Number { get; init; }
+
+	public string BodyName(IEnumerable<bool> texts) =>
+		Method + "On" + string.Concat(texts.Select(text => text ? "Text" : "Chars")) + (Number == 0 ? "" : Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }
 
 /// <summary>

@@ -94,21 +94,24 @@ internal sealed partial class Lowerer
 			case IParameterSymbol parameter when IsBoxedValueSpan(parameter):
 				return Unboxed(SpanBoxes(Rename(parameter.Name), type!, syntax));
 			case IParameterSymbol or ILocalSymbol when HoldsText(symbol):
-				var whole = new Name(Rename(symbol.Name) + "_a", IrType.String);
-				return new Triple(new Intrinsic(IntrinsicKind.Chars, [whole], arrayType), new Name(Rename(symbol.Name) + "_o", IrType.Int), new Name(Rename(symbol.Name) + "_n", IrType.Int));
+				return CharsOfText(TextNames(Rename(symbol.Name)), arrayType);
+			case IParameterSymbol or ILocalSymbol when HoldsEither(symbol):
+				var either = new Name(Rename(symbol.Name) + "_a", IrType.TextOrChars);
+				return new Triple(new Intrinsic(IntrinsicKind.CharsOf, [either], arrayType), new Name(Rename(symbol.Name) + "_o", IrType.Int), new Name(Rename(symbol.Name) + "_n", IrType.Int));
+			case IFieldSymbol or IPropertySymbol when IsHeldMember(symbol) && FieldSpan(syntax, symbol) is { } fieldSpan:
+				return fieldSpan.Array.Type.Kind switch
+				{
+					Kind.String => CharsOfText(fieldSpan, arrayType),
+					Kind.TextOrChars => fieldSpan with { Array = new Intrinsic(IntrinsicKind.CharsOf, [fieldSpan.Array], arrayType) },
+					_ => fieldSpan,
+				};
 			case ILocalSymbol or IParameterSymbol:
 				var name = Rename(symbol.Name);
 				if (symbol is ILocalSymbol spanLocal && _listSpans.TryGetValue(spanLocal, out var listType))
 					return new Triple(new Name(name + "_a", listType), Zero, new Name(name + "_n", IrType.Int));
 				return new Triple(new Name(name + "_a", arrayType), new Name(name + "_o", IrType.Int), new Name(name + "_n", IrType.Int));
-			case IFieldSymbol { IsStatic: false } field:
-				var target = FieldTarget(Receiver(syntax));
-				var owner = Owner(field.ContainingType, syntax);
-				return new Triple(
-					new FieldRef(target, owner, ArrayField(field.Name), arrayType), new FieldRef(target, owner, field.Name + "_o", IrType.Int),
-					new FieldRef(target, owner, field.Name + "_n", IrType.Int));
-			case IPropertySymbol { IsStatic: false } auto when IsSource(auto) && IsAuto(auto):
-				return AutoSpan(FieldTarget(Receiver(syntax)), auto, syntax);
+			case IFieldSymbol or IPropertySymbol when IsHeldMember(symbol):
+				return HeldSpan(FieldTarget(Receiver(syntax)), symbol, syntax);
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
 				return HoldHoisted(syntax, hoisted, Slice(SpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false));
@@ -131,10 +134,10 @@ internal sealed partial class Lowerer
 			case IPropertySymbol property when StaticData(property) is not null:
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, arrayType);
 				return new Triple(data, Zero, new Length(data));
-			case IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && syntax is InvocationExpressionSyntax invocation
-				&& TextRoot(method, invocation) is { } root && IsTextSpan(root) && TextSpanCall(invocation) is { } text:
-				// The copy of the string is written only where the array is read, so the length and the offset copy nothing.
-				return new Triple(new Intrinsic(IntrinsicKind.Chars, [text.Array], arrayType), text.Offset, text.Count);
+			case IMethodSymbol or IPropertySymbol when IsSource(symbol) && IsCharSpan(type) && TextSpanOf(syntax) is { } text:
+				return CharsOfText(text, arrayType);
+			case IMethodSymbol or IPropertySymbol when IsSource(symbol) && IsCharSpan(type) && EitherSpanOf(syntax) is { } eitherCall:
+				return eitherCall with { Array = new Intrinsic(IntrinsicKind.CharsOf, [eitherCall.Array], arrayType) };
 			case IMethodSymbol or IPropertySymbol when IsSource(symbol):
 				if (_before is null || !Hoists(syntax) || SpanCall(syntax) is not { } call)
 				{
@@ -153,13 +156,22 @@ internal sealed partial class Lowerer
 		return Empty(arrayType);
 	}
 
-	/// <summary>The three fields of a span auto-property of a ref struct, which the output writes as a span field of its name.</summary>
-	private Triple AutoSpan(Expr? target, IPropertySymbol auto, SyntaxNode at)
+	/// <summary>The type of the array of a span field or a span auto-property: a string, either kind, or an array of its elements.</summary>
+	private IrType HeldArrayType(ISymbol member, ITypeSymbol span, SyntaxNode at) => GlobalKind(member) switch
 	{
-		var name = AutoName(auto);
-		var owner = Owner(auto.ContainingType, at);
+		SpanKind.Text => IrType.String,
+		SpanKind.Either => IrType.TextOrChars,
+		_ => SpanArray(span, at),
+	};
+
+	/// <summary>The three fields of a span field of a ref struct, or of a span auto-property, which the output writes as a span field of its name.</summary>
+	private Triple HeldSpan(Expr? target, ISymbol member, SyntaxNode at)
+	{
+		var name = HeldName(member);
+		var owner = Owner(member.ContainingType, at);
+		var type = member is IPropertySymbol auto ? auto.Type : ((IFieldSymbol)member).Type;
 		return new Triple(
-			new FieldRef(target, owner, ArrayField(name), SpanArray(auto.Type, at)), new FieldRef(target, owner, name + "_o", IrType.Int), new FieldRef(target, owner, name + "_n", IrType.Int));
+			new FieldRef(target, owner, ArrayField(name), HeldArrayType(member, type, at)), new FieldRef(target, owner, name + "_o", IrType.Int), new FieldRef(target, owner, name + "_n", IrType.Int));
 	}
 
 	private static bool IsCollectionsMarshal(INamedTypeSymbol? type) =>
@@ -214,8 +226,8 @@ internal sealed partial class Lowerer
 	/// assigns from the branch C# takes after that branch's locals. Where neither can be read before the statement, a test
 	/// with a side effect or a branch that reads locals is refused with the rule <c>span</c>.
 	/// </summary>
-	private Triple ConditionalSpan(ConditionalExpressionSyntax conditional, IrType arrayType) =>
-		ChosenSpan(conditional, LowerValue(conditional.Condition), conditional.Condition, conditional.WhenTrue, conditional.WhenFalse, arrayType);
+	private Triple ConditionalSpan(ConditionalExpressionSyntax conditional, IrType arrayType, Func<ExpressionSyntax, Triple>? lower = null) =>
+		ChosenSpan(conditional, LowerValue(conditional.Condition), conditional.Condition, conditional.WhenTrue, conditional.WhenFalse, arrayType, lower);
 
 	/// <summary>
 	/// A span of <c>text ?? span</c>, whose left is a string or an array that may be null: the span of the left when it is
@@ -236,15 +248,18 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The span of one of two expressions by a test, which <paramref name="condition"/> is the syntax of when it may have a
-	/// side effect, as <see cref="ConditionalSpan"/> gives.
+	/// side effect, as <see cref="ConditionalSpan"/> gives. Each expression is lowered by <paramref name="lower"/>, or
+	/// <see cref="SpanOf"/>.
 	/// </summary>
-	private Triple ChosenSpan(ExpressionSyntax chosen, Expr test, ExpressionSyntax? condition, ExpressionSyntax trueSpan, ExpressionSyntax falseSpan, IrType arrayType)
+	private Triple ChosenSpan(
+		ExpressionSyntax chosen, Expr test, ExpressionSyntax? condition, ExpressionSyntax trueSpan, ExpressionSyntax falseSpan, IrType arrayType, Func<ExpressionSyntax, Triple>? lower = null)
 	{
+		lower ??= SpanOf;
 		var branching = _before is not null && Hoists(chosen);
 		var whenTrue = new List<Stmt>();
 		var whenFalse = new List<Stmt>();
-		var first = branching ? Branch(trueSpan, whenTrue, SpanOf) : SpanOf(trueSpan);
-		var second = branching ? Branch(falseSpan, whenFalse, SpanOf) : SpanOf(falseSpan);
+		var first = branching ? Branch(trueSpan, whenTrue, lower) : lower(trueSpan);
+		var second = branching ? Branch(falseSpan, whenFalse, lower) : lower(falseSpan);
 		if (whenTrue.Count == 0 && whenFalse.Count == 0)
 		{
 			if (condition is not null && !IsPure(condition))
@@ -524,7 +539,7 @@ internal sealed partial class Lowerer
 			Expr array = root.Kind switch
 			{
 				RootKind.Parameter => RootSpan(invocation.ArgumentList.Arguments[root.Index].Expression, method.Parameters[root.Index], text).Array,
-				RootKind.Field or RootKind.ArrayField => RootArray(Receiver(invocation.Expression), Owner(method.ContainingType, syntax), root, arrayType),
+				RootKind.Field or RootKind.ArrayField => FieldRootArray(Receiver(invocation.Expression), Owner(method.ContainingType, syntax), root, arrayType, method.ContainingType, text),
 				_ => new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType),
 			};
 			return (CallOf(invocation, method, IrType.Packed), array);
@@ -552,7 +567,7 @@ internal sealed partial class Lowerer
 			var owner = Owner(indexer.ContainingType, syntax);
 			if (Carries(indexer))
 				return (new Call(target, owner, GetItem, Arguments(element.ArgumentList, get, element), false, CarriedType(indexer.Type, indexer, syntax), Signature(get)), null);
-			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField ? RootArray(target, owner, root, arrayType) : new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
+			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField ? FieldRootArray(target, owner, root, arrayType, indexer.ContainingType, text) : new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
 			return (new Call(target, owner, GetItem, Arguments(element.ArgumentList, get, element), false, IrType.Packed, Signature(get)), array);
 		}
 
@@ -565,7 +580,7 @@ internal sealed partial class Lowerer
 			if (Carries(property))
 				return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, CarriedType(property.Type, property, syntax)), null);
 			Expr array = root.Kind is RootKind.Field or RootKind.ArrayField
-				? RootArray(target, Owner(property.ContainingType, syntax), root, arrayType)
+				? FieldRootArray(target, Owner(property.ContainingType, syntax), root, arrayType, property.ContainingType, text)
 				: new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType);
 			return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, IrType.Packed), array);
 		}
@@ -573,9 +588,29 @@ internal sealed partial class Lowerer
 		return null;
 	}
 
-	/// <summary>The span a call passes to the parameter whose slice it returns, over its string when the parameter holds one and <paramref name="text"/> asks.</summary>
-	private Triple RootSpan(ExpressionSyntax argument, IParameterSymbol parameter, bool text) =>
-		text && IsTextSpan(parameter) ? AsText(argument) : SpanOf(argument);
+	/// <summary>
+	/// The span a call passes to the parameter whose slice it returns, as <see cref="ArgumentSpan"/> passes it, which is
+	/// over a string or either kind only where <paramref name="text"/> asks. Else a span over a string or either kind is
+	/// the copy of its whole array, whose offsets are those of the span the call passes.
+	/// </summary>
+	private Triple RootSpan(ExpressionSyntax argument, IParameterSymbol parameter, bool text)
+	{
+		var span = ArgumentSpan(argument, parameter);
+		if (text || span.Array.Type.Kind == Kind.Array)
+			return span;
+		return span with { Array = new Intrinsic(span.Array.Type.Kind == Kind.String ? IntrinsicKind.Chars : IntrinsicKind.CharsOf, [span.Array], IrType.ArrayOf(Kind.Char)) };
+	}
+
+	/// <summary>
+	/// The span a call passes to a span parameter of the sources: over a string to one that holds a string, of the kind
+	/// of the value to one that holds either kind, and an array to another.
+	/// </summary>
+	private Triple ArgumentSpan(ExpressionSyntax value, IParameterSymbol parameter) => IsCharSpan(parameter.Type) ? GlobalKind(parameter) switch
+	{
+		SpanKind.Text => AsText(value),
+		SpanKind.Either => KindedSpanOf(value),
+		_ => SpanOf(value),
+	} : SpanOf(value);
 
 	/// <summary>
 	/// The collection expression of a static property that returns a <c>ReadOnlySpan</c> of constant ints, longs, doubles,
@@ -653,18 +688,20 @@ internal sealed partial class Lowerer
 			_ => null,
 		};
 		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
-			|| RootOf(symbol).Kind is not (RootKind.Field or RootKind.ArrayField) || Carries(symbol) || !ReadsOnly(symbol) || SpanCall(span) is not { Array: { } array } call)
+			|| RootOf(symbol).Kind is not (RootKind.Field or RootKind.ArrayField) || Carries(symbol) || !ReadsOnly(symbol) || SpanCall(span, text: true) is not { Array: { } array } call)
 			return null;
-		return new Element(array, Add(new Intrinsic(IntrinsicKind.PackedOffset, [call.Value], IrType.Int), LowerValue(index)), array.Type.ElementType());
+		var at = new Intrinsic(IntrinsicKind.PackedOffset, [call.Value], IrType.Int);
+		return CharOfSpan(new Triple(array, at, Zero), LowerValue(index)) ?? new Element(array, Add(at, LowerValue(index)), array.Type.ElementType());
 	}
 
 	/// <summary>
 	/// A call that returns a span where it cannot be read into locals before its statement, as in a loop's condition or a
 	/// <c>when</c>, written in place for each part of the span: <c>t.Low</c> is the field's array, the offset of the call
 	/// and the length of the call. So the call is a getter or a method that assigns nothing and calls nothing but AsSpan
-	/// and Slice, and its object and arguments have no side effect. Null when it is not such a call.
+	/// and Slice, and its object and arguments have no side effect. Null when it is not such a call. With
+	/// <paramref name="text"/>, the array is of the kind the field holds, as <see cref="SpanCall"/> gives it.
 	/// </summary>
-	private Triple? InPlaceSpanCall(ExpressionSyntax syntax)
+	private Triple? InPlaceSpanCall(ExpressionSyntax syntax, bool text = false)
 	{
 		syntax = Unwrap(syntax);
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
@@ -682,12 +719,15 @@ internal sealed partial class Lowerer
 			_ => default,
 		};
 		if (symbol is not (IMethodSymbol or IPropertySymbol) || !IsSource(symbol) || (receiver is not null && !IsPure(receiver))
-			|| arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || !IsPure(argument.Expression)) || !ReadsOnly(symbol) || SpanCall(syntax) is not { } call)
+			|| arguments.Any(argument => !argument.RefKindKeyword.IsKind(SyntaxKind.None) || !IsPure(argument.Expression)) || !ReadsOnly(symbol) || SpanCall(syntax, text) is not { } call)
 			return null;
 		if (call.Array is not { } array)
 		{
 			var arrayType = call.Value.Type.Elements![0];
-			return new Triple(new TupleItem(call.Value, 0, arrayType), new TupleItem(call.Value, 1, IrType.Int), new TupleItem(call.Value, 2, IrType.Int));
+			Expr carried = new TupleItem(call.Value, 0, arrayType);
+			if (arrayType.Kind == Kind.TextOrChars && !text)
+				carried = new Intrinsic(IntrinsicKind.CharsOf, [carried], IrType.ArrayOf(Kind.Char));
+			return new Triple(carried, new TupleItem(call.Value, 1, IrType.Int), new TupleItem(call.Value, 2, IrType.Int));
 		}
 
 		return new Triple(array, new Intrinsic(IntrinsicKind.PackedOffset, [call.Value], IrType.Int), new Intrinsic(IntrinsicKind.PackedLength, [call.Value], IrType.Int));
@@ -716,6 +756,23 @@ internal sealed partial class Lowerer
 		if (argument is ITypeParameterSymbol || (Primitive(argument) is Kind.Object or Kind.String && !IsCopiedStruct(argument)))
 			return;
 		Report(at, "type", $"The span is of the array of the type parameter {parameter.Name} of {owner.Name}, which is not an array of {Display(argument)} in the output. Read the elements through a member of {owner.Name}, or hold {Display(argument)} in a type of its own that is not generic.");
+	}
+
+	/// <summary>
+	/// The array of the span field whose slice a member returns, as <see cref="RootArray"/> gives it, of the kind the field
+	/// holds. A field of this that the body being lowered binds to one kind is cast to it. Where <paramref name="text"/>
+	/// does not ask for a string or either kind, the field's whole string is copied, so the member's offsets hold.
+	/// </summary>
+	private Expr FieldRootArray(Expr? target, TypeReference owner, Root root, IrType arrayType, INamedTypeSymbol type, bool text)
+	{
+		if (root.Kind != RootKind.Field || HeldMember(type, root.Field!) is not { } field || GlobalKind(field) is not (SpanKind.Text or SpanKind.Either))
+			return RootArray(target, owner, root, arrayType);
+		var global = GlobalKind(field);
+		Expr array = new FieldRef(target, owner, ArrayField(root.Field!), global == SpanKind.Text ? IrType.String : IrType.TextOrChars);
+		if (global == SpanKind.Either && target is ThisRef && _boundKinds.TryGetValue(field, out var bound) && bound != SpanKind.Either)
+			array = new Cast(array, bound == SpanKind.Text ? IrType.String : IrType.ArrayOf(Kind.Char));
+		return text || array.Type.Kind == Kind.Array ? array
+			: new Intrinsic(array.Type.Kind == Kind.String ? IntrinsicKind.Chars : IntrinsicKind.CharsOf, [array], arrayType);
 	}
 
 	/// <summary>
@@ -776,7 +833,60 @@ internal sealed partial class Lowerer
 		var tuple = Compilation.CreateTupleTypeSymbol([Compilation.CreateArrayTypeSymbol(element), intType, intType]);
 		var unit = member.ContainingType is { } owner && IsSource(owner) ? UnitOf(owner) : _unit.Name;
 		unit = TupleUnit(tuple, unit) ?? unit;
+		if (IsCharSpan(span) && CarriesEither(member, GlobalKind))
+			return new IrType(Kind.Tuple, Reference: new TypeReference("TupleTextOrCharsIntInt", unit, false), Elements: [IrType.TextOrChars, IrType.Int, IrType.Int]);
 		return new IrType(Kind.Tuple, Reference: new TypeReference(TypeWord(tuple, unit), unit, false), Elements: [SpanArray(span, at), IrType.Int, IrType.Int]);
+	}
+
+	// The members of Carries that return spans of chars over strings or of either kind, as CarriesEither gives once the
+	// kinds of the run are known, and those whose answer is being found.
+	private readonly Dictionary<ISymbol, bool> _carriesEither = new(SymbolEqualityComparer.Default);
+	private readonly HashSet<ISymbol> _carriesVisiting = new(SymbolEqualityComparer.Default);
+
+	/// <summary>
+	/// Whether a member of <see cref="Carries"/> that returns a span of chars returns one over a string or of either kind,
+	/// by <paramref name="placeKind"/>, so it carries its array as <see cref="Kind.TextOrChars"/>. A virtual, abstract or
+	/// override member carries an array of chars, as the others of its family do.
+	/// </summary>
+	private bool CarriesEither(ISymbol member, Func<ISymbol, SpanKind> placeKind)
+	{
+		var settled = _spanKinds is not null && placeKind == (Func<ISymbol, SpanKind>)GlobalKind;
+		if (settled && _carriesEither.TryGetValue(member, out var known))
+			return known;
+		if (member.IsVirtual || member.IsAbstract || member.IsOverride || !Carries(member) || !_carriesVisiting.Add(member))
+			return false;
+		try
+		{
+			var declaration = member.DeclaringSyntaxReferences[0].GetSyntax();
+			var model = Model(declaration.SyntaxTree);
+			var either = ReturnedSpans(declaration).Any(value => ValueKind(value, model, placeKind) is SpanKind.Text or SpanKind.Either);
+			if (settled)
+				_carriesEither[member] = either;
+			return either;
+		}
+		finally
+		{
+			_carriesVisiting.Remove(member);
+		}
+	}
+
+	/// <summary>The expressions that a method, a local function, a getter or an indexer returns, outside its lambdas and local functions.</summary>
+	private static IEnumerable<ExpressionSyntax> ReturnedSpans(SyntaxNode declaration)
+	{
+		var (arrow, body) = declaration switch
+		{
+			BaseMethodDeclarationSyntax method => (method.ExpressionBody, (SyntaxNode?)method.Body),
+			LocalFunctionStatementSyntax function => (function.ExpressionBody, function.Body),
+			BasePropertyDeclarationSyntax property => (property is PropertyDeclarationSyntax { ExpressionBody: { } own } ? own : property is IndexerDeclarationSyntax { ExpressionBody: { } indexed } ? indexed : null,
+				property.AccessorList?.Accessors.FirstOrDefault(accessor => accessor.IsKind(SyntaxKind.GetAccessorDeclaration)) is { } get ? (SyntaxNode?)get.Body ?? get.ExpressionBody : null),
+			_ => (null, null),
+		};
+		if (arrow is not null)
+			return [arrow.Expression];
+		if (body is ArrowExpressionClauseSyntax getArrow)
+			return [getArrow.Expression];
+		return body?.DescendantNodes(node => node is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)).OfType<ReturnStatementSyntax>()
+			.Select(statement => statement.Expression).OfType<ExpressionSyntax>() ?? [];
 	}
 
 	/// <summary>The type a member that returns a span gives in the output: the tuple of <see cref="CarriedType"/>, or the packed number.</summary>
@@ -817,7 +927,11 @@ internal sealed partial class Lowerer
 		into.Add(new Declare(value.Identifier, value.Type, call.Value));
 		if (call.Array is null)
 		{
-			into.Add(new Declare(spanArray.Identifier, arrayType, new TupleItem(value, 0, arrayType)));
+			var carried = value.Type.Elements![0];
+			Expr array = new TupleItem(value, 0, carried);
+			if (carried.Kind == Kind.TextOrChars && arrayType.Kind != Kind.TextOrChars)
+				array = new Intrinsic(IntrinsicKind.CharsOf, [array], arrayType);
+			into.Add(new Declare(spanArray.Identifier, arrayType, array));
 			into.Add(new Declare(offset.Identifier, IrType.Int, new TupleItem(value, 1, IrType.Int)));
 			into.Add(new Declare(count.Identifier, IrType.Int, new TupleItem(value, 2, IrType.Int)));
 		}
@@ -1367,9 +1481,9 @@ internal sealed partial class Lowerer
 		{
 			var receiver = _model.GetTypeInfo(access.Expression).Type;
 			if (IsSpan(receiver) && member == "Length")
-				return SpanOf(access.Expression).Count;
+				return (IsCharSpan(receiver) ? KindedSpanOf(access.Expression) : SpanOf(access.Expression)).Count;
 			if (IsSpan(receiver) && member == "IsEmpty")
-				return new Binary(BinaryOp.Equal, SpanOf(access.Expression).Count, Zero, false, IrType.Bool);
+				return new Binary(BinaryOp.Equal, (IsCharSpan(receiver) ? KindedSpanOf(access.Expression) : SpanOf(access.Expression)).Count, Zero, false, IrType.Bool);
 			if (receiver is IArrayTypeSymbol { Rank: > 1 } && member is "Length" or "Rank")
 				return LowerMatrixProperty(access, member);
 
@@ -1592,9 +1706,9 @@ internal sealed partial class Lowerer
 		{
 			if (SpanCallElement(element.Expression, index) is { } read)
 				return read;
-			var span = IsCharSpan(receiver!) ? TextOrSpanOf(element.Expression) : SpanOf(element.Expression);
-			if (IsOverText(span))
-				return new CharAt(span.Array, Add(span.Offset, IndexOf(element, index, span.Count)));
+			var span = IsCharSpan(receiver!) ? KindedSpanOf(element.Expression) : SpanOf(element.Expression);
+			if (CharOfSpan(span, IndexOf(element, index, span.Count)) is { } character)
+				return character;
 			return new Element(span.Array, Add(span.Offset, IndexOf(element, index, span.Count)), span.Array.Type.ElementType());
 		}
 
@@ -1930,7 +2044,7 @@ internal sealed partial class Lowerer
 		if (method is { Name: "ToString", Parameters.Length: 0, ContainingType.TypeArguments: [{ SpecialType: SpecialType.System_Char }] } && IsSpan(method.ContainingType)
 			&& invocation.Expression is MemberAccessExpressionSyntax { Expression: var chars })
 		{
-			return TextOf(TextOrSpanOf(chars));
+			return TextOf(KindedSpanOf(chars));
 		}
 
 		if (method.MethodKind == MethodKind.LocalFunction)
@@ -2126,7 +2240,7 @@ internal sealed partial class Lowerer
 			if (given[i] is null && IsSpan(parameter.Type) && parameter.HasExplicitDefaultValue)
 			{
 				// The one default a span parameter takes is default, the empty span.
-				var empty = IsTextSpan(parameter) ? new Triple(new Literal("", IrType.String), Zero, Zero) : Empty(SpanArray(parameter.Type, list ?? at));
+				var empty = GlobalKind(parameter) is SpanKind.Text or SpanKind.Either ? new Triple(new Literal("", IrType.String), Zero, Zero) : Empty(SpanArray(parameter.Type, list ?? at));
 				arguments.AddRange([empty.Array, empty.Offset, empty.Count]);
 				continue;
 			}
@@ -2167,7 +2281,7 @@ internal sealed partial class Lowerer
 
 			if (IsSpan(parameter.Type))
 			{
-				var span = IsTextSpan(parameter) ? AsText(value) : texts is not null && IsTextParameter(parameter) ? TextOrSpanOf(value) : SpanOf(value);
+				var span = texts is not null && IsTextParameter(parameter) ? TextOrSpanOf(value) : ArgumentSpan(value, parameter);
 				if (texts is not null && IsTextParameter(parameter))
 					texts.Add(IsOverText(span));
 				arguments.Add(span.Array);

@@ -64,6 +64,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.ListToArray when intrinsic.Type.Element == Kind.Byte => Feature.ByteList,
 		IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => Feature.GenericArray,
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
+		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither => Feature.TextOrChars,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
@@ -93,7 +94,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		Kind.Set => SetName(type),
 		Kind.Parameter => type.Reference!.Name,
 		Kind.Function => Function(type.Reference!).Interface + TypeArguments(type.Reference!.Arguments),
-		Kind.Any => "Object",
+		Kind.Any or Kind.TextOrChars => "Object",
 		_ => ReferenceText(type.Reference!),
 	};
 
@@ -809,6 +810,9 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.ListAsBaseList => $"{JavaTarget.FeatureClass(Feature.ListViews)}.<{TypeArgumentName(intrinsic.Type.ElementType())}>readOnly({arguments})",
 			IntrinsicKind.ListSet => $"{Operand(intrinsic.Arguments[0])}.set({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryGet => $"{JavaTarget.FeatureClass(Feature.DictionaryGet)}.get({arguments})",
+			IntrinsicKind.CharOf => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.charOf({arguments})",
+			IntrinsicKind.CharsOf => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.charsOf({arguments})",
+			IntrinsicKind.TextOfEither => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.textOf({arguments})",
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.DictionaryGetValueOrDefault => $"{Operand(intrinsic.Arguments[0])}.getOrDefault({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryCopy => $"new {MapName(intrinsic.Type)}({Expression(intrinsic.Arguments[0])})",

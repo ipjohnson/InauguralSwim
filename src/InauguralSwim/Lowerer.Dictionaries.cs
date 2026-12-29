@@ -178,7 +178,7 @@ internal sealed partial class Lowerer
 				: text;
 		}
 
-		return TextOf(TextOrSpanOf(span));
+		return TextOf(KindedSpanOf(span));
 	}
 
 	/// <summary>

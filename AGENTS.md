@@ -102,7 +102,9 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim/Lowerer.Patterns.cs` | The front end's part for patterns. |
 | `src/InauguralSwim/Lowerer.Threading.cs` | The front end's part for `Volatile`, `Interlocked` and `lock`. |
 | `src/InauguralSwim/Lowerer.CharSpans.cs` | The front end's part for spans of chars. |
-| `src/InauguralSwim/Lowerer.SpanKinds.cs` | The whole-run analysis of the span parameters and span locals that hold only spans over strings. |
+| `src/InauguralSwim/Lowerer.SpanKinds.cs` | The whole-run analysis of the kind of each span of chars: over strings, arrays or either. |
+| `src/InauguralSwim/Lowerer.SpanBodies.cs` | The front end's part for the bodies per kind of a method whose spans receive both kinds, and their entry. |
+| `src/InauguralSwim/Lowerer.SpanNames.cs` | The front end's part for the names that the bodies per kind may not take and the overloads that Java could call in the place of a method of either kind. |
 | `src/InauguralSwim/Lowerer.EscapeHatches.cs` | The front end's part for `[Native]`, `[DotNetOnly]` and `[TargetName]`. |
 | `src/InauguralSwim/Lowerer.Framework.cs` | The front end's part for the members of .NET that no binding can bind, and the refusals of those the subset does not take. |
 | `src/InauguralSwim/Lowerer.Numbers.cs` | The front end's part for the members of numbers and enums that no binding writes. |

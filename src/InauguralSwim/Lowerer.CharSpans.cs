@@ -52,6 +52,118 @@ internal sealed partial class Lowerer
 
 	private static bool IsOverText(Triple span) => span.Array.Type.Kind == Kind.String;
 
+	private static bool IsEither(Triple span) => span.Array.Type.Kind == Kind.TextOrChars;
+
+	/// <summary>The char at an index from the start of a span over a string or of either kind. Null for a span over an array.</summary>
+	private static Expr? CharOfSpan(Triple span, Expr index) => span.Array.Type.Kind switch
+	{
+		Kind.String => new CharAt(span.Array, Add(span.Offset, index)),
+		Kind.TextOrChars => new Intrinsic(IntrinsicKind.CharOf, [span.Array, Add(span.Offset, index)], IrType.Char),
+		_ => null,
+	};
+
+	// Whether a copy of a span over a string is of the whole string, as a span that a method returns is, whose packed offset
+	// is into the array its caller passed.
+	private bool _keepsOffsets;
+
+	/// <summary>
+	/// A span over a string as an array of chars: a copy of the run of the string that the span views, so a span whose
+	/// array a member of .NET reads copies only its own chars, or of the whole string where <see cref="_keepsOffsets"/>.
+	/// </summary>
+	private Triple CharsOfText(Triple text, IrType arrayType) => _keepsOffsets
+		? text with { Array = new Intrinsic(IntrinsicKind.Chars, [text.Array], arrayType) }
+		: new(new Intrinsic(IntrinsicKind.Chars, [new Intrinsic(IntrinsicKind.Substring, [text.Array, text.Offset, text.Count], IrType.String)], arrayType), Zero, text.Count);
+
+	/// <summary>
+	/// The span field or span auto-property of a ref struct that a name reads, as the body being lowered holds it: over a string when the field
+	/// holds only strings, or when the field holds either kind and the body is the one over a string of the field of this,
+	/// which casts it; over an array when the field holds arrays, or either kind in the body over arrays; and of either kind
+	/// otherwise. With <paramref name="held"/>, the field itself, which an assignment writes. Null for a field that holds arrays.
+	/// </summary>
+	private Triple? FieldSpan(ExpressionSyntax syntax, ISymbol field, bool held = false)
+	{
+		syntax = Unwrap(syntax);
+		if (GlobalKind(field) == SpanKind.Chars)
+			return null;
+		var span = HeldSpan(FieldTarget(Receiver(syntax)), field, syntax);
+		if (!held && IsEither(span) && IsOnThis(syntax) && _boundKinds.TryGetValue(field, out var bound) && bound != SpanKind.Either)
+			return span with { Array = new Cast(span.Array, bound == SpanKind.Text ? IrType.String : IrType.ArrayOf(Kind.Char)) };
+		return span;
+	}
+
+	/// <summary>
+	/// A span of chars of either kind, whose array is <see cref="Kind.TextOrChars"/>: a parameter or a local that the body
+	/// being lowered holds as either kind, a span field that holds either kind, a cast of one, or a slice of one. Null for
+	/// another span.
+	/// </summary>
+	private Triple? EitherSpanOf(ExpressionSyntax syntax)
+	{
+		syntax = Unwrap(syntax);
+		if (!IsCharSpan(_model.GetTypeInfo(syntax).Type))
+			return null;
+		return syntax switch
+		{
+			CastExpressionSyntax { Expression: var operand } => EitherSpanOf(operand),
+			ConditionalExpressionSyntax conditional when ValueKind(conditional, _model, KindIn) == SpanKind.Either => ConditionalSpan(conditional, IrType.TextOrChars, KindedSpanOf),
+			ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged
+				=> EitherSpanOf(ranged.Expression) is { } whole ? Slice(whole, range.LeftOperand, range.RightOperand, isEnd: true) : null,
+			_ => FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol) switch
+			{
+				var symbol when symbol is IParameterSymbol or ILocalSymbol && HoldsEither(symbol) => new Triple(
+					new Name(Rename(symbol.Name) + "_a", IrType.TextOrChars), new Name(Rename(symbol.Name) + "_o", IrType.Int), new Name(Rename(symbol.Name) + "_n", IrType.Int)),
+				var field when IsHeldMember(field) => FieldSpan(syntax, field!) is { Array.Type.Kind: Kind.TextOrChars } either ? either : null,
+				IMethodSymbol { Name: "Trim" or "TrimStart" or "TrimEnd" } trim when SlicedReceiver(syntax, trim, _model) is { } trimmed
+					=> EitherSpanOf(trimmed) is { } whole ? TextTrimmed((InvocationExpressionSyntax)syntax, trim, whole) : null,
+				var member when IsFieldRooted(member) => KindedSpanCall(syntax, Kind.TextOrChars),
+				var carrier when carrier is IMethodSymbol or IPropertySymbol && IsSource(carrier) && CarriesEither(carrier, GlobalKind) => KindedSpanCall(syntax, Kind.TextOrChars),
+				IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
+					&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }
+					&& arguments.All(argument => argument.NameColon is null)
+					=> EitherSpanOf(access.Expression) is { } whole ? Slice(whole, arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false) : null,
+				_ => null,
+			},
+		};
+	}
+
+	/// <summary>
+	/// Whether a member of the sources returns a slice of a span field of its type that holds a string or either kind, and
+	/// carries no array of its own.
+	/// </summary>
+	private bool IsFieldRooted(ISymbol? member) => FieldRoot(member) is { } field && GlobalKind(field) is SpanKind.Text or SpanKind.Either;
+
+	/// <summary>The span field or span auto-property of its type whose slice a member of the sources returns, when it carries no array of its own. Null for another member.</summary>
+	private ISymbol? FieldRoot(ISymbol? member) =>
+		member is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol && IsSource(member) && IsSpan(member is IMethodSymbol method ? method.ReturnType : ((IPropertySymbol)member).Type)
+		&& !Carries(member) && RootOf(member) is { Kind: RootKind.Field, Field: { } name }
+			? HeldMember(member.ContainingType, name)
+			: null;
+
+	/// <summary>The span field or span auto-property of a type that the output writes as fields of a name.</summary>
+	private static ISymbol? HeldMember(INamedTypeSymbol type, string name) =>
+		type.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault() ?? (ISymbol?)type.GetMembers().OfType<IPropertySymbol>().FirstOrDefault(auto => IsHeldMember(auto) && AutoName(auto) == name);
+
+	/// <summary>
+	/// A call of a member of <see cref="IsFieldRooted"/> whose field's array is of <paramref name="kind"/> in the body being
+	/// lowered: the packed offset and length, read into locals before the statement, over the field's array, or in place
+	/// where <see cref="InPlaceSpanCall"/> takes the call. Null for another kind.
+	/// </summary>
+	private Triple? KindedSpanCall(ExpressionSyntax syntax, Kind kind)
+	{
+		// The kind is known before the call is lowered, because lowering it may read its arguments into locals.
+		var of = MemberKind(FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol), KindIn, syntax);
+		if (of != (kind == Kind.String ? SpanKind.Text : SpanKind.Either))
+			return null;
+		if (_before is null || !Hoists(syntax))
+			return InPlaceSpanCall(syntax, text: true);
+		return SpanCall(syntax, text: true) is { } call ? HoldSpanCall(call, call.Array?.Type ?? call.Value.Type.Elements![0], _before) : null;
+	}
+
+	/// <summary>
+	/// A span of chars of the kind the body being lowered holds it as: over a string as <see cref="TextSpanOf"/> gives it, of
+	/// either kind as <see cref="EitherSpanOf"/> gives it, and else over an array as <see cref="SpanOf"/> gives it.
+	/// </summary>
+	private Triple KindedSpanOf(ExpressionSyntax syntax) => TextSpanOf(syntax) ?? EitherSpanOf(syntax) ?? SpanOf(syntax);
+
 	/// <summary>A call of a method of <see cref="HasTextBodies"/>, made the call of the body of the kinds of its spans.</summary>
 	private static Expr WithTextBody(Expr call, IEnumerable<Triple> spans) =>
 		call is Call made ? made with { Method = TextBodyName(made.Method, [.. spans.Select(IsOverText)]) } : call;
@@ -71,7 +183,7 @@ internal sealed partial class Lowerer
 		{
 			var texts = spans.Select((_, i) => (kinds & (1 << i)) != 0).ToList();
 			_textParameters.UnionWith(spans.Where((_, i) => texts[i]));
-			_written.RemoveWhere(function => function.Ancestors().Contains(declaration));
+			ResetBody(declaration);
 			bodies.Add(LowerMethod(declaration) with { Identifier = TextBodyName(method.Name, texts), IsTextBody = true });
 			_textParameters.Clear();
 		}
@@ -162,15 +274,19 @@ internal sealed partial class Lowerer
 		var span = syntax switch
 		{
 			CastExpressionSyntax { Expression: var operand } => TextSpanOf(operand),
+			ConditionalExpressionSyntax conditional when ValueKind(conditional, _model, KindIn) == SpanKind.Text
+				=> ConditionalSpan(conditional, IrType.String, branch => TextSpanOf(branch) ?? AsText(branch)),
 			ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged
 				=> TextSpanOf(ranged.Expression) is { } whole ? Slice(whole, range.LeftOperand, range.RightOperand, isEnd: true) : null,
 			_ => FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol) switch
 			{
 				var symbol when symbol is IParameterSymbol or ILocalSymbol && HoldsText(symbol) => TextNames(Rename(symbol.Name)),
+				var field when IsHeldMember(field) => FieldSpan(syntax, field!) is { Array.Type.Kind: Kind.String } fieldText ? fieldText : null,
 				IMethodSymbol { Name: "Trim" or "TrimStart" or "TrimEnd" } trim when SlicedReceiver(syntax, trim, _model) is { } trimmed
 					=> TextSpanOf(trimmed) is { } whole ? TextTrimmed((InvocationExpressionSyntax)syntax, trim, whole) : null,
 				IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && syntax is InvocationExpressionSyntax invocation
-					&& TextRoot(method, invocation) is { } root && IsTextSpan(root) => TextSpanCall(invocation),
+					&& TextRoot(method, invocation) is { } root && GlobalKind(root) is SpanKind.Text or SpanKind.Either => TextSpanCall(invocation),
+				var member when IsFieldRooted(member) => KindedSpanCall(syntax, Kind.String),
 				IMethodSymbol { Name: "Slice" or "AsSpan" } method when (method.Name == "Slice" ? IsSpan(method.ContainingType) : IsSystemType(method.ContainingType, "MemoryExtensions"))
 					&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: <= 2 } arguments }
 					&& (method.Name == "AsSpan" || arguments.Count > 0)
@@ -221,8 +337,8 @@ internal sealed partial class Lowerer
 			return null;
 		if (whole.Array is not (Name or Literal))
 		{
-			var text = new Name(Fresh("t"), IrType.String);
-			_before.Add(new Declare(text.Identifier, IrType.String, whole.Array));
+			var text = new Name(Fresh("t"), whole.Array.Type);
+			_before.Add(new Declare(text.Identifier, text.Type, whole.Array));
 			whole = whole with { Array = text };
 		}
 
@@ -249,7 +365,7 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A span of chars for a parameter or a local that holds a string: as <see cref="TextSpanOf"/> gives it, the empty
 	/// string for an empty span, and else a new string of the chars of the span that <see cref="SpanOf"/> gives, which
-	/// copies them, for a value that <see cref="FindTextSpans"/> takes for a string and that cannot be read before its
+	/// copies them, for a value that <see cref="FindSpanKinds"/> takes for a string and that cannot be read before its
 	/// statement.
 	/// </summary>
 	private Triple AsText(ExpressionSyntax syntax)
@@ -266,9 +382,15 @@ internal sealed partial class Lowerer
 	private Triple TextOrSpanOf(ExpressionSyntax syntax) => TextSpanOf(syntax) ?? SpanOf(syntax);
 
 	/// <summary>The string of a span's chars: a substring of a span over a string, and a new string of another's.</summary>
-	private static Intrinsic TextOf(Triple span) => IsOverText(span)
-		? new(IntrinsicKind.Substring, [span.Array, span.Offset, span.Count], IrType.String)
-		: new(IntrinsicKind.StringOf, [span.Array, span.Offset, span.Count], IrType.String);
+	private static Intrinsic TextOf(Triple span) => new(
+		span.Array.Type.Kind switch
+		{
+			Kind.String => IntrinsicKind.Substring,
+			Kind.TextOrChars => IntrinsicKind.TextOfEither,
+			_ => IntrinsicKind.StringOf,
+		},
+		[span.Array, span.Offset, span.Count],
+		IrType.String);
 
 	/// <summary>
 	/// The name of the method of the feature char_span that replaces a member of <c>MemoryExtensions</c> of a span of chars
@@ -317,7 +439,7 @@ internal sealed partial class Lowerer
 		if (method.ReducedFrom is not null && invocation.Expression is MemberAccessExpressionSyntax access)
 			given.Insert(0, access.Expression);
 		if (plain.Parameters is [{ Type: var spanned }, { Type: var values }] && IsCharSpan(spanned) && IsSearchValues(values) && given.Count == 2)
-			return SearchValuesCall(invocation, plain, first ?? TextOrSpanOf(given[0]), given[1]);
+			return SearchValuesCall(invocation, plain, first ?? KindedSpanOf(given[0]), given[1]);
 		if (plain.Name == "Overlaps")
 			return CharSpanOverlaps(invocation, plain, given);
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
@@ -373,7 +495,7 @@ internal sealed partial class Lowerer
 			else if (IsCharSpan(parameter.Type))
 			{
 				var writes = CharSpanWrites.Contains(plain.Name);
-				var span = parameter.Ordinal == 0 && first is { } lowered ? lowered : writes || IsSpan(plain.ReturnType) ? SpanOf(value) : TextOrSpanOf(value);
+				var span = parameter.Ordinal == 0 && first is { } lowered ? lowered : writes || (IsSpan(plain.ReturnType) && parameter.Ordinal == 0) ? SpanOf(value) : KindedSpanOf(value);
 				arguments.AddRange([span.Array, span.Offset, span.Count]);
 				parameters.Add(writes ? parameter.Type : charSpan);
 				spans.Add(span);
@@ -401,7 +523,46 @@ internal sealed partial class Lowerer
 		}
 
 		var returned = IsSpan(plain.ReturnType) ? charSpan : plain.ReturnType;
-		return WithTextBody(FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, arguments, invocation, irType), spans);
+		return Dispatched(spans, arguments, (given, kinded) => WithTextBody(FeatureMethod(CharSpanFeature, replaced, name, returned, parameters, given, invocation, irType), kinded));
+	}
+
+	/// <summary>
+	/// A call of the bodies of a feature for the kinds of its spans, made by <paramref name="make"/> from its arguments and
+	/// its spans. A span of either kind is tested once, <c>typeof</c>, <c>is</c> or <c>instanceof</c>, and each branch calls
+	/// the body of its kind with the array cast to it. An array that is a field is read in place, because a call before it
+	/// in the statement may assign it. Another that is not a name is read into a local before the statement, and where it
+	/// cannot be, it is copied to an array of chars.
+	/// </summary>
+	private Expr Dispatched(List<Triple> spans, List<Expr> arguments, Func<List<Expr>, List<Triple>, Expr> make)
+	{
+		var at = spans.FindIndex(IsEither);
+		if (at < 0)
+			return make(arguments, spans);
+		var array = spans[at].Array;
+		List<Expr> Arguments(Expr with) => [.. arguments.Select(argument => argument == array ? with : argument)];
+		List<Triple> Spans(Expr with) => [.. spans.Select(span => span.Array == array ? span with { Array = with } : span)];
+		if (!IsPlace(array))
+		{
+			if (_before is null)
+			{
+				var copied = new Intrinsic(IntrinsicKind.CharsOf, [array], IrType.ArrayOf(Kind.Char));
+				return Dispatched(Spans(copied), Arguments(copied), make);
+			}
+
+			var name = new Name(Fresh("s"), IrType.TextOrChars);
+			_before.Add(new Declare(name.Identifier, IrType.TextOrChars, array));
+			spans = Spans(name);
+			arguments = Arguments(name);
+			array = name;
+		}
+
+		var text = new Cast(array, IrType.String) { Narrowed = array is Name };
+		var chars = new Cast(array, IrType.ArrayOf(Kind.Char));
+		var whenText = Dispatched(Spans(text), Arguments(text), make);
+		var whenChars = Dispatched(Spans(chars), Arguments(chars), make);
+		return new Conditional(new Intrinsic(IntrinsicKind.IsString, [array], IrType.Bool), whenText, whenChars, whenText.Type);
+
+		static bool IsPlace(Expr expression) => expression is Name or ThisRef || (expression is FieldRef { Target: { } target } && IsPlace(target));
 	}
 
 	/// <summary>
@@ -721,7 +882,10 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var call = new Call(null, Owner(feature, invocation), method.Name, [span.Array, span.Offset, span.Count, LowerValue(values)], false, Map(method.ReturnType, invocation), Signature(method));
-		return WithTextBody(call, [span]);
+		var owner = Owner(feature, invocation);
+		var returned = Map(method.ReturnType, invocation);
+		return Dispatched(
+			[span], [span.Array, span.Offset, span.Count, LowerValue(values)],
+			(given, kinded) => WithTextBody(new Call(null, owner, method.Name, given, false, returned, Signature(method)), kinded));
 	}
 }

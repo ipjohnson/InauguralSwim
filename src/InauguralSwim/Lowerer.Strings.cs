@@ -529,7 +529,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>The text of a span of chars, a new string of its units, as its <c>ToString</c> gives.</summary>
-	private Intrinsic StringOfSpan(ExpressionSyntax span) => TextOf(IsCharSpan(_model.GetTypeInfo(span).Type) ? TextOrSpanOf(span) : SpanOf(span));
+	private Intrinsic StringOfSpan(ExpressionSyntax span) => TextOf(IsCharSpan(_model.GetTypeInfo(span).Type) ? KindedSpanOf(span) : SpanOf(span));
 
 	/// <summary>
 	/// <c>new string(...)</c> of a span or an array of chars, and the run of an array, which copies the units once, as .NET
@@ -545,7 +545,7 @@ internal sealed partial class Lowerer
 			&& constructor.Parameters.Skip(1).All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32);
 		Triple? run = (isChars, arguments.Count) switch
 		{
-			(true, 1) => IsSpan(constructor.Parameters[0].Type) ? TextOrSpanOf(arguments[0]) : SpanOf(arguments[0]),
+			(true, 1) => IsSpan(constructor.Parameters[0].Type) ? KindedSpanOf(arguments[0]) : SpanOf(arguments[0]),
 			(true, 3) => Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false),
 			_ => null,
 		};
@@ -934,7 +934,7 @@ internal sealed partial class Lowerer
 			}
 			else if (IsCharSpan(hashed))
 			{
-				text = TextOf(TextOrSpanOf(argument));
+				text = TextOf(KindedSpanOf(argument));
 			}
 			else
 			{

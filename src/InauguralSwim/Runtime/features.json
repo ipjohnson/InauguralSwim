@@ -119,6 +119,7 @@
   "string_writer": { "needs": [], "sources": ["StringWriter.cs"] },
   "struct_value": { "needs": [] },
   "text_element_enumerator": { "needs": [], "sources": ["TextElementEnumerator.cs"] },
+  "text_or_chars": { "needs": [] },
   "throw_expression": { "needs": [] },
   "time_provider": { "needs": ["clock"], "sources": ["TimeProvider.cs"] },
   "time_span": { "needs": [], "sources": ["TimeSpan.cs"] },

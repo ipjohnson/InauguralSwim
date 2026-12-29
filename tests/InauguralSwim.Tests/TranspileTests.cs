@@ -241,15 +241,15 @@ public sealed partial class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var sample = result.Files["ts"]["code/Sample.ts"];
-		sample.Should().Contain("import { chars } from '../runtime/string_chars.ts';");
+		sample.Should().NotContain("import ");
 		sample.Should().Contain("let word_a: string = \"ab\";");
-		sample.Should().Contain("Sample.first(chars(word_a), word_o, word_n)");
+		sample.Should().Contain("Sample.firstOnText(word_a, word_o, word_n)");
 		result.Files["ts"]["code/Plain.ts"].Should().NotContain("runtime");
 		sample.Should().NotContain("Limit");
 		sample.Should().Contain("static readonly Shown: number = 3;");
-		sample.Should().Contain("first(text_a: Uint16Array, text_o: number, _text_n: number): number");
+		sample.Should().Contain("firstOnChars(text_a: Uint16Array, text_o: number, _text_n: number): number");
 		sample.Should().NotContain("let ignored");
-		sample.Should().Contain("\tSample.first(text_a, text_o, text_n);\n");
+		sample.Should().Contain("\tSample.firstOnChars(text_a, text_o, text_n);\n");
 		sample.Should().NotContain("rest_a");
 		sample.Should().NotContain("rest_o");
 		result.Files["dart"]["code/sample.dart"].Should().NotContain("Limit");
@@ -278,12 +278,146 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("return text_a.substring(text_o, text_o + text_n);");
 		result.Files["ts"]["src/samples/TextSpanParametersReader.ts"].Should().Contain("abstract read(text_a: string, text_o: number, text_n: number): number;");
 		result.Files["java"]["src/main/java/example/swim/samples/TextSpanParametersReader.java"].Should().Contain("public abstract int read(String text_a, int text_o, int text_n);");
-		ts.Should().Contain("static vowels(text_a: Uint16Array, text_o: number, text_n: number): number");
-		dart.Should().Contain("static int vowels(Uint16List text_a, int text_o, int text_n)");
-		java.Should().Contain("static int vowels(char[] text_a, int text_o, int text_n)");
-		Regex.Matches(ts, @"chars\(").Count.Should().Be(1, ts);
-		Regex.Matches(dart, @"chars\(").Count.Should().Be(1, dart);
-		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(1, java);
+		ts.Should().Contain("static vowelsOnText(text_a: string, text_o: number, text_n: number): number");
+		ts.Should().Contain("static vowelsOnChars(text_a: Uint16Array, text_o: number, text_n: number): number");
+		dart.Should().Contain("static int vowelsOnChars(Uint16List text_a, int text_o, int text_n)");
+		java.Should().Contain("static int vowelsOnText(String text_a, int text_o, int text_n)");
+		Regex.Matches(ts, @"chars\(").Count.Should().Be(0, ts);
+		Regex.Matches(dart, @"chars\(").Count.Should().Be(0, dart);
+		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(0, java);
+	}
+
+	/// <summary>
+	/// A method whose span receives spans over strings and over arrays has a body per kind, which a call of known kinds
+	/// calls, and the entry of a public method or of a ref struct's method tests the kind once. No target copies a string.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanOfBothKindsHasABodyPerKindInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/TextAndArraySpans.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/text_and_array_spans.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpans.java"];
+		ts.Should().Contain("static commonOnTextChars(left_a: string, left_o: number, left_n: number, right_a: Uint16Array, right_o: number, right_n: number): number");
+		ts.Should().Contain("TextAndArraySpans.commonOnCharsText(chars_, 0, chars_.length, \"ab\", 0, 2)");
+		ts.Should().NotContain("static common(", "every call of Common has kinds known where it is written, so its entry is dropped");
+		ts.Should().Contain("static three(first_a: string | Uint16Array, first_o: number, first_n: number,");
+		ts.Should().Contain("charOf(first_a, first_o)");
+		dart.Should().Contain("static int scoreOnText(String text_a, int text_o, int text_n)");
+		java.Should().Contain("static int scoreOnChars(char[] text_a, int text_o, int text_n)");
+		result.Files["ts"]["src/samples/PublicSpans.ts"].Should().Contain("static fields(text_a: string | Uint16Array, text_o: number, text_n: number): number {\n\t\tif (typeof text_a === \"string\") {");
+		result.Files["dart"]["lib/src/samples/public_spans.dart"].Should().Contain("static int fields(Object text_a, int text_o, int text_n) {\n\t\tif (text_a is String) {\n\t\t\treturn PublicSpans.fieldsOnText(text_a, text_o, text_n);");
+		result.Files["java"]["src/main/java/example/swim/samples/PublicSpans.java"].Should().Contain("return PublicSpans.fieldsOnChars((char[]) text_a, text_o, text_n);");
+		result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpansLexer.java"].Should().Contain("if (this.text_a instanceof String) {");
+		foreach (var (target, files) in result.Files)
+		{
+			foreach (var (path, text) in files.Where(file => file.Key.Contains("TextAndArraySpans", StringComparison.Ordinal) || file.Key.Contains("text_and_array_spans", StringComparison.Ordinal)))
+				Regex.Matches(text, @"\bchars\(|charsOf\(|toCharArray\(\)").Count.Should().Be(0, $"{target} {path}");
+		}
+	}
+
+	/// <summary>
+	/// A body per kind takes a number after its name where a member of its class, of a class or an interface above or below
+	/// it, or a local or a local function beside it has the name, and each of those keeps its own.
+	/// </summary>
+	[VerifyTest]
+	public void ABodyPerKindTakesANameThatNoOtherMemberHas()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var names = result.Files["ts"]["src/samples/SpanBodyNames.ts"];
+		names.Should().Contain("counter.sumOnText2(\"abd\", 0, 3)");
+		names.Should().Contain("counter.sumOnChars2(chars_, 0, chars_.length)");
+		names.Should().Contain("adder.addOnText2(\"abd\", 0, 3)");
+		names.Should().Contain("members.sumOnText3(\"abd\", 0, 3)");
+		names.Should().Contain("const sumOnText2 = (value_a: string, ");
+		names.Should().Contain("const innerOnText = (rest_a: string, ");
+		var counter = result.Files["ts"]["src/samples/SpanBodyNamesCounter.ts"];
+		counter.Should().Contain("sumOnText2(text_a: string, ");
+		counter.Should().Contain("sumOnText(_text_a: string | Uint16Array, ");
+		result.Files["dart"]["lib/src/samples/span_body_names_counter.dart"].Should().Contain("int sumOnText2(String text_a, ");
+		result.Files["java"]["src/main/java/example/swim/samples/SpanBodyNamesCounter.java"].Should().Contain("int sumOnText2(String text_a, ");
+		result.Files["ts"]["src/samples/SpanBodyNamesMembers.ts"].Should().Contain("scaleOnText2CharSpan(text_a: string, ");
+	}
+
+	/// <summary>
+	/// A span keeps the array where an overload takes a string or an object in its place, because Java would call the
+	/// overload with a string and has one method of the two with an object.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanWithAnOverloadInItsPlaceKeepsTheArray()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var overloads = result.Files["java"]["src/main/java/example/swim/samples/SpanBodyNamesOverloads.java"];
+		overloads.Should().Contain("int read(char[] text_a, int text_o, int text_n)");
+		overloads.Should().Contain("int read(String text, int start, int length)");
+		overloads.Should().Contain("SpanBodyNamesOverloads(char[] text_a, int text_o, int text_n)");
+	}
+
+	/// <summary>
+	/// An auto-property of a ref struct holds a span of the kind of the field it is assigned from, so MoveNext of an
+	/// enumerator copies no string, and foreach reads it as that kind.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanAutoPropertyHoldsTheKindOfItsValuesInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var lines = new[] { result.Files["ts"]["src/samples/CarriedLines.ts"], result.Files["dart"]["lib/src/samples/carried_lines.dart"], result.Files["java"]["src/main/java/example/swim/samples/CarriedLines.java"] };
+		lines[0].Should().Contain("current_a: string = \"\";");
+		lines[1].Should().Contain("String current_a = \"\";");
+		lines[2].Should().Contain("String current_a");
+		foreach (var text in lines)
+			Regex.Matches(text, @"\bchars\(|charsOf\(|toCharArray\(\)").Count.Should().Be(0, text);
+		var parts = result.Files["ts"]["src/samples/TextAndArraySpansParts.ts"];
+		parts.Should().Contain("current_a: string | Uint16Array = \"\";");
+		parts.Should().Contain("this.current_a = this.rest_a as string;");
+		result.Files["ts"]["src/samples/TextAndArraySpans.ts"].Should().Contain("let part__a: string = ");
+	}
+
+	/// <summary>
+	/// The span parameter of a primary constructor that receives both kinds holds either kind, as another constructor's
+	/// does, whether new, an initializer, a constructor of its type or a derived class calls it, so no caller copies a string.
+	/// </summary>
+	[VerifyTest]
+	public void APrimaryConstructorTakesASpanOfBothKindsInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var marks = result.Files["ts"]["src/samples/TextAndArraySpansMarks.ts"];
+		marks.Should().Contain("ofCharSpanInt(text_a: string | Uint16Array, text_o: number, text_n: number, skipped: number): TextAndArraySpansMarks");
+		marks.Should().Contain("text_a: string | Uint16Array = \"\";");
+		marks.Should().Contain("new TextAndArraySpansLeading().ofCharSpan(text_a, text_o, text_n)");
+		marks.Should().Contain("this.ofCharSpanInt(text, 1, text.length - 1, ");
+		result.Files["ts"]["src/samples/TextAndArraySpans.ts"].Should().Contain("new TextAndArraySpansMarks().ofCharSpan(\"  x|y\", 0, 5)");
+		result.Files["ts"]["src/samples/TextAndArraySpansNamed.ts"].Should().Contain("super(name, 0, name.length);");
+		result.Files["dart"]["lib/src/samples/text_and_array_spans_marks.dart"].Should().Contain("TextAndArraySpansMarks.ofCharSpanInt(Object text_a, int text_o, int text_n, int skipped)");
+		result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpansMarks.java"].Should().Contain("TextAndArraySpansMarks(Object text_a, int text_o, int text_n, int skipped)");
+	}
+
+	/// <summary>
+	/// A method of a ref struct has a body per kind of a field that keeps its kind, however the field is read, and reads a
+	/// field that another method assigns a span of another kind as either kind.
+	/// </summary>
+	[VerifyTest]
+	public void ASpanFieldThatAMethodReassignsIsReadAsEitherKind()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var cursor = result.Files["ts"]["src/samples/TextAndArraySpansCursor.ts"];
+		cursor.Should().Contain("sizeOnText(): number");
+		cursor.Should().Contain("SpanIndexOf.indexOfOnText(this.first_a as string, ");
+		cursor.Should().Contain("aroundOnText(next_a: string, next_o: number, next_n: number): number");
+		cursor.Should().Contain("charOf(this.text_a, this._text_o)");
+		cursor.Should().NotContain("(this.text_a as string).charCodeAt(");
 	}
 
 	/// <summary>

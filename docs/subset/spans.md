@@ -5,7 +5,8 @@ one. Its element is `char`, `int`, `sbyte`, `byte`, `short`, `ushort`, `double`,
 interface or a struct of the sources, a nullable struct of the sources, a tuple, a type parameter, a list, a dictionary or
 a set, or another type that the subset lowers and that is not a number or a nullable one, as `ReadOnlyMemory<char>`. Its
 array is the array the target writes for that element, as [Types, members and statements](types-members-and-statements.md)
-gives arrays, and an element that has no array of its own there, as a tuple or a type parameter, is held as an array of
+gives arrays, or the string itself for a span over a string, which copies nothing in any target, as [A string as a
+span](#a-string-as-a-span) gives, and an element that has no array of its own there, as a tuple or a type parameter, is held as an array of
 its type is. A span of a nullable struct is the array of the struct, whose elements may be null already.
 
 | C# | TypeScript | Dart | Java |
@@ -29,8 +30,8 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `k switch { 0 => s, _ => s[1..] }` | `s_a`, `(k === 0) ? s_o : s_o + 1`, `(k === 0) ? s_n : s_n - 1` | the same, with `==` | the same, with `==` |
 | `k switch { 0 => Rest(s), _ => s }` | `let t4_a; let t5_o; let t6_n; if (k === 0) { ... } else { ... }` before the statement, then `t4_a`, `t5_o`, `t6_n` | the same | the same, as above |
 | `(ReadOnlySpan<char>)s[..n]`, a cast of a span, an array or a string to a span | the span of the operand | the same | the same |
-| `shortened ?? s` of a string that may be null and a span | `(shortened !== null) ? chars(shortened) : s_a`, `(shortened !== null) ? 0 : s_o`, `(shortened !== null) ? shortened.length : s_n` | the same, with `!=` | the same, with `toCharArray()` and `length()` |
-| `Count(text)`, `text.AsSpan(i, n)` of a string | `chars(text)`, `0`, `text.length`, sliced as above | the same | `text.toCharArray()`, `0`, `text.length()` |
+| `shortened ?? s` of a string that may be null and a span | `(shortened !== null) ? shortened : s_a`, `(shortened !== null) ? 0 : s_o`, `(shortened !== null) ? shortened.length : s_n` | the same, with `!=` | the same, with `length()` |
+| `Count(text)`, `text.AsSpan(i, n)` of a string | `text`, `0`, `text.length`, sliced as above | the same | the same, with `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
 | `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
@@ -39,11 +40,12 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
-| `Count("abc")` of a constant string | `chars("abc")`, `0`, `3` | the same | `"abc".toCharArray()`, `0`, `3` |
+| `Count("abc")` of a constant string | `"abc"`, `0`, `3` | the same | the same |
 | `var s = CollectionsMarshal.AsSpan(list);`, `s[i]`, `s[i] = v` | `let s_a: number[] = list; let s_n = s_a.length;`, `s_a[i]`, `s_a[i] = v` | `List<int> s_a = list;`, the same | `java.util.List<Integer> s_a = list;`, `s_a.get(i)`, `s_a.set(i, v)` |
 | `Write("<a"u8)` in a type `Page` | `Page.U8_1`, `0`, `2`, of `private static readonly U8_1: Uint8Array = new Uint8Array([60, 97]);` | `Page.U8_1`, `0`, `2`, of `static final Uint8List U8_1 = Uint8List.fromList([60, 97]);` | `Page.U8_1`, `0`, `2`, of `private static final byte[] U8_1 = new byte[] {60, 97};` |
-| `ReadOnlySpan<char> s;` | `s_a = emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
-| `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` | `css_a: (Uint16Array \| null)[]`, `css_o: Int32Array`, `css_n: Int32Array` | `List<Uint16List?> css_a`, `Int32List css_o`, `Int32List css_n` | `char[][] css_a`, `int[] css_o`, `int[] css_n` |
+| `ReadOnlySpan<char> s;` of a local that holds arrays alone, and of one that holds a string | `s_a = emptyU16`, `0`, `0`, and `s_a = ""`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0`, and `""`, `0`, `0` |
+| `ref ReadOnlySpan<char> css`, `out ReadOnlySpan<char> css` over strings | `css_a: (string \| null)[]`, `css_o: number[]`, `css_n: number[]` | `List<String?> css_a`, `Int32List css_o`, `Int32List css_n` | `String[] css_a`, `int[] css_o`, `int[] css_n` |
+| the same over strings and arrays, and over arrays alone | `(string \| Uint16Array \| null)[]`, `(Uint16Array \| null)[]` | `List<Object?>`, `List<Uint16List?>` | `Object[]`, `char[][]` |
 | `Block(ref css)` of a span local | `block(css_a, css_o, css_n)`, whose local is the three arrays for its whole life | the same | the same |
 | `Pair(a, b)` of `Pair(..., ReadOnlySpan<int> join = default)` | `pair(a, b, emptyI32, 0, 0)` | the same | `pair(a, b, ArrayEmpty.EMPTY_I32, 0, 0)` |
 | `Sum(CollectionsMarshal.AsSpan(points))` to a `ReadOnlySpan<T>` | `sum(points.slice(), 0, points.length)`, or `Int32Array.from(points)` of ints, as `points.ToArray()` | `List<Point?>.of(points, growable: false)`, `points.length` | `points.toArray(new Point[0])`, `points.size()` |
@@ -154,7 +156,7 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 ## A span that a method returns
 
 A method, a local function, a getter or an indexer that returns a slice of one span parameter, of one span field of
-`this` or of one array field of `this` returns one number: the offset times 2^26, plus the length. It is a `number` in
+`this` or of one array or string field of `this` returns one number: the offset times 2^26, plus the length. It is a `number` in
 TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from what it
 passed. One that returns another span returns a tuple of its array, its offset and its length.
 
@@ -164,26 +166,50 @@ passed. One that returns another span returns a tuple of its array, its offset a
 | `Value(name, value)` of a member that returns `value` or a scratch buffer | `let t1_r = value(name, value_a, value_o, value_n);`, then `t1_r[0]`, `t1_r[1]`, `t1_r[2]` | `t1_r.$1`, `t1_r.$2`, `t1_r.$3` of a record `(Uint16List, int, int)` | `t1_r.item1`, `item2`, `item3` of the class `AppTupleCharArrayIntInt` |
 | `return chars[..at];` in such a member | `return [chars_a, chars_o, at];` | `return (chars_a, chars_o, at);` | `return new AppTupleCharArrayIntInt(chars_a, chars_o, at);` |
 
-- **The returned span is a slice of one span parameter, of one span field of `this`, or of one array field of `this`**,
-  as `public Span<int> Low => _values.AsSpan(_size, _size);`, for the packed number. The transpiler finds which by
+- **The returned span is a slice of one span parameter, of one span field of `this`, or of one array or string field of
+  `this`**, as `public Span<int> Low => _values.AsSpan(_size, _size);` or
+  `public ReadOnlySpan<char> Rest => _text.AsSpan(_at);`, for the packed number. The transpiler finds which by
   following each `return`, through conditionals, the arms of a switch expression, slices and `Trim`, `TrimStart` and
-  `TrimEnd`, as `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`. The caller reads the array field after
-  the call, so a method that assigns the field a new array first, as one that grows it, returns a slice of the new one. A
+  `TrimEnd`, as `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`. The caller reads the field after
+  the call. So a method that assigns the field a new array or string and then takes the slice, as one that grows its
+  array, returns a slice of the new one. A member that may assign the field after it takes the slice returns its array or
+  its string in a tuple, as the next item gives, because .NET's span stays on the old one. The same holds of a field
+  that a base class declares. A
   slice of what a member of `this` returns, as `this[i][1..]`, is a slice of that member's span. A span auto-property of
   a ref struct is its span field.
   An array field of a nullable type, as `private int[]? _items;` of a member that returns
   `_items is null ? [] : _items.AsSpan(0, _count)`, is read as the empty array where it is null, `list._items ?? []`,
-  because the member returned the empty span then. `Samples/AppShapes.cs` reads one before and after it is made.
+  because the member returned the empty span then. `Samples/AppShapes.cs` reads one before and after it is made. A string
+  field that may be null is read as `cursor._note ?? ""`. A virtual member, an override and a member of an interface
+  return a slice of a string field with its string, in a tuple, because another member of the family may return a span
+  over another string.
 - **Another member returns its array with the span, in a tuple**, as tuples are written in
   [Tuples](tuples.md): one that returns one of two, as its parameter or a scratch buffer, a slice of what another object
   returns, as `_document.Span(start, length)` or `root.Id` of a local, a static array, an out or ref span, or a span that
-  a call of such a member gives. The caller reads the tuple into a local and its three elements into the span's locals.
+  a call of such a member gives. So does one that may assign the field after it takes the slice, as
+  `var head = _text.AsSpan(0, n); _text = _text.Substring(n); return head;`, `var all = Rest; Rest = default; return all;`
+  of a ref struct, and `_text.AsSpan(0, Cut(n))` where `Cut` assigns `_text`. The transpiler follows what runs after the
+  slice: the rest of the member, a `finally` around the `return`, and the members of the sources that they call. A call of
+  a delegate or a virtual member, and one of .NET that takes a type of the sources, counts as an assignment of a field
+  that anything but a constructor assigns. `Rest = Rest[1..]` leaves the array, so it does not count. The caller reads the tuple into a local and its three elements into the span's locals.
+  In Java, a tuple whose array holds references is one generic class for every type of its elements, as
+  `AppTupleArrayIntInt<String>` with a `T[]`. So a member of a `Pool<T>` that returns a slice of its `T[]` and then
+  assigns the field returns `AppTupleArrayIntInt<T>`, which a caller with a `Pool<string>` reads as a `String[]`. Such a
+  span is refused with the rule `type` where `T` is a number, a bool or a struct that is not readonly, as
+  [Generics](generics.md) gives. The array must be one that a caller passed in: Java makes an array that the generic type
+  makes itself, as `_items = [first, second];`, as an `Object[]`, and a caller that reads a span of it as a span of
+  strings throws a ClassCastException. The transpiler does not report that, for the packed number or for the tuple.
   **The cost** is the tuple, which TypeScript and Java allocate at each call, where .NET returns the span in registers.
-  Every target keeps the tuple. A static scratch cell that the callee writes and the caller reads was measured on
+  A tuple of a span over a string holds the string, as [A string as a span](#a-string-as-a-span) gives. Every target keeps the tuple. A static scratch cell that the callee writes and the caller reads was measured on
   SplashTheMusical's `SvgValueHandler.Room` for ipjohnson/InauguralSwim#191: it saved 1.4 ns a call in Node when the
   callee is not inlined and cost 0.2 ns when it is, and saved 1.3 ns in Dart AOT, under 2 µs for the 1,351 tuples of one
   run of STM's app probe. Java's C2 removes the tuple when it inlines the callee, and a static cell would be shared
   between Java's threads.
+- **The caller reads an object that it would write twice into a local**, in the call and to read the field:
+  `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
+  object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.
+- **An argument of a slice that may assign the field of the slice is read after the field**, as C# reads it. The array,
+  the offset and the length of the field are read into locals first.
 - **A local function returns a slice of one of its span parameters as the packed number**, as
   `static ReadOnlySpan<char> Number(ReadOnlySpan<char> s, int at) => s[at..End(s, at)];`. The caller takes the array
   from its argument. One that returns a slice of a field returns the tuple, because Java writes the local function as a
@@ -225,16 +251,16 @@ argument with a side effect before a call that returns a span. Its probe `SpanCa
 A static property that returns a `ReadOnlySpan` of ints, bytes, shorts, ushorts, longs, doubles, chars or bools, whose body is a collection
 expression of constants, is a static readonly array of its name in the output, which each target makes once, when the
 class is loaded, as a static readonly field's array. `private static ReadOnlySpan<char> Stops => " -";` of a constant
-string is the array of its chars, `chars(" -")` or `" -".toCharArray()`. `Table[i]`, `Table.Length` and `foreach` read the array, so a
-read of the table may be anywhere a span may be. Another static property that returns a span is a getter, as above,
+string is the string, `static readonly Stops: string = " -";`. `Table[i]`, `Table.Length` and `foreach` read the array or
+the string, so a read of the table may be anywhere a span may be. Another static property that returns a span is a getter, as above,
 and a method that returns a slice of such a table is refused with the rule `span-return`.
 
 ## A string as a span
 
-A span over a string is the string, its offset and its length where the span goes straight to a member that reads a
-string: a member of `MemoryExtensions` that the features `char_span`, `span_index_of` and `search_values` replace, an
-element read, `new string(span)`, `ToString()`, and `GetBytes` and `GetByteCount` of `Encoding.UTF8`, as
-[UTF-8, Ascii and Rune](utf-8-ascii-and-rune.md) gives. A span over a string is a string, a constant, `AsSpan()`,
+A span over a string is the string, its offset and its length in every target. `AsSpan` of a string, its implicit
+conversion and its slices copy nothing, through parameters, locals, fields, `out` and `ref` spans and returned spans, and
+`new string(span)` of one is a substring. [What copies a string](#what-copies-a-string) lists each exception with its
+reason. A span over a string is a string, a constant, `AsSpan()`,
 `AsSpan(i)` or `AsSpan(i, n)` of a string, a cast of a string to a span, or a slice of any of those, `Slice(i)`,
 `Slice(i, n)` or `[a..b]`.
 
@@ -247,8 +273,10 @@ element read, `new string(span)`, `ToString()`, and `GetBytes` and `GetByteCount
 | `text.AsSpan(7, 5)[i]` | `text.charCodeAt(7 + i)` | `text.codeUnitAt(7 + i)` | `text.charAt(7 + i)` |
 | `new string(text.AsSpan(7, 5))`, `text.AsSpan(7, 5).ToString()` | `text.substring(7, 7 + 5)` | the same | the same |
 
-- **Each static method of `char_span`, `span_index_of` and `search_values` has a body for each kind of each of its
-  `ReadOnlySpan<char>` parameters**, an array or a string. The body over arrays has the method's name. Another body's
+- **Each method of a feature that reads a `ReadOnlySpan<char>` has a body for each kind of each of its
+  `ReadOnlySpan<char>` parameters**, an array or a string: of `char_span`, `span_index_of`, `search_values`, `int_parse`,
+  `decimal`, `ascii`, `invariant_case`, `utf8_encoding`, `string_trim`, `span_try_copy_to` and `array_binary_search`.
+  `encoding_utf8`, written by hand in each target, has a method over a string and one over an array. The body over arrays has the method's name. Another body's
   name is the method's with `On` and `Text` or `Chars` for each span, in the order of the parameters, as
   `startsWithOnCharsText`. Each body is the transpiled C# of the feature, in which a span over a string reads its chars
   with `charCodeAt`, `codeUnitAt` or `charAt` and a slice of it is a substring. The call site knows the kind of each
@@ -258,21 +286,21 @@ element read, `new string(span)`, `ToString()`, and `GetBytes` and `GetByteCount
   its length**, `text_a: string`, `String text_a` and `String text_a`, as a body of a feature takes one. A whole-run
   analysis finds them before the units are lowered. It starts from every `ReadOnlySpan<char>` parameter by value of a
   method, a constructor, a primary one included, or a local function, from every span local, that of a `foreach` over
-  an enumerator of the sources included, and from every span field and span auto-property of a ref struct, and joins
-  the kinds of the values each receives, until no kind changes. A constructor receives values from `new`, from
+  an enumerator of the sources included, from every span field and span auto-property of a ref struct, and from every member
+  that returns its span in a tuple, and joins the kinds of the values each receives, until no kind changes. A constructor receives values from `new`, from
   `: this(...)` and from the base call of a derived class. A value over a string is a string, `AsSpan` of one, a cast of one, a
-  slice, `Trim`, `TrimStart` or `TrimEnd` of such a span, a parameter or a local that holds a string, or a call of the
-  sources that returns a slice of such a parameter. `default`, `ReadOnlySpan<char>.Empty` and `[]` are the empty
+  slice, one by a `Range` value included, `Trim`, `TrimStart` or `TrimEnd` of such a span, `Span` of a
+  `ReadOnlyMemory<char>`, a static property of a constant string, a parameter or a local that holds a string, or a call of
+  the sources that returns a slice of such a parameter or of a string field. `default`, `ReadOnlySpan<char>.Empty` and `[]` are the empty
   string. A value the analysis cannot follow is over an array. In such a body, an element read and `foreach` use
   `charCodeAt`, `codeUnitAt` or `charAt`, `new string(span)` and `ToString()` are a substring, a slice moves the
-  offset and the length, and the calls of `char_span`, `span_index_of` and `search_values` call their bodies over a
-  string. A call that returns a slice of such a parameter returns its packed offset and length as before, and its
+  offset and the length, and the calls of the features above call their bodies over a string. A call that returns a slice of such a parameter returns its packed offset and length as before, and its
   caller's span is over the string it passed.
 - **A span parameter that receives spans over strings and over arrays holds either kind**, `text_a: string |
   Uint16Array`, `Object text_a` and `Object text_a`. The analysis gives each place one of three kinds: a string, an
   array, or either, the join of the kinds of every value it receives. A place of the run is of its kind, a call of the
   sources that returns a slice of a parameter or of a span field is of the kind of what it passes there or of the
-  field, a conditional of two spans is of the join of their kinds, and any other value that the analysis cannot follow
+  field, a conditional, a switch expression and `??` are of the join of the kinds of their spans, and any other value that the analysis cannot follow
   is an array. A span field or a span auto-property of a ref struct takes the join of the values assigned to it, and
   holds a string or either kind as a parameter does, so `MoveNext` that sets `Current` to a slice of a field copies
   nothing. The span local of a `foreach` over an enumerator is of the kind of its `Current`.
@@ -303,36 +331,32 @@ element read, `new string(span)`, `ToString()`, and `GetBytes` and `GetByteCount
   itself. Another field, as one that `Reset(ReadOnlySpan<char> text)` assigns, is read as either kind in every body,
   because a call in the body may assign it a span of the other kind. The same holds of a span auto-property. A method
   with span parameters of either kind too has a body per kind of each, up to two in all.
-- **A member that carries the array of the span it returns carries either kind** where one of the spans it returns is
-  over a string or of either kind, as a slice of a span field of another struct: its tuple is `[string | Uint16Array,
-  number, number]`, `(Object, int, int)` or the class `TupleTextOrCharsIntInt`, and a caller that needs an array copies
-  it with `charsOf`.
+- **An `out` or `ref` span parameter and what a call passes to it hold one box, so they are of one kind**: a string, an
+  array, or either where the box receives both. `half_a: (string | Uint16Array | null)[]`, `List<Object?> half_a` and
+  `Object[] half_a` hold either kind. A span parameter by value that its method passes on by `ref` is copied into such a
+  box. The `ref` span parameter of a public method holds either kind, and its `out` span is of the kind that the method
+  assigns.
+- **A member that carries the array of the span it returns carries the string** where each span it returns is over a
+  string: its tuple is `[string, number, number]`, `(String, int, int)` or the class `TupleStringIntInt` with the unit's
+  prefix. Where it returns both kinds, its tuple is `[string | Uint16Array, number, number]`, `(Object, int, int)` or the
+  class `TupleTextOrCharsIntInt`. The members of one family return one kind.
+- **A span parameter of a delegate, a lambda or a method that a name reads as a delegate holds either kind**, because the
+  callers of a delegate are not followed, and so does the hole of an interpolated string handler,
+  `AppendFormatted(ReadOnlySpan<char>)`.
 - **A public method takes either kind.** A span parameter of a method that a caller outside the run may call, public
-  or protected in types that are all public or protected, holds either kind, and the method keeps its name as the
+  or protected in types that are all public or protected, by value, `in` or `ref`, holds either kind, and the method keeps its name as the
   entry, so a caller in the target may pass a string or the target's array of chars.
 - **A method takes either kind in one body where bodies per kind cannot cover it**: a constructor, whose body assigns
   fields that only a constructor may, a virtual, abstract, override or interface member, which shares its signature
   with the others of its family, a getter, a setter or an indexer, a generic method, and one of more than two places
   of either kind. Each read of such a span tests its kind. An element read and `foreach` call `charOf`,
-  `new string(span)` and `ToString()` call `textOf`, both of the feature `text_or_chars`, and a call of `char_span` tests
-  the kind and calls the body of each kind, as do `IndexOf` of a char, a call of `search_values` and `Trim`. A span of
-  either kind that reaches a member of .NET that takes an array is copied by `charsOf` where its array is read.
-- **A method keeps the array where the run cannot see every call**: a method with `[Bind]`, `[Native]` or `[DotNetOnly]`
-  on it or on a type around it, a method that no call of the run reaches, a method that a name reads as a method group,
-  a parameter that the method passes by `ref` or `out`, a `params`, `ref`, `out` or `in` parameter, and a `Span<char>`.
-  So does a method or a constructor of a span of either kind with an overload that Java could call in its place: one
-  with as many parameters in the output, of types that may take what the method takes, and with a string, an object, a
-  type parameter or an array of chars where the span is, as `Read(string text, int start, int length)` beside
-  `Read(ReadOnlySpan<char> text)`. A method that overrides, implements or is implemented by another shares its signature
-  with it in every target, so its parameters take the join of the kinds of every call of every one of them, and hold the
-  array when one of them keeps the array for another reason.
-- **Every other span over a string is a copy of its UTF-16 units**: a span passed to a parameter that keeps the array,
-  and the members of .NET outside the features above that take a span, as `int.Parse`. A span that a parameter, a
-  local or a field holds as a string is copied there by `chars(text.substring(o, o + n))` or
-  `text.substring(o, o + n).toCharArray()`, which copies only its own chars, so its length and its slices copy nothing. A part by a `Range`
-  that is not written there, as `text[ranges[0]]`, and a span that a pattern or a `switch` tests are such copies too,
-  and so is a span over a string that an `out` parameter gives. A span that a method returns is a copy of the whole
-  string, because its packed offset is into the array its caller passed.
+  `new string(span)` and `ToString()` call `textOf` and `CopyTo` calls `copyChars`, all of the feature `text_or_chars`, and
+  a call of a feature with a body per kind tests the kind once and calls the body of that kind, as do `GetBytes` and
+  `GetByteCount` of `Encoding.UTF8`.
+- **A method that overrides, implements or is implemented by another shares its signature with it in every target**, so
+  its span parameters take the join of the kinds of every call of every one of them.
+- **A `params` span parameter receives an array where a call gives its chars one by one**, and the span itself where a
+  call gives one, so it holds an array, a string or either kind as another parameter does.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -343,13 +367,51 @@ element read, `new string(span)`, `ToString()`, and `GetBytes` and `GetByteCount
 | `abstract int Of(ReadOnlySpan<char> text)`, `text[1]` | `of(text_a: string \| Uint16Array, ...)`, `charOf(text_a, text_o + 1)` | `charOf` | `TextOrChars.charOf` |
 
 - **A string is a span anywhere a span is**: an argument, `AsSpan()`, `AsSpan(i)` and `AsSpan(i, n)`, a slice and the
-  receiver of a call of `MemoryExtensions`. A constant, a name or a field is the string, or is copied, where the span
-  is, and its length is the string's. Another string, as `Count(Make())` or `Make().AsSpan().EndsWith("3")`, is read
+  receiver of a call of `MemoryExtensions`. A constant, a name or a field is the string where the span is, and its length
+  is the string's. Another string, as `Count(Make())` or `Make().AsSpan().EndsWith("3")`, is read
   into a local before its statement, under the rule of an array that is not a name, and elsewhere it is refused with
   the rule `span`.
 - **A string that may be null is the empty span**, as in .NET: the span is over `text ?? ""`.
 - **`AsSpan()` of a type of the sources is its own method**, which returns a span as [a span that a method
   returns](#a-span-that-a-method-returns) gives.
+
+### What copies a string
+
+- **C# copies a span into an array where it makes one**, and so does the output: `span.ToArray()`,
+  `text.ToCharArray()`, a spread of a span into a list or an array, `AddRange` and `CopyTo`. `CopyTo` and `AddRange` read
+  the string and make no array between.
+- **A member of a target that takes a string is given the span's substring**, which copies the span's own chars in Dart
+  and Java and, of 13 chars or more, none in V8. These are `double.Parse` and `double.TryParse`, `StringBuilder.Append`,
+  a hole of an interpolated string, `string.Concat`, `string.GetHashCode` and a lookup in a set or a dictionary by a span.
+  No target's parser reads a double from a part of a string. A parse of a slice of five chars took 84 ns with its
+  substring and 55 ns of a string made before in Node, 37 ns and 27 ns in Java and 59 ns and 36 ns in Dart AOT, the
+  median of 5 runs of at least 5 million parses. A parser of the feature's own would have to round as the target's does.
+- **A span parameter of a method or a constructor with an overload that Java could call in its place keeps the array**,
+  and a span over a string is copied there by `chars(text)` or `text.toCharArray()`. Either kind is an `Object` in Java,
+  so an overload with as many parameters in the output, of types that may take what the method takes, and with a string,
+  an object, a type parameter or an array of chars where the span is, would be the same method or be called instead, as
+  `Read(string text, int start, int length)` beside `Read(ReadOnlySpan<char> text)`. Such a
+  method whose calls all pass a string holds the string, and is refused with the rule `overload` where its overload then
+  takes the same types. Where a name reads such a method as a delegate, each delegate of the run keeps the array. The output of SplashTheMusical's app and layout and of the four units of ReindeerRenderingKernel
+  has no such copy, and STM's app probe copies 0 chars for it.
+- **A method with `[Bind]`, `[Native]` or `[DotNetOnly]` on it or on a type around it takes the target's array of chars**,
+  because its code in the target is written by hand for one, so a span over a string is copied there. Neither project
+  has such a method with a span of chars.
+- **A `Span<char>` is an array**, because C# writes through it, and no string converts to one.
+
+`Samples/TextSpanUses.cs` passes spans over strings, and over strings and arrays, through `out` and `ref` parameters,
+returned tuples, a virtual member and its override, conditionals, switch expressions, patterns, `??`, the parts of `Split`
+and of a span of ranges, delegates, a static property, string fields and memories, and to each member of .NET that reads
+a span. Its probes `TextSpanUses.ProbeOutSpans`, `TextSpanUses.ProbeReturnedSpans`, `TextSpanUses.ProbeChosenSpans`,
+`TextSpanUses.ProbeSplitParts`, `TextSpanUses.ProbeParsedSpans`, `TextSpanUses.ProbeCopiedSpans`,
+`TextSpanUses.ProbeSpanMembers`, `TextSpanUses.ProbeSpanDelegates`, `TextSpanUses.ProbeOverlaps`,
+`TextSpanUses.ProbeHeldStrings` and `TextSpanUses.ProbeHandlerHoles` hold every target to .NET's results.
+`TextSpanUses.ProbeReplacedStrings` and `TextSpanUses.ProbeReplacedSpans` take slices of a string field, an array field
+and a span auto-property of both kinds that the member, what it calls, an argument of the slice, a loop, a delegate or a
+`finally` then assigns, slices of a string field and an array field of a base class, and slices of an object made for
+the call and of one that the call replaces. `TextSpanUses.ProbeReplacedGenericArrays` takes slices of an array field of a
+type parameter, own and of a generic base, that the member, what it calls or a delegate then assigns, and reads them
+where the type argument is a string, a list or a class.
 
 `Samples/TextSpans.cs` passes spans over strings, over arrays and one of each in one call to the members of `char_span`,
 `span_index_of` and `search_values`, reads and slices spans over strings, tests one in a switch, splits one in `foreach`
@@ -386,22 +448,22 @@ object, and `SpanBodyNames.ProbeNestedLocalFunctions` calls a local function ins
 ## ReadOnlyMemory of chars
 
 `ReadOnlyMemory<char>` is the readonly struct `CharMemory` of the feature `char_memory`, C# of the subset, which every
-target transpiles. A field or a collection holds it past its statement, where a span cannot be. It holds a copy of the
-run's chars, because the output's span of chars is an array, and its length.
+target transpiles. A field or a collection holds it past its statement, where a span cannot be. It holds the string, and
+the start and the length of its run, as .NET's does, so `AsMemory` copies nothing.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `text.AsMemory()`, `text.AsMemory(i)`, `text.AsMemory(i, n)` | `new CharMemory().ofString(text)`, `ofStringInt`, `ofStringIntInt` | `CharMemory.ofString(text)` and the same | `new CharMemory(text)` and the same |
 | `m.Length`, `m.IsEmpty`, `m.ToString()`, `ReadOnlyMemory<char>.Empty` | `m.length`, `m.isEmpty`, `m.toUtf16String()`, `CharMemory.empty` | the same | `m.length()`, `m.isEmpty()`, `m.toUtf16String()`, `CharMemory.empty()` |
-| `m.Span` | the getter that returns the packed span, with the array `m.Chars` | the same | the same |
-| `default` | `new CharMemory().of()`, the constructor without parameters, whose array is empty | `CharMemory.of()` | `new CharMemory()` |
+| `m.Span` | the getter that returns the packed span, with the string `m.Text` | the same | the same |
+| `default` | `new CharMemory().of()`, the constructor without parameters, whose string is empty | `CharMemory.of()` | `new CharMemory()` |
 
 - **Each constructor is `AsMemory` of a string and throws where it throws**, and a string that is null is the empty
   memory, as in .NET. `CSharpFeatureTests` holds each member to .NET's.
 - **`AsMemory` takes an int start and length in order and without names**, and another call, as one of an `Index` or a
   `Range`, is refused with the rule `call`. `AsMemory` of an array makes a `Memory<T>`, which is refused with the rule `type`, and so is any other
   `Memory<T>` or `ReadOnlyMemory<T>`.
-- **The cost:** `AsMemory` copies the run's chars, where .NET shares the string.
+- **The cost** is the object of the struct, which holds the string and allocates no copy of it.
 
 `Samples/SpanElements.cs` holds spans of tuples, of a type parameter, of a nullable struct and of lists in parameters,
 `params`, locals assigned later and fields that constructors set, stackalloc of longs and tuples and in a branch, a
@@ -440,8 +502,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
   surrogate pair by its code point's upper case. Another comparison is refused with the rule `culture`.
 - **`Trim` returns a slice of its span** as a method of the sources does, so the call is read into locals before its
-  statement. Where it cannot be, as in a loop's condition, it is refused with the rule `span-return`. A span that is a copy
-  of a string is read into a local first, so the trimmed span and its slice view one copy. `Trim`, `TrimStart` and
+  statement. Where it cannot be, as in a loop's condition, it is refused with the rule `span-return`. `Trim`, `TrimStart` and
   `TrimEnd` of a span over a string call their body over a string, and the trimmed span is over the same string. `Trim` of no chars trims
   white space, as in .NET.
 - **An empty value is found at the start by `IndexOf` and at the end by `LastIndexOf`**, and `Count` of it is 0, as in
@@ -454,10 +515,10 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   value is its length. When it does not, the call gives false and 0 and writes nothing, where .NET may leave the part
   that fitted in the span. .NET does not promise that part, so a caller reads the span only after a true.
 - **`Overlaps` compares the two spans' arrays by reference** and their runs, and gives where the second starts from the
-  start of the first, as .NET does. A span that is a string, `AsSpan` of one or a slice of one is refused with the rule
-  `span`, because TypeScript compares strings by value and has no reference of a string to compare, where .NET's spans
-  of one string overlap. Two span locals made from one string are two copies in the output, which do not overlap where
-  .NET's do.
+  start of the first, as .NET does. A span over a string overlaps no span over an array, so the call gives false and 0
+  where one is over a string and the other over an array, and tests the kind of a span of either kind first. Two spans
+  that may both be over strings are refused with the rule `span`. .NET's spans of one string overlap and those of two
+  equal strings do not, and TypeScript compares strings by value, so the output cannot tell the two cases apart.
 - **`Split` and `SplitAny` write the range of each part into the span of ranges** and give the number they wrote, as
   .NET's do: until the last slot of the span, which takes the rest of the source, with `RemoveEmptyEntries` past the
   separators of empty parts. `Split` of an empty run splits nothing, and `SplitAny` of no chars splits at white space.
@@ -545,12 +606,12 @@ through. Its probe `SpanRanges.Probe` holds every target to .NET's result.
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `SearchValues<char>` | `SearchValues` of the feature `search_values`, C# | the same | the same |
-| `SearchValues.Create("0123456789")`, `SearchValues.Create(['\n', '\r'])` | `new SearchValues(chars("0123456789"), 0, 10)` | `SearchValues(chars("0123456789"), 0, 10)` | `new SearchValues("0123456789".toCharArray(), 0, 10)` |
+| `SearchValues.Create("0123456789")`, `SearchValues.Create(['\n', '\r'])` | `SearchValues.ofOnText("0123456789", 0, 10)`, `SearchValues.of(new Uint16Array([10, 13]), 0, 2)` | the same, with `Uint16List.fromList` | the same, with `new char[]` |
 | `SearchValues.Create(Escaped("&<"))`, of a string with a side effect | `SearchValues.ofText(Escaped("&<"))` | the same | the same |
 | `values.Contains(c)` | `values.contains(c)` | the same | the same |
 | `s.IndexOfAny(values)`, `s.IndexOfAnyExcept(values)`, `s.LastIndexOfAny(values)`, `s.LastIndexOfAnyExcept(values)`, `s.ContainsAny(values)`, `s.ContainsAnyExcept(values)` | `SearchValues.indexOfAny(a, o, n, values)` | the same | the same |
 
-- **`SearchValues.Create` copies the chars of its span** into a table of the 128 ASCII chars and a list of the others,
+- **`SearchValues.Create` reads the chars of its span** into a table of the 128 ASCII chars and a list of the others,
   which `Contains` reads. A set of chars to search for is short, so the list is searched in order. It is made where C#
   makes it, as a static readonly field's value is made once. A string with a side effect, as a call's, is passed whole
   to the feature's `OfText`, which makes the set of its chars, so a static field's value may be such a call, where its

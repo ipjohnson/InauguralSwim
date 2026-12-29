@@ -319,6 +319,93 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// An out or ref span, a returned tuple, a string field, a memory, a static property and the members of .NET that read a
+	/// span take a span over a string in every target. The sample's copies are those of its own ToCharArray and ToArray, its
+	/// spread and its arrays of chars, which are copies in .NET.
+	/// </summary>
+	[VerifyTest]
+	public void EveryPlaceTakesASpanOverAStringWithoutACopy()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/TextSpanUses.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/text_span_uses.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/TextSpanUses.java"];
+		ts.Should().Contain("static word(rest_a: (string | null)[], ");
+		dart.Should().Contain("static int word(List<String?> rest_a, ");
+		java.Should().Contain("static int word(String[] rest_a, ");
+		ts.Should().Contain("static skip(text_a: (string | Uint16Array | null)[], ");
+		dart.Should().Contain("static int skip(List<Object?> text_a, ");
+		java.Should().Contain("static int skip(Object[] text_a, ");
+		ts.Should().Contain("right_n: number): [string, number, number] {");
+		dart.Should().Contain("static (String, int, int) longer(");
+		java.Should().Contain("TupleStringIntInt longer(");
+		ts.Should().Contain("static readonly Marks: string = \";:\";");
+		ts.Should().Contain("cursor.rest");
+		ts.Should().Contain("cursor._text");
+		ts.Should().Contain("Decimal.parseOnText(text, 6, 3, 32)");
+		ts.Should().Contain("copyChars(text, 1, room, 2, 4);");
+		Regex.Matches(ts, @"\bchars\(").Count.Should().Be(9, ts);
+		Regex.Matches(dart, @"\bchars\(").Count.Should().Be(9, dart);
+		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(9, java);
+		foreach (var (target, files) in result.Files)
+		{
+			foreach (var (path, text) in files.Where(file => file.Key.Contains("/runtime/", StringComparison.Ordinal) && !file.Key.Contains("string_chars", StringComparison.Ordinal)))
+				Regex.Matches(text, @"\bchars\(").Count.Should().Be(0, $"{target} {path}");
+		}
+	}
+
+	/// <summary>
+	/// A member that may assign the field after it takes a slice of it returns its string or array with the slice, and one
+	/// that assigns it before returns the packed number. The caller reads a receiver that it would write twice into a local.
+	/// </summary>
+	[VerifyTest]
+	public void ASliceOfAFieldThatIsAssignedAfterItIsReturnedWithItsString()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var lexer = result.Files["ts"]["src/samples/TextSpanUsesLexer.ts"];
+		foreach (var member in new[] { "take(count: number)", "takeThrough(count: number)", "takeInArgument(count: number)", "takeInFinally(count: number)", "takeInLoop(count: number)", "takeAround(change: () => void)" })
+			lexer.Should().Contain($"\t{member}: [string, number, number] {{");
+		lexer.Should().Contain("\ttakeFrom(holder: TextSpanUsesLexer): number {");
+		lexer.Should().Contain("\tskipFirst(count: number): number {");
+		lexer.Should().Contain("\tget whole(): number {");
+		lexer.Should().Contain("\ttakeMarks(): [Int32Array, number, number] {");
+		var reader = result.Files["ts"]["src/samples/TextSpanUsesReader.ts"];
+		foreach (var member in new[] { "take", "takeThrough", "takeWhole" })
+			reader.Should().Contain($"\t{member}(count: number): [string, number, number] {{");
+		reader.Should().Contain("\ttakeMarks(): [Int32Array, number, number] {");
+		reader.Should().Contain("\tget rest(): number {");
+		result.Files["ts"]["src/samples/TextSpanUsesParts.ts"].Should().Contain("\tnext(): [string | Uint16Array, number, number] {");
+		var uses = result.Files["ts"]["src/samples/TextSpanUses.ts"];
+		uses.Should().NotContain("new TextSpanUsesLexer(\"abcdef\")._text");
+	}
+
+	/// <summary>
+	/// In Java a returned span over an array of references is one generic class for every type of its elements, so a member
+	/// of a generic type that returns a span of its type parameter with its array gives the class that its caller names.
+	/// </summary>
+	[VerifyTest]
+	public void AReturnedSpanOfATypeParameterIsAGenericClassInJava()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		const string Samples = "src/main/java/example/swim/samples";
+		var java = result.Files["java"];
+		java["src/main/java/example/swim/helpers/HelpersTupleArrayIntInt.java"].Should().Contain("public final class HelpersTupleArrayIntInt<T> implements Cloneable {\n\tpublic T[] item1;");
+		var pool = java[$"{Samples}/TextSpanUsesPool.java"];
+		foreach (var member in new[] { "take(T[] next)", "takeAround(java.util.function.Consumer<Integer> seen)", "choose(T[] other, boolean own)" })
+			pool.Should().Contain($"\tpublic HelpersTupleArrayIntInt<T> {member} {{");
+		pool.Should().Contain("\tpublic long all() {");
+		var heir = java[$"{Samples}/TextSpanUsesHeir.java"];
+		heir.Should().Contain("\tpublic HelpersTupleArrayIntInt<T> takeThrough(T[] next) {");
+		java[$"{Samples}/TextSpanUses.java"].Should().Contain("HelpersTupleArrayIntInt<String> first_r = pool.takeAround(").And.Contain("HelpersTupleArrayIntInt<java.util.List<Integer>> list_r = lists.take(");
+	}
+
+	/// <summary>
 	/// A body per kind takes a number after its name where a member of its class, of a class or an interface above or below
 	/// it, or a local or a local function beside it has the name, and each of those keeps its own.
 	/// </summary>
@@ -941,7 +1028,7 @@ public sealed partial class TranspileTests
 		("public static int Size(int[] values) => values.AsMemory().Length;", "type", 3),
 		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
 		("public static int Size(string text) => text.AsMemory(^1).Length;", "call", 3),
-		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
+		("public static bool Shared(string text) => text.AsSpan().Overlaps(text.AsSpan(1));", "span", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
 		("public static bool Write(Span<char> buffer, int n) => buffer.TryWrite(System.Globalization.CultureInfo.CurrentCulture, $\"{n}\", out _);", "culture", 3),
 		("""

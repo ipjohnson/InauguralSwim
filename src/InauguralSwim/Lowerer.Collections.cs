@@ -196,8 +196,7 @@ internal sealed partial class Lowerer
 		Expr items;
 		if (IsSpan(spreadType) && ((INamedTypeSymbol)spreadType!).TypeArguments[0] is var spanElement && KeepsElements(spanElement, element))
 		{
-			var span = SpanOf(expression);
-			items = new Intrinsic(IntrinsicKind.CopyOfRange, [span.Array, span.Offset, span.Count], span.Array.Type with { Nullable = false });
+			items = NewArrayOf(KindedSpanOf(expression));
 		}
 		else if (ElementOf(spreadType) is { } spreadElement && KeepsElements(spreadElement, element))
 		{
@@ -375,7 +374,7 @@ internal sealed partial class Lowerer
 
 		var lowered = read ?? LowerValue(given[0]);
 		var list = Local(lowered.Type.Nullable ? new NonNull(lowered, lowered.Type with { Nullable = false }) : lowered, "l");
-		var span = SpanOf(given[^1]);
+		var span = copies ? SpanOf(given[^1]) : KindedSpanOf(given[^1]);
 		var array = Local(span.Array, "a");
 		var offset = Local(span.Offset, "o");
 		var count = Local(span.Count, "n");
@@ -398,7 +397,7 @@ internal sealed partial class Lowerer
 		}
 		else
 		{
-			Expr value = new Element(array, Add(offset, index), array.Type.ElementType());
+			var value = CharOfSpan(new Triple(array, offset, count), index) ?? new Element(array, Add(offset, index), array.Type.ElementType());
 			if (value.Type.Nullable && !elementType.Nullable)
 				value = new NonNull(value, elementType);
 			if (MayHoldStruct(element))

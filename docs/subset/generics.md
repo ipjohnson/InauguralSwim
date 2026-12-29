@@ -103,7 +103,8 @@ type parameter is a type parameter in each, and the output writes each type argu
   field of a type parameter, read where the type argument is a number, a bool or a struct that is not readonly, as
   `chars.AsSpan()` of a `PooledList<char>` whose `AsSpan` returns a slice of its `T[]`, because TypeScript and Dart hold
   an array of chars or of ints as a typed array and the generic type holds a plain one, so such a list is a type of its
-  own that is not generic, as SplashTheMusical's `PooledChars` is; and a generic record or
+  own that is not generic, as SplashTheMusical's `PooledChars` is; a span of a type parameter that is returned with its
+  array, as [Spans](spans.md) gives, read where the type argument is one of those; and a generic record or
   ref struct. With the rule `member`: a static member reached through a type
   parameter, as `T.Size()`.
 

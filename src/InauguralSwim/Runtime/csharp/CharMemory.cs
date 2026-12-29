@@ -2,42 +2,51 @@ namespace InauguralSwim.Features;
 
 /// <summary>
 /// <c>ReadOnlyMemory&lt;char&gt;</c> of a string, as <c>AsMemory</c> makes it, which a field or a collection holds past
-/// its statement where a span cannot be. It holds a copy of the run's chars, because the output's span of chars is an
-/// array, and its length, so its zero, whose array is null in .NET and empty in the output, is the empty memory. Each constructor is an
+/// its statement where a span cannot be. It holds the string, and the start and the length of its run, as .NET's does, so
+/// its zero, whose string is null in .NET and empty in the output, is the empty memory. Each constructor is an
 /// <c>AsMemory</c> of a string and throws where it throws, and each member gives what .NET's gives. A readonly struct
 /// declares no <c>ToString</c>, so .NET's is <c>ToUtf16String</c>.
 /// </summary>
 internal readonly struct CharMemory
 {
 	/// <summary>
-	/// The run's chars, which a caller reads to rebuild the span that Span returns, so its name has no underscore, which
+	/// The string, which a caller reads to rebuild the span that Span returns, so its name has no underscore, which
 	/// would make it private to its library in Dart.
 	/// </summary>
-	internal readonly char[] Chars;
+	internal readonly string Text;
+	private readonly int _start;
 	private readonly int _length;
 
-	/// <summary>The empty memory, which the output makes for the zero, because Dart reads no array field that is not set.</summary>
+	/// <summary>The empty memory, which the output makes for the zero.</summary>
 	public CharMemory()
 	{
-		Chars = [];
+		Text = "";
+		_start = 0;
 		_length = 0;
 	}
 
 	public CharMemory(string? text)
 	{
-		Chars = text.AsSpan().ToArray();
-		_length = Chars.Length;
+		Text = text ?? "";
+		_start = 0;
+		_length = Text.Length;
 	}
 
 	public CharMemory(string? text, int start)
 	{
-		Chars = text.AsSpan(start).ToArray();
-		_length = Chars.Length;
+		Text = text ?? "";
+		if (start < 0 || start > Text.Length)
+			throw new ArgumentOutOfRangeException(nameof(start));
+		_start = start;
+		_length = Text.Length - start;
 	}
 
 	public CharMemory(string? text, int start, int length)
 	{
-		Chars = text.AsSpan(start, length).ToArray();
+		Text = text ?? "";
+		if (start < 0 || length < 0 || start > Text.Length - length)
+			throw new ArgumentOutOfRangeException(nameof(start));
+		_start = start;
 		_length = length;
 	}
 
@@ -47,9 +56,9 @@ internal readonly struct CharMemory
 
 	public bool IsEmpty => _length == 0;
 
-	public ReadOnlySpan<char> Span => Chars.AsSpan(0, _length);
+	public ReadOnlySpan<char> Span => Text.AsSpan(_start, _length);
 
-	public string ToUtf16String() => _length == 0 ? "" : new string(Chars, 0, _length);
+	public string ToUtf16String() => _length == 0 ? "" : Text.Substring(_start, _length);
 
 	public static CharMemory[] NewArray(int count)
 	{

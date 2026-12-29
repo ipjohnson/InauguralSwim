@@ -230,9 +230,11 @@ internal sealed partial class Lowerer
 		}
 
 		List<Expr> arguments = [];
+		List<Triple> spans = [];
 		if (isSpan)
 		{
-			var span = SpanOf(given[0]!);
+			var span = KindedSpanOf(given[0]!);
+			spans.Add(span);
 			arguments.AddRange([span.Array, span.Offset, span.Count]);
 		}
 		else
@@ -245,7 +247,8 @@ internal sealed partial class Lowerer
 		var target = feature.GetMembers(method.Name).OfType<IMethodSymbol>().First(found => found.IsStatic && found.Parameters.Length == (isTry ? 3 : 2) && IsCharSpan(found.Parameters[0].Type) == isSpan);
 		if (isTry)
 			arguments.Add(OutArgument(given[^1]!, parameters[^1]));
-		return new Call(null, Owner(feature, invocation), target.Name, arguments, false, Map(target.ReturnType, invocation), Signature(target));
+		var call = new Call(null, Owner(feature, invocation), target.Name, arguments, false, Map(target.ReturnType, invocation), Signature(target));
+		return Dispatched(spans, arguments, (given, kinded) => WithTextBody(call with { Arguments = given }, kinded));
 	}
 
 	/// <summary>

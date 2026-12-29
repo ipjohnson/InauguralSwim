@@ -7,37 +7,46 @@ namespace InauguralSwim.Features;
 /// </summary>
 internal sealed class SearchValues
 {
-	private readonly bool[] _ascii = new bool[128];
+	private readonly bool[] _ascii;
 	private readonly char[] _others;
 
-	public SearchValues(ReadOnlySpan<char> values)
+	private SearchValues(bool[] ascii, char[] others)
 	{
+		_ascii = ascii;
+		_others = others;
+	}
+
+	public static SearchValues Of(ReadOnlySpan<char> values)
+	{
+		var ascii = new bool[128];
 		var count = 0;
 		for (var i = 0; i < values.Length; i++)
 		{
 			if (values[i] < 128)
-				_ascii[values[i]] = true;
+				ascii[values[i]] = true;
 			else
 				count++;
 		}
 
-		_others = new char[count];
+		var others = new char[count];
 		var at = 0;
 		for (var i = 0; i < values.Length; i++)
 		{
 			if (values[i] >= 128)
 			{
-				_others[at] = values[i];
+				others[at] = values[i];
 				at++;
 			}
 		}
+
+		return new SearchValues(ascii, others);
 	}
 
 	/// <summary>
-	/// The set of the chars of a string, which <c>SearchValues.Create</c> of a string that is not a name gives where its
-	/// chars cannot be read into a local first, as in a static field's value.
+	/// The set of the chars of a string, which <c>SearchValues.Create</c> of a string that is not a name gives where the
+	/// string cannot be read into a local first, as in a static field's value.
 	/// </summary>
-	public static SearchValues OfText(string values) => new SearchValues(values);
+	public static SearchValues OfText(string values) => Of(values);
 
 	public bool Contains(char value)
 	{

@@ -14,7 +14,7 @@ internal static class StringTrim
 
 	public static string Trim(string text, char[]? trimChars) => Cut(text, Start(text, trimChars), End(text, trimChars));
 
-	public static string Trim(string text, ReadOnlySpan<char> trimChars) => Trim(text, trimChars.ToArray());
+	public static string Trim(string text, ReadOnlySpan<char> trimChars) => Cut(text, StartIn(text, trimChars), EndIn(text, trimChars));
 
 	public static string TrimStart(string text) => Cut(text, Start(text, null), text.Length);
 
@@ -22,7 +22,7 @@ internal static class StringTrim
 
 	public static string TrimStart(string text, char[]? trimChars) => Cut(text, Start(text, trimChars), text.Length);
 
-	public static string TrimStart(string text, ReadOnlySpan<char> trimChars) => TrimStart(text, trimChars.ToArray());
+	public static string TrimStart(string text, ReadOnlySpan<char> trimChars) => Cut(text, StartIn(text, trimChars), text.Length);
 
 	public static string TrimEnd(string text) => Cut(text, 0, End(text, null));
 
@@ -30,7 +30,7 @@ internal static class StringTrim
 
 	public static string TrimEnd(string text, char[]? trimChars) => Cut(text, 0, End(text, trimChars));
 
-	public static string TrimEnd(string text, ReadOnlySpan<char> trimChars) => TrimEnd(text, trimChars.ToArray());
+	public static string TrimEnd(string text, ReadOnlySpan<char> trimChars) => Cut(text, 0, EndIn(text, trimChars));
 
 	/// <summary>The run from <paramref name="start"/> to <paramref name="end"/>, empty when they cross, and the text itself when it is all of it.</summary>
 	private static string Cut(string text, int start, int end)
@@ -52,6 +52,22 @@ internal static class StringTrim
 	{
 		var end = text.Length;
 		while (end > 0 && IsTrimmed(text[end - 1], trimChars))
+			end--;
+		return end;
+	}
+
+	private static int StartIn(string text, ReadOnlySpan<char> trimChars)
+	{
+		var start = 0;
+		while (start < text.Length && IsTrimmedIn(text[start], trimChars))
+			start++;
+		return start;
+	}
+
+	private static int EndIn(string text, ReadOnlySpan<char> trimChars)
+	{
+		var end = text.Length;
+		while (end > 0 && IsTrimmedIn(text[end - 1], trimChars))
 			end--;
 		return end;
 	}
@@ -83,6 +99,17 @@ internal static class StringTrim
 		}
 
 		return false;
+	}
+
+	private static bool IsTrimmedIn(char c, ReadOnlySpan<char> trimChars)
+	{
+		for (var i = 0; i < trimChars.Length; i++)
+		{
+			if (trimChars[i] == c)
+				return true;
+		}
+
+		return trimChars.Length == 0 && IsWhiteSpace(c);
 	}
 
 	private static bool IsWhiteSpace(char c) =>

@@ -111,7 +111,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 	private static string? FeatureOf(Intrinsic intrinsic) => intrinsic.Function switch
 	{
 		IntrinsicKind.Chars => Feature.StringChars,
-		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither => Feature.TextOrChars,
+		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither or IntrinsicKind.CopyChars => Feature.TextOrChars,
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
 		IntrinsicKind.EmptyArray when IsTyped(intrinsic.Type.Element) => Feature.ArrayEmpty,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
@@ -693,6 +693,7 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 			IntrinsicKind.CharOf => $"charOf({arguments})",
 			IntrinsicKind.CharsOf => $"charsOf({arguments})",
 			IntrinsicKind.TextOfEither => $"textOf({arguments})",
+			IntrinsicKind.CopyChars => $"copyChars({arguments})",
 			IntrinsicKind.CopyValue => $"copyValue({arguments})",
 			IntrinsicKind.CopyValues => $"copyValues({arguments})",
 			IntrinsicKind.StringOf => $"String.fromCharCodes({Expression(intrinsic.Arguments[0])}, {Expression(intrinsic.Arguments[1])}, {End(intrinsic.Arguments[1], intrinsic.Arguments[2])})",

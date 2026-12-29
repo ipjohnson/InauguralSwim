@@ -249,6 +249,66 @@ public sealed partial class TranspileTests
 			}
 			""", "type", 8),
 		("""
+			using System;
+
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal sealed class Pool<T>(T first, T second)
+			{
+				private T[] _items = [first, second];
+
+				public ReadOnlySpan<T> Take()
+				{
+					var all = _items.AsSpan();
+					_items = [all[1]];
+					return all;
+				}
+			}
+
+			internal static class Sample
+			{
+				public static int Run()
+				{
+					var pool = new Pool<int>(1, 2);
+					var all = pool.Take();
+					return all.Length;
+				}
+			}
+			""", "type", 25),
+		("""
+			using System;
+
+			internal struct Cell
+			{
+				public int X;
+			}
+
+			internal sealed class Pool<T>(T first, T second)
+			{
+				private T[] _items = [first, second];
+
+				public ReadOnlySpan<T> Take()
+				{
+					var all = _items.AsSpan();
+					_items = [all[1]];
+					return all;
+				}
+			}
+
+			internal static class Sample
+			{
+				public static int Run()
+				{
+					var pool = new Pool<Cell>(new Cell(), new Cell());
+					var all = pool.Take();
+					return all.Length;
+				}
+			}
+			""", "type", 25),
+		("""
 			internal interface IHolder<T>
 			{
 				T Get();

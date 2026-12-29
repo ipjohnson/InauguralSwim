@@ -86,7 +86,8 @@
   `SamplesTupleIntString`, and its fields are `item1` and on. An element of a generic type adds the words of its type
   arguments, so `(List<int>, List<int>)` is `HelpersTupleListIntListInt` and `(List<string>, List<string>)` is
   `HelpersTupleListStringListString`, and two shapes whose elements differ only in their type arguments are classes of
-  their own. So a unit reads a tuple, a nullable tuple and a member
+  their own. The tuple of a returned span over an array of references is one generic class for all of them, as
+  [Spans](spans.md#a-span-that-a-method-returns) gives. So a unit reads a tuple, a nullable tuple and a member
   whose type holds a tuple of a unit it uses as its own. When no unit is shared so, as for two units that use neither
   each other nor a unit below both, the shape is a class of each unit that names it, and a member of another unit whose
   type holds such a tuple, other than a method that returns one, and such a tuple of another unit's method read as one

@@ -64,7 +64,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		IntrinsicKind.ListToArray when intrinsic.Type.Element == Kind.Byte => Feature.ByteList,
 		IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf => Feature.GenericArray,
 		IntrinsicKind.CopyValue or IntrinsicKind.CopyValues => Feature.StructValue,
-		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither => Feature.TextOrChars,
+		IntrinsicKind.CharOf or IntrinsicKind.CharsOf or IntrinsicKind.TextOfEither or IntrinsicKind.CopyChars => Feature.TextOrChars,
 		IntrinsicKind.DictionaryGet => Feature.DictionaryGet,
 		IntrinsicKind.DictionaryTryGetValue => Feature.DictionaryTryGetValue,
 		IntrinsicKind.DoubleParse or IntrinsicKind.DoubleTryParse => Feature.DoubleParse,
@@ -317,9 +317,10 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		if (!declaration.IsValue)
 			return;
 		var extendsRecord = declaration.ComparesClass && declaration.Base is not null;
-		var test = extendsRecord ? $"super.equals(other) && other instanceof {name} that"
-			: declaration.ComparesClass ? $"other instanceof {name} that && that.getClass() == this.getClass()"
-			: $"other instanceof {name} that";
+		var tested = declaration.TypeParameters.Count == 0 ? name : $"{name}<{string.Join(", ", declaration.TypeParameters.Select(_ => "?"))}>";
+		var test = extendsRecord ? $"super.equals(other) && other instanceof {tested} that"
+			: declaration.ComparesClass ? $"other instanceof {tested} that && that.getClass() == this.getClass()"
+			: $"other instanceof {tested} that";
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");
@@ -813,6 +814,7 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 			IntrinsicKind.CharOf => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.charOf({arguments})",
 			IntrinsicKind.CharsOf => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.charsOf({arguments})",
 			IntrinsicKind.TextOfEither => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.textOf({arguments})",
+			IntrinsicKind.CopyChars => $"{JavaTarget.FeatureClass(Feature.TextOrChars)}.copyChars({arguments})",
 			IntrinsicKind.DictionaryGetValueOrDefault when intrinsic.Arguments[2] is NullLiteral => $"{Operand(intrinsic.Arguments[0])}.get({Expression(intrinsic.Arguments[1])})",
 			IntrinsicKind.DictionaryGetValueOrDefault => $"{Operand(intrinsic.Arguments[0])}.getOrDefault({Expression(intrinsic.Arguments[1])}, {Expression(intrinsic.Arguments[2])})",
 			IntrinsicKind.DictionaryCopy => $"new {MapName(intrinsic.Type)}({Expression(intrinsic.Arguments[0])})",

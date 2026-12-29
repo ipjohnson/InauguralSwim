@@ -27,7 +27,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 | `$"got {t.Kind}"`, `t.Kind.ToString()` of an enum of the sources, of a value that is not a name | `` `got ${EnumText.name(t.kind, new Int32Array([0, 1, 7]), ["Id", "Arrow", "Number"])}` `` of the feature `enum_text`, C# | the same, with `Int32List.fromList` | the same, with `new int[] {...}` and `new String[] {...}` |
 | `f.ToString()`, `$"{f}"` of an enum with `[Flags]` | `EnumText.flags(f, new Int32Array([0, 1, 2, 4]), ["None", "Top", "Right", "Bottom"])` of the feature `enum_text`, C# | the same | the same |
 | `Convert.FromBase64String(s)` | `Base64.FromBase64String(s)` of the feature `base64`, C# | the same | the same |
-| `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with a style of the white space, the leading sign, the point, the thousands and the exponent | `doubleParse(s, 167)`, `doubleTryParse(s, 32, v)`, and `doubleParseSpan(s_a, s_o, s_n, 167)` of a span, of the feature `double_parse`, with the bits of the style | the same | `DoubleParse.parse(s, 167)`, `DoubleParse.tryParse(s, 32, v)` |
+| `double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)`, `double.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out v)`, of a string or a span of chars, without a style or with a style of the white space, the leading sign, the point, the thousands and the exponent | `doubleParse(s, 167)`, `doubleTryParse(s, 32, v)`, `doubleParse(s.substring(o, o + n), 167)` of a span over a string, and `doubleParseSpan(s_a, s_o, s_n, 167)` of one over an array, of the feature `double_parse`, with the bits of the style | the same | `DoubleParse.parse(s, 167)`, `DoubleParse.tryParse(s, 32, v)` |
 | `s.Substring(i)`, `s.Substring(i, n)` | `s.substring(i)`, `s.substring(i, i + n)` | the same | the same |
 | `s.IndexOf(c)`, `s.IndexOf(c, i)`, `s.IndexOf(c, StringComparison.Ordinal)` | `s.indexOf(String.fromCharCode(c), i)` | the same | `s.indexOf(c, i)` |
 | `s.IndexOf(t, StringComparison.Ordinal)`, `s.IndexOf(t, i, StringComparison.Ordinal)` | `s.indexOf(t, i)` | the same | the same |
@@ -87,7 +87,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
 - **A part of a string is a string, a char, an int, a long, a bool, a double or a span of chars**, of `+`, `+=` and an
   interpolation. A char is its UTF-16 unit, a bool is `True` or `False` as .NET writes it, a long is its digits, a double
   is its text as the next item gives it, a span of chars is a new string of its units, as its `ToString` gives, and a
-  string that is null is empty. A span over a string is its substring, with no copy into chars, and so is a span parameter or a span local of the sources that holds only spans over strings, as [Spans](spans.md#a-string-as-a-span) gives. `1 + 2 + s` adds before it
+  string that is null is empty. A span over a string is its substring, with no copy into chars, and so is a span parameter, a span local or another place of the sources that holds a span over a string, as [Spans](spans.md#a-string-as-a-span) gives. `1 + 2 + s` adds before it
   joins, as C# does. A hole of an interpolation has no alignment. Its format is `D` or `X` of an int, a byte or a ushort,
   as `ToString` of an int takes them below, `N0` of a long, which writes its digits in groups of three with `,` and a
   `-` before a negative one, or `R` or `G` of a double, which is the double's text. Another format, as `{d:F2}` or
@@ -167,9 +167,8 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   white space of .NET where the style allows it, one sign where it allows it, the digits, or at most 8 hexadecimal
   digits after leading zeros, which are the bits of an int, and trailing `'\0'`. A uint takes `-0` and overflows for any other negative value, as .NET's does. Another style, as
   `AllowThousands`, `Float` or `AllowParentheses`, a style that is not a constant, and a span of UTF-8 bytes are
-  refused with the rule `call`, and a culture other than the invariant one with the rule `culture`. **The cost** of a
-  string with a style, or of a uint, is the copy of its chars that the feature's span makes. A span of a string is that
-  copy too. `CSharpFeatureTests` holds the feature to .NET for each style and each text of up to four chars of an
+  refused with the rule `call`, and a culture other than the invariant one with the rule `culture`. A string and a
+  span over one are read where they are, by the body of the feature over a string, with no copy. `CSharpFeatureTests` holds the feature to .NET for each style and each text of up to four chars of an
   alphabet of signs, digits, letters and white space.
 - **`TryFormat` of an int, a uint or a long writes its invariant text** into a span of chars and gives true and the
   count of chars, or writes nothing and gives false and 0 when the span is too short, as .NET does. Its format is
@@ -199,7 +198,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   `string.GetHashCode(span)` of a span of chars, which is hashed as a string of its chars. .NET's hash of a string
   differs from one process to the next, so a result of .NET's does not depend on its value, and equal text has equal
   hashes in every target. A comparison is refused with the rule `call`. **The cost** for a span that is not a whole
-  string is the string made of its chars. The sample `SmallMembers.Probe` holds it.
+  string is its substring, or the string made of its chars where it is over an array. The sample `SmallMembers.Probe` holds it.
 - **`Convert.FromBase64String` is .NET's**: the feature `base64` skips space, tab, carriage return and line feed
   anywhere, reads groups of four chars of the base64 alphabet, the last of which may end with one or two `'='`, and
   throws `FormatException` for any other text and `ArgumentNullException` for null. The result is a `byte[]`, as
@@ -229,9 +228,10 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   significant digits otherwise, and Dart's documentation of `double.parse` does not say how it rounds. V8 and the Dart VM round
   correctly, and the probe holds them to .NET's bits. `NaN` is the target's own NaN, whose bits differ from .NET's, as
   [Numbers](numbers.md) gives for `BitConverter`. A span of chars is its array, its offset and its length, as
-  [Spans](spans.md) gives, and a span that is a string or `AsSpan` of a string is that string or its `Substring`.
+  [Spans](spans.md) gives, and a span over a string is that string or its `Substring`, because each target's parser takes
+  a string. [What copies a string](spans.md#what-copies-a-string) gives the time of the substring.
   **The cost:** a parse reads its text twice, once in the feature and once in the target's parser, and makes a string
-  of the significant digits. A span that is not a string's is copied into a string first, and Java's `double.Parse`
+  of the significant digits. A span over an array is copied into a string first, and Java's `double.Parse`
   makes the array of one element it reads the value from. That was not measured.
 - **A culture other than the invariant one and a comparison other than the ordinal ones are refused with the rule
   `culture`.** Where a member of .NET takes a `StringComparison`, the call passes `StringComparison.Ordinal`, or
@@ -241,8 +241,8 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   `ToUpper`, `ToLower`, `CompareTo` and `string.Compare` have no binding and are refused with the rule `call`.
 - **`string.Concat` joins strings, spans of chars and objects given one by one** as `+` joins them, so a string that is
   null is empty. Five or more strings are the params span of .NET's overload, which the output does not make. A span
-  that is a string, or `AsSpan` of a string with a start and a length, is that string or its `Substring`, so nothing is
-  copied into chars, and the string is not null. Another span of chars is `new string(span)`. An object is the text of
+  over a string is that string or its `Substring`, so nothing is copied into chars. Another span of chars is
+  `new string(span)`. An object is the text of
   its value, which is one of the parts of a string above, as `string.Concat(c1, c2)` of chars. `Concat` of an array or a
   list of strings is `string.Join` of them with an empty separator. `Concat` of an array of objects, of a span given
   whole and of a list of another type is refused with the rule `call`.
@@ -269,7 +269,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   and Dart's take U+FEFF, TypeScript's leaves U+0085, and Java's takes each char up to U+0020. So every target writes the
   feature `string_trim`. `Trim`, `TrimStart` and `TrimEnd` of a char or of chars take those chars, and of chars that
   are null or none, .NET's white space. `text.Trim(' ', '\t')` and `text.Trim([' ', '\t'])` call .NET's overload of a
-  span of chars, which the feature takes as the span's array, offset and length. A text that loses no char is itself,
+  span of chars, which the feature takes as the span's string or array, offset and length. A text that loses no char is itself,
   as in .NET.
 - **`string.CompareOrdinal` gives .NET's number**, not only its sign: null before every string, the difference of the
   first UTF-16 units that differ, and otherwise the difference of the lengths. .NET compares the units in pairs, reading
@@ -277,10 +277,9 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   `string.CompareOrdinal(a, i, b, j, n)` compares a run of at most `n` units of each from its index, and gives the
   difference of the first units that differ or of the runs' lengths. A negative index or length, or an index past the
   end of its string, throws `ArgumentOutOfRangeException`, as .NET does.
-- **`ToCharArray()` is a new array of the string's UTF-16 units**, as `AsSpan` copies one for a span that a member of
-  the sources takes. A span over a string that a member of `MemoryExtensions` takes is the string, as
-  [Spans](spans.md#a-string-as-a-span) gives, and so is a span passed to a method of the sources, whose parameter holds a
-  string or either kind. An overload of a
+- **`ToCharArray()` is a new array of the string's UTF-16 units**, as in .NET. `AsSpan` of a string, its implicit
+  conversion to a span and its slices copy nothing in every target: the span is the string, its offset and its length, as
+  [Spans](spans.md#a-string-as-a-span) gives with [what copies a string](spans.md#what-copies-a-string). An overload of a
   run is refused as a member of .NET.
 - **`PadLeft` and `PadRight` call the feature `string_pad`**: the text with the char, or a space, before or after it
   until it is the total width long. A text that long or longer is itself, and a negative width throws.
@@ -362,7 +361,7 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   it with `'\0'` as .NET does, throws `ArgumentException` for a negative length, and gives the new length. A compound
   assignment and a step read the builder twice, so the builder has no side effect, and a postfix step gives the new
   length, so its value is not read: it is a statement or a part of a for statement's header. Either is refused with the
-  rule `binding` otherwise. **The cost** of a cut is a copy of the text, as of `Remove`. `Append` of a span of chars appends the span's text: a string or `AsSpan` of a string is that
+  rule `binding` otherwise. **The cost** of a cut is a copy of the text, as of `Remove`. `Append` of a span of chars appends the span's text: a span over a string is that
   string or its `Substring`, and another span is `new string(span)`. `Append(c, n)` appends `c` `n` times with the
   feature `string_builder_append`, which throws `ArgumentException` for a negative `n` in every target, where Dart's
   own repeat is empty. `Clear` empties the builder and gives it. `b[i]` reads a char, and `b[^1]` reads `Length`, so `b`

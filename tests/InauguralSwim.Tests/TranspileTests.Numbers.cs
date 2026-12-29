@@ -112,13 +112,13 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("return DoubleTests.isNegative(value);");
 		ts.Should().Contain("return Math.sign(a - b);");
 		ts.Should().Contain("return Number(a) - Number(b);");
-		ts.Should().Contain("return IntParse.parseUShortCharSpanInt(chars(text), 1, text.length - 1, 512);");
+		ts.Should().Contain("return IntParse.parseUShortOnText(text, 1, text.length - 1, 512);");
 		ts.Should().Contain("return CheckedMath.addIntInt(a, CheckedMath.multiply(b, 2));");
 		ts.Should().Contain("return Math.fround(value);");
 		ts.Should().Contain("return (shade !== null) && (shade! === 2);");
 		ts.Should().Contain("return (a === null) ? (b !== null) : ((b === null) || (a! !== b!));");
 		ts.Should().Contain("static color(text: string, bits: (number)[]): boolean {\n\t\treturn IntParse.tryParseUIntStringIntOutUInt(text, 512, bits);");
-		ts.Should().Contain("return IntParse.parseCharSpanInt(chars(id), 4, id.length - 4, 0);");
+		ts.Should().Contain("return IntParse.parseOnText(id, 4, id.length - 4, 0);");
 		ts.Should().Contain("return NumberFormat.tryFormatLongCharSpanOutInt(value, room_a, room_o, room_n, written);");
 		ts.Should().Contain("return MathRound.roundIn(value, 3, 1);");
 		ts.Should().Contain("return IntParse.tryParseStringIntOutInt(digits, hex ? 512 : 0, value);");

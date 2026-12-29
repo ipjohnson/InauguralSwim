@@ -171,10 +171,10 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The span of the value that a pattern, a switch statement or a switch expression tests, when it is a span of chars,
-	/// or null for another value. Its parts have no side effect, as <see cref="SpanOf"/> gives them, so each test may write
+	/// or null for another value. Its parts have no side effect, as <see cref="KindedSpanOf"/> gives them, so each test may write
 	/// them again.
 	/// </summary>
-	private Triple? SpanInput(ExpressionSyntax value, ITypeSymbol? input) => input is not null && IsCharSpan(input) ? TextOrSpanOf(value) : null;
+	private Triple? SpanInput(ExpressionSyntax value, ITypeSymbol? input) => input is not null && IsCharSpan(input) ? KindedSpanOf(value) : null;
 
 	/// <summary>The test of a switch's arm or section: of the span when the switch tests a span of chars, and of the value otherwise.</summary>
 	private Expr ArmTest(Expr value, Triple? span, ITypeSymbol? input, PatternSyntax pattern, ExpressionSyntax? source) =>
@@ -231,7 +231,7 @@ internal sealed partial class Lowerer
 		ListElementsTest(span.Count, SpanElementAt(span), Compilation.GetSpecialType(SpecialType.System_Char), list, (read, element, pattern) => PatternTest(read, element, pattern, null));
 
 	private static Func<Expr, Expr> SpanElementAt(Triple span) => index =>
-		IsOverText(span) ? new CharAt(span.Array, Add(span.Offset, index)) : new Element(span.Array, Add(span.Offset, index), span.Array.Type.ElementType());
+		CharOfSpan(span, index) ?? new Element(span.Array, Add(span.Offset, index), span.Array.Type.ElementType());
 
 	/// <summary>Whether a span of chars holds the chars of a constant string, by <c>IsText</c> of the feature char_span.</summary>
 	private Expr SpanConstantTest(Triple span, ExpressionSyntax constant)
@@ -244,11 +244,10 @@ internal sealed partial class Lowerer
 
 		var charSpan = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char));
 		var text = Compilation.GetSpecialType(SpecialType.System_String);
-		return WithTextBody(
-			FeatureMethod(
-				CharSpanFeature, "A constant pattern of a span of chars", "IsText", Compilation.GetSpecialType(SpecialType.System_Boolean), [charSpan, text],
-				[span.Array, span.Offset, span.Count, LowerValue(constant)], constant),
-			[span]);
+		return Dispatched(
+			[span], [span.Array, span.Offset, span.Count, LowerValue(constant)],
+			(given, kinded) => WithTextBody(
+				FeatureMethod(CharSpanFeature, "A constant pattern of a span of chars", "IsText", Compilation.GetSpecialType(SpecialType.System_Boolean), [charSpan, text], given, constant), kinded));
 	}
 
 	/// <summary>

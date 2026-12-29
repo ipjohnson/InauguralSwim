@@ -921,7 +921,14 @@ internal enum Passing
 internal sealed record HeldParameter(string Identifier, Place Place);
 
 /// <summary>A field. <see cref="Place"/> is where it is declared in the C#, which is null for a field a pass adds.</summary>
-internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer, Place? Place = null);
+internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, bool IsReadOnly, bool IsPrivate, Expr? Initializer, Place? Place = null)
+{
+	/// <summary>
+	/// The field of a static property that returns a <c>ReadOnlySpan</c> of constants, whose array no code of the sources
+	/// writes. The array of another readonly field may be written.
+	/// </summary>
+	public bool IsData { get; init; }
+}
 
 /// <summary>
 /// A method, a getter or a setter. A setter takes one parameter, <c>value</c>, and returns nothing.

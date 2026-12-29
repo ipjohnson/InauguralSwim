@@ -482,6 +482,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.IndexOf(v, StringComparison.OrdinalIgnoreCase)`, `s.LastIndexOf(v, ...)`, `s.Contains(v, ...)` | `CharSpan.indexOfIgnoreCase(a, o, n, b, p, m)`, `CharSpan.lastIndexOfIgnoreCase(...)`, `CharSpan.containsIgnoreCase(...)` | the same | the same |
 | `s.IndexOf(v)` of a span, `s.LastIndexOf(v)`, `s.Contains(v)` of a span or a char, `s.Count(v)` | `CharSpan.indexOfCharSpanCharSpan(...)` | the same | `CharSpan.indexOf(...)` |
 | `s.IndexOfAny(...)`, `s.IndexOfAnyExcept(...)`, `s.ContainsAny(...)`, `s.ContainsAnyExcept(...)` of one to three chars or a span | `CharSpan.indexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.indexOfAny(a, o, n, x, y)` |
+| `s.IndexOfAny(Stops)` of a constant set of more than 3 chars | `SearchValues.indexOfAnyOnText(a, o, n, Lexer.Stops_s)` of the feature `search_values` | `CharSpan.indexOfAnyOnTextText(a, o, n, Lexer.Stops, 0, Lexer.Stops.length)` | the same, with `length()` |
 | `s.LastIndexOfAny(...)` of one to three chars or a span | `CharSpan.lastIndexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.lastIndexOfAny(a, o, n, x, y)` |
 | `s.IndexOfAnyInRange(lo, hi)`, `IndexOfAnyExceptInRange`, `LastIndexOfAnyInRange`, `LastIndexOfAnyExceptInRange`, `ContainsAnyInRange`, `ContainsAnyExceptInRange` | `CharSpan.indexOfAnyInRange(a, o, n, lo, hi)` | the same | the same |
 | `s.IsWhiteSpace()` | `CharSpan.isWhiteSpace(a, o, n)` | the same | the same |
@@ -501,6 +502,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
 - **`StartsWith` of a literal of up to 8 chars is compared in place in TypeScript and Dart**, as [StartsWith of a
   literal](#startswith-of-a-literal) gives.
+- **`IndexOfAny` of a constant set of more than 3 chars reads a table in TypeScript**, as [IndexOfAny of a constant
+  set](#indexofany-of-a-constant-set) gives.
 - **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
   with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
   surrogate pair by its code point's upper case. Another comparison is refused with the rule `culture`.
@@ -597,6 +600,45 @@ compares in place.
 `Samples/SpanPrefixes.cs` tries an empty literal, literals of 1 to 12 chars and spans shorter than each, over a string, an
 array and either, and receivers with a side effect. Its probes, as `SpanPrefixes.ProbeLengths`, hold every target to
 .NET's results.
+
+### IndexOfAny of a constant set
+
+`span.IndexOfAny(Stops)` of a constant set of more than 3 chars reads each char of the span once in TypeScript, in the
+table of a `SearchValues` that is made once. As a call of `char_span` it compares each char of the span with each char of
+the set.
+
+- **A constant set** is a string literal or constant, a collection expression of constant chars, a static property of
+  constant chars as [Static data as a span](#static-data-as-a-span) gives, or a static readonly string of a literal. A
+  static readonly `char[]` is not one, because its elements may be written, and neither is a set known when the program
+  runs. Those call `char_span`.
+- **The set is a static field.** The set of a field or a property `Stops` is `Stops_s` after it, `static readonly
+  Stops_s: SearchValues = SearchValues.ofOnText(Lexer.Stops, 0, Lexer.Stops.length);`, which every class that searches for it
+  reads. The set of a literal is the private field `Set_1` and on of the class that searches for it, one for each run of
+  chars, and `Set_1_1` and on in a class of one base.
+- **A set of up to 3 chars calls `char_span`**, which reads no more than 3 chars of it.
+- **`IndexOfAnyExcept`, `LastIndexOfAny`, `ContainsAny` and `ContainsAnyExcept` of a constant set call `char_span`.** A
+  `SearchValues<char>` in the C# gives each of them the table in every target.
+- **The table is the 128 bools of `SearchValues`**, because no other table was faster. FlowchartLexer, which searches the
+  text of each node for the 8 chars of `TextStops`, took these times in TypeScript, the median and the fastest of 12
+  rounds of each in turn:
+
+  | Search | FlowchartLexer in TypeScript |
+  |---|---:|
+  | the loop of `char_span` | 6.23, 5.81 ms |
+  | `SearchValues`, 128 bools and a list of the other chars | 5.45, 5.16 ms |
+  | the same with 128 bytes | 5.52, 5.17 ms |
+  | 65,536 bytes for each set | 5.45, 5.03 ms |
+
+  They were measured on 2026-12-29 on an Apple M3 Pro with Node 22, with a load average of 8.
+- **Dart calls `char_span` for every set**, because a table gained nothing there. FlowchartLexer with a table of 65,536
+  bytes for each set took 4% longer in the median and 4% less in the fastest round, as
+  [#214](https://github.com/ipjohnson/InauguralSwim/issues/214) gives.
+- **Java calls `char_span` too, and may gain from the table.** The benchmark does not build FlowchartLexer in Java. A loop
+  that searches a flowchart of 3,000 lines for the 8 chars took 0.25 ms with the call and 0.13 ms with `SearchValues`.
+
+`Samples/SpanSets.cs` searches for an empty set, sets of 1 to 8 chars and sets with chars outside ASCII in strings,
+arrays and either, in empty spans and in slices, and for sets of a base class, a generic class, a struct, an interface's
+default body and an array that is written. Its probes, as `SpanSets.ProbeSets`, hold every target to .NET's results.
 
 ## A span sliced by a Range
 

@@ -384,6 +384,28 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// In Java a returned span over an array of references is one generic class for every type of its elements, so a member
+	/// of a generic type that returns a span of its type parameter with its array gives the class that its caller names.
+	/// </summary>
+	[VerifyTest]
+	public void AReturnedSpanOfATypeParameterIsAGenericClassInJava()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		const string Samples = "src/main/java/example/swim/samples";
+		var java = result.Files["java"];
+		java["src/main/java/example/swim/helpers/HelpersTupleArrayIntInt.java"].Should().Contain("public final class HelpersTupleArrayIntInt<T> implements Cloneable {\n\tpublic T[] item1;");
+		var pool = java[$"{Samples}/TextSpanUsesPool.java"];
+		foreach (var member in new[] { "take(T[] next)", "takeAround(java.util.function.Consumer<Integer> seen)", "choose(T[] other, boolean own)" })
+			pool.Should().Contain($"\tpublic HelpersTupleArrayIntInt<T> {member} {{");
+		pool.Should().Contain("\tpublic long all() {");
+		var heir = java[$"{Samples}/TextSpanUsesHeir.java"];
+		heir.Should().Contain("\tpublic HelpersTupleArrayIntInt<T> takeThrough(T[] next) {");
+		java[$"{Samples}/TextSpanUses.java"].Should().Contain("HelpersTupleArrayIntInt<String> first_r = pool.takeAround(").And.Contain("HelpersTupleArrayIntInt<java.util.List<Integer>> list_r = lists.take(");
+	}
+
+	/// <summary>
 	/// A body per kind takes a number after its name where a member of its class, of a class or an interface above or below
 	/// it, or a local or a local function beside it has the name, and each of those keeps its own.
 	/// </summary>

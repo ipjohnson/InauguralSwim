@@ -533,11 +533,11 @@ internal sealed partial class Lowerer
 			return null;
 		if (syntax is InvocationExpressionSyntax invocation && symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } method && IsSpan(method.ReturnType))
 		{
+			RefuseErasedRoot(method, syntax);
 			if (Carries(method))
 				return (CallOf(invocation, method, CarriedType(method.ReturnType, method, syntax)), null);
 			var arrayType = SpanArray(method.ReturnType, syntax);
 			var root = RootOf(method);
-			RefuseErasedRoot(method.ContainingType, root, syntax);
 			HoldReceiver(syntax, method, root, into);
 			Expr array = root.Kind switch
 			{
@@ -550,6 +550,7 @@ internal sealed partial class Lowerer
 
 		if (syntax is InvocationExpressionSyntax local && symbol is IMethodSymbol { MethodKind: MethodKind.LocalFunction } function && IsSpan(function.ReturnType))
 		{
+			RefuseErasedRoot(function, syntax);
 			if (Carries(function))
 				return (new LocalCall(LocalFunctionName(function), Arguments(local.ArgumentList, function, local), CarriedType(function.ReturnType, function, syntax)), null);
 			var arrayType = SpanArray(function.ReturnType, syntax);
@@ -565,7 +566,7 @@ internal sealed partial class Lowerer
 		{
 			var arrayType = SpanArray(indexer.Type, syntax);
 			var root = RootOf(indexer);
-			RefuseErasedRoot(indexer.ContainingType, root, syntax);
+			RefuseErasedRoot(indexer, syntax);
 			HoldReceiver(syntax, indexer, root, into);
 			var target = Receiving(element, LowerReceiver(element.Expression), indexer);
 			var owner = Owner(indexer.ContainingType, syntax);
@@ -579,7 +580,7 @@ internal sealed partial class Lowerer
 		{
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
-			RefuseErasedRoot(property.ContainingType, root, syntax);
+			RefuseErasedRoot(property, syntax);
 			HoldReceiver(syntax, property, root, into);
 			var target = property.IsStatic ? null : Receiver(syntax);
 			if (Carries(property))
@@ -726,22 +727,30 @@ internal sealed partial class Lowerer
 			|| node is InvocationExpressionSyntax { Expression: not MemberAccessExpressionSyntax { Name.Identifier.Text: "AsSpan" or "Slice" } });
 
 	/// <summary>
-	/// Refuses a span of an array field of a type parameter, read where the type argument is a number, a bool or a struct
-	/// of the sources that is not readonly. The generic type holds an array of its type parameter, which is not the array
-	/// of that type argument in the output: TypeScript and Dart hold an int or a char in a typed array, and a bool or such
-	/// a struct in an array without null.
+	/// Refuses a call of a member that returns a span of an array field of a type parameter, or a span of a type parameter
+	/// with its array, where the type argument is a number, a bool or a struct of the sources that is not readonly. The
+	/// member holds an array of its type parameter, which is not the array of that type argument in the output: TypeScript
+	/// and Dart hold an int or a char in a typed array, and a bool or such a struct in an array without null.
 	/// </summary>
-	private void RefuseErasedRoot(INamedTypeSymbol owner, Root root, SyntaxNode at)
+	private void RefuseErasedRoot(ISymbol member, SyntaxNode at)
 	{
-		if (root.Kind != RootKind.ArrayField || owner.TypeArguments.Length == 0
-			|| owner.OriginalDefinition.GetMembers(root.Field!).OfType<IFieldSymbol>().FirstOrDefault() is not { Type: IArrayTypeSymbol { ElementType: ITypeParameterSymbol parameter } }
-			|| !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, owner.OriginalDefinition))
+		var root = RootOf(member);
+		var declared = Carries(member) ? SpanElement(member.OriginalDefinition)
+			: root.Kind == RootKind.ArrayField && member.ContainingType.OriginalDefinition is var type
+				&& type.GetMembers(root.Field!).OfType<IFieldSymbol>().FirstOrDefault() is { Type: IArrayTypeSymbol { ElementType: ITypeParameterSymbol held } }
+				&& SymbolEqualityComparer.Default.Equals(held.ContainingSymbol, type) ? held : null;
+		if (declared is not ITypeParameterSymbol parameter)
 			return;
-		var argument = owner.TypeArguments[parameter.Ordinal];
+		var argument = SpanElement(member);
 		if (argument is ITypeParameterSymbol || (Primitive(argument) is Kind.Object or Kind.String && !IsCopiedStruct(argument)))
 			return;
-		Report(at, "type", $"The span is of the array of the type parameter {parameter.Name} of {owner.Name}, which is not an array of {Display(argument)} in the output. Read the elements through a member of {owner.Name}, or hold {Display(argument)} in a type of its own that is not generic.");
+		var owner = parameter.ContainingSymbol.Name;
+		Report(at, "type", $"The span is of the array of the type parameter {parameter.Name} of {owner}, which is not an array of {Display(argument)} in the output. Read the elements through a member of {owner}, or hold {Display(argument)} in a type of its own that is not generic.");
 	}
+
+	/// <summary>The type of the elements of the span that a method, a getter or an indexer returns.</summary>
+	private static ITypeSymbol SpanElement(ISymbol member) =>
+		((INamedTypeSymbol)(member is IMethodSymbol method ? method.ReturnType : ((IPropertySymbol)member).Type)).TypeArguments[0];
 
 	/// <summary>
 	/// The array of the span field whose slice a member returns, as <see cref="RootArray"/> gives it, of the kind the field
@@ -819,18 +828,29 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The tuple that a member of <see cref="Carries"/> returns: the span's array, of the kind of the spans it returns, its
-	/// offset and its length.
+	/// offset and its length. An array of references is of one shape whatever its elements are, whose reference has the type
+	/// of the elements as its argument, because the member may return a <c>T[]</c> that a caller reads as a <c>string[]</c>.
 	/// </summary>
 	private IrType CarriedType(ITypeSymbol span, ISymbol member, SyntaxNode at)
 	{
-		var element = ((INamedTypeSymbol)span).TypeArguments[0];
+		var array = IsCharSpan(span) && GlobalKind(member) is (SpanKind.Text or SpanKind.Either) and var kind ? ArrayOfKind(kind) : SpanArray(span, at);
+		// The members of a family return one type, which is the first one's.
+		while (Overridden(member) is { } overridden)
+			member = overridden;
+		var isReference = array is { Kind: Kind.Array, Element: Kind.Object or Kind.String or Kind.Array };
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
+		var element = isReference ? Compilation.GetSpecialType(SpecialType.System_Object) : ((INamedTypeSymbol)span).TypeArguments[0];
 		var tuple = Compilation.CreateTupleTypeSymbol([Compilation.CreateArrayTypeSymbol(element), intType, intType]);
 		var unit = member.ContainingType is { } owner && IsSource(owner) ? UnitOf(owner) : _unit.Name;
 		unit = TupleUnit(tuple, unit) ?? unit;
-		if (IsCharSpan(span) && GlobalKind(member) is (SpanKind.Text or SpanKind.Either) and var kind)
-			return new IrType(Kind.Tuple, Reference: new TypeReference($"Tuple{(kind == SpanKind.Text ? "String" : "TextOrChars")}IntInt", unit, false), Elements: [ArrayOfKind(kind), IrType.Int, IrType.Int]);
-		return new IrType(Kind.Tuple, Reference: new TypeReference(TypeWord(tuple, unit), unit, false), Elements: [SpanArray(span, at), IrType.Int, IrType.Int]);
+		var name = isReference ? "TupleArrayIntInt" : array.Kind switch
+		{
+			Kind.String => "TupleStringIntInt",
+			Kind.TextOrChars => "TupleTextOrCharsIntInt",
+			_ => TypeWord(tuple, unit),
+		};
+		var reference = new TypeReference(name, unit, false) { Arguments = isReference ? [array.ElementType() with { Nullable = false }] : [] };
+		return new IrType(Kind.Tuple, Reference: reference, Elements: [array, IrType.Int, IrType.Int]);
 	}
 
 	/// <summary>The expressions that a method, a local function, a getter or an indexer returns, outside its lambdas and local functions.</summary>

@@ -317,9 +317,10 @@ internal sealed class JavaEmitter(string package, string runtime, bool feature =
 		if (!declaration.IsValue)
 			return;
 		var extendsRecord = declaration.ComparesClass && declaration.Base is not null;
-		var test = extendsRecord ? $"super.equals(other) && other instanceof {name} that"
-			: declaration.ComparesClass ? $"other instanceof {name} that && that.getClass() == this.getClass()"
-			: $"other instanceof {name} that";
+		var tested = declaration.TypeParameters.Count == 0 ? name : $"{name}<{string.Join(", ", declaration.TypeParameters.Select(_ => "?"))}>";
+		var test = extendsRecord ? $"super.equals(other) && other instanceof {tested} that"
+			: declaration.ComparesClass ? $"other instanceof {tested} that && that.getClass() == this.getClass()"
+			: $"other instanceof {tested} that";
 		Line();
 		Line("@Override");
 		Open("public boolean equals(Object other)");

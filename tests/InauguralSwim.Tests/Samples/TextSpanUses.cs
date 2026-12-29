@@ -390,6 +390,38 @@ internal static class TextSpanUses
 		return Mix(Mix(sum, kept.Length), Mix(kept[2], left[0]));
 	}
 
+	/// <summary>
+	/// Slices of an array field of a type parameter, own and of a base class, that the member, what it calls or a delegate
+	/// then assigns, and one of two arrays, each read where the type argument is a string or an object.
+	/// </summary>
+	private static int ReplacedInGeneric()
+	{
+		var pool = new TextSpanUsesPool<string>(["ab", "cd"]);
+		var seen = 0;
+		var first = pool.TakeAround(count =>
+		{
+			seen += count;
+			pool.Swap(["ef", "gh"]);
+		});
+		var second = pool.Take(["ij", "kl"]);
+		var sum = Mix(Mix(seen, first.Length), Mix(Hash(first[0]), Hash(second[0])));
+		var chosen = pool.Choose(["mn"], false);
+		var own = pool.FirstOf(["op"], true);
+		sum = Mix(Mix(sum, Hash(chosen[0])), Hash(own));
+
+		var heir = new TextSpanUsesHeir<string>(["qr", "st"]);
+		var third = heir.TakeAll(["uv", "wx"]);
+		var fourth = heir.TakeThrough(["yz"]);
+		var last = heir.TakeAround(count => heir.Swap([]));
+		sum = Mix(Mix(sum, Hash(third[1])), Mix(Hash(fourth[0]), Hash(last[0])));
+
+		var lists = new TextSpanUsesPool<List<int>>([[3], [4]]);
+		var list = lists.Take([[5]]);
+		var lexers = new TextSpanUsesHeir<TextSpanUsesLexer>([new TextSpanUsesLexer("in")]);
+		var lexer = lexers.TakeAll([new TextSpanUsesLexer("out")]);
+		return Mix(sum, Mix(list[0][0], Hash(lexer[0].Whole)));
+	}
+
 	/// <summary>Slices of an array field and of span fields of both kinds that are assigned before the member returns.</summary>
 	private static int ReplacedSpans()
 	{
@@ -435,6 +467,8 @@ internal static class TextSpanUses
 	public static int ProbeReplacedStrings() => Replaced();
 
 	public static int ProbeReplacedSpans() => ReplacedSpans();
+
+	public static int ProbeReplacedGenericArrays() => ReplacedInGeneric();
 }
 
 /// <summary>A class whose members return slices of its string fields, and a memory of one.</summary>
@@ -584,6 +618,56 @@ internal sealed class TextSpanUsesReader(string text) : TextSpanUsesStore(text)
 		var marks = Marks.AsSpan();
 		Marks = [9];
 		return marks;
+	}
+}
+
+/// <summary>A generic class whose members return slices of an array field of its type parameter that is then assigned.</summary>
+internal class TextSpanUsesPool<T>(T[] items)
+{
+	protected T[] Items = items;
+
+	public ReadOnlySpan<T> All => Items;
+
+	public void Swap(T[] items) => Items = items;
+
+	public ReadOnlySpan<T> Take(T[] next)
+	{
+		var head = Items.AsSpan(0, 1);
+		Items = next;
+		return head;
+	}
+
+	public ReadOnlySpan<T> TakeAround(Action<int> seen)
+	{
+		var head = Items.AsSpan(0, 1);
+		seen(head.Length);
+		return head;
+	}
+
+	public ReadOnlySpan<T> Choose(T[] other, bool own) => own ? Items.AsSpan() : other.AsSpan();
+
+	public T FirstOf(T[] other, bool own)
+	{
+		var chosen = Choose(other, own);
+		return chosen[0];
+	}
+}
+
+/// <summary>A generic class whose members return slices of its base's array field of the type parameter.</summary>
+internal sealed class TextSpanUsesHeir<T>(T[] items) : TextSpanUsesPool<T>(items)
+{
+	public ReadOnlySpan<T> TakeAll(T[] next)
+	{
+		var all = Items.AsSpan();
+		Items = next;
+		return all;
+	}
+
+	public ReadOnlySpan<T> TakeThrough(T[] next)
+	{
+		var all = Items.AsSpan();
+		Swap(next);
+		return all;
 	}
 }
 

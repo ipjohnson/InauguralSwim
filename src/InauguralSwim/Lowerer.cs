@@ -2951,6 +2951,7 @@ internal sealed partial class Lowerer(
 
 		var owner = Owner(current.ContainingType, at);
 		var root = RootOf(current);
+		RefuseErasedRoot(current, at);
 		(Expr, Expr?) call = Carries(current)
 			? (new Call(enumerator, owner, current.Name, [], true, CarriedType(current.Type, current, at)), null)
 			: (new Call(enumerator, owner, current.Name, [], true, IrType.Packed),

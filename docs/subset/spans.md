@@ -192,6 +192,13 @@ passed. One that returns another span returns a tuple of its array, its offset a
   slice: the rest of the member, a `finally` around the `return`, and the members of the sources that they call. A call of
   a delegate or a virtual member, and one of .NET that takes a type of the sources, counts as an assignment of a field
   that anything but a constructor assigns. `Rest = Rest[1..]` leaves the array, so it does not count. The caller reads the tuple into a local and its three elements into the span's locals.
+  In Java, a tuple whose array holds references is one generic class for every type of its elements, as
+  `AppTupleArrayIntInt<String>` with a `T[]`. So a member of a `Pool<T>` that returns a slice of its `T[]` and then
+  assigns the field returns `AppTupleArrayIntInt<T>`, which a caller with a `Pool<string>` reads as a `String[]`. Such a
+  span is refused with the rule `type` where `T` is a number, a bool or a struct that is not readonly, as
+  [Generics](generics.md) gives. The array must be one that a caller passed in: Java makes an array that the generic type
+  makes itself, as `_items = [first, second];`, as an `Object[]`, and a caller that reads a span of it as a span of
+  strings throws a ClassCastException. The transpiler does not report that, for the packed number or for the tuple.
   **The cost** is the tuple, which TypeScript and Java allocate at each call, where .NET returns the span in registers.
   A tuple of a span over a string holds the string, as [A string as a span](#a-string-as-a-span) gives. Every target keeps the tuple. A static scratch cell that the callee writes and the caller reads was measured on
   SplashTheMusical's `SvgValueHandler.Room` for ipjohnson/InauguralSwim#191: it saved 1.4 ns a call in Node when the
@@ -402,7 +409,9 @@ a span. Its probes `TextSpanUses.ProbeOutSpans`, `TextSpanUses.ProbeReturnedSpan
 `TextSpanUses.ProbeReplacedStrings` and `TextSpanUses.ProbeReplacedSpans` take slices of a string field, an array field
 and a span auto-property of both kinds that the member, what it calls, an argument of the slice, a loop, a delegate or a
 `finally` then assigns, slices of a string field and an array field of a base class, and slices of an object made for
-the call and of one that the call replaces.
+the call and of one that the call replaces. `TextSpanUses.ProbeReplacedGenericArrays` takes slices of an array field of a
+type parameter, own and of a generic base, that the member, what it calls or a delegate then assigns, and reads them
+where the type argument is a string, a list or a class.
 
 `Samples/TextSpans.cs` passes spans over strings, over arrays and one of each in one call to the members of `char_span`,
 `span_index_of` and `search_values`, reads and slices spans over strings, tests one in a switch, splits one in `foreach`

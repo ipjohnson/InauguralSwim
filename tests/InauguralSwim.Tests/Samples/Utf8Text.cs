@@ -41,6 +41,32 @@ internal sealed class Utf8Text
 		return Mix(sum, new UTF8Encoding(false).GetPreamble().Length);
 	}
 
+	/// <summary>GetMaxByteCount at the most chars whose bytes an int counts, one to each side of it and below 0, where it throws.</summary>
+	public static int ProbeMaxByteCounts()
+	{
+		var sum = 0;
+		int[] counts = [int.MinValue, -1, 0, 1, 715827880, 715827881, 715827882, int.MaxValue - 2, int.MaxValue - 1, int.MaxValue];
+		foreach (var count in counts)
+		{
+			sum = Mix(sum, MaxByteCount(Encoding.UTF8, count));
+			sum = Mix(sum, MaxByteCount(Encoding.ASCII, count));
+		}
+
+		return sum;
+	}
+
+	private static int MaxByteCount(Encoding encoding, int count)
+	{
+		try
+		{
+			return encoding.GetMaxByteCount(count);
+		}
+		catch (ArgumentException)
+		{
+			return -1;
+		}
+	}
+
 	public static int ProbeDecodes()
 	{
 		var sum = 0;

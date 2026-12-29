@@ -75,6 +75,9 @@ internal static class NumberFormat
 
 	public static bool TryFormat(long value, Span<char> destination, out int charsWritten)
 	{
+		if (value < ExactLimit() && value > -ExactLimit())
+			return TryFormatExact((double)value, destination, out charsWritten);
+
 		var count = value < 0 ? 1 : 0;
 		var rest = value;
 		do
@@ -106,6 +109,60 @@ internal static class NumberFormat
 		charsWritten = count;
 		return true;
 	}
+
+	/// <summary>
+	/// <c>TryFormat</c> of a whole number whose magnitude is below 2^53. One past an int is written from two ints, its last
+	/// nine digits and those before them. Its quotient by 1e9 rounds to no whole number above it, so the cast of the
+	/// quotient gives the digits before.
+	/// </summary>
+	private static bool TryFormatExact(double value, Span<char> destination, out int charsWritten)
+	{
+		if (value >= int.MinValue && value <= int.MaxValue)
+			return TryFormat((int)value, destination, out charsWritten);
+
+		var magnitude = value < 0.0 ? -value : value;
+		var high = (int)(magnitude / 1e9);
+		var low = (int)(magnitude - high * 1e9);
+		var count = value < 0.0 ? 10 : 9;
+		var rest = high;
+		while (rest != 0)
+		{
+			count++;
+			rest /= 10;
+		}
+
+		if (count > destination.Length)
+		{
+			charsWritten = 0;
+			return false;
+		}
+
+		if (value < 0.0)
+			destination[0] = '-';
+		for (var at = count - 1; at >= count - 9; at--)
+		{
+			destination[at] = (char)('0' + low % 10);
+			low /= 10;
+		}
+
+		for (var at = count - 10; high != 0; at--)
+		{
+			destination[at] = (char)('0' + high % 10);
+			high /= 10;
+		}
+
+		charsWritten = count;
+		return true;
+	}
+
+	/// <summary>
+	/// The magnitude below which a long is written from a double: 2^53 in TypeScript, whose long is a bigint. It is 0, which
+	/// no magnitude is below, in Dart and Java, where the digits of a long take less time than those of a double.
+	/// </summary>
+	[Bind("ts", "9007199254740992n")]
+	[Bind("dart", "0")]
+	[Bind("java", "0L")]
+	private static long ExactLimit() => 9007199254740992;
 
 	/// <summary><c>value.ToString("D" + digits)</c>: a minus sign of a negative value, then its digits padded with zeros to <paramref name="digits"/>.</summary>
 	public static string ToDecimal(int value, int digits)

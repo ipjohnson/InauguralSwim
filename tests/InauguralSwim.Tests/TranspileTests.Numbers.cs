@@ -139,6 +139,38 @@ public sealed partial class TranspileTests
 		result.Files["java"].Keys.Should().Contain("swim/runtime/MathRound.java");
 	}
 
+	/// <summary>
+	/// A long below 2^53 is written from a number in TypeScript, and each long from itself in Dart and Java, whose limit is
+	/// 0. GetMaxByteCount has no bigint in TypeScript.
+	/// </summary>
+	[VerifyTest]
+	public void ALongThatADoubleHoldsIsFormattedWithoutBigIntArithmeticInTypeScript()
+	{
+		var result = Transpile(
+		[
+			new SourceFile("Sample.cs", """
+				using System;
+				using System.Text;
+
+				namespace Code;
+
+				internal static class Sample
+				{
+					public static bool Write(long value, Span<char> room, out int written) => value.TryFormat(room, out written);
+
+					public static int Most(Encoding encoding, int count) => encoding.GetMaxByteCount(count);
+				}
+
+				"""),
+		]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		result.Files["ts"]["runtime/number_format.ts"].Should().Contain("if ((value < 9007199254740992n) && (value > (-9007199254740992n))) {\n\t\t\treturn NumberFormat.tryFormatExact(Number(value), ");
+		result.Files["ts"]["runtime/utf8_encoding.ts"].Should().NotContain("BigInt");
+		result.Files["dart"]["runtime/number_format.dart"].Should().Contain("if ((value < 0) && (value > (-0))) {");
+		result.Files["java"]["swim/runtime/NumberFormat.java"].Should().Contain("if ((value < 0L) && (value > (-0L))) {");
+	}
+
 	/// <summary>A member of a number or an enum outside what the subset takes is refused at its line with its rule.</summary>
 	[VerifyTest]
 	[RowSource(nameof(RefusedNumberMembers))]

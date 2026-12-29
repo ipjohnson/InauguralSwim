@@ -45,7 +45,7 @@ public sealed partial class CSharpFeatureTests
 			CompareText(differ, $"strict GetByteCount({shown})", () => strict.GetByteCount(text), () => strictFeature.GetByteCount(text));
 		}
 
-		foreach (var count in new[] { -1, 0, 1, 715827881, 715827882, int.MaxValue })
+		foreach (var count in new[] { int.MinValue, -1, 0, 1, 715827880, 715827881, 715827882, 715827883, int.MaxValue - 1, int.MaxValue })
 		{
 			CompareText(differ, $"GetMaxByteCount({count})", () => utf8.GetMaxByteCount(count), () => feature.GetMaxByteCount(count));
 			CompareText(differ, $"GetMaxCharCount({count})", () => utf8.GetMaxCharCount(count), () => feature.GetMaxCharCount(count));
@@ -116,7 +116,7 @@ public sealed partial class CSharpFeatureTests
 				break;
 		}
 
-		foreach (var count in new[] { -1, 0, 1, int.MaxValue - 1, int.MaxValue })
+		foreach (var count in new[] { int.MinValue, -1, 0, 1, int.MaxValue - 2, int.MaxValue - 1, int.MaxValue })
 		{
 			CompareText(differ, $"GetMaxByteCount({count})", () => ascii.GetMaxByteCount(count), () => feature.GetMaxByteCount(count));
 			CompareText(differ, $"GetMaxCharCount({count})", () => ascii.GetMaxCharCount(count), () => feature.GetMaxCharCount(count));

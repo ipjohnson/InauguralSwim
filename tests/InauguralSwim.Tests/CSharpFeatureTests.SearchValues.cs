@@ -28,7 +28,7 @@ public sealed partial class CSharpFeatureTests
 		foreach (var set in SearchedSets)
 		{
 			var expected = System.Buffers.SearchValues.Create(set);
-			var actual = new InauguralSwim.Features.SearchValues(set);
+			var actual = InauguralSwim.Features.SearchValues.Of(set);
 			var ofText = InauguralSwim.Features.SearchValues.OfText(set);
 			for (var c = 0; c < 0x10000; c++)
 				Check("Contains", ((char)c).ToString(), set, actual.Contains((char)c), expected.Contains((char)c));

@@ -507,6 +507,12 @@ internal enum IntrinsicKind
 	/// </summary>
 	TextOfEither,
 
+	/// <summary>
+	/// Copies a run of a span of chars over a string or of <see cref="Kind.TextOrChars"/> to an array of chars: the source,
+	/// its offset, the target, its offset and the length. The feature text_or_chars writes it.
+	/// </summary>
+	CopyChars,
+
 	/// <summary><c>o is bool</c> of an <c>object</c>, which is false for null: the object.</summary>
 	IsBool,
 

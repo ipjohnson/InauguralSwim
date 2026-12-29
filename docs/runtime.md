@@ -62,7 +62,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `char_category`, C# | `char.IsLetter`, `IsLetterOrDigit`, `IsLower`, `IsControl`, `IsPunctuation`, `IsSymbol`, `char.GetUnicodeCategory` and `CharUnicodeInfo.GetUnicodeCategory`, by a table of .NET 10's categories that `tools/GenerateCharCategories.cs` writes | `char_category.ts`: `CharCategory` | `char_category.dart`: `CharCategory` | `CharCategory.java` |
 | `char_is_ascii`, C# | `char.IsAscii`, `IsAsciiDigit`, `IsAsciiHexDigit`, `IsAsciiLetter`, `IsAsciiLetterLower`, `IsAsciiLetterUpper`, `IsAsciiLetterOrDigit` | `char_is_ascii.ts`: `CharIsAscii` | `char_is_ascii.dart`: `CharIsAscii` | `CharIsAscii.java` |
 | `char_is_white_space`, C# | `char.IsWhiteSpace` and `string.IsNullOrWhiteSpace` | `char_is_white_space.ts`: `CharIsWhiteSpace` | `char_is_white_space.dart`: `CharIsWhiteSpace` | `CharIsWhiteSpace.java` |
-| `char_memory`, C# | `ReadOnlyMemory<char>` of a string, a readonly struct over a copy of the run's chars and its length | `char_memory.ts`: `CharMemory` | `char_memory.dart`: `CharMemory` | `CharMemory.java` |
+| `char_memory`, C# | `ReadOnlyMemory<char>` of a string, a readonly struct over the string and its run's start and length | `char_memory.ts`: `CharMemory` | `char_memory.dart`: `CharMemory` | `CharMemory.java` |
 | `char_span`, C# | the members of `MemoryExtensions` of a span of `char`, ordinal and ignoring case, its `Trim`, `Reverse`, `TryWrite`, `Overlaps`, `Split` and `SplitAny` into ranges, and the test of a constant string pattern | `char_span.ts`: `CharSpan` | `char_span.dart`: `CharSpan` | `CharSpan.java` |
 | `char_surrogate`, C# | `char.IsSurrogate`, `IsHighSurrogate`, `IsLowSurrogate`, `ConvertToUtf32` and `ConvertFromUtf32` | `char_surrogate.ts`: `CharSurrogate` | `char_surrogate.dart`: `CharSurrogate` | `CharSurrogate.java` |
 | `checked_math`, C# | `+`, `-` and `*` of ints and `+` and `-` of longs in `checked(...)`, which throw `OverflowException` past the type | `checked_math.ts`: `CheckedMath` | `checked_math.dart`: `CheckedMath` | `CheckedMath.java` |
@@ -144,7 +144,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_builder` | `StringBuilder` | `string_builder.ts`: `StringBuilder` | none, `StringBuffer` | none, `StringBuilder` |
 | `string_builder_append`, C# | `StringBuilder.Append(char, int)` | `string_builder_append.ts`: `StringBuilderAppend` | `string_builder_append.dart`: `StringBuilderAppend` | `StringBuilderAppend.java` |
 | `string_builder_members`, C# | `StringBuilder.Append(string, int, int)`, `AppendJoin`, `ToString(int, int)`, `Insert`, `Remove`, `Replace` and the set of `Length` | `string_builder_members.ts`: `StringBuilderMembers` | `string_builder_members.dart`: `StringBuilderMembers` | `StringBuilderMembers.java` |
-| `string_chars` | a string as a `ReadOnlySpan<char>`, and `string.ToCharArray()` | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
+| `string_chars` | `string.ToCharArray()`, `ToArray()` of a span over a string, and a string where a span keeps the array | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
 | `string_compare_ordinal`, C# | `string.CompareOrdinal` of two strings and of a run of each | `string_compare_ordinal.ts`: `StringCompareOrdinal` | `string_compare_ordinal.dart`: `StringCompareOrdinal` | `StringCompareOrdinal.java` |
 | `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars`, which calls `TextDecoder` of UTF-16LE for a run without a lone surrogate | none, `String.fromCharCodes` | none, `new String` |
 | `string_ignore_case`, C# | `Equals`, `StartsWith`, `EndsWith`, `IndexOf` and `Contains` of strings with `StringComparison.OrdinalIgnoreCase` | `string_ignore_case.ts`: `StringIgnoreCase` | `string_ignore_case.dart`: `StringIgnoreCase` | `StringIgnoreCase.java` |
@@ -161,7 +161,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_writer`, C# | `StringWriter` and `TextWriter`, a StringBuilder | `string_writer.ts`: `StringWriter` | `string_writer.dart`: `StringWriter` | `StringWriter.java` |
 | `struct_value` | the copy of a value of a type parameter that a struct that is not readonly is the type argument of, and the mark of such a struct | `struct_value.ts`: `StructValue`, `copyValue`, `copyValues` | `struct_value.dart`: `StructValue`, `copyValue`, `copyValues` | `StructValue.java` |
 | `text_element_enumerator`, C# | `TextElementEnumerator` of `StringInfo.GetTextElementEnumerator`: `MoveNext`, `ElementIndex` and `GetTextElement` | `text_element_enumerator.ts`: `TextElementEnumerator` | `text_element_enumerator.dart`: `TextElementEnumerator` | `TextElementEnumerator.java` |
-| `text_or_chars` | the reads of a span of chars that may be over a string or over an array, in a body that takes either kind: an element, the array of chars and the string of a run | `text_or_chars.ts`: `charOf`, `charsOf`, `textOf` | `text_or_chars.dart`: `charOf`, `charsOf`, `textOf` | `TextOrChars.java` |
+| `text_or_chars` | the reads of a span of chars that may be over a string or over an array, in a body that takes either kind: an element, the array of chars, the string of a run and the copy of a run into an array | `text_or_chars.ts`: `charOf`, `charsOf`, `copyChars`, `textOf` | `text_or_chars.dart`: `charOf`, `charsOf`, `copyChars`, `textOf` | `TextOrChars.java` |
 | `throw_expression` | a throw expression, as the right of `??` or a branch of a conditional | none, an arrow function that throws | none, `throw` | `ThrowExpression.java`: `ThrowExpression.raise` |
 | `time_provider`, C# | `TimeProvider` and `TimeProvider.System`, which reads the feature `clock` and each target's UTC time | `time_provider.ts`: `TimeProvider` | `time_provider.dart`: `TimeProvider` | `TimeProvider.java` |
 | `time_span`, C# | `System.TimeSpan`, a readonly struct over a long of ticks | `time_span.ts`: `TimeSpan` | `time_span.dart`: `TimeSpan` | `TimeSpan.java` |
@@ -392,8 +392,7 @@ this pack, and every target runs `Samples/Framework.cs`, which calls `Math.Round
 ## Who trims
 
 Under the runtime vendored, the transpiler leaves out each feature the units do not use, in every target, and each body
-of a method of `char_span`, `span_index_of` and `search_values` that takes a span over a string and that no call
-reaches, as [Spans](subset/spans.md#a-string-as-a-span) gives. Within a written feature, and within the written types,
+of a feature's method that takes a span over a string and that no call reaches, as [Spans](subset/spans.md#a-string-as-a-span) gives. Within a written feature, and within the written types,
 each target's own tools drop what a program does not reach:
 
 | Target | Who trims | What it needs |

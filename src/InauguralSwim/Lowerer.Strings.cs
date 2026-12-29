@@ -123,7 +123,7 @@ internal sealed partial class Lowerer
 			var arguments = new List<Expr>();
 			if (appended.Syntax is ExpressionSyntax hole && IsSpan(parameter.Type))
 			{
-				var span = SpanOf(hole);
+				var span = ArgumentSpan(hole, parameter);
 				arguments.AddRange([span.Array, span.Offset, span.Count]);
 			}
 			else if (appended.Syntax is ExpressionSyntax value)
@@ -529,7 +529,7 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>The text of a span of chars, a new string of its units, as its <c>ToString</c> gives.</summary>
-	private Intrinsic StringOfSpan(ExpressionSyntax span) => TextOf(IsCharSpan(_model.GetTypeInfo(span).Type) ? KindedSpanOf(span) : SpanOf(span));
+	private Expr StringOfSpan(ExpressionSyntax span) => TextOf(KindedSpanOf(span));
 
 	/// <summary>
 	/// <c>new string(...)</c> of a span or an array of chars, and the run of an array, which copies the units once, as .NET
@@ -545,7 +545,7 @@ internal sealed partial class Lowerer
 			&& constructor.Parameters.Skip(1).All(parameter => parameter.Type.SpecialType == SpecialType.System_Int32);
 		Triple? run = (isChars, arguments.Count) switch
 		{
-			(true, 1) => IsSpan(constructor.Parameters[0].Type) ? KindedSpanOf(arguments[0]) : SpanOf(arguments[0]),
+			(true, 1) => KindedSpanOf(arguments[0]),
 			(true, 3) => Slice(SpanOf(arguments[0]), arguments[1], arguments[2], isEnd: false),
 			_ => null,
 		};
@@ -595,8 +595,11 @@ internal sealed partial class Lowerer
 			return LowerSplit(invocation, method);
 		if (method is { Name: "Trim" or "TrimStart" or "TrimEnd", Parameters: [{ Type: var chars }] } && IsCharSpan(chars))
 		{
-			List<Expr> trimmed = [Receiver(invocation.Expression), .. Arguments(invocation.ArgumentList, method, invocation)];
-			return FeatureMethod(StringTrimFeature, $"string.{method.Name}", method.Name, method.ReturnType, [method.ContainingType, chars], trimmed, invocation);
+			var receiver = Receiver(invocation.Expression);
+			var spans = new List<Triple>();
+			List<Expr> trimmed = [receiver, .. KindedArguments(invocation, method, spans)];
+			return Dispatched(
+				spans, trimmed, (given, kinded) => WithTextBody(FeatureMethod(StringTrimFeature, $"string.{method.Name}", method.Name, method.ReturnType, [method.ContainingType, chars], given, invocation), kinded));
 		}
 
 		if (method is { Name: "Join", IsStatic: true, Parameters: [{ Type.SpecialType: SpecialType.System_String or SpecialType.System_Char }, { Type: INamedTypeSymbol { Name: "IEnumerable", TypeArguments: [{ SpecialType: SpecialType.System_String }] } values }] })
@@ -928,18 +931,7 @@ internal sealed partial class Lowerer
 		}
 		else if (method is { IsStatic: true, Parameters: [{ Type: var hashed }] } && invocation.ArgumentList.Arguments is [{ NameColon: null, Expression: var argument }])
 		{
-			if (IsCharSpan(hashed) && StringOf(argument) is { } whole)
-			{
-				text = LowerValue(whole);
-			}
-			else if (IsCharSpan(hashed))
-			{
-				text = TextOf(KindedSpanOf(argument));
-			}
-			else
-			{
-				text = LowerValue(argument);
-			}
+			text = IsCharSpan(hashed) ? SpanText(argument) ?? StringOfSpan(argument) : LowerValue(argument);
 		}
 		else
 		{

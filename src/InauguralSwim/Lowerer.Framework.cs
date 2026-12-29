@@ -269,7 +269,7 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// <c>s.ToArray()</c> of a span, a new array of its elements. An element of a struct that is not readonly is refused,
-	/// because the new array would share each struct with the span's.
+	/// because the new array would share each struct with the span's. A span over a string is copied from the string once.
 	/// </summary>
 	private Expr LowerSpanToArray(InvocationExpressionSyntax invocation, ExpressionSyntax span, ITypeSymbol element)
 	{
@@ -279,9 +279,13 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var copied = SpanOf(span);
-		return new Intrinsic(IntrinsicKind.CopyOfRange, [copied.Array, copied.Offset, copied.Count], copied.Array.Type with { Nullable = false });
+		return NewArrayOf(KindedSpanOf(span));
 	}
+
+	/// <summary>A new array of a span's elements.</summary>
+	private Expr NewArrayOf(Triple span) => Dispatched([span], [], (_, kinded) => kinded[0] is var held && IsOverText(held)
+		? CharsOf(held).Array
+		: new Intrinsic(IntrinsicKind.CopyOfRange, [held.Array, held.Offset, held.Count], held.Array.Type with { Nullable = false }));
 
 	/// <summary>Whether two references are of one object: of a class, an interface, a delegate or an array, or null.</summary>
 	private Expr ReferenceEquality(InvocationExpressionSyntax invocation)
@@ -558,7 +562,7 @@ internal sealed partial class Lowerer
 		}
 		else
 		{
-			var span = Primitive(element) == Kind.Char ? KindedSpanOf(arguments[0]) : SpanOf(arguments[0]);
+			var span = KindedSpanOf(arguments[0]);
 			var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
 			index = Dispatched(
 				[span], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])],
@@ -655,13 +659,15 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var span = SpanOf(arguments[0]);
+		var span = KindedSpanOf(arguments[0]);
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
 		var isByte = element.SpecialType == SpecialType.System_Byte;
 		var held = Primitive(element) == Kind.Int && !isByte ? intType : element;
 		var readOnly = Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(held);
-		return FeatureMethod(
-			ArrayBinarySearchFeature, "MemoryExtensions.BinarySearch", isByte ? "SearchByteSpan" : "SearchSpan", intType, [readOnly, held], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])], invocation);
+		return Dispatched(
+			[span], [span.Array, span.Offset, span.Count, LowerValue(arguments[1])],
+			(given, kinded) => WithTextBody(
+				FeatureMethod(ArrayBinarySearchFeature, "MemoryExtensions.BinarySearch", isByte ? "SearchByteSpan" : "SearchSpan", intType, [readOnly, held], given, invocation), kinded));
 	}
 
 	/// <summary>
@@ -862,10 +868,11 @@ internal sealed partial class Lowerer
 			return Zero;
 		}
 
-		var from = SpanOf(arguments[0]);
+		var from = KindedSpanOf(arguments[0]);
 		var to = SpanOf(arguments[1]);
-		return FeatureMethod(
-			"invariant_case", plain, [plain.Parameters[0].Type, plain.Parameters[1].Type], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count], invocation);
+		return Dispatched(
+			[from], [from.Array, from.Offset, from.Count, to.Array, to.Offset, to.Count],
+			(given, kinded) => WithTextBody(FeatureMethod("invariant_case", plain, [plain.Parameters[0].Type, plain.Parameters[1].Type], given, invocation), kinded));
 	}
 
 	/// <summary>
@@ -955,8 +962,9 @@ internal sealed partial class Lowerer
 		}
 		else if (isSpan)
 		{
-			var span = SpanOf(arguments[0].Expression);
-			lowered.AddRange([span.Array, span.Offset, span.Count]);
+			// The host's parser takes a string, so a span that may be over one gives its substring and copies no chars to an array.
+			var span = KindedSpanOf(arguments[0].Expression);
+			lowered.AddRange(span.Array.Type.Kind == Kind.Array ? [span.Array, span.Offset, span.Count] : [TextOf(span)]);
 		}
 		else
 		{

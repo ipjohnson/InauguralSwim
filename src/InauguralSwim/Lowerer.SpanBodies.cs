@@ -20,7 +20,7 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private List<ISymbol>? BodySlots(IMethodSymbol method, SyntaxNode declaration)
 	{
-		List<ISymbol> slots = [.. method.Parameters.Where(parameter => IsCharSpan(parameter.Type) && parameter.RefKind == RefKind.None && GlobalKind(parameter) == SpanKind.Either)];
+		List<ISymbol> slots = [.. method.Parameters.Where(parameter => IsCharSpan(parameter.Type) && parameter.RefKind == RefKind.None && !IsBoxedValueSpan(parameter) && GlobalKind(parameter) == SpanKind.Either)];
 		if (method is { IsStatic: false, MethodKind: MethodKind.Ordinary, ContainingType.IsRefLikeType: true })
 		{
 			var model = Model(declaration.SyntaxTree);
@@ -122,14 +122,14 @@ internal sealed partial class Lowerer
 	}
 
 	/// <summary>
-	/// A method as C# declares it: one method, or, for one of <see cref="BodySlots"/> with places, a body per set of kinds
+	/// A method as C# declares it: one method, whose span locals of a feature's are bound to their kinds, or, for one of <see cref="BodySlots"/> with places, a body per set of kinds
 	/// of its places and the entry, which keeps the method's name.
 	/// </summary>
 	private List<MethodDecl> LowerMethods(MethodDeclarationSyntax declaration)
 	{
 		var method = _model.GetDeclaredSymbol(declaration)!;
 		if (BodySlots(method, declaration) is not { Count: > 0 } slots)
-			return [LowerMethod(declaration)];
+			return [_featureUnits.ContainsKey(_unit.Name) ? LowerBound(declaration, [], [], () => LowerMethod(declaration)) : LowerMethod(declaration)];
 		var kinds = KindSets(slots.Count).ToList();
 		var lowered = kinds.Select(texts => LowerBound(declaration, slots, texts, () => LowerMethod(declaration))).ToList();
 		var first = lowered[0];

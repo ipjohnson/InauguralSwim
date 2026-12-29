@@ -213,7 +213,7 @@ internal sealed partial class Lowerer
 	/// writes with its own UTF-8 codec, or null for another member, another receiver and a call with named arguments,
 	/// which call the feature utf8_encoding. <paramref name="member"/> is the feature's member that replaces the call's.
 	/// </summary>
-	private Intrinsic? LowerHostUtf8(InvocationExpressionSyntax invocation, IMethodSymbol member)
+	private Expr? LowerHostUtf8(InvocationExpressionSyntax invocation, IMethodSymbol member)
 	{
 		if (invocation.Expression is not MemberAccessExpressionSyntax { Expression: var receiver }
 			|| _model.GetSymbolInfo(receiver).Symbol is not IPropertySymbol { Name: "UTF8", IsStatic: true, ContainingType: { Name: "Encoding" } encoding }
@@ -236,17 +236,18 @@ internal sealed partial class Lowerer
 				return new Intrinsic(IntrinsicKind.Utf8Encode, [LowerValue(given[0])], IrType.ArrayOf(Kind.Byte));
 			case ("GetBytes", [var chars, var bytes]) when IsSpan(chars) && IsSpan(bytes):
 				{
-					var from = TextOrSpanOf(given[0]);
+					var from = KindedSpanOf(given[0]);
 					var into = SpanOf(given[1]);
-					return new Intrinsic(IntrinsicKind.Utf8EncodeInto, [from.Array, from.Offset, from.Count, into.Array, into.Offset, into.Count], IrType.Int);
+					return Dispatched(
+						[from], [from.Array, from.Offset, from.Count, into.Array, into.Offset, into.Count], (passed, _) => new Intrinsic(IntrinsicKind.Utf8EncodeInto, passed, IrType.Int));
 				}
 
 			case ("GetByteCount", [var text]) when IsText(text):
 				return new Intrinsic(IntrinsicKind.Utf8ByteCount, [LowerValue(given[0])], IrType.Int);
 			case ("GetByteCount", [var chars]) when IsSpan(chars):
 				{
-					var from = TextOrSpanOf(given[0]);
-					return new Intrinsic(IntrinsicKind.Utf8ByteCount, [from.Array, from.Offset, from.Count], IrType.Int);
+					var from = KindedSpanOf(given[0]);
+					return Dispatched([from], [from.Array, from.Offset, from.Count], (passed, _) => new Intrinsic(IntrinsicKind.Utf8ByteCount, passed, IrType.Int));
 				}
 
 			default:

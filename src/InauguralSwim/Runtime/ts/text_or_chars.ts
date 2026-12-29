@@ -1,5 +1,5 @@
 // The feature text_or_chars of InauguralSwim's runtime: the reads of a span of chars that may be over a string or over
-// an array of chars, which a body that takes either kind makes.
+// an array of chars, which a body that takes either kind makes, and the copy of one to an array of chars.
 
 /** The UTF-16 unit at an index of either kind. */
 export function charOf(span: string | Uint16Array, index: number): number {
@@ -17,6 +17,21 @@ export function charsOf(span: string | Uint16Array): Uint16Array {
 		units[i] = span.charCodeAt(i);
 	}
 	return units;
+}
+
+/** Copies a run of either kind to a run of an array of chars, within one array as memmove does. */
+export function copyChars(source: string | Uint16Array, sourceOffset: number, target: Uint16Array, targetOffset: number, count: number): void {
+	if (typeof source === "string") {
+		for (let i = 0; i < count; i++) {
+			target[targetOffset + i] = source.charCodeAt(sourceOffset + i);
+		}
+	} else if (source === target) {
+		target.copyWithin(targetOffset, sourceOffset, sourceOffset + count);
+	} else {
+		for (let i = 0; i < count; i++) {
+			target[targetOffset + i] = source[sourceOffset + i];
+		}
+	}
 }
 
 /** The string of a run of either kind: a substring, or a new string of the units, 4096 at a time. */

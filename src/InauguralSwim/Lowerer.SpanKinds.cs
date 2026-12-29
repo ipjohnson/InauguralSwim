@@ -23,11 +23,12 @@ internal sealed partial class Lowerer
 		symbol.OriginalDefinition.DeclaringSyntaxReferences is [var reference, ..] ? (reference.SyntaxTree.FilePath, reference.Span.Start) : null;
 
 	/// <summary>
-	/// The kind that <see cref="FindSpanKinds"/> gives a span parameter, a span local, a span field or a span auto-property
-	/// of the sources, the same in every body: <see cref="SpanKind.Chars"/> for another symbol.
+	/// The kind that <see cref="FindSpanKinds"/> gives a span parameter, a span local, a span field, a span auto-property or
+	/// a member of <see cref="Carries"/> of the sources, the same in every body: <see cref="SpanKind.Chars"/> for another
+	/// symbol.
 	/// </summary>
 	private SpanKind GlobalKind(ISymbol symbol) =>
-		symbol is IParameterSymbol or ILocalSymbol or IFieldSymbol or IPropertySymbol && DeclarationKey(symbol) is { } key && (_spanKinds ??= FindSpanKinds()).TryGetValue(key, out var kind)
+		symbol is IParameterSymbol or ILocalSymbol or IFieldSymbol or IPropertySymbol or IMethodSymbol && DeclarationKey(symbol) is { } key && (_spanKinds ??= FindSpanKinds()).TryGetValue(key, out var kind)
 			? kind
 			: SpanKind.Chars;
 
@@ -48,14 +49,17 @@ internal sealed partial class Lowerer
 	private SpanKind KindIn(ISymbol symbol) => _boundKinds.TryGetValue(symbol, out var bound) ? bound : GlobalKind(symbol);
 
 	/// <summary>
-	/// Whether the body being lowered holds a span parameter or a span local as a string, its offset and its length: a
-	/// parameter of a text body of a feature, or one whose kind in the body is <see cref="SpanKind.Text"/>.
+	/// The type of the array of a span parameter or a span local in the body being lowered: a string, either kind, or an
+	/// array of its elements.
 	/// </summary>
-	private bool HoldsText(ISymbol? symbol) =>
-		symbol is IParameterSymbol parameter && _textParameters.Contains(parameter) || (symbol is IParameterSymbol or ILocalSymbol && KindIn(symbol) == SpanKind.Text);
+	private IrType KindedArray(ISymbol symbol, ITypeSymbol span, SyntaxNode at) => IsCharSpan(span) ? ArrayOfKind(KindIn(symbol)) : SpanArray(span, at);
 
-	/// <summary>Whether the body being lowered holds a span parameter or a span local as either kind, <see cref="Kind.TextOrChars"/>.</summary>
-	private bool HoldsEither(ISymbol? symbol) => symbol is IParameterSymbol or ILocalSymbol && !(symbol is IParameterSymbol parameter && _textParameters.Contains(parameter)) && KindIn(symbol) == SpanKind.Either;
+	private static IrType ArrayOfKind(SpanKind kind) => kind switch
+	{
+		SpanKind.Text => IrType.String,
+		SpanKind.Either => IrType.TextOrChars,
+		_ => IrType.ArrayOf(Kind.Char),
+	};
 
 	private static bool IsReadOnlyCharSpan(ITypeSymbol? type) => type is INamedTypeSymbol { Name: "ReadOnlySpan" } && IsCharSpan(type);
 
@@ -77,20 +81,24 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// A place that holds spans of chars: a span local, a span field or auto-property, or a span parameter of a method and of every method
 	/// that overrides it, implements it or is implemented by it, which share one signature in every target. A local's is
-	/// its declaration's place with the ordinal -1, a field's or an auto-property's with -2, and a parameter's is the place of the first method
-	/// of its methods with its ordinal.
+	/// its declaration's place with the ordinal -1, a field's or an auto-property's with -2, a parameter's is the place of the first method
+	/// of its methods with its ordinal, and what a member of <see cref="Carries"/> returns is that of the first of its
+	/// members with -3.
 	/// </summary>
 	private readonly record struct TextSlot(string Path, int Start, int Ordinal);
 
 	/// <summary>
-	/// The kind of each span parameter, span local, and span field or span auto-property of a ref struct of the units of the
-	/// run, not of the features. A <c>ReadOnlySpan&lt;char&gt;</c> by value takes the join of the kinds of every value it receives: a string,
+	/// The kind of each span parameter, span local, span field or span auto-property of a ref struct, and span that a
+	/// member of <see cref="Carries"/> returns, of the units of the run, not of the features. A place of a
+	/// <c>ReadOnlySpan&lt;char&gt;</c> takes the join of the kinds of every value it receives: a string,
 	/// <c>AsSpan</c> of one, a cast, a slice, <c>Trim</c>, <c>TrimStart</c> or <c>TrimEnd</c> of a span is of the span's
-	/// kind, a conditional is of the join of its two spans, a place of the run is of its kind, a call of the sources that returns a slice of a parameter is of what it passes
+	/// kind, a conditional, a switch expression and <c>??</c> are of the join of their spans, a place of the run is of its kind, a call of the sources that returns a slice of a parameter is of what it passes
 	/// there, the local of a <c>foreach</c> over an enumerator of the sources is of the kind of its <c>Current</c>, an empty
 	/// span is of any kind, and any other value is over an array. It starts each place at none and joins
-	/// until no kind changes. A parameter of a method that a caller outside the run may call is either. A parameter of a
-	/// method with an escape hatch, of a method that no call of the run reaches, or that the method passes by ref, holds
+	/// until no kind changes. An out or ref parameter and the local or the parameter that a call passes there hold one box, so
+	/// they are of one kind. A parameter of a method that a caller outside the run may call, of a delegate, of a lambda and of
+	/// a method that a name reads as a delegate, and the hole of an interpolated string handler, is either. A parameter of a
+	/// method with an escape hatch or of a method that no call of the run reaches holds
 	/// an array, and so does a parameter of a method that overrides or implements one of those.
 	/// </summary>
 	private Dictionary<(string Path, int Start), SpanKind> FindSpanKinds()
@@ -105,6 +113,14 @@ internal sealed partial class Lowerer
 		var calls = new List<(SyntaxNode Node, SemanticModel Model)>();
 		var assignments = new List<(AssignmentExpressionSyntax Node, SemanticModel Model)>();
 		var named = new List<(SimpleNameSyntax Node, SemanticModel Model)>();
+		var carriers = new Dictionary<(string, int), ISymbol>();
+		var delegated = new Dictionary<(string, int), TextSlot>();
+		void Carrier(ISymbol? member)
+		{
+			if (member is IMethodSymbol { ReturnType: var returned } ? IsReadOnlyCharSpan(returned) : member is IPropertySymbol { Type: var given } && IsReadOnlyCharSpan(given))
+				carriers[DeclarationKey(member)!.Value] = member;
+		}
+
 		foreach (var tree in trees)
 		{
 			var model = Model(tree);
@@ -115,6 +131,29 @@ internal sealed partial class Lowerer
 					case BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax:
 						if (model.GetDeclaredSymbol(node) is IMethodSymbol method && method.Parameters.Any(parameter => IsCharSpan(parameter.Type)) && DeclarationKey(method) is { } key)
 							methods[key] = method;
+						if (node is MethodDeclarationSyntax or LocalFunctionStatementSyntax)
+							Carrier(model.GetDeclaredSymbol(node));
+						break;
+					case IndexerDeclarationSyntax:
+						Carrier(model.GetDeclaredSymbol(node));
+						break;
+					case ParameterSyntax { Parent: LambdaExpressionSyntax or ParameterListSyntax { Parent: LambdaExpressionSyntax or DelegateDeclarationSyntax } }:
+						if (model.GetDeclaredSymbol(node) is IParameterSymbol taken && IsReadOnlyCharSpan(taken.Type) && DeclarationKey(taken) is { } takenPlace)
+						{
+							var slot = new TextSlot(takenPlace.Path, takenPlace.Start, 0);
+							delegated[takenPlace] = slot;
+							values[slot] = [];
+						}
+
+						break;
+					case SingleVariableDesignationSyntax { Parent: DeclarationExpressionSyntax { Parent: ArgumentSyntax } } single:
+						if (model.GetDeclaredSymbol(single) is ILocalSymbol declared && IsReadOnlyCharSpan(declared.Type) && DeclarationKey(declared) is { } declaredPlace)
+						{
+							var slot = new TextSlot(declaredPlace.Path, declaredPlace.Start, -1);
+							locals[declaredPlace] = slot;
+							values[slot] = [];
+						}
+
 						break;
 					case TypeDeclarationSyntax:
 						if (model.GetDeclaredSymbol(node) is INamedTypeSymbol type)
@@ -126,7 +165,7 @@ internal sealed partial class Lowerer
 
 						break;
 					case VariableDeclaratorSyntax { Parent.Parent: LocalDeclarationStatementSyntax } variable:
-						if (model.GetDeclaredSymbol(variable) is ILocalSymbol { IsRef: false } local && IsReadOnlyCharSpan(local.Type) && !IsBoxed(local) && DeclarationKey(local) is { } at)
+						if (model.GetDeclaredSymbol(variable) is ILocalSymbol { IsRef: false } local && IsReadOnlyCharSpan(local.Type) && DeclarationKey(local) is { } at)
 						{
 							var slot = new TextSlot(at.Path, at.Start, -1);
 							locals[at] = slot;
@@ -145,6 +184,7 @@ internal sealed partial class Lowerer
 
 						break;
 					case PropertyDeclarationSyntax property:
+						Carrier(model.GetDeclaredSymbol(property));
 						if (model.GetDeclaredSymbol(property) is { ContainingType.IsRefLikeType: true } auto && IsReadOnlyCharSpan(auto.Type) && IsHeldMember(auto) && DeclarationKey(auto) is { } propertyPlace)
 						{
 							var slot = new TextSlot(propertyPlace.Path, propertyPlace.Start, -2);
@@ -154,7 +194,7 @@ internal sealed partial class Lowerer
 
 						break;
 					case ForEachStatementSyntax loop:
-						if (model.GetDeclaredSymbol(loop) is { } item && IsReadOnlyCharSpan(item.Type) && !IsBoxed(item) && DeclarationKey(item) is { } loopPlace
+						if (model.GetDeclaredSymbol(loop) is { } item && IsReadOnlyCharSpan(item.Type) && DeclarationKey(item) is { } loopPlace
 							&& model.GetForEachStatementInfo(loop).CurrentProperty is { } current && IsSource(current) && IsReadOnlyCharSpan(current.Type))
 						{
 							var slot = new TextSlot(loopPlace.Path, loopPlace.Start, -1);
@@ -176,6 +216,9 @@ internal sealed partial class Lowerer
 				}
 			}
 		}
+
+		foreach (var (key, member) in carriers.Where(carrier => !Carries(carrier.Value)).ToList())
+			carriers.Remove(key);
 
 		// The methods that share a signature, by the place of each, joined to the place of the first.
 		var joined = new Dictionary<(string, int), (string, int)>();
@@ -220,12 +263,45 @@ internal sealed partial class Lowerer
 			}
 		}
 
-		// A method that a name reads without calling it, as a method group, is called through what takes it.
+		// The members that return a span with its array and share a signature return one kind.
+		var closedCarriers = new HashSet<(string, int)>();
+		void JoinCarriers(ISymbol member, ISymbol? other)
+		{
+			if (other is null || DeclarationKey(member) is not { } key || !carriers.ContainsKey(key))
+				return;
+			if (DeclarationKey(other) is { } with && carriers.ContainsKey(with))
+			{
+				var (left, right) = (Find(key), Find(with));
+				if (left != right)
+					joined[right] = left;
+			}
+			else
+			{
+				closedCarriers.Add(key);
+			}
+		}
+
+		foreach (var member in carriers.Values)
+			JoinCarriers(member, member is IMethodSymbol { OverriddenMethod: { } method } ? method.OriginalDefinition : (member as IPropertySymbol)?.OverriddenProperty?.OriginalDefinition);
+		if (carriers.Count > 0)
+		{
+			foreach (var type in types)
+			{
+				foreach (var member in type.AllInterfaces.SelectMany(face => face.GetMembers()).Where(member => member is IMethodSymbol { ReturnType: var returned } ? IsReadOnlyCharSpan(returned) : member is IPropertySymbol { Type: var given } && IsReadOnlyCharSpan(given)))
+				{
+					if (type.FindImplementationForInterfaceMember(member) is { } implementation)
+						JoinCarriers(implementation.OriginalDefinition, member.OriginalDefinition);
+				}
+			}
+		}
+
+		// A method that a name reads without calling it, as a method group, is called through a delegate.
+		var grouped = new HashSet<(string, int)>();
 		var names = methods.Values.Select(method => method.Name).ToHashSet(StringComparer.Ordinal);
 		foreach (var (name, model) in named.Where(name => names.Contains(name.Node.Identifier.Text)))
 		{
-			if (model.GetSymbolInfo(name).Symbol is IMethodSymbol referenced && DeclarationKey(referenced) is { } key)
-				outside.Add(key);
+			if (model.GetSymbolInfo(name).Symbol is IMethodSymbol referenced && DeclarationKey(referenced) is { } key && methods.ContainsKey(key))
+				grouped.Add(key);
 		}
 
 		foreach (var (key, method) in methods)
@@ -233,14 +309,23 @@ internal sealed partial class Lowerer
 			if (method.MethodKind is not (MethodKind.Ordinary or MethodKind.Constructor or MethodKind.LocalFunction or MethodKind.ExplicitInterfaceImplementation)
 				|| method.IsExtensionMethod || HasEscapeHatch(method))
 				outside.Add(key);
-			else if (IsVisibleOutside(method))
+			else if (IsVisibleOutside(method) || method.Name == "AppendFormatted")
 				published.Add(key);
 		}
 
+		// Java calls a method of a delegate's types, so where one of them must keep the array, every delegate keeps it.
 		var closed = outside.Select(Find).ToHashSet();
+		var rivaling = methods.Where(method => HasRival(method.Value)).ToList();
+		if (grouped.Any(key => closed.Contains(Find(key)) || rivaling.Any(rival => Find(rival.Key) == Find(key))))
+			outside.UnionWith(grouped);
+		else
+			published.UnionWith(grouped);
+		var delegatedKind = outside.Overlaps(grouped) ? SpanKind.Chars : SpanKind.Either;
+		closed = outside.Select(Find).ToHashSet();
 		var open = published.Select(Find).ToHashSet();
 		var parameters = new Dictionary<(string, int), TextSlot>();
 		var kinds = new Dictionary<TextSlot, SpanKind>();
+		var arrays = new HashSet<TextSlot>();
 		var fixedKinds = new Dictionary<TextSlot, SpanKind>();
 		foreach (var (key, method) in methods)
 		{
@@ -251,22 +336,52 @@ internal sealed partial class Lowerer
 				if (DeclarationKey(parameter) is { } at)
 					parameters[at] = slot;
 				values.TryAdd(slot, []);
-				if (closed.Contains(root) || parameter.RefKind != RefKind.None || parameter.IsParams || !IsReadOnlyCharSpan(parameter.Type) || PassedByReference(parameter, method))
+				if (closed.Contains(root) || !IsReadOnlyCharSpan(parameter.Type))
 					fixedKinds[slot] = SpanKind.Chars;
-				else if (open.Contains(root))
+				else if (open.Contains(root) && parameter.RefKind != RefKind.Out)
 					fixedKinds.TryAdd(slot, SpanKind.Either);
 			}
+		}
+
+		foreach (var (key, slot) in delegated)
+		{
+			parameters[key] = slot;
+			fixedKinds[slot] = delegatedKind;
+		}
+
+		var returns = new Dictionary<(string, int), TextSlot>();
+		foreach (var (key, member) in carriers)
+		{
+			var root = Find(key);
+			var slot = new TextSlot(root.Item1, root.Item2, -3);
+			returns[key] = slot;
+			values.TryAdd(slot, []);
+			if (closedCarriers.Contains(key) || (member is IMethodSymbol method && HasEscapeHatch(method)))
+				fixedKinds[slot] = SpanKind.Chars;
+			var declaration = member.DeclaringSyntaxReferences[0].GetSyntax();
+			var model = Model(declaration.SyntaxTree);
+			values[slot].AddRange(ReturnedSpans(declaration).Select(value => ((ExpressionSyntax?)value, model)));
 		}
 
 		TextSlot? SlotOf(ISymbol symbol) => DeclarationKey(symbol) is { } key
 			? symbol switch
 			{
 				IParameterSymbol when parameters.TryGetValue(key, out var slot) => slot,
+				IMethodSymbol or IPropertySymbol when returns.TryGetValue(key, out var slot) => slot,
 				ILocalSymbol when locals.TryGetValue(key, out var slot) => slot,
 				IFieldSymbol or IPropertySymbol when fields.TryGetValue(key, out var slot) => slot,
 				_ => null,
 			}
 			: null;
+
+		// The places that share a box, an out or ref parameter with what each call passes there, joined to the first.
+		var boxes = new Dictionary<TextSlot, TextSlot>();
+		TextSlot BoxOwner(TextSlot slot)
+		{
+			while (boxes.TryGetValue(slot, out var next))
+				slot = next;
+			return slot;
+		}
 
 		foreach (var (node, model) in calls)
 		{
@@ -295,8 +410,21 @@ internal sealed partial class Lowerer
 			{
 				if (argument.Parameter is not { } parameter || SlotOf(parameter) is not { } slot)
 					continue;
+				if (parameter.RefKind is RefKind.Out or RefKind.Ref)
+				{
+					values[slot].Add((null, model));
+					var passed = argument.Syntax is not ArgumentSyntax { Expression: var place } ? null
+						: place is DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax made } ? model.GetDeclaredSymbol(made)
+						: model.GetSymbolInfo(place).Symbol;
+					if (passed is not null && SlotOf(passed) is { } held && BoxOwner(held) is var from && BoxOwner(slot) is var into && from != into)
+						boxes[from] = into;
+					continue;
+				}
+
 				values[slot].Add(argument.ArgumentKind == ArgumentKind.Explicit && argument.Syntax is ArgumentSyntax { Expression: var value } ? (value, model) : (null, model));
-				if (argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue))
+				if (argument.ArgumentKind is ArgumentKind.ParamArray or ArgumentKind.ParamCollection)
+					arrays.Add(slot);
+				else if (argument.ArgumentKind is not (ArgumentKind.Explicit or ArgumentKind.DefaultValue))
 					fixedKinds[slot] = SpanKind.Chars;
 			}
 		}
@@ -321,10 +449,25 @@ internal sealed partial class Lowerer
 
 		SpanKind PlaceKind(ISymbol symbol) => SlotOf(symbol) is { } slot ? kinds[slot] : SpanKind.Chars;
 
-		var rivals = methods.Where(method => HasRival(method.Value))
+		// The places of a box are of one kind, which is an array where one of them must be.
+		var shared = boxes.Keys.Concat(boxes.Values).Distinct().GroupBy(BoxOwner).Select(group => group.ToList()).ToList();
+		void FixBoxes()
+		{
+			foreach (var group in shared)
+			{
+				var given = group.Where(fixedKinds.ContainsKey).Select(slot => fixedKinds[slot]).ToList();
+				if (given.Count == 0)
+					continue;
+				foreach (var slot in group)
+					fixedKinds[slot] = given.Contains(SpanKind.Chars) ? SpanKind.Chars : SpanKind.Either;
+			}
+		}
+
+		var rivals = rivaling
 			.SelectMany(method => method.Value.Parameters.Where(parameter => IsCharSpan(parameter.Type)).Select(parameter => new TextSlot(Find(method.Key).Item1, Find(method.Key).Item2, parameter.Ordinal))).ToList();
 		void FindKinds()
 		{
+			FixBoxes();
 			foreach (var slot in values.Keys)
 				kinds[slot] = fixedKinds.TryGetValue(slot, out var given) ? given : SpanKind.None;
 			for (var changed = true; changed;)
@@ -334,13 +477,23 @@ internal sealed partial class Lowerer
 				{
 					if (fixedKinds.ContainsKey(slot))
 						continue;
-					var kind = given.Aggregate(SpanKind.None, (joinedKind, value) => JoinKinds(joinedKind, ValueKind(value.Value, value.Model, PlaceKind)));
+					var kind = given.Aggregate(arrays.Contains(slot) ? SpanKind.Chars : SpanKind.None, (joinedKind, value) => JoinKinds(joinedKind, ValueKind(value.Value, value.Model, PlaceKind)));
 					if (currents.TryGetValue(slot, out var current))
 						kind = MemberKind(current, PlaceKind);
 					var next = JoinKinds(kinds[slot], kind);
 					if (next != kinds[slot])
 					{
 						kinds[slot] = next;
+						changed = true;
+					}
+				}
+
+				foreach (var group in shared.Where(group => !fixedKinds.ContainsKey(group[0])))
+				{
+					var kind = group.Aggregate(SpanKind.None, (joinedKind, slot) => JoinKinds(joinedKind, kinds[slot]));
+					foreach (var slot in group.Where(slot => kinds[slot] != kind))
+					{
+						kinds[slot] = kind;
 						changed = true;
 					}
 				}
@@ -359,7 +512,7 @@ internal sealed partial class Lowerer
 
 		// A place that receives only empty spans holds a string.
 		var result = new Dictionary<(string Path, int Start), SpanKind>();
-		foreach (var (key, slot) in parameters.Concat(locals).Concat(fields))
+		foreach (var (key, slot) in parameters.Concat(locals).Concat(fields).Concat(returns))
 			result[key] = kinds[slot] == SpanKind.None ? SpanKind.Text : kinds[slot];
 
 		return result;
@@ -381,7 +534,7 @@ internal sealed partial class Lowerer
 		if (value is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax }] } ranged)
 			return IsSliceOf(ranged.Expression, place, model);
 		if (model.GetSymbolInfo(value).Symbol is IMethodSymbol method)
-			return SlicedReceiver(value, method, model) is { } receiver && IsSliceOf(receiver, place, model);
+			return SlicedReceiver(value, method) is { } receiver && IsSliceOf(receiver, place, model);
 		place = Unwrap(place);
 		return SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(value).Symbol, model.GetSymbolInfo(place).Symbol)
 			&& ((IsOnThis(value) && IsOnThis(place)) || (IsPure(place) && value.IsEquivalentTo(place, topLevel: false)));
@@ -389,7 +542,8 @@ internal sealed partial class Lowerer
 
 	/// <summary>
 	/// The kind of the span that a field, an auto-property, a getter or a method of the sources gives: of the place that
-	/// holds it, of the field whose slice it returns, or either where it carries one, by <paramref name="placeKind"/>.
+	/// holds it, of the field whose slice it returns, of the string of a static property or a string field, or of what it carries, by
+	/// <paramref name="placeKind"/>.
 	/// <paramref name="read"/> is the expression that reads it, or null for a <c>foreach</c>, because the body being lowered
 	/// binds the kind of a member of this and not of another object's.
 	/// </summary>
@@ -401,8 +555,14 @@ internal sealed partial class Lowerer
 			return _boundKinds.ContainsKey(held) && (name is null || !IsOnThis(name)) ? SpanKind.Either : placeKind(held);
 		}
 
-		// What a member carries is one type in every body, so once the kinds are known it does not depend on the body.
-		return symbol is IMethodSymbol or IPropertySymbol && IsSource(symbol) && CarriesEither(symbol, _spanKinds is null ? placeKind : GlobalKind) ? SpanKind.Either : SpanKind.Chars;
+		if (symbol is not null && StaticData(symbol) is { } data)
+			return data is CollectionExpressionSyntax ? SpanKind.Chars : SpanKind.Text;
+
+		if (symbol is IMethodSymbol { MethodKind: MethodKind.Ordinary } or IPropertySymbol && IsSource(symbol) && RootOf(symbol).IsText)
+			return SpanKind.Text;
+
+		// What a member carries is one type in every body, because no body binds it.
+		return symbol is IMethodSymbol or IPropertySymbol && IsSource(symbol) && Carries(symbol) ? placeKind(symbol) : SpanKind.Chars;
 	}
 
 	/// <summary>
@@ -415,6 +575,8 @@ internal sealed partial class Lowerer
 			return SpanKind.None;
 		value = Unwrap(value);
 		var type = model.GetTypeInfo(value).Type;
+		if (value is SwitchExpressionSyntax switching && IsCharSpan(model.GetTypeInfo(switching).ConvertedType))
+			return switching.Arms.Aggregate(SpanKind.None, (kind, arm) => JoinKinds(kind, ValueKind(arm.Expression, model, placeKind)));
 		if (type?.SpecialType == SpecialType.System_String)
 			return SpanKind.Text;
 		if (value.IsKind(SyntaxKind.DefaultLiteralExpression) || value is DefaultExpressionSyntax || value is CollectionExpressionSyntax { Elements.Count: 0 })
@@ -425,14 +587,16 @@ internal sealed partial class Lowerer
 			return ValueKind(operand, model, placeKind);
 		if (value is ConditionalExpressionSyntax { WhenTrue: var whenTrue, WhenFalse: var whenFalse })
 			return JoinKinds(ValueKind(whenTrue, model, placeKind), ValueKind(whenFalse, model, placeKind));
-		if (value is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax }] } ranged)
+		if (value is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } coalesce)
+			return JoinKinds(ValueKind(coalesce.Left, model, placeKind), ValueKind(coalesce.Right, model, placeKind));
+		if (value is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var range }] } ranged && (range is RangeExpressionSyntax || IsSystemRange(model.GetTypeInfo(range).Type)))
 			return ValueKind(ranged.Expression, model, placeKind);
 		var symbol = model.GetSymbolInfo(value).Symbol;
 		return symbol switch
 		{
 			IPropertySymbol { Name: "Empty", IsStatic: true } empty when IsSpan(empty.ContainingType) => SpanKind.None,
 			IParameterSymbol or ILocalSymbol => placeKind(symbol),
-			IMethodSymbol method when SlicedReceiver(value, method, model) is { } receiver
+			IMethodSymbol method when SlicedReceiver(value, method) is { } receiver
 				=> ValueKind(receiver, model, placeKind),
 			IMethodSymbol method when IsSource(method) && IsSpan(method.ReturnType) && value is InvocationExpressionSyntax invocation && TextRoot(method, invocation) is { } parameter
 				=> placeKind(parameter) switch
@@ -440,29 +604,22 @@ internal sealed partial class Lowerer
 					SpanKind.Either => ValueKind(invocation.ArgumentList.Arguments[parameter.Ordinal].Expression, model, placeKind),
 					var kind => kind,
 				},
-			_ => MemberKind(symbol, placeKind, value),
+			_ => MemberKind(FeatureSymbol(symbol), placeKind, value),
 		};
 	}
 
 	/// <summary>
-	/// The span whose part a call gives, for the calls that <see cref="TextSpanOf"/> takes the string of their span through:
-	/// <c>Slice</c> of a span, <c>AsSpan</c>, and <c>Trim</c>, <c>TrimStart</c> or <c>TrimEnd</c> called on a span, of no
-	/// argument, of a char, or of the chars of a string or a span. Null for another call.
+	/// The span whose part a call gives: of <c>Slice</c> of a span, of <c>AsSpan</c>, and of <c>Trim</c>, <c>TrimStart</c>
+	/// or <c>TrimEnd</c> of a span. Null for another call.
 	/// </summary>
-	private static ExpressionSyntax? SlicedReceiver(ExpressionSyntax syntax, IMethodSymbol method, SemanticModel model)
+	private static ExpressionSyntax? SlicedReceiver(ExpressionSyntax syntax, IMethodSymbol method)
 	{
 		if (syntax is not InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: var arguments })
 			return null;
-		if (method is { Name: "Trim" or "TrimStart" or "TrimEnd", ReducedFrom: not null } && IsSystemType(method.ContainingType, "MemoryExtensions"))
-			return arguments.Count == 0 || (arguments.Count == 1 && arguments[0].NameColon is null && model.GetTypeInfo(arguments[0].Expression).Type is { } trimmed
-				&& (trimmed.SpecialType is SpecialType.System_Char or SpecialType.System_String || IsCharSpan(trimmed)))
-				? access.Expression
-				: null;
+		if (method.Name is "Trim" or "TrimStart" or "TrimEnd" && IsSystemType(method.ContainingType, "MemoryExtensions"))
+			return method.ReducedFrom is not null ? access.Expression : arguments.Count > 0 ? arguments[0].Expression : null;
 		var sliced = method.Name == "Slice" ? IsSpan(method.ContainingType) && arguments.Count > 0 : method.Name == "AsSpan" && IsSystemType(method.ContainingType, "MemoryExtensions");
-		return sliced && arguments.Count <= 2
-			&& arguments.All(argument => argument.NameColon is null && model.GetTypeInfo(argument.Expression).Type?.SpecialType == SpecialType.System_Int32)
-				? access.Expression
-				: null;
+		return sliced && arguments.Count <= 2 ? access.Expression : null;
 	}
 
 	/// <summary>
@@ -510,13 +667,4 @@ internal sealed partial class Lowerer
 
 		return false;
 	}
-
-	/// <summary>Whether a method passes its parameter as ref or out, which holds the parameter in boxes of the array's type.</summary>
-	private bool PassedByReference(IParameterSymbol parameter, IMethodSymbol method) =>
-		method.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()).Any(declaration =>
-		{
-			var model = Model(declaration.SyntaxTree);
-			return declaration.DescendantNodes().OfType<ArgumentSyntax>().Any(argument => argument.RefKindKeyword.RawKind is (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword
-				&& SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, parameter));
-		});
 }

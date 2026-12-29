@@ -319,6 +319,44 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// An out or ref span, a returned tuple, a string field, a memory, a static property and the members of .NET that read a
+	/// span take a span over a string in every target. The sample's copies are those of its own ToCharArray and ToArray, its
+	/// spread and its arrays of chars, which are copies in .NET.
+	/// </summary>
+	[VerifyTest]
+	public void EveryPlaceTakesASpanOverAStringWithoutACopy()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["src/samples/TextSpanUses.ts"];
+		var dart = result.Files["dart"]["lib/src/samples/text_span_uses.dart"];
+		var java = result.Files["java"]["src/main/java/example/swim/samples/TextSpanUses.java"];
+		ts.Should().Contain("static word(rest_a: (string | null)[], ");
+		dart.Should().Contain("static int word(List<String?> rest_a, ");
+		java.Should().Contain("static int word(String[] rest_a, ");
+		ts.Should().Contain("static skip(text_a: (string | Uint16Array | null)[], ");
+		dart.Should().Contain("static int skip(List<Object?> text_a, ");
+		java.Should().Contain("static int skip(Object[] text_a, ");
+		ts.Should().Contain("right_n: number): [string, number, number] {");
+		dart.Should().Contain("static (String, int, int) longer(");
+		java.Should().Contain("TupleStringIntInt longer(");
+		ts.Should().Contain("static readonly Marks: string = \";:\";");
+		ts.Should().Contain("cursor.rest");
+		ts.Should().Contain("cursor._text");
+		ts.Should().Contain("Decimal.parseOnText(text, 6, 3, 32)");
+		ts.Should().Contain("copyChars(text, 1, room, 2, 4);");
+		Regex.Matches(ts, @"\bchars\(").Count.Should().Be(8, ts);
+		Regex.Matches(dart, @"\bchars\(").Count.Should().Be(8, dart);
+		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(8, java);
+		foreach (var (target, files) in result.Files)
+		{
+			foreach (var (path, text) in files.Where(file => file.Key.Contains("/runtime/", StringComparison.Ordinal) && !file.Key.Contains("string_chars", StringComparison.Ordinal)))
+				Regex.Matches(text, @"\bchars\(").Count.Should().Be(0, $"{target} {path}");
+		}
+	}
+
+	/// <summary>
 	/// A body per kind takes a number after its name where a member of its class, of a class or an interface above or below
 	/// it, or a local or a local function beside it has the name, and each of those keeps its own.
 	/// </summary>
@@ -941,7 +979,7 @@ public sealed partial class TranspileTests
 		("public static int Size(int[] values) => values.AsMemory().Length;", "type", 3),
 		("public static int Size(string text) => text.AsMemory(start: 1).Length;", "call", 3),
 		("public static int Size(string text) => text.AsMemory(^1).Length;", "call", 3),
-		("public static bool Shared(string text, ReadOnlySpan<char> other) => text.AsSpan().Overlaps(other);", "span", 3),
+		("public static bool Shared(string text) => text.AsSpan().Overlaps(text.AsSpan(1));", "span", 3),
 		("public static bool Has(ReadOnlySpan<long> values) => values.Contains(3L);", "call", 3),
 		("public static bool Write(Span<char> buffer, int n) => buffer.TryWrite(System.Globalization.CultureInfo.CurrentCulture, $\"{n}\", out _);", "culture", 3),
 		("""

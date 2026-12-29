@@ -121,9 +121,11 @@ internal sealed partial class Lowerer
 		var intType = Compilation.GetSpecialType(SpecialType.System_Int32);
 		List<ITypeSymbol> types = [];
 		List<Expr> arguments = [];
+		List<Triple> spans = [];
 		if (isSpan)
 		{
-			var span = SpanOf(given[0]!);
+			var span = KindedSpanOf(given[0]!);
+			spans.Add(span);
 			arguments.AddRange([span.Array, span.Offset, span.Count]);
 			types.Add(Compilation.GetTypeByMetadataName("System.ReadOnlySpan`1")!.Construct(Compilation.GetSpecialType(SpecialType.System_Char)));
 		}
@@ -145,7 +147,7 @@ internal sealed partial class Lowerer
 			types.Add(parameters[^1].Type);
 		}
 
-		return FeatureMethod(IntParseFeature, name, method.Name + suffix, method.ReturnType, types, arguments, invocation);
+		return Dispatched(spans, arguments, (given, kinded) => WithTextBody(FeatureMethod(IntParseFeature, name, method.Name + suffix, method.ReturnType, types, given, invocation), kinded));
 	}
 
 	/// <summary>

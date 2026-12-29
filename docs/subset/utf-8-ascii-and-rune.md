@@ -50,8 +50,9 @@ of `utf8_encoding` that replaces what is invalid. An encoding made to throw and 
   .NET's results in every target.
 - **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
   .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as
-  .NET's are. `GetBytes` into a span shorter than the text's bytes throws `ArgumentException` and writes nothing, where
-  .NET may write a part first.
+  .NET's are, and each throws where its result passes an int. `GetMaxByteCount` computes in ints, which TypeScript
+  holds in a number. `GetBytes` into a span shorter than the text's bytes throws `ArgumentException` and writes
+  nothing, where .NET may write a part first.
 - **The decoder writes .NET's text.** Each maximal part of an invalid sequence is one U+FFFD, as the Unicode Standard
   recommends and .NET does: a lead byte and the continuation bytes that could still begin a valid sequence, or the one
   byte when there are none. An overlong form, a surrogate's bytes and a code point past U+10FFFF are invalid.
@@ -93,6 +94,7 @@ of `utf8_encoding` that replaces what is invalid. An encoding made to throw and 
 `Encoding.UTF8` into arrays and spans, decodes it and invalid sequences again, with a UTF8Encoding that throws and a
 catch of each exception and of `ArgumentException`, copies ASCII into bytes with `Ascii.FromUtf16`, compares keywords
 with `Ascii.EqualsIgnoreCase`, and reads code points and YAML escapes as runes. Its probes `Utf8Text.ProbeEncodes`,
+`ProbeMaxByteCounts`, which calls `GetMaxByteCount` at the most count that an int holds the bytes of,
 `ProbeDecodes`, `ProbeAscii` and `ProbeRunes` give .NET's results in every target. `Samples/Enumerables.cs` loops over
 `EnumerateRunes` of a string with a surrogate pair and a lone surrogate, and its probe `Enumerables.ProbeEnumerables`
 gives .NET's result in every target. `CSharpFeatureTests` holds `EnumeratedAt` to `EnumerateRunes`.

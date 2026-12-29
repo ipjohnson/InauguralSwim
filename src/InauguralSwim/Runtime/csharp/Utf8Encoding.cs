@@ -47,12 +47,10 @@ internal sealed class Utf8Encoding
 
 	public int GetMaxByteCount(int charCount)
 	{
-		if (charCount < 0)
+		var bytesPerChar = _ascii ? 1 : 3;
+		if (charCount < 0 || charCount >= int.MaxValue / bytesPerChar)
 			throw new ArgumentOutOfRangeException(nameof(charCount));
-		var count = ((long)charCount + 1) * (_ascii ? 1 : 3);
-		if (count > int.MaxValue)
-			throw new ArgumentOutOfRangeException(nameof(charCount));
-		return (int)count;
+		return (charCount + 1) * bytesPerChar;
 	}
 
 	public int GetMaxCharCount(int byteCount)

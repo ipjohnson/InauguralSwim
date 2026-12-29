@@ -177,7 +177,10 @@ is a feature of C# of [runtime.md](../runtime.md), which that target transpiles.
   count of chars, or writes nothing and gives false and 0 when the span is too short, as .NET does. Its format is
   `default` or empty, and its provider is `CultureInfo.InvariantCulture`, `default` or left out. A format is refused
   with the rule `format`, and a span of UTF-8 bytes with the rule `call`. `TryFormat` of a double is the feature
-  `double_to_string`, as the table above gives.
+  `double_to_string`, as the table above gives. In TypeScript the feature writes a long whose magnitude is below 2^53
+  from a number, in one int or two, and only another long with a bigint's `/` and `%` for each digit.
+  SplashTheMusical's `JsNumber.Format` takes 14% less time with it in Node 22, measured on 2026-12-29. Through a number
+  it took 6% more in Dart 3.14 and 7% more in Java 21, so those write each long from itself.
 - **`ToString` of an int takes the format `D` or `X`**, in either case, with a count of digits up to 99, and null or an
   empty format, as .NET writes them with the invariant culture: `D` pads the digits after the sign with zeros, and `X`
   writes the hexadecimal digits of the value's bits, so -1 is `ffffffff`. Another format, as `N0` or `F2`, and a format
@@ -436,6 +439,9 @@ probes `DoubleText.ProbeDoubleTextBounds`, `DoubleText.ProbeDoubleTextPowers`, `
 `DoubleText.ProbeDoubleTextIntegers`, `DoubleText.ProbeDoubleTextForms` and `DoubleText.ProbeDoubleTextLimits`, which
 writes the doubles at and beside each limit of the range where the target's own text is .NET's, give .NET's results in
 every target.
+`Samples/LongText.cs` writes longs of each sign with `TryFormat` at and beside 2^53, the bounds of an int and each power
+of ten, and the least and the most long, into spans that the text fits and into spans a char short. Its probe
+`LongText.ProbeLongTextLimits` gives .NET's result in every target.
 `Samples/StringBuilding.cs` makes strings of a char and a count, searches and cuts them with `LastIndexOf`, `IndexOfAny`
 and `Remove`, maps spans with `ToLowerInvariant` and `ToUpperInvariant`, joins strings with `Concat` and `Join` of each
 form above, writes longs and formatted holes, uses the `StringBuilder` members above with their throws, reads `char?`

@@ -127,6 +127,42 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// The feature number_format gives the text of TryFormat of a long at 2^53, at the ends of the last nine digits and at
+	/// each power of ten, one to each side of them, and of longs of each length, for a value of each sign, into a span that
+	/// the text fits and into one that is a char short.
+	/// </summary>
+	[VerifyTest]
+	public void TheFeatureNumberFormatGivesTheTextOfALongAtItsLimits()
+	{
+		const long exact = 9007199254740992;
+		var limits = new List<long> { 0, exact, int.MaxValue, uint.MaxValue, exact / 1_000_000_000 * 1_000_000_000, 8388608L * 1_000_000_000, 123456789000000000, long.MaxValue - 1 };
+		for (var power = 1L; power <= long.MaxValue / 10; power *= 10)
+			limits.Add(power);
+		var values = limits.SelectMany(limit => new[] { limit - 1, limit, limit + 1 }).Append(long.MinValue).ToList();
+		var random = new Random(53);
+		for (var i = 0; i < 100_000; i++)
+			values.Add(random.NextInt64() >> random.Next(63));
+		for (var high = exact / 1_000_000_000; high > 8_900_000; high -= 7)
+			values.AddRange([high * 1_000_000_000, high * 1_000_000_000 - 1]);
+
+		var differ = new List<string>();
+		foreach (var value in values.Concat(values.Select(value => unchecked(-value))))
+		{
+			var text = value.ToString(CultureInfo.InvariantCulture);
+			foreach (var length in new[] { text.Length, text.Length - 1 })
+			{
+				var expected = new char[length];
+				var actual = new char[length];
+				var given = value.TryFormat(expected, out var expectedCount, default, CultureInfo.InvariantCulture);
+				if ((NumberFormat.TryFormat(value, actual, out var count), count, new string(actual)) != (given, expectedCount, new string(expected)))
+					differ.Add($"TryFormat({value}L) into {length} chars gives {new string(actual)}.");
+			}
+		}
+
+		differ.Should().BeEmpty(string.Join('\n', differ.Take(20)));
+	}
+
+	/// <summary>
 	/// The feature math_round gives the bits of Math.Round with each count of digits from 0 to 15 and each
 	/// MidpointRounding, or throws its exception for a count or a mode out of range.
 	/// </summary>

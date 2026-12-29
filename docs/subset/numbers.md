@@ -254,8 +254,9 @@
 - **A long is a bigint in TypeScript**, whose arithmetic is exact. A sum that C# does not overflow needs no wrapping,
   and a result that C# wraps, inside `unchecked` or by a left shift, is cut back with `BigInt.asIntN(64, ...)`. A bigint
   and a number do not mix, so an int is widened with `BigInt` wherever C# widens it, and a shift's count is a bigint.
-  **The cost:** V8 may allocate a bigint for an operation whose value passes what it holds inline. That was not
-  measured. The probe's sum of cubes passes 2^53 and gives .NET's results.
+  **The cost** is about 3.5 ns for each operation, against 0.2 ns or less of an int, as
+  [What was measured](what-was-measured-and-what-was-not.md) gives. The probe's sum of cubes passes 2^53 and gives .NET's
+  results.
 - **Dart writes a long as its int**, which has 64 bits on the VM and in ahead-of-time compilation and wraps as C#'s long
   does, so it costs nothing there. **On the web** Dart's int is a double. A long past 2^53 loses its low bits there, a
   literal past 2^53 does not compile, and the bit operators work on 32 bits. A library whose longs pass 2^53 does not

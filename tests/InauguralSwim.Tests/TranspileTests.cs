@@ -1687,6 +1687,25 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A private slice that no call reaches is dropped, and so is one that only a dropped slice called. A field that only
+	/// they read is not private, and one that is still read stays private, because tsc refuses a private name nothing reads.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptKeepsNoPrivateNameThatOnlyADroppedSliceRead()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var chain = result.Files["ts"]["src/samples/ReturnedSliceChain.ts"];
+		foreach (var member in new[] { "rest", "tail", "same" })
+			chain.Should().NotContain($"get {member}()");
+		chain.Should().Contain("\tprivate _at: number = 0;\n");
+		var length = result.Files["ts"]["src/samples/ReturnedSliceLength.ts"];
+		length.Should().NotContain("get part()");
+		length.Should().Contain("\treadonly _start: number = 0;\n").And.Contain("\t_moves: number = 0;\n").And.Contain("\tprivate readonly _size: number = 0;\n");
+	}
+
+	/// <summary>
 	/// TypeScript passes an out argument of a local through a static cell of a method that only the run's calls reach, and
 	/// keeps the array of a public method, an override, a method that a call passes a field, a local inside a try or a
 	/// local a lambda names. Dart and Java keep every array.

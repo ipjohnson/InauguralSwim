@@ -11,7 +11,8 @@ namespace InauguralSwim;
 /// the member slices is. A call of a member of a feature of C# from another unit stays, because a published runtime may
 /// hold another version of its body. The receiver and the arguments are read once and in C#'s order: where one has a side
 /// effect, each is read into a local first. Every other member returns the packed number. A private member that no call
-/// reaches any more is dropped, because TypeScript's noUnusedLocals refuses it.
+/// reaches any more is dropped, because TypeScript's noUnusedLocals refuses it, and then each private member that only a
+/// dropped one called. A private field that only dropped members read is written without <c>private</c> for the same reason.
 /// </para>
 /// </summary>
 internal sealed class SlicesAsReads : Pass
@@ -24,21 +25,59 @@ internal sealed class SlicesAsReads : Pass
 	{
 		var plan = new Plan(units);
 		var written = units.Select(unit => new Writer(plan, unit).Rewrite(unit)).ToList();
-		var called = new Called();
-		foreach (var unit in written)
-			called.Rewrite(unit);
+		var dropped = Drop(plan, written);
 		return [.. written.Select(unit => unit with
 		{
 			Classes = [.. unit.Classes.Select(declaration => declaration with
 			{
 				Fields = [.. declaration.Fields.Select(field => plan.Exposed.Contains((unit.Unit, declaration.Identifier, field.Identifier)) ? field with { IsPrivate = false } : field)],
-				Methods = [.. declaration.Methods.Where(method =>
-				{
-					var key = new MemberKey(unit.Unit, declaration.Identifier, method.Identifier, method.IsGetter);
-					return !method.IsPrivate || !plan.Written.Contains(key) || called.Members.Contains(key);
-				})],
+				Methods = [.. declaration.Methods.Where(method => !dropped.Contains(new MemberKey(unit.Unit, declaration.Identifier, method.Identifier, method.IsGetter)))],
 			})],
 		})];
+	}
+
+	/// <summary>
+	/// The private members that no call reaches after calls were written in their place. The fields that only they read are
+	/// added to <see cref="Plan.Exposed"/>.
+	/// </summary>
+	private static HashSet<MemberKey> Drop(Plan plan, List<LoweredUnit> written)
+	{
+		var uses = new Uses();
+		var members = new Dictionary<MemberKey, MethodDecl>();
+		foreach (var unit in written)
+		{
+			uses.Rewrite(unit);
+			foreach (var declaration in unit.Classes)
+			{
+				foreach (var method in declaration.Methods.Where(method => method is { IsPrivate: true, ReturnType.Kind: Kind.Packed }))
+					members.TryAdd(new MemberKey(unit.Unit, declaration.Identifier, method.Identifier, method.IsGetter), method);
+			}
+		}
+
+		var dropped = new HashSet<MemberKey>();
+		var read = new HashSet<(string Unit, string Type, string Field)>();
+		var open = new Stack<MemberKey>(plan.Written);
+		while (open.TryPop(out var key))
+		{
+			if (!members.TryGetValue(key, out var member) || uses.Members.GetValueOrDefault(key) > 0 || !dropped.Add(key))
+				continue;
+			var own = new Uses();
+			own.Rewrite(member);
+			foreach (var (called, count) in own.Members)
+			{
+				uses.Members[called] -= count;
+				open.Push(called);
+			}
+
+			foreach (var (field, count) in own.Fields)
+			{
+				uses.Fields[field] -= count;
+				read.Add(field);
+			}
+		}
+
+		plan.Exposed.UnionWith(read.Where(field => uses.Fields[field] == 0));
+		return dropped;
 	}
 
 	private readonly record struct MemberKey(string Unit, string Type, string Member, bool IsGetter)
@@ -229,22 +268,60 @@ internal sealed class SlicesAsReads : Pass
 		}
 	}
 
-	/// <summary>The members that calls and method references name.</summary>
-	private sealed class Called : Rewriter
+	/// <summary>How often calls and method references name each member, and how often each field is read. A write is no read.</summary>
+	private sealed class Uses : Rewriter
 	{
-		public HashSet<MemberKey> Members { get; } = [];
+		public Dictionary<MemberKey, int> Members { get; } = [];
+
+		public Dictionary<(string Unit, string Type, string Field), int> Fields { get; } = [];
 
 		public override Expr Rewrite(Call node)
 		{
-			Members.Add(MemberKey.Of(node));
+			Add(Members, MemberKey.Of(node));
 			return base.Rewrite(node);
 		}
 
 		public override Expr Rewrite(MethodReference node)
 		{
-			Members.Add(new MemberKey(node.Owner.Unit, node.Owner.Name, node.Method, false));
+			Add(Members, new MemberKey(node.Owner.Unit, node.Owner.Name, node.Method, false));
 			return base.Rewrite(node);
 		}
+
+		public override Expr Rewrite(FieldRef node)
+		{
+			Add(Fields, (node.Owner.Unit, node.Owner.Name, node.Field));
+			return base.Rewrite(node);
+		}
+
+		public override Expr Rewrite(Assign node)
+		{
+			Written(node.Target);
+			Expression(node.Value);
+			return node;
+		}
+
+		public override Expr Rewrite(CompoundAssign node)
+		{
+			Written(node.Target);
+			Expression(node.Value);
+			return node;
+		}
+
+		public override Expr Rewrite(Step node)
+		{
+			Written(node.Target);
+			return node;
+		}
+
+		private void Written(Expr target)
+		{
+			if (target is not FieldRef field)
+				Expression(target);
+			else if (field.Target is { } holder)
+				Expression(holder);
+		}
+
+		private static void Add<TKey>(Dictionary<TKey, int> counts, TKey key) where TKey : notnull => counts[key] = counts.GetValueOrDefault(key) + 1;
 	}
 
 	private sealed class Writer(Plan plan, LoweredUnit unit) : Rewriter

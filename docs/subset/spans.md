@@ -211,8 +211,9 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   `SlicesAsReads`. The packed number is past V8's 31-bit integers, so it is a double, and each caller divided it twice.
   `var rest = Rest;` of `Rest => _text[_position..]` is `let rest_o = this._text_o + this._position;` and
   `let rest_n = this._text_n - this._position;`. In a loop's condition, each part is written in place. The member is
-  still written, and it returns the packed number to a caller outside the run. A private one that every call was written
-  in place of is dropped.
+  still written, and it returns the packed number to a caller outside the run. A private one that no call reaches any
+  more is dropped, and so is one that only a dropped one called. A private field that only they read is written without
+  `private`, because tsc refuses a private name that nothing reads.
   - The body returns one slice whose offset and length are fields, parameters, constants, elements, lengths, arithmetic,
     conditionals and `Math.Max` or `Math.Min` of them, or the slice of another such member, as `Tail => Rest[1..]` is. So
     is a slice of a parameter, as `Text(ReadOnlySpan<char> text) => text.Slice(Start, Length)`.
@@ -222,8 +223,9 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   - A private field that a caller in another class reads for the offset or the length is written without `private`, as the
     field that is sliced is.
   - **What keeps the packed number:** a virtual member and an override, because the object picks the body. A member that
-    assigns, loops or calls another method, as `Skip(n)` that moves `_at` first. A local function. A call of a member of a
-    feature of C# from another unit, because a published runtime may hold another version of the body.
+    assigns, loops, calls another method or has a second `return`, as `Skip(n)` that moves `_at` first. A local
+    function. A call of a member of a feature of C# from another unit, because a published runtime may hold another
+    version of the body.
 
   Two forms were timed on SplashTheMusical's `FlowchartLexer` for ipjohnson/InauguralSwim#212, each written by hand in the
   18 reads of `Rest`, in node 22.16.0. Neither allocates.
@@ -240,7 +242,7 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   call. `Samples/ReturnedSlices.cs` calls such members on `this`, on receivers with a side effect, with arguments that
   change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member,
   its override and members that assign. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
-  `ProbeReceivers`, `ProbeNestedCalls` and `ProbeOverrides` give .NET's results in every target.
+  `ProbeReceivers`, `ProbeNestedCalls`, `ProbePrivateSlices` and `ProbeOverrides` give .NET's results in every target.
 - **The caller reads an object that it would write twice into a local**, in the call and to read the field:
   `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
   object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.

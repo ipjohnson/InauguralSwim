@@ -216,6 +216,15 @@ internal static class ReturnedSlices
 		return Mix(sum, Mix(cursor.Moves, other.Moves));
 	}
 
+	/// <summary>Private slices that TypeScript drops once their calls are written as reads, and what only they named.</summary>
+	public static int ProbePrivateSlices()
+	{
+		var chain = new ReturnedSliceChain("alpha beta");
+		chain.Move();
+		var sized = new ReturnedSliceLength([4, 5, 6, 7], 1, 2);
+		return Mix(Mix(chain.Use(), sized.Count()), sized.Moved());
+	}
+
 	public static int ProbeOverrides()
 	{
 		int[] values = [3, 1, 4, 1, 5, 9];
@@ -232,5 +241,49 @@ internal static class ReturnedSlices
 		}
 
 		return Mix(sum, new Headed(values, 5).Whole());
+	}
+}
+
+/// <summary>A private slice of a private slice of a private slice, of which only the outer one is called.</summary>
+internal sealed class ReturnedSliceChain(string text)
+{
+	private readonly string _text = text;
+	private int _at;
+
+	private ReadOnlySpan<char> Rest => _text.AsSpan(_at);
+
+	private ReadOnlySpan<char> Tail => Rest[1..];
+
+	private ReadOnlySpan<char> Same => Tail;
+
+	public void Move() => _at++;
+
+	public int Use()
+	{
+		var same = Same;
+		return same.Length * 1000 + same[0];
+	}
+}
+
+/// <summary>A private slice whose callers read only its length, so nothing else reads the fields of its offset.</summary>
+internal sealed class ReturnedSliceLength(int[] items, int start, int size)
+{
+	private readonly int[] _items = items;
+	private readonly int _start = start;
+	private readonly int _size = size;
+	private int _moves;
+
+	private ReadOnlySpan<int> Part => _items.AsSpan(_start + _moves, _size);
+
+	public int Count()
+	{
+		var part = Part;
+		return part.Length;
+	}
+
+	public int Moved()
+	{
+		_moves++;
+		return Part.Length + _items.Length;
 	}
 }

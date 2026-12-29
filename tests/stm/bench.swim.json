@@ -1,0 +1,24 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../.artifacts/stm/src/SplashTheMusical.Layout"] },
+    {
+      "name": "app",
+      "uses": ["layout"],
+      "folders": ["../../.artifacts/stm/src/SplashTheMusical"],
+      "exclude": ["**/Platform/**", "**/SplashTheMusical/Services.cs"]
+    },
+    { "name": "bench", "uses": ["layout", "app"], "folders": ["bench/Parts"] }
+  ],
+  "targets": {
+    "ts": { "out": "../../.artifacts/stm-bench/ts", "name": "stm-bench", "version": "1.0.0" },
+    "dart": { "out": "../../.artifacts/stm-bench/dart", "name": "stm_bench", "version": "1.0.0" },
+    "java": {
+      "out": "../../.artifacts/stm-bench/java",
+      "package": "stm",
+      "name": "SplashTheMusical benchmark",
+      "version": "1.0.0",
+      "groupId": "stm",
+      "artifactId": "stm-bench"
+    }
+  }
+}

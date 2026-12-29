@@ -136,4 +136,11 @@ internal sealed record Profile
 	/// to 255, an element is read and written as it stands.
 	/// </summary>
 	public required bool SignedBytes { get; init; }
+
+	/// <summary>
+	/// <c>StartsWith</c> of a span of chars and a short literal runs faster as one compare per char than as a call of the
+	/// feature char_span, as measured in Node and in Dart's AOT code. Without it, as in Java, where the compares took as
+	/// long or longer, it is the call.
+	/// </summary>
+	public required bool InPlacePrefixes { get; init; }
 }

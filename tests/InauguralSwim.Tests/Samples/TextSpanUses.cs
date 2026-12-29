@@ -353,6 +353,48 @@ internal static class TextSpanUses
 
 	private static int Note(TextSpanUsesHandler handler) => handler.Sum;
 
+	/// <summary>
+	/// Slices of a string field that the member, what it calls, an argument of the slice or a finally clause then assigns,
+	/// and of receivers that are made for the call or replaced in it.
+	/// </summary>
+	private static int Replaced()
+	{
+		var lexer = new TextSpanUsesLexer("abcdef");
+		var first = lexer.Take(2);
+		var second = lexer.Take(2);
+		var sum = Mix(Hash(first), Hash(second));
+		sum = Mix(sum, Hash(new TextSpanUsesLexer("abcdef").TakeThrough(2)));
+		sum = Mix(sum, Hash(new TextSpanUsesLexer("abcdef").TakeInArgument(2)));
+		sum = Mix(sum, Hash(new TextSpanUsesLexer("abcdef").TakeInFinally(2)));
+		sum = Mix(sum, Hash(new TextSpanUsesLexer("abcdef").TakeInLoop(2)));
+		sum = Mix(sum, Hash(new TextSpanUsesLexer("abcdef").SkipFirst(2)));
+		var changed = new TextSpanUsesLexer("abcdef");
+		sum = Mix(sum, Hash(changed.TakeAround(() => changed.Drop(1))));
+		var holder = new TextSpanUsesLexer("holder") { Inner = new TextSpanUsesLexer("inner") };
+		sum = Mix(sum, Hash(holder.Inner.TakeFrom(holder)));
+		return Mix(sum, Hash(holder.Inner.Whole));
+	}
+
+	/// <summary>Slices of an array field and of span fields of both kinds that are assigned before the member returns.</summary>
+	private static int ReplacedSpans()
+	{
+		var lexer = new TextSpanUsesLexer("x");
+		var kept = lexer.TakeMarks();
+		var sum = Mix(kept.Length, kept[2]);
+		sum = Mix(sum, lexer.TakeMarks().Length);
+		var chars = "p,q".ToCharArray();
+		return Mix(Mix(sum, Parts("one,two,,three")), Parts(chars));
+	}
+
+	private static int Parts(ReadOnlySpan<char> text)
+	{
+		var parts = new TextSpanUsesParts(text);
+		var sum = parts.Second();
+		while (parts.Rest.Length > 0)
+			sum = Mix(sum, Hash(parts.Next()));
+		return Mix(sum, parts.Next().Length);
+	}
+
 	public static int ProbeOutSpans() => Mix(Outs(), Mix(Eithers("--abc--"), Eithers("")));
 
 	public static int ProbeReturnedSpans() => Returned();
@@ -374,6 +416,10 @@ internal static class TextSpanUses
 	public static int ProbeHeldStrings() => Held();
 
 	public static int ProbeHandlerHoles() => Holes();
+
+	public static int ProbeReplacedStrings() => Replaced();
+
+	public static int ProbeReplacedSpans() => ReplacedSpans();
 }
 
 /// <summary>A class whose members return slices of its string fields, and a memory of one.</summary>
@@ -390,6 +436,122 @@ internal sealed class TextSpanUsesCursor(string text, string? note)
 	public ReadOnlyMemory<char> Kept { get; } = text.AsMemory(1);
 
 	public void Skip(int count) => _at = Math.Min(_at + count, _text.Length);
+}
+
+/// <summary>A class whose members return slices of fields that they, or what they call, assign.</summary>
+internal sealed class TextSpanUsesLexer(string text)
+{
+	private string _text = text;
+	private int[] _marks = [1, 2, 3];
+
+	public TextSpanUsesLexer? Inner { get; set; }
+
+	public ReadOnlySpan<char> Whole => _text;
+
+	public ReadOnlySpan<char> Take(int count)
+	{
+		var head = _text.AsSpan(0, count);
+		_text = _text.Substring(count);
+		return head;
+	}
+
+	public ReadOnlySpan<char> TakeThrough(int count)
+	{
+		var head = _text.AsSpan(0, count);
+		Cut(count);
+		return head;
+	}
+
+	public ReadOnlySpan<char> TakeInArgument(int count) => _text.AsSpan(0, Cut(count));
+
+	public ReadOnlySpan<char> TakeInFinally(int count)
+	{
+		try
+		{
+			return _text.AsSpan(0, count);
+		}
+		finally
+		{
+			Cut(count);
+		}
+	}
+
+	public ReadOnlySpan<char> TakeInLoop(int count)
+	{
+		ReadOnlySpan<char> head = default;
+		for (var i = 0; i < count; i++)
+		{
+			if (i == 0)
+				head = _text.AsSpan(0, 3);
+			else
+				Cut(1);
+		}
+
+		return head;
+	}
+
+	public ReadOnlySpan<char> TakeAround(Action change)
+	{
+		var head = _text.AsSpan(0, 2);
+		change();
+		return head;
+	}
+
+	public ReadOnlySpan<char> TakeFrom(TextSpanUsesLexer holder)
+	{
+		var whole = _text.AsSpan();
+		holder.Inner = new TextSpanUsesLexer("other");
+		return whole;
+	}
+
+	/// <summary>Assigns the field first, so the slice is of the new string.</summary>
+	public ReadOnlySpan<char> SkipFirst(int count)
+	{
+		Cut(count);
+		return _text.AsSpan(1);
+	}
+
+	public ReadOnlySpan<int> TakeMarks()
+	{
+		var marks = _marks.AsSpan();
+		_marks = [9];
+		return marks;
+	}
+
+	public void Drop(int count) => Cut(count);
+
+	private int Cut(int count)
+	{
+		_text = _text.Substring(count);
+		return count;
+	}
+}
+
+/// <summary>A splitter whose span is empty once its last part is taken.</summary>
+internal ref struct TextSpanUsesParts(ReadOnlySpan<char> text)
+{
+	public ReadOnlySpan<char> Rest { get; private set; } = text;
+
+	public ReadOnlySpan<char> Next()
+	{
+		var comma = Rest.IndexOf(',');
+		var part = comma < 0 ? Rest : Rest[..comma];
+		Rest = comma < 0 ? default : Rest[(comma + 1)..];
+		return part;
+	}
+
+	/// <summary>The second char, of a slice whose start moves the span.</summary>
+	public int Second()
+	{
+		var rest = Rest[Skip()..];
+		return rest[0];
+	}
+
+	private int Skip()
+	{
+		Rest = Rest[1..];
+		return 1;
+	}
 }
 
 /// <summary>A handler that sums the chars of its literals and of its holes of a span.</summary>

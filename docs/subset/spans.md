@@ -170,8 +170,10 @@ passed. One that returns another span returns a tuple of its array, its offset a
   `this`**, as `public Span<int> Low => _values.AsSpan(_size, _size);` or
   `public ReadOnlySpan<char> Rest => _text.AsSpan(_at);`, for the packed number. The transpiler finds which by
   following each `return`, through conditionals, the arms of a switch expression, slices and `Trim`, `TrimStart` and
-  `TrimEnd`, as `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`. The caller reads the array field after
-  the call, so a method that assigns the field a new array first, as one that grows it, returns a slice of the new one. A
+  `TrimEnd`, as `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`. The caller reads the field after
+  the call. So a method that assigns the field a new array or string and then takes the slice, as one that grows its
+  array, returns a slice of the new one. A member that may assign the field after it takes the slice returns its array or
+  its string in a tuple, as the next item gives, because .NET's span stays on the old one. A
   slice of what a member of `this` returns, as `this[i][1..]`, is a slice of that member's span. A span auto-property of
   a ref struct is its span field.
   An array field of a nullable type, as `private int[]? _items;` of a member that returns
@@ -183,13 +185,23 @@ passed. One that returns another span returns a tuple of its array, its offset a
 - **Another member returns its array with the span, in a tuple**, as tuples are written in
   [Tuples](tuples.md): one that returns one of two, as its parameter or a scratch buffer, a slice of what another object
   returns, as `_document.Span(start, length)` or `root.Id` of a local, a static array, an out or ref span, or a span that
-  a call of such a member gives. The caller reads the tuple into a local and its three elements into the span's locals.
+  a call of such a member gives. So does one that may assign the field after it takes the slice, as
+  `var head = _text.AsSpan(0, n); _text = _text.Substring(n); return head;`, `var all = Rest; Rest = default; return all;`
+  of a ref struct, and `_text.AsSpan(0, Cut(n))` where `Cut` assigns `_text`. The transpiler follows what runs after the
+  slice: the rest of the member, a `finally` around the `return`, and the members of the sources that they call. A call of
+  a delegate or a virtual member, and one of .NET that takes a type of the sources, counts as an assignment of a field
+  that anything but a constructor assigns. `Rest = Rest[1..]` leaves the array, so it does not count. The caller reads the tuple into a local and its three elements into the span's locals.
   **The cost** is the tuple, which TypeScript and Java allocate at each call, where .NET returns the span in registers.
   A tuple of a span over a string holds the string, as [A string as a span](#a-string-as-a-span) gives. Every target keeps the tuple. A static scratch cell that the callee writes and the caller reads was measured on
   SplashTheMusical's `SvgValueHandler.Room` for ipjohnson/InauguralSwim#191: it saved 1.4 ns a call in Node when the
   callee is not inlined and cost 0.2 ns when it is, and saved 1.3 ns in Dart AOT, under 2 µs for the 1,351 tuples of one
   run of STM's app probe. Java's C2 removes the tuple when it inlines the callee, and a static cell would be shared
   between Java's threads.
+- **The caller reads an object that it would write twice into a local**, in the call and to read the field:
+  `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
+  object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.
+- **An argument of a slice that may assign the field of the slice is read after the field**, as C# reads it. The array,
+  the offset and the length of the field are read into locals first.
 - **A local function returns a slice of one of its span parameters as the packed number**, as
   `static ReadOnlySpan<char> Number(ReadOnlySpan<char> s, int at) => s[at..End(s, at)];`. The caller takes the array
   from its argument. One that returns a slice of a field returns the tuple, because Java writes the local function as a
@@ -386,6 +398,9 @@ a span. Its probes `TextSpanUses.ProbeOutSpans`, `TextSpanUses.ProbeReturnedSpan
 `TextSpanUses.ProbeSplitParts`, `TextSpanUses.ProbeParsedSpans`, `TextSpanUses.ProbeCopiedSpans`,
 `TextSpanUses.ProbeSpanMembers`, `TextSpanUses.ProbeSpanDelegates`, `TextSpanUses.ProbeOverlaps`,
 `TextSpanUses.ProbeHeldStrings` and `TextSpanUses.ProbeHandlerHoles` hold every target to .NET's results.
+`TextSpanUses.ProbeReplacedStrings` and `TextSpanUses.ProbeReplacedSpans` take slices of a string field, an array field
+and a span auto-property of both kinds that the member, what it calls, an argument of the slice, a loop, a delegate or a
+`finally` then assigns, and slices of an object made for the call and of one that the call replaces.
 
 `Samples/TextSpans.cs` passes spans over strings, over arrays and one of each in one call to the members of `char_span`,
 `span_index_of` and `search_values`, reads and slices spans over strings, tests one in a switch, splits one in `foreach`

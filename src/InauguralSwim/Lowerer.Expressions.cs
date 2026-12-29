@@ -88,7 +88,7 @@ internal sealed partial class Lowerer
 			&& SplitRange(partRange) is { } asSpanPart)
 			return SplitPart(KindedSpanOf(partOf.Expression), asSpanPart);
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: RangeExpressionSyntax range }] } ranged)
-			return Slice(KindedSpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true);
+			return Slice(KindedSpanOf(ranged.Expression), range.LeftOperand, range.RightOperand, isEnd: true, ranged.Expression);
 		if (syntax is ElementAccessExpressionSyntax { ArgumentList.Arguments: [{ Expression: var byRange }] } rangedBy && IsSystemRange(_model.GetTypeInfo(byRange).Type))
 			return SliceByRange(KindedSpanOf(rangedBy.Expression), byRange);
 		if (syntax is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.CoalesceExpression } coalesce)
@@ -109,7 +109,7 @@ internal sealed partial class Lowerer
 				return FieldSpan(syntax, symbol);
 			case IMethodSymbol { Name: "Slice" } method when IsSpan(method.ContainingType)
 				&& syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access, ArgumentList.Arguments: { Count: 1 or 2 } arguments }:
-				return Slice(KindedSpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false);
+				return Slice(KindedSpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false, access.Expression);
 			case IMethodSymbol { Name: "AsSpan" } asSpan when IsSystemType(asSpan.ContainingType, "MemoryExtensions")
 				&& syntax is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax access }:
 				return KindedSpanOf(access.Expression);
@@ -117,7 +117,7 @@ internal sealed partial class Lowerer
 			{
 				ArgumentList.Arguments: { Count: 1 or 2 } arguments, Expression: MemberAccessExpressionSyntax access,
 			} && _model.GetTypeInfo(access.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String }:
-				return Slice(KindedSpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false);
+				return Slice(KindedSpanOf(access.Expression), arguments[0].Expression, arguments.Count == 2 ? arguments[1].Expression : null, isEnd: false, access.Expression);
 			case IMethodSymbol trim when IsSystemType(trim.ContainingType, "MemoryExtensions") && trim.Name is "Trim" or "TrimStart" or "TrimEnd"
 				&& syntax is InvocationExpressionSyntax trimmed:
 				return TrimmedSpan(trimmed, trim, arrayType);
@@ -130,7 +130,7 @@ internal sealed partial class Lowerer
 				var data = new FieldRef(null, Owner(property.ContainingType, syntax), property.Name, IsCharSpan(type) ? ArrayOfKind(MemberKind(property, KindIn)) : arrayType);
 				return new Triple(data, Zero, new Length(data));
 			case IMethodSymbol or IPropertySymbol when IsSource(symbol):
-				if (_before is null || !Hoists(syntax) || SpanCall(syntax) is not { } call)
+				if (_before is null || !Hoists(syntax) || SpanCall(syntax, _before) is not { } call)
 				{
 					if (InPlaceSpanCall(syntax) is { } inPlace)
 						return inPlace;
@@ -441,8 +441,10 @@ internal sealed partial class Lowerer
 		new(new Intrinsic(IntrinsicKind.EmptyArray, [], arrayType), Zero, Zero);
 
 	/// <summary><paramref name="second"/> is a length for <c>Slice</c> and an end for a range.</summary>
-	private Triple Slice(Triple span, ExpressionSyntax? first, ExpressionSyntax? second, bool isEnd)
+	private Triple Slice(Triple span, ExpressionSyntax? first, ExpressionSyntax? second, bool isEnd, ExpressionSyntax? source = null)
 	{
+		if (new[] { first, second }.Any(argument => argument is not null && _before is not null && !IsPure(argument) && Hoists(argument) && MayReplaceSource(argument, source)))
+			span = new Triple(HoldField(span.Array), HoldField(span.Offset), HoldField(span.Count));
 		var start = first is null ? Zero : SliceArgument(first, span, isEnd);
 		Expr count;
 		if (second is null)
@@ -513,11 +515,19 @@ internal sealed partial class Lowerer
 	/// A call of a method, a local function, a getter or an indexer of the sources that returns a span: the packed value
 	/// and the array it views, or the tuple of a member that carries its array, as <see cref="Carries"/> gives, and no
 	/// array. The array of a call that returns a slice of a span parameter is what its caller passes there, a string or an
-	/// array.
+	/// array. A receiver that the output would read twice is read into a local in <paramref name="into"/>.
 	/// </summary>
-	private (Expr Value, Expr? Array)? SpanCall(ExpressionSyntax syntax)
+	private (Expr Value, Expr? Array)? SpanCall(ExpressionSyntax syntax, List<Stmt>? into = null)
 	{
 		syntax = Unwrap(syntax);
+		var call = SpanCallOn(syntax, into);
+		if (ReceiverOf(syntax) is { } receiver)
+			_heldReceivers.Remove(receiver);
+		return call;
+	}
+
+	private (Expr Value, Expr? Array)? SpanCallOn(ExpressionSyntax syntax, List<Stmt>? into)
+	{
 		var symbol = FeatureSymbol(_model.GetSymbolInfo(syntax).Symbol);
 		if (symbol is null || !IsSource(symbol))
 			return null;
@@ -528,6 +538,7 @@ internal sealed partial class Lowerer
 			var arrayType = SpanArray(method.ReturnType, syntax);
 			var root = RootOf(method);
 			RefuseErasedRoot(method.ContainingType, root, syntax);
+			HoldReceiver(syntax, method, root, into);
 			Expr array = root.Kind switch
 			{
 				RootKind.Parameter => ArgumentSpan(invocation.ArgumentList.Arguments[root.Index].Expression, method.Parameters[root.Index]).Array,
@@ -555,7 +566,8 @@ internal sealed partial class Lowerer
 			var arrayType = SpanArray(indexer.Type, syntax);
 			var root = RootOf(indexer);
 			RefuseErasedRoot(indexer.ContainingType, root, syntax);
-			var target = Receiving(element, LowerValue(element.Expression), indexer);
+			HoldReceiver(syntax, indexer, root, into);
+			var target = Receiving(element, LowerReceiver(element.Expression), indexer);
 			var owner = Owner(indexer.ContainingType, syntax);
 			if (Carries(indexer))
 				return (new Call(target, owner, GetItem, Arguments(element.ArgumentList, get, element), false, CarriedType(indexer.Type, indexer, syntax), Signature(get)), null);
@@ -568,6 +580,7 @@ internal sealed partial class Lowerer
 			var arrayType = SpanArray(property.Type, syntax);
 			var root = RootOf(property);
 			RefuseErasedRoot(property.ContainingType, root, syntax);
+			HoldReceiver(syntax, property, root, into);
 			var target = property.IsStatic ? null : Receiver(syntax);
 			if (Carries(property))
 				return (new Call(target, Owner(property.ContainingType, syntax), property.Name, [], true, CarriedType(property.Type, property, syntax)), null);
@@ -780,6 +793,8 @@ internal sealed partial class Lowerer
 		// The members of a family share the type they return, and one may return a span over another string than a field's.
 		if (root.IsText && (member.IsVirtual || Overridden(member) is not null || member.IsOverride))
 			root = new Root(RootKind.Unknown);
+		if (root.Kind is RootKind.Field or RootKind.ArrayField && MayReplaceRoot(member, root))
+			root = new Root(RootKind.Unknown);
 		_roots[member] = root;
 		return root;
 	}
@@ -787,7 +802,8 @@ internal sealed partial class Lowerer
 	/// <summary>
 	/// Whether a member that returns a span returns its array with it, as a tuple of the array, the offset and the length,
 	/// because the caller cannot take the array from what it passed: the span is not a slice of one span parameter, one
-	/// span field of <c>this</c> or one array or string field of <c>this</c>, or it is a local function's slice of a field, which Java
+	/// span field of <c>this</c> or one array or string field of <c>this</c>, the member may replace the field after it takes the
+	/// slice, or it is a local function's slice of a field, which Java
 	/// writes as a method of the class.
 	/// </summary>
 	private bool Carries(ISymbol member) =>
@@ -1409,7 +1425,7 @@ internal sealed partial class Lowerer
 	/// <summary>The object of a member: what is before its dot, the object of the <c>?.</c> around a member binding, or <c>this</c>.</summary>
 	private Expr Receiver(ExpressionSyntax syntax) => Unwrap(syntax) switch
 	{
-		MemberAccessExpressionSyntax access => LowerValue(access.Expression),
+		MemberAccessExpressionSyntax access => LowerReceiver(access.Expression),
 		MemberBindingExpressionSyntax => _conditional!,
 		_ => This(),
 	};

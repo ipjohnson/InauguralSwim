@@ -346,14 +346,36 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("cursor._text");
 		ts.Should().Contain("Decimal.parseOnText(text, 6, 3, 32)");
 		ts.Should().Contain("copyChars(text, 1, room, 2, 4);");
-		Regex.Matches(ts, @"\bchars\(").Count.Should().Be(8, ts);
-		Regex.Matches(dart, @"\bchars\(").Count.Should().Be(8, dart);
-		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(8, java);
+		Regex.Matches(ts, @"\bchars\(").Count.Should().Be(9, ts);
+		Regex.Matches(dart, @"\bchars\(").Count.Should().Be(9, dart);
+		Regex.Matches(java, @"toCharArray\(\)").Count.Should().Be(9, java);
 		foreach (var (target, files) in result.Files)
 		{
 			foreach (var (path, text) in files.Where(file => file.Key.Contains("/runtime/", StringComparison.Ordinal) && !file.Key.Contains("string_chars", StringComparison.Ordinal)))
 				Regex.Matches(text, @"\bchars\(").Count.Should().Be(0, $"{target} {path}");
 		}
+	}
+
+	/// <summary>
+	/// A member that may assign the field after it takes a slice of it returns its string or array with the slice, and one
+	/// that assigns it before returns the packed number. The caller reads a receiver that it would write twice into a local.
+	/// </summary>
+	[VerifyTest]
+	public void ASliceOfAFieldThatIsAssignedAfterItIsReturnedWithItsString()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var lexer = result.Files["ts"]["src/samples/TextSpanUsesLexer.ts"];
+		foreach (var member in new[] { "take(count: number)", "takeThrough(count: number)", "takeInArgument(count: number)", "takeInFinally(count: number)", "takeInLoop(count: number)", "takeAround(change: () => void)" })
+			lexer.Should().Contain($"\t{member}: [string, number, number] {{");
+		lexer.Should().Contain("\ttakeFrom(holder: TextSpanUsesLexer): number {");
+		lexer.Should().Contain("\tskipFirst(count: number): number {");
+		lexer.Should().Contain("\tget whole(): number {");
+		lexer.Should().Contain("\ttakeMarks(): [Int32Array, number, number] {");
+		result.Files["ts"]["src/samples/TextSpanUsesParts.ts"].Should().Contain("\tnext(): [string | Uint16Array, number, number] {");
+		var uses = result.Files["ts"]["src/samples/TextSpanUses.ts"];
+		uses.Should().NotContain("new TextSpanUsesLexer(\"abcdef\")._text");
 	}
 
 	/// <summary>

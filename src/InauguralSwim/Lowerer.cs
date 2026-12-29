@@ -2190,7 +2190,7 @@ internal sealed partial class Lowerer(
 			return;
 		}
 
-		if (IsOfKind(value, arrayType) && SpanCall(value) is { } call)
+		if (IsOfKind(value, arrayType) && SpanCall(value, into) is { } call)
 		{
 			HoldSpanCall(call, arrayType, into, name);
 			return;
@@ -2715,7 +2715,7 @@ internal sealed partial class Lowerer(
 		// The array of an out span is read through NonNull and written as the element itself.
 		if (target.Array is NonNull { Operand: Element box })
 			target = target with { Array = box };
-		if (IsOfKind(value, target.Array.Type) && SpanCall(value) is { } call)
+		if (IsOfKind(value, target.Array.Type) && SpanCall(value, into) is { } call)
 		{
 			var held = HoldSpanCall(call, target.Array.Type with { Nullable = false }, into);
 			into.Add(new Evaluate(new Assign(target.Array, held.Array, target.Array.Type)));

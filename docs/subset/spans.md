@@ -173,7 +173,8 @@ passed. One that returns another span returns a tuple of its array, its offset a
   `TrimEnd`, as `SkipBlanks(ReadOnlySpan<char> text) => text.TrimStart(" \t")`. The caller reads the field after
   the call. So a method that assigns the field a new array or string and then takes the slice, as one that grows its
   array, returns a slice of the new one. A member that may assign the field after it takes the slice returns its array or
-  its string in a tuple, as the next item gives, because .NET's span stays on the old one. A
+  its string in a tuple, as the next item gives, because .NET's span stays on the old one. The same holds of a field
+  that a base class declares. A
   slice of what a member of `this` returns, as `this[i][1..]`, is a slice of that member's span. A span auto-property of
   a ref struct is its span field.
   An array field of a nullable type, as `private int[]? _items;` of a member that returns
@@ -400,7 +401,8 @@ a span. Its probes `TextSpanUses.ProbeOutSpans`, `TextSpanUses.ProbeReturnedSpan
 `TextSpanUses.ProbeHeldStrings` and `TextSpanUses.ProbeHandlerHoles` hold every target to .NET's results.
 `TextSpanUses.ProbeReplacedStrings` and `TextSpanUses.ProbeReplacedSpans` take slices of a string field, an array field
 and a span auto-property of both kinds that the member, what it calls, an argument of the slice, a loop, a delegate or a
-`finally` then assigns, and slices of an object made for the call and of one that the call replaces.
+`finally` then assigns, slices of a string field and an array field of a base class, and slices of an object made for
+the call and of one that the call replaces.
 
 `Samples/TextSpans.cs` passes spans over strings, over arrays and one of each in one call to the members of `char_span`,
 `span_index_of` and `search_values`, reads and slices spans over strings, tests one in a switch, splits one in `foreach`

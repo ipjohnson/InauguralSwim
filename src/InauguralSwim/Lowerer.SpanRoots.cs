@@ -90,7 +90,7 @@ internal sealed partial class Lowerer
 	private bool MayReplaceRoot(ISymbol member, Root root)
 	{
 		if (HeldMember(member.ContainingType.OriginalDefinition, root.Field!) is not { } field)
-			return false;
+			return true;
 		var watched = new Watched(field);
 		if (!MayBeReplaced(watched))
 			return false;
@@ -262,7 +262,9 @@ internal sealed partial class Lowerer
 	{
 		var field = watched.Member;
 		var type = field is IPropertySymbol property ? property.Type : ((IFieldSymbol)field).Type;
-		bool IsTyped(ITypeSymbol other) => SymbolEqualityComparer.Default.Equals(other.OriginalDefinition, type.OriginalDefinition);
+		// An array field of a generic base is a T[] in the base and an int[] in a type that derives from it.
+		bool IsTyped(ITypeSymbol other) => SymbolEqualityComparer.Default.Equals(other.OriginalDefinition, type.OriginalDefinition)
+			|| (other is IArrayTypeSymbol { ElementType: var element } && type is IArrayTypeSymbol { ElementType: var own } && (element is ITypeParameterSymbol || own is ITypeParameterSymbol));
 		var mayBeField = expression switch
 		{
 			ThisExpressionSyntax => field.ContainingType.IsValueType,

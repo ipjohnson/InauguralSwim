@@ -373,6 +373,11 @@ public sealed partial class TranspileTests
 		lexer.Should().Contain("\tskipFirst(count: number): number {");
 		lexer.Should().Contain("\tget whole(): number {");
 		lexer.Should().Contain("\ttakeMarks(): [Int32Array, number, number] {");
+		var reader = result.Files["ts"]["src/samples/TextSpanUsesReader.ts"];
+		foreach (var member in new[] { "take", "takeThrough", "takeWhole" })
+			reader.Should().Contain($"\t{member}(count: number): [string, number, number] {{");
+		reader.Should().Contain("\ttakeMarks(): [Int32Array, number, number] {");
+		reader.Should().Contain("\tget rest(): number {");
 		result.Files["ts"]["src/samples/TextSpanUsesParts.ts"].Should().Contain("\tnext(): [string | Uint16Array, number, number] {");
 		var uses = result.Files["ts"]["src/samples/TextSpanUses.ts"];
 		uses.Should().NotContain("new TextSpanUsesLexer(\"abcdef\")._text");

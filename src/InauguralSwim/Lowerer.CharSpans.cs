@@ -97,9 +97,22 @@ internal sealed partial class Lowerer
 			? HeldMember(member.ContainingType, name)
 			: null;
 
-	/// <summary>The span field or span auto-property of a type that the output writes as fields of a name.</summary>
-	private static ISymbol? HeldMember(INamedTypeSymbol type, string name) =>
-		type.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault() ?? (ISymbol?)type.GetMembers().OfType<IPropertySymbol>().FirstOrDefault(auto => IsHeldMember(auto) && AutoName(auto) == name);
+	/// <summary>
+	/// The field or the auto-property that the output writes by a name on an object of a type: the type's own, or the one it
+	/// inherits. At most one has the name, because a member that hides another is refused.
+	/// </summary>
+	private static ISymbol? HeldMember(INamedTypeSymbol type, string name)
+	{
+		for (var holder = type; holder is not null; holder = holder.BaseType)
+		{
+			var held = holder.GetMembers(name).OfType<IFieldSymbol>().FirstOrDefault()
+				?? (ISymbol?)holder.GetMembers().OfType<IPropertySymbol>().FirstOrDefault(auto => IsHeldMember(auto) && AutoName(auto) == name);
+			if (held is not null)
+				return held;
+		}
+
+		return null;
+	}
 
 	/// <summary>
 	/// Spans that one place holds, as the branches of a conditional give them, with the type of its array: a string or an

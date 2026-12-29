@@ -372,7 +372,22 @@ internal static class TextSpanUses
 		sum = Mix(sum, Hash(changed.TakeAround(() => changed.Drop(1))));
 		var holder = new TextSpanUsesLexer("holder") { Inner = new TextSpanUsesLexer("inner") };
 		sum = Mix(sum, Hash(holder.Inner.TakeFrom(holder)));
-		return Mix(sum, Hash(holder.Inner.Whole));
+		sum = Mix(sum, Hash(holder.Inner.Whole));
+		return Mix(sum, ReplacedInBase());
+	}
+
+	/// <summary>Slices of a string field and an array field of a base class that the derived class or the base then assigns.</summary>
+	private static int ReplacedInBase()
+	{
+		var reader = new TextSpanUsesReader("abcdefghij");
+		var first = reader.Take(2);
+		var second = reader.TakeThrough(2);
+		var third = reader.TakeWhole(1);
+		var rest = reader.Rest;
+		var sum = Mix(Mix(Hash(first), Hash(second)), Mix(Hash(third), Hash(rest)));
+		var kept = reader.TakeMarks();
+		var left = reader.TakeMarks();
+		return Mix(Mix(sum, kept.Length), Mix(kept[2], left[0]));
 	}
 
 	/// <summary>Slices of an array field and of span fields of both kinds that are assigned before the member returns.</summary>
@@ -524,6 +539,51 @@ internal sealed class TextSpanUsesLexer(string text)
 	{
 		_text = _text.Substring(count);
 		return count;
+	}
+}
+
+/// <summary>A base class whose fields a derived class slices and assigns.</summary>
+internal class TextSpanUsesStore(string text)
+{
+	protected string Text = text;
+	protected int[] Marks = [4, 5, 6];
+
+	public ReadOnlySpan<char> Whole => Text;
+
+	protected void Cut(int count) => Text = Text.Substring(count);
+}
+
+/// <summary>A class whose members return slices of fields that its base class declares.</summary>
+internal sealed class TextSpanUsesReader(string text) : TextSpanUsesStore(text)
+{
+	public ReadOnlySpan<char> Rest => Text.AsSpan(1);
+
+	public ReadOnlySpan<char> Take(int count)
+	{
+		var head = Text.AsSpan(0, count);
+		Text = Text.Substring(count);
+		return head;
+	}
+
+	public ReadOnlySpan<char> TakeThrough(int count)
+	{
+		var head = Text.AsSpan(0, count);
+		Cut(count);
+		return head;
+	}
+
+	public ReadOnlySpan<char> TakeWhole(int count)
+	{
+		var whole = Whole;
+		Cut(count);
+		return whole;
+	}
+
+	public ReadOnlySpan<int> TakeMarks()
+	{
+		var marks = Marks.AsSpan();
+		Marks = [9];
+		return marks;
 	}
 }
 

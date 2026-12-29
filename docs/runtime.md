@@ -187,28 +187,28 @@ ASCII texts.
 
 | Target | What a loop makes | Up to | At 8 chars | At the threshold | Above it |
 |---|---|---:|---:|---:|---:|
-| TypeScript | The bytes of a run of a string | 24 | 65, 28 | 66, 73 | 66, 105 at 32 |
-| TypeScript | The bytes of a run of an array of chars | 512 | 264, 30 | 1489, 1231 | 3209, 1929 at 1024 |
-| TypeScript | The new array of a string's bytes | 64 | 129, 53 | 135, 119 | 163, 262 at 80 |
-| TypeScript | The string of a run of chars | 128 | 129, 23 | 381, 246 | 1203, 703 at 384 |
-| Dart | The bytes of a run of a string | any | 43, 15 | none | 105038, 58520 at 65536 |
-| Dart | The bytes of a run of an array of chars | any | 95, 13 | none | 398693, 68467 at 65536 |
-| Dart | The new array of a string's bytes | any | 37, 12 | none | 155121, 52921 at 65536 |
+| TypeScript | The bytes of a run of a string | 24 | 47, 19 | 55, 56 | 50, 73 at 32 |
+| TypeScript | The bytes of a run of an array of chars | 512 | 138, 17 | 1252, 906 | 2217, 1729 at 1024 |
+| TypeScript | The new array of a string's bytes | 64 | 107, 31 | 117, 102 | 118, 192 at 80 |
+| TypeScript | The string of a run of chars | 128 | 95, 18 | 338, 218 | 2296, 1691 at 1024 |
+| Dart | The bytes of a run of a string | any | 32, 12 | none | 98820, 55794 at 65536 |
+| Dart | The bytes of a run of an array of chars | any | 65, 9 | none | 308151, 50228 at 65536 |
+| Dart | The new array of a string's bytes | any | 25, 8 | none | 97660, 36126 at 65536 |
 
 - **Dart has no threshold.** `Utf8Encoder` is a loop over the chars too, and it writes into a list that the feature then
   copies, so the loop took less time at every length. Only what follows the first char that is not ASCII goes to it.
 - **TypeScript keeps the codec for a long run of an array of chars** although the loop took less time there too. A
   string made of 8 units at a time is a tree in V8 until something reads it, so a long one holds more memory.
 - **Java has no loop**, because SplashTheMusical's SvgWriter showed no gain from one. Timed alone, a loop took less time
-  up to 16 chars: 23 and 8 at 8 chars of a string, 27 and 14 at 16, and 13 and 19 at 24. In five pairs of SvgWriter
-  without a loop and with one up to 16 chars, in one JVM, the build that was loaded second was the faster one each time,
-  whichever it was: 1.58 ms without and 1.49 ms with a loop, then 1.78 ms and 1.81 ms in the other order.
-- **SplashTheMusical's SvgWriter took 27% less time in TypeScript and 33% less in Dart**, the median of runs of the old and the new build
-  in turn in one process: from 14.7 ms to 10.8 ms of CPU time, and from 6.4 ms to 4.3 ms. JsNumber.Format took 22% less
-  in TypeScript, from 15.1 ms to 11.8 ms. In TypeScript a threshold of 16, 48 or 64 chars for a run of a string gave
-  SvgWriter the same median within 2%.
-- **The figures are sizes.** They are of 2026-12-29 on an Apple M3 Pro whose load average was 21 to 71, with node
-  22.16.0, `dart compile exe` of Dart 3.14.0 and the JVM of JDK 21.0.13.1.
+  only up to about 10 chars of a string: 24 and 5 at 4 chars, 8 and 8 at 10, and 14 and 17 at 24. With a loop up to 16
+  chars, SvgWriter went from a median of 1.18 ms to 1.15 ms when the build with the loop was loaded second in the JVM,
+  and from 1.15 ms to 1.22 ms when it was loaded first.
+- **SplashTheMusical's SvgWriter took 29% less time in TypeScript and 31% less in Dart**, the median of runs of the old
+  and the new build in turn in one process: from 8.80 ms to 6.26 ms of CPU time, and from 3.91 ms to 2.68 ms.
+  JsNumber.Format took 17% less in TypeScript, from 10.10 ms to 8.40 ms. In TypeScript a threshold of 16, 48 or 64 chars
+  for a run of a string gave SvgWriter the same median within 2%.
+- **The figures are sizes.** They are of 2026-12-29 on an Apple M3 Pro whose load average was 3 to 8, with node 22.16.0,
+  `dart compile exe` of Dart 3.14.0 and the JVM of JDK 21.0.13.1.
 
 ## A feature of C# or written by hand
 

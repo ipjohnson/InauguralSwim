@@ -4,7 +4,7 @@ namespace InauguralSwim.Tests.Samples;
 /// Spans over strings and over arrays passed to one method, to a method of two span parameters, to a ref struct's
 /// constructor and through a public method, each of which takes a body per kind behind an entry, and to a virtual method
 /// and a method of three span parameters, which take either kind in one body. Ref structs hold them in an auto-property
-/// that a foreach reads and in a field that a method gives another kind. A sample the transpiler's tests run in every
+/// that a foreach reads and in a field that a method gives another kind, and their default holds the empty span. A sample the transpiler's tests run in every
 /// target.
 /// </summary>
 internal static class TextAndArraySpans
@@ -256,6 +256,46 @@ internal static class TextAndArraySpans
 		private static int Pair(int first, ReadOnlySpan<char> second) => Mix(Mix(first, second.Length), second.Length > 0 ? second[0] : 0);
 	}
 
+	/// <summary>A readonly span field that receives both kinds, which each method reads in its own way.</summary>
+	private ref struct Tally
+	{
+		private readonly ReadOnlySpan<char> _text;
+		private int _at;
+
+		public Tally(ReadOnlySpan<char> text) => _text = text;
+
+		public readonly bool IsEmpty() => _text.Length == 0;
+
+		public int Count(char c)
+		{
+			var count = 0;
+			while (_at < _text.Length)
+			{
+				if (_text[_at] == c)
+					count++;
+				_at++;
+			}
+
+			return count;
+		}
+
+		public readonly int Find(char c) => _text.IndexOf(c);
+
+		public readonly string Text() => _text.ToString();
+	}
+
+	/// <summary>A readonly span field that only arrays reach.</summary>
+	private readonly ref struct ArrayTally
+	{
+		private readonly ReadOnlySpan<char> _chars;
+
+		public ArrayTally(ReadOnlySpan<char> chars) => _chars = chars;
+
+		public int Find(char c) => _chars.IndexOf(c);
+
+		public string Text() => _chars.ToString();
+	}
+
 	/// <summary>Spans over strings and over arrays into one method, which forwards them to another and to a local function.</summary>
 	public static int ProbeOneMethodOfBothKinds()
 	{
@@ -315,6 +355,32 @@ internal static class TextAndArraySpans
 		sum = Mix(sum, other.Around("xb"));
 		sum = Mix(sum, other.InOneStatement(chars));
 		return Mix(Mix(sum, cursor.Size() + cursor.Bar()), other.Size() + other.Bar());
+	}
+
+	/// <summary>
+	/// The members of a default ref struct whose span field holds both kinds, only strings or only arrays: ones that read
+	/// its length, loop over it, search it, slice it and make a string of it.
+	/// </summary>
+	public static int ProbeDefaultRefStruct()
+	{
+		char[] chars = ['a', 'c'];
+		Tally both = default;
+		var sum = Mix(both.IsEmpty() ? 1 : 0, both.Count('a'));
+		sum = Mix(Mix(sum, both.Find('a')), both.Text().Length);
+		sum = Mix(Mix(sum, new Tally("banana").Count('a')), new Tally(chars).Count('a'));
+		Lexer lexer = default;
+		sum = Mix(sum, lexer.Next(out _, out var length) ? 1 : length);
+		sum = Mix(Mix(sum, lexer.Word(0, 0).Length), lexer.Source.Length + new Reader(lexer).Tail(0).Length);
+		Parts parts = default;
+		sum = Mix(Mix(sum, parts.Head.Length), parts.MoveNext() ? parts.Current.Length : 5);
+		Cursor cursor = default;
+		sum = Mix(Mix(sum, cursor.Size()), cursor.Bar());
+		sum = Mix(sum, cursor.InOneStatement(chars));
+		TextParts texts = default;
+		sum = Mix(sum, texts.MoveNext() ? 1 : texts.Current.ToString().Length);
+		ArrayTally arrays = default;
+		sum = Mix(Mix(sum, arrays.Find('c')), arrays.Text().Length);
+		return Mix(sum, new ArrayTally(chars).Find('c'));
 	}
 
 	/// <summary>An argument with a side effect that a later argument, a trimmed slice, depends on, in each body of a method of both kinds.</summary>

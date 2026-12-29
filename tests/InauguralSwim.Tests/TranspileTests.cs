@@ -329,13 +329,13 @@ public sealed partial class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var lines = new[] { result.Files["ts"]["src/samples/CarriedLines.ts"], result.Files["dart"]["lib/src/samples/carried_lines.dart"], result.Files["java"]["src/main/java/example/swim/samples/CarriedLines.java"] };
-		lines[0].Should().Contain("current_a!: string;");
-		lines[1].Should().Contain("late String current_a;");
+		lines[0].Should().Contain("current_a: string = \"\";");
+		lines[1].Should().Contain("String current_a = \"\";");
 		lines[2].Should().Contain("String current_a");
 		foreach (var text in lines)
 			Regex.Matches(text, @"\bchars\(|charsOf\(|toCharArray\(\)").Count.Should().Be(0, text);
 		var parts = result.Files["ts"]["src/samples/TextAndArraySpansParts.ts"];
-		parts.Should().Contain("current_a!: string | Uint16Array;");
+		parts.Should().Contain("current_a: string | Uint16Array = \"\";");
 		parts.Should().Contain("this.current_a = this.rest_a as string;");
 		result.Files["ts"]["src/samples/TextAndArraySpans.ts"].Should().Contain("let part__a: string = ");
 	}

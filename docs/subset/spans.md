@@ -274,6 +274,11 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
   is an array. A span field or a span auto-property of a ref struct takes the join of the values assigned to it, and
   holds a string or either kind as a parameter does, so `MoveNext` that sets `Current` to a slice of a field copies
   nothing. The span local of a `foreach` over an enumerator is of the kind of its `Current`.
+- **A span field or a span auto-property of chars of a ref struct holds the empty span until it is assigned**, as in
+  .NET, so the members of a `default` ref struct give .NET's results. The field has the empty string as its value, or
+  the empty array where it holds only arrays, and it is not readonly in the output, because a constructor assigns it.
+  A field of a span of another element has no array until it is assigned, so a member of a `default` ref struct that
+  reads the array, as a slice of the field or `foreach` over it does, throws in Dart.
 - **A method or a local function with one or two span parameters of either kind has a body per kind and an entry.**
   Each body is the method lowered once with each such parameter as a string or as an array, as the methods above, and
   its name is the method's with `On` and `Text` or `Chars` for each parameter in order, as `commonOnTextChars`. Each
@@ -322,7 +327,7 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
 | `static int Common(ReadOnlySpan<char> left, ReadOnlySpan<char> right)`, called with each pair of kinds | `commonOnTextText`, `commonOnTextChars`, `commonOnCharsText`, `commonOnCharsChars` | the same | the same |
 | `Common(text, chars)` | `TextAndArraySpans.commonOnTextChars(text, 0, text.length, chars_, 0, chars_.length)` | the same | the same, with `length()` |
 | `public static int Fields(ReadOnlySpan<char> text)` | `static fields(text_a: string \| Uint16Array, ...)`, whose body is `if (typeof text_a === "string") { return PublicSpans.fieldsOnText(text_a as string, ...); } else { return PublicSpans.fieldsOnChars(text_a as Uint16Array, ...); }` | `static int fields(Object text_a, ...)`, with `text_a is String` and `text_a as Uint16List` | `public static int fields(Object text_a, ...)`, with `instanceof` and `(String)` and `(char[])` casts |
-| `private readonly ReadOnlySpan<char> _text;` of a ref struct that receives both kinds | `text_a!: string \| Uint16Array` | `Object text_a` | `Object text_a` |
+| `private readonly ReadOnlySpan<char> _text;` of a ref struct that receives both kinds | `text_a: string \| Uint16Array = ""` | `Object text_a = ""` | `Object text_a = ""` |
 | `abstract int Of(ReadOnlySpan<char> text)`, `text[1]` | `of(text_a: string \| Uint16Array, ...)`, `charOf(text_a, text_o + 1)` | `charOf` | `TextOrChars.charOf` |
 
 - **A string is a span anywhere a span is**: an argument, `AsSpan()`, `AsSpan(i)` and `AsSpan(i, n)`, a slice and the
@@ -354,8 +359,9 @@ slices of it, one of them through another struct, and to a public method. Its pr
 `TextAndArraySpans.ProbeRefStructOfBothKinds` and `TextAndArraySpans.ProbePublicSpanMethod` hold every target to .NET's
 results. `TextAndArraySpans.ProbeSpanAutoProperty` runs over enumerators whose `Current` is an auto-property,
 `TextAndArraySpans.ProbeSpanFieldOfAnotherKind` moves a field from a string to an array and back inside a method that
-reads it before and after, and `TextAndArraySpans.ProbeSideEffectBeforeSpan` passes an argument with a side effect
-before a trimmed slice that depends on it.
+reads it before and after, `TextAndArraySpans.ProbeDefaultRefStruct` calls the members of `default` ref structs that
+hold spans of both kinds, of strings and of arrays, and `TextAndArraySpans.ProbeSideEffectBeforeSpan` passes an argument
+with a side effect before a trimmed slice that depends on it.
 
 ## ReadOnlyMemory of chars
 

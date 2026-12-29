@@ -1223,7 +1223,12 @@ internal sealed partial class Lowerer(
 			// The array is not private, because a caller reads it to rebuild a span this type returns. The offset and the length
 			// are not either, because a type that only indexes its span reads no length, and TypeScript refuses a private
 			// field that nothing reads.
-			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly, false, null));
+			// A span of chars holds the empty span until it is assigned, as a struct's field holds its zero below, because the
+			// members of a default ref struct read its array, one that tests its kind on each call.
+			Expr? empty = arrayType.Kind is Kind.String or Kind.TextOrChars ? new Literal("", IrType.String)
+				: arrayType.Element == Kind.Char ? Empty(arrayType).Array
+				: null;
+			fields.Add(new FieldDecl(ArrayField(name), arrayType, false, isReadOnly && empty is null, false, empty));
 			fields.Add(new FieldDecl(name + "_o", IrType.Int, false, isReadOnly, false, null));
 			fields.Add(new FieldDecl(name + "_n", IrType.Int, false, isReadOnly, false, null));
 			return;

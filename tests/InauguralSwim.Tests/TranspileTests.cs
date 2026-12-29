@@ -288,6 +288,61 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// TypeScript and Dart compare a literal of up to 8 chars in place, with a receiver that has a side effect read once
+	/// before, and call the feature char_span for a longer literal and for a span that reads a getter. Java calls it for each.
+	/// </summary>
+	[VerifyTest]
+	public void AShortLiteralOfStartsWithIsComparedInPlaceInTypeScriptAndDart()
+	{
+		var source = new SourceFile(
+			"Prefixes.cs",
+			"""
+			internal sealed class Prefixes(string text)
+			{
+				public string Text => text;
+
+				public static bool Arrow(ReadOnlySpan<char> rest) => rest.StartsWith("->");
+
+				public static bool Empty(ReadOnlySpan<char> rest) => rest.StartsWith("");
+
+				public static bool Eight(ReadOnlySpan<char> rest) => rest[1..].StartsWith("accDescr");
+
+				public static bool Nine(ReadOnlySpan<char> rest) => rest.StartsWith("accDescr:");
+
+				public static bool Read(Prefixes from) => from.Text.AsSpan().StartsWith("ab");
+
+				public static bool Made(int count) => count.ToString().AsSpan().StartsWith("12");
+
+				public static bool All(char[] chars) => Arrow("->") && Empty("->") && Eight(chars) && Nine("a") && Read(new Prefixes("ab")) && Made(1) && chars.AsSpan(2).StartsWith("->");
+			}
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Prefixes.ts"];
+		var dart = result.Files["dart"]["code/prefixes.dart"];
+		var java = result.Files["java"]["swim/code/Prefixes.java"];
+		ts.Should().Contain("return ((rest_n >= 2) && (rest_a.charCodeAt(rest_o) === 45)) && (rest_a.charCodeAt(rest_o + 1) === 62);");
+		dart.Should().Contain("return ((rest_n >= 2) && (rest_a.codeUnitAt(rest_o) == 45)) && (rest_a.codeUnitAt(rest_o + 1) == 62);");
+		ts.Should().Contain("(rest_a[(rest_o + 1) + 7] === 114);");
+		dart.Should().Contain("(rest_a[(rest_o + 1) + 7] == 114);");
+		foreach (var text in new[] { ts, dart })
+		{
+			text.Should().Contain("return rest_n >= 0;");
+			text.Should().Contain("CharSpan.startsWithOnTextText(rest_a, rest_o, rest_n, \"accDescr:\", 0, 9)");
+			text.Should().Contain("CharSpan.startsWithOnTextText(from.text, 0, from.text.length, \"ab\", 0, 2)");
+			Regex.Matches(text, @"CharSpan\.").Count.Should().Be(2, text);
+		}
+
+		ts.Should().Contain("let t1_t: string = String(count);\n\t\treturn ((t1_t.length >= 2) && (t1_t.charCodeAt(0) === 49)) && (t1_t.charCodeAt(1) === 50);");
+		java.Should().Contain("return CharSpan.startsWithOnTextText(rest_a, rest_o, rest_n, \"->\", 0, 2);");
+		Regex.Matches(java, @"CharSpan\.startsWith").Count.Should().Be(7, java);
+		result.Files["ts"]["runtime/char_span.ts"].Should().NotContain("startsWithOnCharsText", "no call reaches it");
+		result.Files["java"]["swim/runtime/CharSpan.java"].Should().Contain("startsWithOnCharsText");
+	}
+
+	/// <summary>
 	/// A method whose span receives spans over strings and over arrays has a body per kind, which a call of known kinds
 	/// calls, and the entry of a public method or of a ref struct's method tests the kind once. No target copies a string.
 	/// </summary>
@@ -504,7 +559,8 @@ public sealed partial class TranspileTests
 		cursor.Should().Contain("SpanIndexOf.indexOfOnText(this.first_a as string, ");
 		cursor.Should().Contain("aroundOnText(next_a: string, next_o: number, next_n: number): number");
 		cursor.Should().Contain("charOf(this.text_a, this._text_o)");
-		cursor.Should().NotContain("(this.text_a as string).charCodeAt(");
+		cursor.Split('\n').Where(line => line.Contains("(this.text_a as string).charCodeAt(", StringComparison.Ordinal) && !line.Contains("(typeof this.text_a === \"string\") ? ", StringComparison.Ordinal))
+			.Should().BeEmpty("only a branch of a test of the field reads it as a string");
 	}
 
 	/// <summary>

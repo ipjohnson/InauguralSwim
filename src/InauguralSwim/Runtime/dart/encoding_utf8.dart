@@ -1,6 +1,7 @@
 // The feature encoding_utf8 of InauguralSwim's runtime: GetString, GetBytes and GetByteCount of Encoding.UTF8 through
 // dart:convert's utf8, which writes .NET's U+FFFD for each maximal part of an invalid sequence and .NET's EF BF BD for a
-// lone surrogate.
+// lone surrogate. A loop writes the ASCII chars at the start of a run of any length, because utf8's encoder is a loop
+// too and makes a list first, as docs/runtime.md gives.
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -21,7 +22,18 @@ String utf8Decode(Uint8List bytes, int offset, int count) {
 }
 
 /// The bytes of a string.
-Uint8List utf8Encode(String text) => _encoder.convert(text);
+Uint8List utf8Encode(String text) {
+  final count = text.length;
+  final bytes = Uint8List(count);
+  for (var i = 0; i < count; i++) {
+    final c = text.codeUnitAt(i);
+    if (c >= 0x80) {
+      return _encoder.convert(text);
+    }
+    bytes[i] = c;
+  }
+  return bytes;
+}
 
 /// The bytes of a run of a string at the start of a run of bytes, which throws, and writes nothing, when they do not fit.
 int utf8EncodeInto(String text, int offset, int count, Uint8List bytes, int bytesOffset, int bytesCount) {
@@ -29,14 +41,36 @@ int utf8EncodeInto(String text, int offset, int count, Uint8List bytes, int byte
   if (bytesCount < count * 3 && utf8ByteCountOf(text, offset, count) > bytesCount) {
     throw ArgumentError('The output byte buffer is too small to contain the encoded data.');
   }
-  final encoded = _encoder.convert(text, offset, offset + count);
-  bytes.setRange(bytesOffset, bytesOffset + encoded.length, encoded);
-  return encoded.length;
+  for (var i = 0; i < count; i++) {
+    final c = text.codeUnitAt(offset + i);
+    if (c >= 0x80) {
+      return i + _encodeRest(text, offset + i, offset + count, bytes, bytesOffset + i);
+    }
+    bytes[bytesOffset + i] = c;
+  }
+  return count;
 }
 
 /// utf8EncodeInto of a run of an array of chars.
-int utf8EncodeCharsInto(Uint16List chars, int offset, int count, Uint8List bytes, int bytesOffset, int bytesCount) =>
-    utf8EncodeInto(String.fromCharCodes(chars, offset, offset + count), 0, count, bytes, bytesOffset, bytesCount);
+int utf8EncodeCharsInto(Uint16List chars, int offset, int count, Uint8List bytes, int bytesOffset, int bytesCount) {
+  if (bytesCount < count * 3 && utf8ByteCountOfChars(chars, offset, count) > bytesCount) {
+    throw ArgumentError('The output byte buffer is too small to contain the encoded data.');
+  }
+  for (var i = 0; i < count; i++) {
+    final c = chars[offset + i];
+    if (c >= 0x80) {
+      return i + _encodeRest(String.fromCharCodes(chars, offset + i, offset + count), 0, count - i, bytes, bytesOffset + i);
+    }
+    bytes[bytesOffset + i] = c;
+  }
+  return count;
+}
+
+int _encodeRest(String text, int start, int end, Uint8List bytes, int bytesOffset) {
+  final encoded = _encoder.convert(text, start, end);
+  bytes.setRange(bytesOffset, bytesOffset + encoded.length, encoded);
+  return encoded.length;
+}
 
 /// The count of a string's bytes.
 int utf8ByteCount(String text) => utf8ByteCountOf(text, 0, text.length);

@@ -42,6 +42,12 @@ of `utf8_encoding` that replaces what is invalid. An encoding made to throw and 
   run apart after each such ED. Java encodes with `getBytes(UTF_8)`, which writes `?` for a lone surrogate, so a text
   with a lone surrogate takes an encoder of `UTF_8` whose replacement is EF BF BD. `GetByteCount` counts the chars in a loop
   in every target, because no codec counts without writing. No case keeps the C# path for want of a match.
+- **A loop writes the ASCII chars at the start of a short run in TypeScript, and of any run in Dart**, because a call of
+  the codec costs more than a few char reads. The codec writes a long run and what follows the first char that is not
+  ASCII, so the bytes are the same. [The runtime](../runtime.md#short-runs-and-the-hosts-codec) gives the length of a
+  short run, the times, and why Java has no loop. `Samples/Utf8Lengths.cs` encodes runs on both sides of each length,
+  with a char of each size, a pair and a lone surrogate at the start, in the middle and at the end, and its probes give
+  .NET's results in every target.
 - **The encoder writes .NET's bytes.** A surrogate pair is four bytes, and a lone surrogate is U+FFFD, `EF BF BD`, as
   .NET's replacement fallback writes it. `GetMaxByteCount(n)` is `(n + 1) * 3` and `GetMaxCharCount(n)` is `n + 1`, as
   .NET's are. `GetBytes` into a span shorter than the text's bytes throws `ArgumentException` and writes nothing, where

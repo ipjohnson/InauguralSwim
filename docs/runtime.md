@@ -83,7 +83,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `double_parse` | `double.Parse`, `double.TryParse` with a style of the white space, the sign, the point, the thousands and the exponent, and the invariant culture, of a string or a span of chars | `double_parse.ts`: `doubleParse`, `doubleParseSpan`, `doubleTryParse` and `doubleTryParseSpan`, which read .NET's grammar and call `Number`, and `doubleParsedCell`, the out argument of a scratch cell | `double_parse.dart`: the same names, which call `double.parse` | `DoubleParse.java`: `parse` and `tryParse`, which call `Double.parseDouble` |
 | `double_tests`, C# | `double.IsInteger`, `double.IsNegative` and `Equals` of two doubles | `double_tests.ts`: `DoubleTests` | `double_tests.dart`: `DoubleTests` | `DoubleTests.java` |
 | `double_to_string`, C# | `double.ToString()`, `"R"` and `"G"` of the invariant culture, a double in a string, and `double.TryFormat` into a span of chars | `double_to_string.ts`: `DoubleToString`, which reads `String` | `double_to_string.dart`: `DoubleToString`, which reads `toString` | `DoubleToString.java`, which reads `Double.toString` |
-| `encoding_utf8` | `GetString`, `GetBytes` and `GetByteCount` of `Encoding.UTF8`, with .NET's U+FFFD for each maximal part of an invalid sequence and EF BF BD for a lone surrogate | `encoding_utf8.ts`: `utf8Decode`, `utf8Encode`, `utf8EncodeInto` and the others, which call `TextDecoder` and `TextEncoder` | `encoding_utf8.dart`: the same names, which call `utf8`'s decoder and encoder and keep a leading byte order mark | `EncodingUtf8.java`: `decode`, `encode`, `encodeInto` and `byteCount`, which call `UTF_8` and replace a lone surrogate with EF BF BD |
+| `encoding_utf8` | `GetString`, `GetBytes` and `GetByteCount` of `Encoding.UTF8`, with .NET's U+FFFD for each maximal part of an invalid sequence and EF BF BD for a lone surrogate | `encoding_utf8.ts`: `utf8Decode`, `utf8Encode`, `utf8EncodeInto` and the others, which call `TextDecoder` and `TextEncoder`, and write [a short ASCII run in a loop](#short-runs-and-the-hosts-codec) | `encoding_utf8.dart`: the same names, which call `utf8`'s decoder and encoder, write [ASCII in a loop](#short-runs-and-the-hosts-codec) and keep a leading byte order mark | `EncodingUtf8.java`: `decode`, `encode`, `encodeInto` and `byteCount`, which call `UTF_8` and replace a lone surrogate with EF BF BD |
 | `enum_text`, C# | `ToString()` of an enum of the sources with `[Flags]`, and of another enum whose value is not a name, as an enum in a string is | `enum_text.ts`: `EnumText` | `enum_text.dart`: `EnumText` | `EnumText.java` |
 | `exceptions` | `ArgumentException`, `InvalidOperationException`, `IndexOutOfRangeException`, `KeyNotFoundException`, `DecoderFallbackException`, `EncoderFallbackException`, `FormatException`, `InvalidDataException`, `JsonException` | `exceptions.ts`: a class of each that extends `Error`, and of `DecoderFallbackException` and `EncoderFallbackException` that extends `ArgumentException` | `exceptions.dart`: `KeyNotFoundException`, `InvalidDataException` and `JsonException`, `DecoderFallbackException` and `EncoderFallbackException`, which extend `ArgumentError`, and `ArgumentError`, `StateError`, `RangeError`, `FormatException` for the others | `Exceptions.java`: `Exceptions.DecoderFallbackException` and `Exceptions.EncoderFallbackException`, which extend `IllegalArgumentException`, `Exceptions.FormatException`, `Exceptions.InvalidDataException` and `Exceptions.JsonException`, which extend `RuntimeException`, and `IllegalArgumentException`, `IllegalStateException`, `IndexOutOfBoundsException`, `NoSuchElementException` for the others |
 | `float_round` | `(float)x` of a double that converts back to a double, which rounds it to the nearest float | none, `Math.fround` | `float_round.dart`: `floatRound`, which writes the double to a `Float32List` and reads it | none, `(double) (float) x` |
@@ -146,7 +146,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `string_builder_members`, C# | `StringBuilder.Append(string, int, int)`, `AppendJoin`, `ToString(int, int)`, `Insert`, `Remove`, `Replace` and the set of `Length` | `string_builder_members.ts`: `StringBuilderMembers` | `string_builder_members.dart`: `StringBuilderMembers` | `StringBuilderMembers.java` |
 | `string_chars` | `string.ToCharArray()`, `ToArray()` of a span over a string, and a string where a span keeps the array | `string_chars.ts`: `chars` | `string_chars.dart`: `chars` | none, `toCharArray()` |
 | `string_compare_ordinal`, C# | `string.CompareOrdinal` of two strings and of a run of each | `string_compare_ordinal.ts`: `StringCompareOrdinal` | `string_compare_ordinal.dart`: `StringCompareOrdinal` | `StringCompareOrdinal.java` |
-| `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars`, which calls `TextDecoder` of UTF-16LE for a run without a lone surrogate | none, `String.fromCharCodes` | none, `new String` |
+| `string_from_chars` | `new string` of a span or of chars | `string_from_chars.ts`: `stringFromChars`, which calls `String.fromCharCode` for [a short run](#short-runs-and-the-hosts-codec) and `TextDecoder` of UTF-16LE for a longer one without a lone surrogate | none, `String.fromCharCodes` | none, `new String` |
 | `string_ignore_case`, C# | `Equals`, `StartsWith`, `EndsWith`, `IndexOf` and `Contains` of strings with `StringComparison.OrdinalIgnoreCase` | `string_ignore_case.ts`: `StringIgnoreCase` | `string_ignore_case.dart`: `StringIgnoreCase` | `StringIgnoreCase.java` |
 | `string_info`, C# | `StringInfo.GetTextElementEnumerator` and `GetNextTextElementLength` of a string, by a table of .NET 10's grapheme-break property that `tools/GenerateGraphemeBreaks.cs` writes | `string_info.ts`: `StringInfo` | `string_info.dart`: `StringInfo` | `StringInfo.java` |
 | `string_join`, C# | `string.Join` of an array, a list or strings one by one, `string.Join` of a list of builders, and `string.Concat` of an array or a list | `string_join.ts`: `StringJoin` | `string_join.dart`: `StringJoin` | `StringJoin.java` |
@@ -173,6 +173,42 @@ The table lists each built-in feature in the order of its name, and a new row go
 Each target's emitter names the feature of each construct it writes with the runtime. A binding names its feature
 with the key `feature` of its target, and a binding whose template is the target's own API names none. A binding of a
 feature of C# names the feature and no template, as [A feature of C#](#a-feature-of-c) gives.
+
+### Short runs and the host's codec
+
+A call of the host's codec has a cost of its own however short the run is, and it needs a string or a view of the run
+first. So in TypeScript and Dart `encoding_utf8` writes the ASCII chars at the start of a short run in a loop, and
+TypeScript's `string_from_chars` makes a short string with `String.fromCharCode` of 8 units at a time. The codec writes
+a longer run, and what follows the first char that is not ASCII. No pair is cut there, because an ASCII char is not half
+of one. The count of the bytes is checked before the loop, so a destination that is too short is not written.
+
+Each pair is the nanoseconds of a call through the codec and then through the loop, the fastest of 41 samples over 128
+ASCII texts.
+
+| Target | What a loop makes | Up to | At 8 chars | At the threshold | Above it |
+|---|---|---:|---:|---:|---:|
+| TypeScript | The bytes of a run of a string | 24 | 47, 19 | 55, 56 | 50, 73 at 32 |
+| TypeScript | The bytes of a run of an array of chars | 512 | 138, 17 | 1252, 906 | 2217, 1729 at 1024 |
+| TypeScript | The new array of a string's bytes | 64 | 107, 31 | 117, 102 | 118, 192 at 80 |
+| TypeScript | The string of a run of chars | 128 | 95, 18 | 338, 218 | 2296, 1691 at 1024 |
+| Dart | The bytes of a run of a string | any | 32, 12 | none | 98820, 55794 at 65536 |
+| Dart | The bytes of a run of an array of chars | any | 65, 9 | none | 308151, 50228 at 65536 |
+| Dart | The new array of a string's bytes | any | 25, 8 | none | 97660, 36126 at 65536 |
+
+- **Dart has no threshold.** `Utf8Encoder` is a loop over the chars too, and it writes into a list that the feature then
+  copies, so the loop took less time at every length. Only what follows the first char that is not ASCII goes to it.
+- **TypeScript keeps the codec for a long run of an array of chars** although the loop took less time there too. A
+  string made of 8 units at a time is a tree in V8 until something reads it, so a long one holds more memory.
+- **Java has no loop**, because SplashTheMusical's SvgWriter showed no gain from one. Timed alone, a loop took less time
+  only up to about 10 chars of a string: 24 and 5 at 4 chars, 8 and 8 at 10, and 14 and 17 at 24. With a loop up to 16
+  chars, SvgWriter went from a median of 1.18 ms to 1.15 ms when the build with the loop was loaded second in the JVM,
+  and from 1.15 ms to 1.22 ms when it was loaded first.
+- **SplashTheMusical's SvgWriter took 29% less time in TypeScript and 31% less in Dart**, the median of runs of the old
+  and the new build in turn in one process: from 8.80 ms to 6.26 ms of CPU time, and from 3.91 ms to 2.68 ms.
+  JsNumber.Format took 17% less in TypeScript, from 10.10 ms to 8.40 ms. In TypeScript a threshold of 16, 48 or 64 chars
+  for a run of a string gave SvgWriter the same median within 2%.
+- **The figures are sizes.** They are of 2026-12-29 on an Apple M3 Pro whose load average was 3 to 8, with node 22.16.0,
+  `dart compile exe` of Dart 3.14.0 and the JVM of JDK 21.0.13.1.
 
 ## A feature of C# or written by hand
 

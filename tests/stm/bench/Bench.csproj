@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Times the parts of Parts in .NET. It references the core and the layout project of a checkout of SplashTheMusical,
+       which build as SplashTheMusical builds them. It is not in InauguralSwim.slnx. tests/stm/bench.sh runs it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <!-- The name of STM's own benchmarks, to which both projects show their internals. -->
+    <AssemblyName>SplashTheMusical.Benchmarks</AssemblyName>
+    <!-- Each project compiles its own copy of InauguralSwim.Annotations. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+    <StmRoot Condition="'$(StmRoot)' == '' and '$(STM_ROOT)' != ''">$(STM_ROOT)</StmRoot>
+    <StmRoot Condition="'$(StmRoot)' == ''">$(MSBuildThisFileDirectory)../../../.artifacts/stm</StmRoot>
+    <StmRoot>$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath($(StmRoot)))))</StmRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(StmRoot)src/SplashTheMusical/SplashTheMusical.csproj" />
+    <ProjectReference Include="$(StmRoot)src/SplashTheMusical.Layout/SplashTheMusical.Layout.csproj" />
+  </ItemGroup>
+  <Target Name="CheckStmRoot" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(StmRoot)src/SplashTheMusical')" Text="No checkout of SplashTheMusical at $(StmRoot). tests/stm/bench.sh fetches one." />
+  </Target>
+</Project>

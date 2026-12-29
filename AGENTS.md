@@ -132,6 +132,7 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`, which runs `swim check` after compile and `swim build` on the target `SwimBuild`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pin; each project's config; each probe's config, the project that prints it in .NET and its mains; and `run.sh`. |
+| `tests/stm/bench.sh`, `tests/stm/bench` | The benchmark, run by hand, that times parts of SplashTheMusical in .NET and in each target: its script, and the parts with the main of each. |
 | `tools/GenerateCharCategories.cs` | The program, run with `dotnet run tools/GenerateCharCategories.cs` from the root, that writes the table of the feature `char_category`. |
 | `tools/GenerateGraphemeBreaks.cs` | The program, run with `dotnet run tools/GenerateGraphemeBreaks.cs` from the root, that writes the table of the feature `string_info`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json, which `PackageTests` builds and packs from the packed packages. |
@@ -166,11 +167,12 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
   `features.json` go in their sorted place. `ManifestOrderTests` fails when a key of either file is out of ordinal
   order.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
-- An agent runs `dotnet test`, the binary `InauguralSwim.Tests`, `tests/stm/run.sh` and `tests/rrk/run.sh` only as a
-  job of the driver, never in its own shell or in the background. It runs one of them at a time and waits for its end
-  before it starts the next. Each starts `dotnet build`, `dotnet pack`, npm, Dart and Maven, and several at once on one
-  host used all of its memory and stopped it on 2026-12-17. The tests that start those tools are in the schedule group
-  `tools`, which runs one test at a time, and a test that starts another such tool joins it.
+- An agent runs `dotnet test`, the binary `InauguralSwim.Tests`, `tests/stm/run.sh`, `tests/stm/bench.sh` and
+  `tests/rrk/run.sh` only as a job of the driver, never in its own shell or in the background. It runs one of them at
+  a time and waits for its end before it starts the next. Each starts `dotnet build`, `dotnet pack`, npm, Dart and
+  Maven, and several at once on one host used all of its memory and stopped it on 2026-12-17. The tests that start
+  those tools are in the schedule group `tools`, which runs one test at a time, and a test that starts another such
+  tool joins it.
 - A new member of the runtime goes in a feature's file, which the binding or the emitter that needs it names, as
   [docs/runtime.md](docs/runtime.md) says. A member that makes state at load is a feature of its own.
 - A new feature of the runtime is C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target transpiles,

@@ -266,8 +266,8 @@ reason. A span over a string is a string, a constant, `AsSpan()`,
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `text.AsSpan(1).StartsWith("-->")` | `CharSpan.startsWithOnTextText(text, 1, text.length - 1, "-->", 0, 3)` | the same | the same, with `length()` |
-| `array.AsSpan().StartsWith("-->")` | `CharSpan.startsWithOnCharsText(array, 0, array.length, "-->", 0, 3)` | the same | the same |
+| `text.AsSpan(1).EndsWith("-->")` | `CharSpan.endsWithOnTextText(text, 1, text.length - 1, "-->", 0, 3)` | the same | the same, with `length()` |
+| `array.AsSpan().EndsWith("-->")` | `CharSpan.endsWithOnCharsText(array, 0, array.length, "-->", 0, 3)` | the same | the same |
 | `text.AsSpan().IndexOf('B')` | `SpanIndexOf.indexOfOnText(text, 0, text.length, 66)` | the same | the same |
 | `text.AsSpan().IndexOfAny(values)` | `SearchValues.indexOfAnyOnText(text, 0, text.length, values)` | the same | the same |
 | `text.AsSpan(7, 5)[i]` | `text.charCodeAt(7 + i)` | `text.codeUnitAt(7 + i)` | `text.charAt(7 + i)` |
@@ -475,6 +475,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
 | `s.StartsWith(v)`, `s.EndsWith(v)`, of a span or a char | `CharSpan.startsWithCharSpanCharSpan(a, o, n, b, p, m)` of the feature `char_span`, C# | the same | `CharSpan.startsWith(a, o, n, b, p, m)` |
+| `s.StartsWith("->")` of a literal of up to 8 chars | `n >= 2 && a.charCodeAt(o) === 45 && a.charCodeAt(o + 1) === 62`, `a[o]` over an array | the same, with `codeUnitAt` | `CharSpan.startsWithOnTextText(a, o, n, "->", 0, 2)` |
 | `s.SequenceEqual(v)`, `s.Equals(v, StringComparison.Ordinal)` | `CharSpan.sequenceEqual(...)` | the same | the same |
 | `s.Equals(v, StringComparison.OrdinalIgnoreCase)` | `CharSpan.sequenceEqualIgnoreCase(a, o, n, b, p, m)` | the same | the same |
 | `s.StartsWith(v, StringComparison.OrdinalIgnoreCase)`, `s.EndsWith(v, ...)` | `CharSpan.startsWithIgnoreCase(a, o, n, b, p, m)`, `CharSpan.endsWithIgnoreCase(...)` | the same | the same |
@@ -498,6 +499,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   rule `call`. A `SearchValues<char>` calls the feature `search_values`, as [SearchValues of
   chars](#searchvalues-of-chars) gives. `IndexOf` of one char calls `span_index_of`, as
   [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
+- **`StartsWith` of a literal of up to 8 chars is compared in place in TypeScript and Dart**, as [StartsWith of a
+  literal](#startswith-of-a-literal) gives.
 - **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
   with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
   surrogate pair by its code point's upper case. Another comparison is refused with the rule `culture`.
@@ -548,6 +551,52 @@ to .NET's result. `Samples/SpanReturns.cs` calls the rows of ranges, `LastIndexO
 loops over `Split` and `SplitAny` with empty parts, a `continue` and each use of the part's `Range`, and its probe
 `Enumerables.ProbeEnumerables` holds every target to .NET's result. `CSharpFeatureTests` holds `char_span` to
 `MemoryExtensions` on .NET, `SplitEnd` and `SplitAnyEnd` to `Split` and `SplitAny`.
+
+### StartsWith of a literal
+
+`span.StartsWith("->")` of a constant string is a test of the span's length and one compare per char in TypeScript and
+Dart, with no call and no loop. An empty literal is `n >= 0`. A span of either kind is tested once, and each branch
+compares in place.
+
+- **The span is read once for each char**, so the output writes this only where its array, offset and length are names,
+  fields, constants, and sums, differences and products of them. A receiver with a side effect is one of those, because
+  it is read into a local before the statement, as every span is. Another span, as one of a getter's string, of a string
+  that may be null or at an offset from an array, calls `char_span`, which reads it as before.
+- **The longest literal in place is 8 chars.** A longer one calls `char_span`. The limit is a choice of size, because the
+  compares were faster than the call at each length measured. FlowchartLexer gained nothing past 5 chars, the longest it
+  writes at a call. 8 takes in the keywords that a lexer tries at each line, as `accTitle`, `classDef` and `subgraph`.
+  The longer literals of SplashTheMusical are mostly the names of diagrams, which are tried once for each text, and they
+  are half of the code that writing every literal in place adds.
+
+  | Longest in place | FlowchartLexer in TypeScript | in Dart | Generated TypeScript |
+  |---|---:|---:|---:|
+  | none | 6.54, 6.06 ms | 3.47, 3.30 ms | 12.23 MB |
+  | 3 | 6.04, 5.43 ms | 3.28, 3.13 ms | +0.1% |
+  | 5 | 5.62, 5.26 ms | 3.41, 2.92 ms | +0.2% |
+  | 8 | 6.43, 5.22 ms | 3.08, 2.91 ms | +0.3% |
+  | 12 | 5.28, 5.20 ms | 3.17, 2.90 ms | +0.5% |
+  | every literal | 5.37, 5.20 ms | 2.96, 2.91 ms | +0.6% |
+
+  Each pair is the median and the fastest of 7 rounds, measured on 2026-12-29 on an Apple M3 Pro with Node 22 and Dart
+  3.14, with a load average of 7 to 10. The medians of so loaded a host are not settled, so the fastest rounds decide.
+  In 11 more rounds of the calls and of the limit of 8 in turn, FlowchartLexer's median went from 6.67 to 5.65 ms in
+  TypeScript and from 3.60 to 2.94 ms in Dart, and SvgWriter's changed by 3% or less in both.
+- **Java calls `char_span` for every literal**, because the compares gained nothing there. A loop that tries six literals of
+  one length at each char of a text of 3,000 lines took these times, the median of 5 rounds of the call and then of the
+  compares:
+
+  | Length | TypeScript | Dart | Java |
+  |---|---:|---:|---:|
+  | 2 | 1.27, 0.88 ms | 1.18, 0.26 ms | 0.16, 0.16 ms |
+  | 4 | 1.57, 1.17 ms | 1.37, 0.29 ms | 0.12, 0.24 ms |
+  | 8 | 1.76, 1.49 ms | 2.06, 0.35 ms | 0.14, 0.31 ms |
+  | 12 | 2.27, 1.66 ms | 1.86, 0.41 ms | 0.19, 0.31 ms |
+  | 16 | 2.55, 1.87 ms | 2.18, 0.46 ms | 0.31, 0.37 ms |
+  | 24 | 2.91, 2.44 ms | 3.24, 0.59 ms | 0.38, 0.44 ms |
+
+`Samples/SpanPrefixes.cs` tries an empty literal, literals of 1 to 12 chars and spans shorter than each, over a string, an
+array and either, and receivers with a side effect. Its probes, as `SpanPrefixes.ProbeLengths`, hold every target to
+.NET's results.
 
 ## A span sliced by a Range
 

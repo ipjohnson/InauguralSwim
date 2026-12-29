@@ -104,6 +104,12 @@ array of bytes with `& 0xFF` and casts each write with `(byte)`, because Java's 
 each read and write that the other passes leave, and whether an assignment is a statement, which Java writes without
 the mask.
 
+`InPlacePrefixes`, which TypeScript and Dart have and Java does not, selects `PrefixesInPlace` with it, which writes
+`StartsWith` of a span of chars and a literal of up to 8 chars as a test of the length and one compare per char. The
+compares took less time than the call in Node and in Dart's AOT code, and as long or longer on the JVM, as
+[Spans](subset/spans.md#startswith-of-a-literal) gives. It runs after `SpanBodies` and before `NameMethods`, so it reads
+the feature's methods by their C# names.
+
 ## What a target supplies
 
 | What | Where | Example |

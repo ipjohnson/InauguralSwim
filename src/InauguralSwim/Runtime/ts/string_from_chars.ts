@@ -12,13 +12,19 @@ function isLittleEndian(): boolean {
 
 const littleEndian = /* @__PURE__ */ isLittleEndian();
 
+/** The longest run that is made without TextDecoder. docs/runtime.md gives the times behind it. */
+const SHORT = 128;
+
 /**
- * The string of a run of UTF-16 units, a lone surrogate included, as new string(span) makes it. TextDecoder reads the run
- * in one call, but it writes U+FFFD for a lone surrogate, so a run with one is read 4096 units at a time, because a call
- * takes a bounded number of arguments.
+ * The string of a run of UTF-16 units, a lone surrogate included, as new string(span) makes it. A short run is made of
+ * String.fromCharCode of eight units at a time. TextDecoder reads a longer one in one call, but it writes U+FFFD for a lone
+ * surrogate, so a run with one is read 4096 units at a time, because a call takes a bounded number of arguments.
  */
 export function stringFromChars(units: Uint16Array, offset: number, count: number): string {
 	const end = offset + count;
+	if (count <= SHORT) {
+		return fromShort(units, offset, end);
+	}
 	for (let i = offset; i < end; i++) {
 		const c = units[i];
 		if (c >= 0xd800 && c <= 0xdfff) {
@@ -30,6 +36,18 @@ export function stringFromChars(units: Uint16Array, offset: number, count: numbe
 		}
 	}
 	return littleEndian ? utf16.decode(new Uint8Array(units.buffer, units.byteOffset + offset * 2, count * 2)) : fromCharCodes(units, offset, end);
+}
+
+function fromShort(units: Uint16Array, offset: number, end: number): string {
+	let text = "";
+	let i = offset;
+	for (; i + 8 <= end; i += 8) {
+		text += String.fromCharCode(units[i], units[i + 1], units[i + 2], units[i + 3], units[i + 4], units[i + 5], units[i + 6], units[i + 7]);
+	}
+	for (; i < end; i++) {
+		text += String.fromCharCode(units[i]);
+	}
+	return text;
 }
 
 function fromCharCodes(units: Uint16Array, offset: number, end: number): string {

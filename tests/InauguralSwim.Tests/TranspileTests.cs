@@ -1706,6 +1706,23 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// A field whose last read was the receiver or an argument of a slice written at its call is not private, though its
+	/// class is kept whole. A read in the capacity of a list or a StringBuilder does not count, because TypeScript writes none.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptKeepsNoPrivateFieldThatOnlyTheCallOfASliceRead()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var reads = result.Files["ts"]["src/samples/ReturnedSliceReads.ts"];
+		foreach (var field in new[] { "First", "_argument", "_receiver", "_own", "_capacity", "_builder", "start" })
+			Regex.IsMatch(reads, $@"\n\t(static )?readonly {field}\b").Should().BeTrue($"{field} in {reads}");
+		foreach (var field in new[] { "_argumentPart", "_kept" })
+			Regex.IsMatch(reads, $@"\n\tprivate readonly {field}\b").Should().BeTrue($"{field} in {reads}");
+	}
+
+	/// <summary>
 	/// TypeScript passes an out argument of a local through a static cell of a method that only the run's calls reach, and
 	/// keeps the array of a public method, an override, a method that a call passes a field, a local inside a try or a
 	/// local a lambda names. Dart and Java keep every array.

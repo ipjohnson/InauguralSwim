@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace InauguralSwim.Tests.Samples;
 
 /// <summary>
@@ -225,6 +227,17 @@ internal static class ReturnedSlices
 		return Mix(Mix(chain.Use(), sized.Count()), sized.Moved());
 	}
 
+	/// <summary>Slices whose length alone is read, so the call was all that read a private field.</summary>
+	public static int ProbeUnreadFields()
+	{
+		var part = new ReturnedSlicePart([4, 5, 6, 7, 8, 9], 1);
+		var reads = new ReturnedSliceReads(part, 2);
+		var sum = Mix(reads.Argument(), reads.Receiver());
+		sum = Mix(Mix(sum, reads.Static(part)), reads.Property(part));
+		sum = Mix(Mix(sum, reads.Own()), reads.Capacity(part));
+		return Mix(Mix(sum, reads.Builder(part)), reads.Kept(part));
+	}
+
 	public static int ProbeOverrides()
 	{
 		int[] values = [3, 1, 4, 1, 5, 9];
@@ -285,5 +298,90 @@ internal sealed class ReturnedSliceLength(int[] items, int start, int size)
 	{
 		_moves++;
 		return Part.Length + _items.Length;
+	}
+}
+
+/// <summary>An array and where its slices start.</summary>
+internal sealed class ReturnedSlicePart(int[] items, int at)
+{
+	private readonly int[] _items = items;
+	private readonly int _at = at;
+
+	public ReadOnlySpan<int> Head => _items.AsSpan(_at, 3);
+
+	public ReadOnlySpan<int> Window(int start, int count) => _items.AsSpan(_at + start, count);
+}
+
+/// <summary>Callers that read only the length of a slice, each of which alone reads a private field for the call.</summary>
+internal sealed class ReturnedSliceReads(ReturnedSlicePart part, int start)
+{
+	private static readonly int First = 1;
+	private readonly ReturnedSlicePart _argumentPart = part;
+	private readonly int _argument = start;
+	private readonly ReturnedSlicePart _receiver = part;
+	private readonly int[] _items = [1, 2, 3, 4];
+	private readonly int _own = start;
+	private readonly int _capacity = start;
+	private readonly int _builder = start;
+	private readonly int _kept = start;
+
+	private int Start { get; } = start;
+
+	private ReadOnlySpan<int> Pair(int at) => _items.AsSpan(at, 2);
+
+	public int Argument()
+	{
+		var window = _argumentPart.Window(_argument, 3);
+		return window.Length;
+	}
+
+	public int Receiver()
+	{
+		var i = 0;
+		while (i < _receiver.Head.Length)
+			i++;
+		return i;
+	}
+
+	public int Static(ReturnedSlicePart part)
+	{
+		var window = part.Window(First, 2);
+		return window.Length;
+	}
+
+	public int Property(ReturnedSlicePart part)
+	{
+		var window = part.Window(Start, 1);
+		return window.Length;
+	}
+
+	public int Own()
+	{
+		var pair = Pair(_own);
+		return pair.Length;
+	}
+
+	/// <summary>The field is the capacity of a list too, which TypeScript does not write.</summary>
+	public int Capacity(ReturnedSlicePart part)
+	{
+		var list = new List<int>(_capacity) { 1 };
+		var window = part.Window(_capacity, 3);
+		return window.Length + list.Count;
+	}
+
+	/// <summary>The field is the capacity of a StringBuilder too, which TypeScript does not write.</summary>
+	public int Builder(ReturnedSlicePart part)
+	{
+		var text = new StringBuilder(_builder);
+		text.Append('a');
+		var window = part.Window(_builder, 2);
+		return window.Length + text.Length;
+	}
+
+	/// <summary>The field is read after the call too, so it stays private.</summary>
+	public int Kept(ReturnedSlicePart part)
+	{
+		var window = part.Window(_kept, 3);
+		return window.Length + _kept;
 	}
 }

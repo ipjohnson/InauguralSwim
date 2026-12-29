@@ -12,7 +12,8 @@ namespace InauguralSwim;
 /// hold another version of its body. The receiver and the arguments are read once and in C#'s order: where one has a side
 /// effect, each is read into a local first. Every other member returns the packed number. A private member that no call
 /// reaches any more is dropped, because TypeScript's noUnusedLocals refuses it, and then each private member that only a
-/// dropped one called. A private field that only dropped members read is written without <c>private</c> for the same reason.
+/// dropped one called. A private field that had a read before the pass and has none after it is written without
+/// <c>private</c> for the same reason, whether a dropped member or a part of a slice that no one reads held the last one.
 /// </para>
 /// </summary>
 internal sealed class SlicesAsReads : Pass
@@ -24,8 +25,11 @@ internal sealed class SlicesAsReads : Pass
 	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
 		var plan = new Plan(units);
+		var before = Uses.Of(units);
 		var written = units.Select(unit => new Writer(plan, unit).Rewrite(unit)).ToList();
-		var dropped = Drop(plan, written);
+		var after = Uses.Of(written);
+		var dropped = Drop(plan, written, after);
+		plan.Exposed.UnionWith(before.Fields.Keys.Where(field => after.Fields.GetValueOrDefault(field) == 0));
 		return [.. written.Select(unit => unit with
 		{
 			Classes = [.. unit.Classes.Select(declaration => declaration with
@@ -37,16 +41,14 @@ internal sealed class SlicesAsReads : Pass
 	}
 
 	/// <summary>
-	/// The private members that no call reaches after calls were written in their place. The fields that only they read are
-	/// added to <see cref="Plan.Exposed"/>.
+	/// The private members that no call reaches after calls were written in their place. What they name is taken from
+	/// <paramref name="uses"/>.
 	/// </summary>
-	private static HashSet<MemberKey> Drop(Plan plan, List<LoweredUnit> written)
+	private static HashSet<MemberKey> Drop(Plan plan, List<LoweredUnit> written, Uses uses)
 	{
-		var uses = new Uses();
 		var members = new Dictionary<MemberKey, MethodDecl>();
 		foreach (var unit in written)
 		{
-			uses.Rewrite(unit);
 			foreach (var declaration in unit.Classes)
 			{
 				foreach (var method in declaration.Methods.Where(method => method is { IsPrivate: true, ReturnType.Kind: Kind.Packed }))
@@ -55,7 +57,6 @@ internal sealed class SlicesAsReads : Pass
 		}
 
 		var dropped = new HashSet<MemberKey>();
-		var read = new HashSet<(string Unit, string Type, string Field)>();
 		var open = new Stack<MemberKey>(plan.Written);
 		while (open.TryPop(out var key))
 		{
@@ -70,13 +71,9 @@ internal sealed class SlicesAsReads : Pass
 			}
 
 			foreach (var (field, count) in own.Fields)
-			{
 				uses.Fields[field] -= count;
-				read.Add(field);
-			}
 		}
 
-		plan.Exposed.UnionWith(read.Where(field => uses.Fields[field] == 0));
 		return dropped;
 	}
 
@@ -149,7 +146,7 @@ internal sealed class SlicesAsReads : Pass
 		/// <summary>The members that a call was written in place of.</summary>
 		public HashSet<MemberKey> Written { get; } = [];
 
-		/// <summary>The fields that a class other than their own reads.</summary>
+		/// <summary>The fields to write without <c>private</c>: those another class reads, and those nothing reads any more.</summary>
 		public HashSet<(string Unit, string Type, string Field)> Exposed { get; } = [];
 
 		/// <summary>The slice that a call in a unit gives, or null when the call stays.</summary>
@@ -268,12 +265,41 @@ internal sealed class SlicesAsReads : Pass
 		}
 	}
 
-	/// <summary>How often calls and method references name each member, and how often each field is read. A write is no read.</summary>
+	/// <summary>
+	/// How often calls and method references name each member, and how often each field is read. A write is no read, and
+	/// neither is a value that the output leaves out: a list's capacity, and an argument that a target's binding does not
+	/// write, as the capacity of a StringBuilder.
+	/// </summary>
 	private sealed class Uses : Rewriter
 	{
+		private bool _isLeftOut;
+
 		public Dictionary<MemberKey, int> Members { get; } = [];
 
 		public Dictionary<(string Unit, string Type, string Field), int> Fields { get; } = [];
+
+		public static Uses Of(IReadOnlyList<LoweredUnit> units)
+		{
+			var uses = new Uses();
+			foreach (var unit in units)
+				uses.Rewrite(unit);
+			return uses;
+		}
+
+		public override Expr Rewrite(NewArray node)
+		{
+			Argument(node.Count, node.Type.Kind == Kind.List);
+			return node;
+		}
+
+		public override Expr Rewrite(BoundCall node)
+		{
+			if (node.Target is { } target)
+				Expression(target);
+			for (var i = 0; i < node.Arguments.Count; i++)
+				Argument(node.Arguments[i], node.Bindings.Values.Any(binding => !binding.Slots.Contains(i)));
+			return node;
+		}
 
 		public override Expr Rewrite(Call node)
 		{
@@ -289,7 +315,8 @@ internal sealed class SlicesAsReads : Pass
 
 		public override Expr Rewrite(FieldRef node)
 		{
-			Add(Fields, (node.Owner.Unit, node.Owner.Name, node.Field));
+			if (!_isLeftOut)
+				Add(Fields, (node.Owner.Unit, node.Owner.Name, node.Field));
 			return base.Rewrite(node);
 		}
 
@@ -311,6 +338,14 @@ internal sealed class SlicesAsReads : Pass
 		{
 			Written(node.Target);
 			return node;
+		}
+
+		private void Argument(Expr value, bool isLeftOut)
+		{
+			var outer = _isLeftOut;
+			_isLeftOut |= isLeftOut;
+			Expression(value);
+			_isLeftOut = outer;
 		}
 
 		private void Written(Expr target)

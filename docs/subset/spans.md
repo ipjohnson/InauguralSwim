@@ -212,8 +212,10 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   `var rest = Rest;` of `Rest => _text[_position..]` is `let rest_o = this._text_o + this._position;` and
   `let rest_n = this._text_n - this._position;`. In a loop's condition, each part is written in place. The member is
   still written, and it returns the packed number to a caller outside the run. A private one that no call reaches any
-  more is dropped, and so is one that only a dropped one called. A private field that only they read is written without
-  `private`, because tsc refuses a private name that nothing reads.
+  more is dropped, and so is one that only a dropped one called. A private field that C# reads and the output does not is
+  written without `private`, because tsc refuses a private name that nothing reads. Its last read went with a dropped
+  member, or it was the receiver or an argument of a call whose caller does not read that part, as `_from` of
+  `var w = _t.Window(_from, 3); return w.Length;`.
   - The body returns one slice whose offset and length are fields, parameters, constants, elements, lengths, arithmetic,
     conditionals and `Math.Max` or `Math.Min` of them, or the slice of another such member, as `Tail => Rest[1..]` is. So
     is a slice of a parameter, as `Text(ReadOnlySpan<char> text) => text.Slice(Start, Length)`.
@@ -242,7 +244,8 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   call. `Samples/ReturnedSlices.cs` calls such members on `this`, on receivers with a side effect, with arguments that
   change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member,
   its override and members that assign. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
-  `ProbeReceivers`, `ProbeNestedCalls`, `ProbePrivateSlices` and `ProbeOverrides` give .NET's results in every target.
+  `ProbeReceivers`, `ProbeNestedCalls`, `ProbePrivateSlices`, `ProbeUnreadFields` and `ProbeOverrides`
+  give .NET's results in every target.
 - **The caller reads an object that it would write twice into a local**, in the call and to read the field:
   `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
   object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.

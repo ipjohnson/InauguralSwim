@@ -397,7 +397,7 @@ public sealed partial class TranspileTests
 		dart.Should().Contain("static (String, int, int) longer(");
 		java.Should().Contain("TupleStringIntInt longer(");
 		ts.Should().Contain("static readonly Marks: string = \";:\";");
-		ts.Should().Contain("cursor.rest");
+		ts.Should().Contain("while ((cursor._text.length - cursor._at) > 0) {");
 		ts.Should().Contain("cursor._text");
 		ts.Should().Contain("Decimal.parseOnText(text, 6, 3, 32)");
 		ts.Should().Contain("copyChars(text, 1, room, 2, 4);");
@@ -1619,6 +1619,163 @@ public sealed partial class TranspileTests
 
 		foreach (var target in Target.All)
 			cells.Selects(target.Profile).Should().Be(target.Name == "ts", target.Name);
+	}
+
+	[VerifyTest]
+	public void SlicesAreReadsOnlyForATargetWithoutPackedSpans()
+	{
+		var slices = Pass.All.OfType<SlicesAsReads>().Single();
+
+		foreach (var target in Target.All)
+			slices.Selects(target.Profile).Should().Be(target.Name == "ts", target.Name);
+	}
+
+	/// <summary>
+	/// TypeScript writes the offset and the length of a member that only slices at its call, and reads a receiver or an
+	/// argument with a side effect once and first. A virtual member, an override, a member that assigns and one with a loop
+	/// return the packed number. Dart and Java keep it for each.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptWritesAReturnedSliceAtTheCallWhereTheMemberOnlyReads()
+	{
+		var source = """
+			using System;
+
+			public class Text
+			{
+				private readonly int[] _items = new int[8];
+				private int _at;
+
+				public ReadOnlySpan<int> Rest => _items.AsSpan(_at);
+
+				public ReadOnlySpan<int> Tail => Rest[1..];
+
+				private ReadOnlySpan<int> Before => _items.AsSpan(0, _at);
+
+				public virtual ReadOnlySpan<int> Part => _items.AsSpan(0, _at);
+
+				public ReadOnlySpan<int> From(int start, int end) => _items.AsSpan(_at + start, Math.Max(end - start, 0));
+
+				public ReadOnlySpan<int> Skip()
+				{
+					_at++;
+					return _items.AsSpan(_at);
+				}
+
+				public int Move() => ++_at;
+
+				public int Own()
+				{
+					var before = Before;
+					return before.Length;
+				}
+			}
+
+			public sealed class Heir : Text
+			{
+				public override ReadOnlySpan<int> Part => Rest;
+			}
+
+			public static class Sample
+			{
+				public static int Read(ReadOnlySpan<int> values) => values.Length + values[0];
+
+				public static Text Make() => new Text();
+
+				public static int Plain(Text text)
+				{
+					var rest = text.Rest;
+					return Read(rest);
+				}
+
+				public static int Nested(Text text)
+				{
+					var tail = text.Tail;
+					return Read(tail);
+				}
+
+				public static int Moved(Text text)
+				{
+					var from = text.From(text.Move(), 3);
+					return Read(from);
+				}
+
+				public static int Made()
+				{
+					var made = Make().Rest;
+					return Read(made);
+				}
+
+				public static int Loop(Text text)
+				{
+					var i = 0;
+					while (i < text.Rest.Length)
+						i++;
+					return i;
+				}
+
+				public static int Packed(Text text)
+				{
+					var filled = text.Part;
+					var skipped = text.Skip();
+					return Read(filled) + Read(skipped);
+				}
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var text = result.Files["ts"]["code/Text.ts"];
+		text.Should().Contain("\t_at: number = 0;\n");
+		text.Should().Contain("\tget rest(): number {\n");
+		text.Should().NotContain("before(): number");
+		text.Should().Contain("\t\tlet before_n: number = this._at;\n");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		ts.Should().Contain("\t\tlet rest_o: number = text._at;\n\t\tlet rest_n: number = text._items.length - text._at;\n\t\tlet rest_a: Int32Array = text._items;\n");
+		ts.Should().Contain("\t\tlet tail_o: number = text._at + 1;\n\t\tlet tail_n: number = (text._items.length - text._at) - 1;\n");
+		Regex.IsMatch(ts, @"let (\$s\d+): Text = text;\n\t\tlet (\$s\d+): number = text\.move\(\);\n\t\tlet from_o: number = \1\._at \+ \2;\n\t\tlet from_n: number = Math\.max\(3 - \2, 0\);").Should().BeTrue(ts);
+		Regex.Matches(ts, @"= Sample\.make\(\);").Count.Should().Be(1, ts);
+		ts.Should().Contain("while (i < (text._items.length - text._at)) {");
+		ts.Should().Contain("let filled_p: number = text.part;").And.Contain("let skipped_p: number = text.skip();");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("int rest_p = text.rest;");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("long rest_p = text.rest();");
+	}
+
+	/// <summary>
+	/// A private slice that no call reaches is dropped, and so is one that only a dropped slice called. A field that only
+	/// they read is not private, and one that is still read stays private, because tsc refuses a private name nothing reads.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptKeepsNoPrivateNameThatOnlyADroppedSliceRead()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var chain = result.Files["ts"]["src/samples/ReturnedSliceChain.ts"];
+		foreach (var member in new[] { "rest", "tail", "same" })
+			chain.Should().NotContain($"get {member}()");
+		chain.Should().Contain("\tprivate _at: number = 0;\n");
+		var length = result.Files["ts"]["src/samples/ReturnedSliceLength.ts"];
+		length.Should().NotContain("get part()");
+		length.Should().Contain("\treadonly _start: number = 0;\n").And.Contain("\t_moves: number = 0;\n").And.Contain("\tprivate readonly _size: number = 0;\n");
+	}
+
+	/// <summary>
+	/// A field whose last read was the receiver or an argument of a slice written at its call is not private, though its
+	/// class is kept whole. A read in the capacity of a list or a StringBuilder does not count, because TypeScript writes none.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptKeepsNoPrivateFieldThatOnlyTheCallOfASliceRead()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var reads = result.Files["ts"]["src/samples/ReturnedSliceReads.ts"];
+		foreach (var field in new[] { "First", "_argument", "_receiver", "_own", "_capacity", "_builder", "start" })
+			Regex.IsMatch(reads, $@"\n\t(static )?readonly {field}\b").Should().BeTrue($"{field} in {reads}");
+		foreach (var field in new[] { "_argumentPart", "_kept" })
+			Regex.IsMatch(reads, $@"\n\tprivate readonly {field}\b").Should().BeTrue($"{field} in {reads}");
 	}
 
 	/// <summary>

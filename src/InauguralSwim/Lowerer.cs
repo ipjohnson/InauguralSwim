@@ -1350,6 +1350,7 @@ internal sealed partial class Lowerer(
 		{
 			IsAbstract = method.IsAbstract || isAbstract,
 			IsOverride = OverridesSource(method),
+			IsVirtual = method.IsVirtual,
 			Overrides = overrides,
 			TypeParameters = TypeParametersOf(method.TypeParameters, declaration),
 			IsDirect = IsDirect(method),
@@ -1440,6 +1441,7 @@ internal sealed partial class Lowerer(
 		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, Body(getter?.Body, arrow, isVoid: false), Place: PlaceOf(declaration))
 		{
 			IsOverride = OverridesSource(property),
+			IsVirtual = property.IsVirtual,
 		});
 		if (setter is null || _returnsSpan)
 			return;
@@ -1449,6 +1451,7 @@ internal sealed partial class Lowerer(
 			IsSetter: true, Place: PlaceOf(setter))
 		{
 			IsOverride = OverridesSource(property),
+			IsVirtual = property.IsVirtual,
 		});
 	}
 
@@ -1488,6 +1491,7 @@ internal sealed partial class Lowerer(
 		methods.Add(new MethodDecl(property.Name, [], type, property.IsStatic, IsPrivate(property), true, read, Place: PlaceOf(declaration))
 		{
 			IsOverride = OverridesSource(property),
+			IsVirtual = property.IsVirtual,
 		});
 		if (setter is null)
 			return;
@@ -1497,6 +1501,7 @@ internal sealed partial class Lowerer(
 		methods.Add(new MethodDecl(property.Name, [new Parameter("value", type)], IrType.Void, property.IsStatic, IsPrivate(property), false, write, IsSetter: true, Place: PlaceOf(setter))
 		{
 			IsOverride = OverridesSource(property),
+			IsVirtual = property.IsVirtual,
 		});
 	}
 

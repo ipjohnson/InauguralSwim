@@ -87,6 +87,38 @@ internal static class DoubleText
 		return sum;
 	}
 
+	/// <summary>
+	/// The limits between which a target's own text of a double has .NET's form, 0.0001 and 1E+17 in TypeScript and Dart
+	/// and 0.001 and 1E+7 in Java, the doubles one step to each side of them, whole numbers between them and zeros of each
+	/// sign, by ToString, "R" and TryFormat into a span that the text fits, and into one that is a char short.
+	/// </summary>
+	public static int ProbeDoubleTextLimits()
+	{
+		var sum = 0;
+		double[] values =
+		[
+			0.00009999999999999999, 0.0001, 0.00010000000000000002, 0.0009999999999999998, 0.001, 0.0010000000000000002,
+			9999999.999999998, 1e7, 10000000.000000002, 99999999999999984.0, 1e17, 100000000000000016.0,
+			0.0, 1.0, 10.0, 105.0, 9999999.0, 10000001.0, 9007199254740993.0, 10.05, 0.05,
+		];
+		var wide = new char[32];
+		foreach (var magnitude in values)
+		{
+			for (var sign = 1.0; sign >= -1.0; sign -= 2.0)
+			{
+				var value = magnitude * sign;
+				var text = value.ToString(CultureInfo.InvariantCulture);
+				sum = Mix(Mix(sum, Hash(text)), Same(text, value.ToString("R", CultureInfo.InvariantCulture)));
+				var fits = value.TryFormat(wide.AsSpan(0, text.Length), out var written, "R", CultureInfo.InvariantCulture);
+				sum = Mix(Mix(Mix(sum, fits ? 1 : 0), written), Same(text, new string(wide, 0, written)));
+				fits = value.TryFormat(wide.AsSpan(0, text.Length - 1), out written, "R", CultureInfo.InvariantCulture);
+				sum = Mix(Mix(sum, fits ? 1 : 0), written);
+			}
+		}
+
+		return sum;
+	}
+
 	private static int Texts(double[] values)
 	{
 		var sum = 0;

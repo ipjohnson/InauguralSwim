@@ -118,7 +118,12 @@ internal sealed partial class Lowerer
 						break;
 					case TypeDeclarationSyntax:
 						if (model.GetDeclaredSymbol(node) is INamedTypeSymbol type)
+						{
 							types.Add(type);
+							if (PrimaryConstructor(type) is { } primary && primary.Parameters.Any(parameter => IsCharSpan(parameter.Type)) && DeclarationKey(primary) is { } primaryKey)
+								methods[primaryKey] = primary;
+						}
+
 						break;
 					case VariableDeclaratorSyntax { Parent.Parent: LocalDeclarationStatementSyntax } variable:
 						if (model.GetDeclaredSymbol(variable) is ILocalSymbol { IsRef: false } local && IsReadOnlyCharSpan(local.Type) && !IsBoxed(local) && DeclarationKey(local) is { } at)
@@ -159,7 +164,7 @@ internal sealed partial class Lowerer
 						}
 
 						break;
-					case InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax:
+					case InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax or ConstructorInitializerSyntax or PrimaryConstructorBaseTypeSyntax:
 						calls.Add((node, model));
 						break;
 					case AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression } assignment:

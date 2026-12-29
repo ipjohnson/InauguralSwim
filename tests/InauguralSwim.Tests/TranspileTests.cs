@@ -341,6 +341,27 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// The span parameter of a primary constructor that receives both kinds holds either kind, as another constructor's
+	/// does, whether new, an initializer, a constructor of its type or a derived class calls it, so no caller copies a string.
+	/// </summary>
+	[VerifyTest]
+	public void APrimaryConstructorTakesASpanOfBothKindsInEveryTarget()
+	{
+		var result = Subset();
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var marks = result.Files["ts"]["src/samples/TextAndArraySpansMarks.ts"];
+		marks.Should().Contain("ofCharSpanInt(text_a: string | Uint16Array, text_o: number, text_n: number, skipped: number): TextAndArraySpansMarks");
+		marks.Should().Contain("text_a: string | Uint16Array = \"\";");
+		marks.Should().Contain("new TextAndArraySpansLeading().ofCharSpan(text_a, text_o, text_n)");
+		marks.Should().Contain("this.ofCharSpanInt(text, 1, text.length - 1, ");
+		result.Files["ts"]["src/samples/TextAndArraySpans.ts"].Should().Contain("new TextAndArraySpansMarks().ofCharSpan(\"  x|y\", 0, 5)");
+		result.Files["ts"]["src/samples/TextAndArraySpansNamed.ts"].Should().Contain("super(name, 0, name.length);");
+		result.Files["dart"]["lib/src/samples/text_and_array_spans_marks.dart"].Should().Contain("TextAndArraySpansMarks.ofCharSpanInt(Object text_a, int text_o, int text_n, int skipped)");
+		result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpansMarks.java"].Should().Contain("TextAndArraySpansMarks(Object text_a, int text_o, int text_n, int skipped)");
+	}
+
+	/// <summary>
 	/// A method of a ref struct has a body per kind of a field that keeps its kind, however the field is read, and reads a
 	/// field that another method assigns a span of another kind as either kind.
 	/// </summary>

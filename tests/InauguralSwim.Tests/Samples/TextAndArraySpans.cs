@@ -4,8 +4,8 @@ namespace InauguralSwim.Tests.Samples;
 /// Spans over strings and over arrays passed to one method, to a method of two span parameters, to a ref struct's
 /// constructor and through a public method, each of which takes a body per kind behind an entry, and to a virtual method
 /// and a method of three span parameters, which take either kind in one body. Ref structs hold them in an auto-property
-/// that a foreach reads and in a field that a method gives another kind, and their default holds the empty span. A sample the transpiler's tests run in every
-/// target.
+/// that a foreach reads and in a field that a method gives another kind, or take them in a primary constructor, and their
+/// default holds the empty span. A sample the transpiler's tests run in every target.
 /// </summary>
 internal static class TextAndArraySpans
 {
@@ -296,6 +296,69 @@ internal static class TextAndArraySpans
 		public string Text() => _chars.ToString();
 	}
 
+	/// <summary>The first char of a text, taken by a primary constructor that another's initializer calls.</summary>
+	private readonly ref struct Leading(ReadOnlySpan<char> text)
+	{
+		private readonly ReadOnlySpan<char> _text = text;
+
+		public int First() => _text.Length > 0 ? _text[0] : -1;
+	}
+
+	/// <summary>
+	/// A primary constructor whose span parameter receives both kinds, from new and from two constructors that call it, and
+	/// whose initializers trim it, slice it and pass it on.
+	/// </summary>
+	private ref struct Marks(ReadOnlySpan<char> text, int skipped)
+	{
+		private readonly ReadOnlySpan<char> _text = text.TrimStart();
+		private readonly Leading _leading = new(text);
+		private readonly int _bars = Bars(text);
+		private int _at;
+
+		public Marks(ReadOnlySpan<char> text)
+			: this(text, 0)
+		{
+		}
+
+		public Marks(string text, char first)
+			: this(text.AsSpan(1), text[0] == first ? 1 : 0)
+		{
+		}
+
+		public ReadOnlySpan<char> Skipped { get; } = text[..skipped];
+
+		public int Next() => _at < _text.Length ? _text[_at++] : -1;
+
+		public readonly int Sum() => Mix(Mix(_bars, _leading.First()), Mix(Skipped.Length, Skipped.IndexOf('|')));
+
+		private static int Bars(ReadOnlySpan<char> text)
+		{
+			var count = 0;
+			foreach (var c in text)
+				count += c == '|' ? 1 : 0;
+			return count;
+		}
+	}
+
+	/// <summary>A base whose primary constructor receives an array from new and a string from a derived class's base call.</summary>
+	private class Sized(ReadOnlySpan<char> text)
+	{
+		public int Size { get; } = text.Length + text.IndexOf('a');
+	}
+
+	private sealed class Named(string name) : Sized(name)
+	{
+		public string Name { get; } = name;
+	}
+
+	private static int Marked(Marks marks)
+	{
+		var sum = marks.Sum();
+		for (var next = marks.Next(); next >= 0; next = marks.Next())
+			sum = Mix(sum, next);
+		return sum;
+	}
+
 	/// <summary>Spans over strings and over arrays into one method, which forwards them to another and to a local function.</summary>
 	public static int ProbeOneMethodOfBothKinds()
 	{
@@ -381,6 +444,19 @@ internal static class TextAndArraySpans
 		ArrayTally arrays = default;
 		sum = Mix(Mix(sum, arrays.Find('c')), arrays.Text().Length);
 		return Mix(sum, new ArrayTally(chars).Find('c'));
+	}
+
+	/// <summary>Primary constructors that receive both kinds, from new, from an initializer, from another constructor and from a derived class's.</summary>
+	public static int ProbePrimaryConstructorOfBothKinds()
+	{
+		char[] chars = [' ', '|', 'a', '|', ' '];
+		var sum = Marked(new Marks("  x|y"));
+		sum = Mix(sum, Marked(new Marks(chars)));
+		sum = Mix(sum, Marked(new Marks(chars.AsSpan(1), 2)));
+		sum = Mix(sum, Marked(new Marks("|b|c", '|')));
+		sum = Mix(sum, Marked(default));
+		var named = new Named("ab ");
+		return Mix(Mix(sum, new Sized(chars).Size), named.Size + named.Name.Length);
 	}
 
 	/// <summary>An argument with a side effect that a later argument, a trimmed slice, depends on, in each body of a method of both kinds.</summary>

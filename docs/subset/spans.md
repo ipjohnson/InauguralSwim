@@ -256,9 +256,10 @@ element read, `new string(span)` and `ToString()`. A span over a string is a str
 - **A span parameter or a span local of the sources that holds only spans over strings is the string, its offset and
   its length**, `text_a: string`, `String text_a` and `String text_a`, as a body of a feature takes one. A whole-run
   analysis finds them before the units are lowered. It starts from every `ReadOnlySpan<char>` parameter by value of a
-  method, a constructor or a local function, from every span local, that of a `foreach` over an enumerator of the
-  sources included, and from every span field and span auto-property of a ref struct, and joins the kinds of the
-  values each receives, until no kind changes. A value over a string is a string, `AsSpan` of one, a cast of one, a
+  method, a constructor, a primary one included, or a local function, from every span local, that of a `foreach` over
+  an enumerator of the sources included, and from every span field and span auto-property of a ref struct, and joins
+  the kinds of the values each receives, until no kind changes. A constructor receives values from `new`, from
+  `: this(...)` and from the base call of a derived class. A value over a string is a string, `AsSpan` of one, a cast of one, a
   slice, `Trim`, `TrimStart` or `TrimEnd` of such a span, a parameter or a local that holds a string, or a call of the
   sources that returns a slice of such a parameter. `default`, `ReadOnlySpan<char>.Empty` and `[]` are the empty
   string. A value the analysis cannot follow is over an array. In such a body, an element read and `foreach` use
@@ -360,8 +361,10 @@ slices of it, one of them through another struct, and to a public method. Its pr
 results. `TextAndArraySpans.ProbeSpanAutoProperty` runs over enumerators whose `Current` is an auto-property,
 `TextAndArraySpans.ProbeSpanFieldOfAnotherKind` moves a field from a string to an array and back inside a method that
 reads it before and after, `TextAndArraySpans.ProbeDefaultRefStruct` calls the members of `default` ref structs that
-hold spans of both kinds, of strings and of arrays, and `TextAndArraySpans.ProbeSideEffectBeforeSpan` passes an argument
-with a side effect before a trimmed slice that depends on it.
+hold spans of both kinds, of strings and of arrays, `TextAndArraySpans.ProbePrimaryConstructorOfBothKinds` passes both
+kinds to primary constructors from `new`, an initializer, `: this(...)` and a derived class, and
+`TextAndArraySpans.ProbeSideEffectBeforeSpan` passes an argument with a side effect before a trimmed slice that depends
+on it.
 
 ## ReadOnlyMemory of chars
 

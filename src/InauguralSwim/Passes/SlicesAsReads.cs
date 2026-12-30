@@ -145,6 +145,7 @@ internal sealed class SlicesAsReads : Pass
 		private readonly Dictionary<MemberKey, MethodDecl> _members = [];
 		private readonly Dictionary<MemberKey, Slice?> _slices = [];
 		private readonly HashSet<string> _features = new(StringComparer.Ordinal);
+		private readonly Dictionary<(string Unit, string Type), (string Unit, string Type)> _bases = [];
 
 		public Plan(IReadOnlyList<LoweredUnit> units)
 		{
@@ -155,6 +156,8 @@ internal sealed class SlicesAsReads : Pass
 					_features.Add(unit.Unit);
 				foreach (var declaration in unit.Classes)
 				{
+					if (declaration.Base is { } extended)
+						_bases[(unit.Unit, declaration.Identifier)] = (extended.Unit, extended.Name);
 					foreach (var method in declaration.Methods.Where(method => method.ReturnType.Kind == Kind.Packed))
 					{
 						var key = new MemberKey(unit.Unit, declaration.Identifier, method.Identifier, method.IsGetter);
@@ -237,11 +240,25 @@ internal sealed class SlicesAsReads : Pass
 					methods.Add(Cells(key));
 				}
 
-				return methods.Count == declaration.Methods.Count
-					? declaration
-					: declaration with { Methods = methods, Fields = [.. declaration.Fields, .. new[] { OffsetCell, CountCell }.Select(cell => new FieldDecl(cell, IrType.Int, true, false, false, new Literal(0, IrType.Int)))] };
+				if (methods.Count == declaration.Methods.Count)
+					return declaration;
+				var isOverride = InheritsCells((unit.Unit, declaration.Identifier));
+				var cells = new[] { OffsetCell, CountCell }.Select(cell => new FieldDecl(cell, IrType.Int, true, false, false, new Literal(0, IrType.Int)) { IsOverride = isOverride });
+				return declaration with { Methods = methods, Fields = [.. declaration.Fields, .. cells] };
 			})],
 		};
+
+		/// <summary>Whether a class that a type extends, in its unit or another, has cells of its own.</summary>
+		private bool InheritsCells((string Unit, string Type) type)
+		{
+			while (_bases.TryGetValue(type, out type))
+			{
+				if (_celled.Any(key => (key.Unit, key.Type) == type))
+					return true;
+			}
+
+			return false;
+		}
 
 		/// <summary>Whether every call of a member runs its body and passes only values.</summary>
 		private static bool IsKnown(MethodDecl member) =>

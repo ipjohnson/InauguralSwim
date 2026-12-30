@@ -1,4 +1,5 @@
 using System.Text;
+using InauguralSwim.Tests.Helpers;
 
 namespace InauguralSwim.Tests.Samples;
 
@@ -8,7 +9,7 @@ namespace InauguralSwim.Tests.Samples;
 /// receiver with a side effect and with arguments that change the fields the slice reads. An override and the virtual
 /// member it replaces are called too. Members that run statements before they slice, which TypeScript passes through static
 /// cells, change the fields first, return from several places, call themselves and each other, and are called inside each
-/// other's arguments.
+/// other's arguments. A class and its base each have such members.
 /// </summary>
 internal static class ReturnedSlices
 {
@@ -203,6 +204,40 @@ internal static class ReturnedSlices
 		}
 	}
 
+	/// <summary>A class whose base, in another unit, has a member that changes a field and slices, as this one has.</summary>
+	private class BackFeed(int[] items) : SliceFeed(items)
+	{
+		public int Place => At;
+
+		public ReadOnlySpan<int> Back(int count)
+		{
+			At -= count;
+			return Items.AsSpan(At, count);
+		}
+	}
+
+	/// <summary>A class below both, which slices an array of its own after calls of their members.</summary>
+	private sealed class MarkedFeed(int[] items, int[] marks) : BackFeed(items)
+	{
+		private readonly int[] _marks = marks;
+		private int _mark;
+
+		public ReadOnlySpan<int> Marks(int count)
+		{
+			var next = Next(count);
+			_mark += next[0] & 1;
+			return _marks.AsSpan(_mark, next.Length);
+		}
+
+		public int Own()
+		{
+			var marks = Marks(2);
+			var next = Next(1);
+			var back = base.Back(2);
+			return Mix(Mix(Sum(marks), Sum(next)), Sum(back));
+		}
+	}
+
 	/// <summary>Blanks of a text cut by static members, one of which returns what another does.</summary>
 	private static ReadOnlySpan<char> CutStart(ReadOnlySpan<char> text)
 	{
@@ -393,6 +428,25 @@ internal static class ReturnedSlices
 		buffer.Run(0).CopyTo(other.Room(12));
 		sum = Mix(Mix(sum, Sum(first)), Sum(other.Tail(2)));
 		return Mix(Mix(sum, buffer.Calls), other.Calls);
+	}
+
+	/// <summary>Slices after statements of a base class and of two below it, on this and on other objects.</summary>
+	public static int ProbeInheritedSlicesAfterStatements()
+	{
+		int[] items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+		var marked = new MarkedFeed(items, [20, 30, 40, 50, 60, 70, 80, 90]);
+		var back = new BackFeed(items);
+		SliceFeed feed = new SliceFeed(items);
+		var sum = Mix(Mix(marked.Own(), back.Twice()), feed.Twice());
+		var marks = marked.Marks(3);
+		var next = marked.Next(1);
+		var before = back.Back(2);
+		var after = feed.Next(before.Length);
+		sum = Mix(Mix(sum, Sum(marks)), Sum(next));
+		sum = Mix(Mix(sum, Sum(before)), Sum(after));
+		feed = marked;
+		sum = Mix(Mix(sum, Sum(feed.Next(1))), Sum(marked.Back(3)));
+		return Mix(Mix(sum, marked.Place), back.Place);
 	}
 
 	/// <summary>Private slices that TypeScript drops once their calls are written as reads, and what only they named.</summary>

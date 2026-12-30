@@ -268,6 +268,8 @@ two bullets below give. One that returns another span returns a tuple of its arr
     one in an argument of another write the cells before or after that read, and never between a call and its read.
   - The member is still written. It calls the method of the cells and returns the packed number to a caller outside the
     run. A member that no call of the run reaches has no cells.
+  - Each class whose members write cells has two of its own. Those of a class that extends another with cells, in its unit
+    or in one it uses, are `static override $offset`, because the package's `noImplicitOverride` asks for it.
   - A cell is a static field that holds an integer, so the form allocates nothing.
 
   Two forms were timed on SplashTheMusical's `SvgWriter` for ipjohnson/InauguralSwim#224, each as the pass wrote it. The
@@ -289,7 +291,8 @@ two bullets below give. One that returns another span returns a tuple of its arr
   of the feature `char_span`.
   `Samples/ReturnedSlices.cs` calls members that grow an array, move a field, change a parameter and return from several
   places before they slice, inside each other's arguments and in a member that calls itself. Its probes
-  `ReturnedSlices.ProbeSlicesAfterStatements` and `ProbeNestedSlicesAfterStatements` give .NET's results in every target.
+  `ReturnedSlices.ProbeSlicesAfterStatements`, `ProbeNestedSlicesAfterStatements` and
+  `ProbeInheritedSlicesAfterStatements`, whose classes extend one of another unit, give .NET's results in every target.
 - **The caller reads an object that it would write twice into a local**, in the call and to read the field:
   `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
   object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.

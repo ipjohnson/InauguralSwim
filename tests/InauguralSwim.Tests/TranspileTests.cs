@@ -1918,6 +1918,56 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// Each class whose members write cells has two of its own. Those of a class that extends another with cells, in its unit
+	/// or below it, are written <c>override</c>, which the package's noImplicitOverride asks for and which tsc refuses where
+	/// no base class has them.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptWritesTheCellsOfADerivedClassAsOverrides()
+	{
+		static string Class(string name, string? extended) => $$"""
+			using System;
+			using Below;
+
+			namespace {{(name == "Root" ? "Below" : "Above")}};
+
+			public class {{name}}{{(extended is null ? "" : " : " + extended)}}
+			{
+				private readonly int[] _of{{name}} = new int[8];
+				private int _at{{name}};
+
+				public ReadOnlySpan<int> Skip{{name}}()
+				{
+					_at{{name}}++;
+					return _of{{name}}.AsSpan(_at{{name}});
+				}
+
+				public int Count{{name}}()
+				{
+					var rest = Skip{{name}}();
+					return rest.Length;
+				}
+			}
+			""";
+		var below = new SourceFile("Below.cs", "namespace Below;\n\npublic class Bare\n{\n\tpublic int Size;\n}\n");
+		var above = new SourceFile("Plain.cs", "using Below;\n\nnamespace Above;\n\npublic class Plain : Root\n{\n}\n");
+
+		var result = Transpile(
+		[
+			new Unit("below", [], [below, new SourceFile("Root.cs", Class("Root", "Bare"))]),
+			new Unit("above", ["below"], [above, new SourceFile("Heir.cs", Class("Heir", "Plain")), new SourceFile("Last.cs", Class("Last", "Heir"))]),
+		]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts["below/Root.ts"].Should().Contain("\tstatic $offset: number = 0;\n\tstatic $count: number = 0;\n");
+		foreach (var file in new[] { "above/Heir.ts", "above/Last.ts" })
+			ts[file].Should().Contain("\tstatic override $offset: number = 0;\n\tstatic override $count: number = 0;\n");
+		foreach (var file in new[] { "below/Bare.ts", "above/Plain.ts" })
+			ts[file].Should().NotContain("$offset");
+	}
+
+	/// <summary>
 	/// A private slice that no call reaches is dropped, and so is one that only a dropped slice called. A field that only
 	/// they read is not private, and one that is still read stays private, because tsc refuses a private name nothing reads.
 	/// </summary>

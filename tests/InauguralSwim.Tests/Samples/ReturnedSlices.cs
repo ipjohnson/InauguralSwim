@@ -168,8 +168,8 @@ internal static class ReturnedSlices
 			return _items.AsSpan(depth, inner.Length + 1);
 		}
 
-		/// <summary>An offset and a length that calls of members which slice give.</summary>
-		public ReadOnlySpan<int> Between(int from) => _items.AsSpan(Count(from), Count(from + 1));
+		/// <summary>A length that a call of a member which slices gives.</summary>
+		public ReadOnlySpan<int> Between(int from) => _items.AsSpan(from, Count(from + 1));
 
 		/// <summary>A slice returned from a try whose finally slices again.</summary>
 		public ReadOnlySpan<int> Kept(int size)

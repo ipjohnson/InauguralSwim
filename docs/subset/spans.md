@@ -262,8 +262,8 @@ two bullets below give. One that returns another span returns a tuple of its arr
   and a call of it is `output.getSpan$cells(n);`, `let span_o = PooledBufferWriter.$offset;` and
   `let span_n = PooledBufferWriter.$count;`.
   - The statements run once and in C#'s order. Each `return` evaluates its offset and its length, and writes the cells
-    last. One that does more than read, as `_items.AsSpan(Move(), Move())` or `return Skip(n);`, is read into locals
-    before either cell is written.
+    last. One that does more than read, as `_items.AsSpan(Move())` or `return Skip(n);`, is read into locals before
+    either cell is written.
   - The caller reads both cells right after the call, before anything else runs. So a nested call, a recursive one and
     one in an argument of another write the cells before or after that read, and never between a call and its read.
   - The member is still written. It calls the method of the cells and returns the packed number to a caller outside the

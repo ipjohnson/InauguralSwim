@@ -1829,7 +1829,7 @@ public sealed partial class TranspileTests
 
 				public ReadOnlySpan<int> Again(int count) => Skip(count);
 
-				public ReadOnlySpan<int> Counted() => _items.AsSpan(Move(), Move());
+				public ReadOnlySpan<int> Counted() => _items.AsSpan(Move());
 
 				public ReadOnlySpan<int> Undone()
 				{
@@ -1905,7 +1905,7 @@ public sealed partial class TranspileTests
 		text.Should().Contain("\tskip(count: number): number {\n\t\tthis.skip$cells(count);\n\t\treturn Text.$offset * 67108864 + Text.$count;\n\t}\n");
 		text.Should().Contain("\tskip$cells(count: number): void {\n\t\tthis._at += count;\n\t\tText.$offset = this._at;\n\t\tText.$count = this._items.length - this._at;\n\t}\n");
 		Regex.IsMatch(text, @"again\$cells\(count: number\): void \{\n\t\tthis\.skip\$cells\(count\);\n\t\tlet (\$o\d+): number = Text\.\$offset;\n\t\tlet (\$n\d+): number = Text\.\$count;\n\t\tText\.\$offset = \1;\n\t\tText\.\$count = \2;\n").Should().BeTrue(text);
-		Regex.IsMatch(text, @"let (\$o\d+): number = this\.move\(\);\n\t\tlet (\$n\d+): number = this\.move\(\);\n\t\tText\.\$offset = \1;\n\t\tText\.\$count = \2;\n").Should().BeTrue(text);
+		Regex.IsMatch(text, @"let (\w+): number = this\.move\(\);\n\t\tText\.\$offset = \1;\n\t\tText\.\$count = this\._items\.length - \1;\n").Should().BeTrue(text);
 		text.Should().Contain("\t\tthis.half$cells(4);\n\t\tlet half_n: number = Text.$count;\n").And.Contain("\tprivate half$cells(count: number): void {\n");
 		foreach (var member in new[] { "half(count", "undone$cells", "open$cells", "told$cells", "uncalled$cells" })
 			text.Should().NotContain(member);

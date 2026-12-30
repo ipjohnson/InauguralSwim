@@ -210,6 +210,43 @@ ASCII texts.
 - **The figures are sizes.** They are of 2026-12-29 on an Apple M3 Pro whose load average was 3 to 8, with node 22.16.0,
   `dart compile exe` of Dart 3.14.0 and the JVM of JDK 21.0.13.1.
 
+### The zeros of a stackalloc in Dart
+
+`fillRange` of a typed list is a loop in Dart, and `setRange` from a list of the same type copies memory. So
+`StackArena` of `stack_arena.dart` zeroes a run with `setRange` from a list of zeros, one of each element type. Each
+list keeps its 1024 elements, 15 KB in all, and a longer run is zeroed in pieces of 1024. So a long run adds nothing to
+the zeros that stay in memory. The arena's own list of the element type grows to fit a long run and stays, as before.
+
+Each row is the nanoseconds of zeroing a run in Dart, the fastest of 41 samples. One copy is `setRange` from a list of
+zeros as long as the run.
+
+| Elements | Form | 1 | 6 | 8 | 12 | 32 | 128 | 1024 | 1025 | 16384 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `char` | `fillRange` | 5.4 | 6.8 | 7.9 | 9.8 | 20.1 | 74.0 | 528 | 529 | 8317 |
+| `char` | A loop | 2.2 | 4.4 | 5.4 | 7.3 | 16.7 | 67.7 | 492 | 492 | 7760 |
+| `char` | One copy | 4.6 | 4.3 | 4.6 | 4.3 | 6.1 | 9.8 | 29 | 29 | 394 |
+| `char` | Pieces of 1024 | 5.2 | 4.9 | 5.2 | 4.9 | 6.7 | 10.4 | 29 | 31 | 458 |
+| `double` | `fillRange` | 5.4 | 6.8 | 7.9 | 9.8 | 20.1 | 74.0 | 528 | 529 | 8315 |
+| `double` | A loop | 2.1 | 4.4 | 5.3 | 7.2 | 16.7 | 67.8 | 491 | 492 | 7760 |
+| `double` | One copy | 4.0 | 5.2 | 5.5 | 6.1 | 9.1 | 24.1 | 101 | 101 | 1479 |
+| `double` | Pieces of 1024 | 4.9 | 6.1 | 6.4 | 7.0 | 10.0 | 25.0 | 108 | 110 | 2067 |
+
+- **A short run has no loop.** A loop took less time only below about 8 elements, and 12 of `double`, and it saved less
+  than 4 ns there. SplashTheMusical's SvgWriter and JsNumber.Format take runs of 32 chars, and a render of its case
+  `swimlanes-medium` takes 23,666 runs of 123 chars and 128 runs shorter than 32 elements. With a loop below 8, no part
+  had a lower median in both of two measurements.
+- **SplashTheMusical takes less time**, in 9 rounds of the old and the new build in turn, a process each:
+
+  | What | Before, median and fastest | After | Change |
+  |---|---:|---:|---:|
+  | `renderSvg` of `swimlanes-medium` | 12.51, 9.97 ms | 4.33, 4.03 ms | -65%, -60% |
+  | SvgWriter | 5.40, 4.80 ms | 3.93, 3.86 ms | -27%, -20% |
+  | JsNumber.Format | 5.32, 5.02 ms | 4.17, 4.08 ms | -22%, -19% |
+
+- **TypeScript keeps `fill`**, which is the host's own. A loop in its place added 1% to the time.
+- **The figures are sizes.** They are of 2026-12-30 on an Apple M3 Pro whose load average was 19 to 33, with
+  `dart compile exe` of Dart 3.14.0. The load adds to the times of both builds.
+
 ## A feature of C# or written by hand
 
 A new feature is C# of the subset unless it must call a target's own API that the subset has no lowering for. One C#

@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 /// What stackalloc lowers to: one list per element type that calls take zeroed runs from and give back in order, so
 /// a call allocates nothing. A run that does not fit starts a longer list, and the runs handed out before it stay in
-/// the old one, which their callers still hold. An isolate has its own.
+/// the old one, which their callers still hold. An isolate has its own. A run is zeroed with setRange from a list of
+/// zeros, which copies memory, because fillRange is a loop in Dart. The lists of zeros keep their length, and a run
+/// longer than one is zeroed in pieces.
 final class StackArena {
 	Uint16List u16 = Uint16List(1024);
 	int u16Top = 0;
@@ -14,14 +16,25 @@ final class StackArena {
 	Float64List f64 = Float64List(1024);
 	int f64Top = 0;
 
+	static const int _zerosLength = 1024;
+	final Uint16List _u16Zeros = Uint16List(_zerosLength);
+	final Int32List _i32Zeros = Int32List(_zerosLength);
+	final Uint8List _u8Zeros = Uint8List(_zerosLength);
+	final Float64List _f64Zeros = Float64List(_zerosLength);
+
 	int allocU16(int count) {
 		if (u16Top + count > u16.length) {
 			u16 = Uint16List(u16.length * 2 > count ? u16.length * 2 : count);
 			u16Top = 0;
 		}
 		final offset = u16Top;
-		u16Top = offset + count;
-		u16.fillRange(offset, offset + count, 0);
+		final end = offset + count;
+		u16Top = end;
+		var start = offset;
+		for (; end - start > _zerosLength; start += _zerosLength) {
+			u16.setRange(start, start + _zerosLength, _u16Zeros);
+		}
+		u16.setRange(start, end, _u16Zeros);
 		return offset;
 	}
 
@@ -37,8 +50,13 @@ final class StackArena {
 			i32Top = 0;
 		}
 		final offset = i32Top;
-		i32Top = offset + count;
-		i32.fillRange(offset, offset + count, 0);
+		final end = offset + count;
+		i32Top = end;
+		var start = offset;
+		for (; end - start > _zerosLength; start += _zerosLength) {
+			i32.setRange(start, start + _zerosLength, _i32Zeros);
+		}
+		i32.setRange(start, end, _i32Zeros);
 		return offset;
 	}
 
@@ -54,8 +72,13 @@ final class StackArena {
 			u8Top = 0;
 		}
 		final offset = u8Top;
-		u8Top = offset + count;
-		u8.fillRange(offset, offset + count, 0);
+		final end = offset + count;
+		u8Top = end;
+		var start = offset;
+		for (; end - start > _zerosLength; start += _zerosLength) {
+			u8.setRange(start, start + _zerosLength, _u8Zeros);
+		}
+		u8.setRange(start, end, _u8Zeros);
 		return offset;
 	}
 
@@ -71,8 +94,13 @@ final class StackArena {
 			f64Top = 0;
 		}
 		final offset = f64Top;
-		f64Top = offset + count;
-		f64.fillRange(offset, offset + count, 0);
+		final end = offset + count;
+		f64Top = end;
+		var start = offset;
+		for (; end - start > _zerosLength; start += _zerosLength) {
+			f64.setRange(start, start + _zerosLength, _f64Zeros);
+		}
+		f64.setRange(start, end, _f64Zeros);
 		return offset;
 	}
 

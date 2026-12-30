@@ -30,7 +30,7 @@
 | `M(b: F(), a: G())` | `let t1_arg = f(); let t2_arg = g(); m(t2_arg, t1_arg);` | the same | the same |
 | `List<int> Sizes => field ??= Make();` | `private _sizes: number[] \| null = null;`, `get sizes() { return this._sizes = this._sizes ?? this.make(); }` | `List<int>? _sizes = null;`, the same | `private java.util.List<Integer> _sizes;`, `sizes() { return this._sizes = (this._sizes != null) ? this._sizes : this.make(); }` |
 | `[InlineArray(8)] struct Eight { int _e; }`, a field `Eight e;`, `e[i]` | `e: Int32Array = new Int32Array(8)`, `e[i]` | `Int32List e = Int32List(8)`, `e[i]` | `int[] e = new int[8]`, `e[i]` |
-| `int Sum(params int[] v)`, `Sum()`, `Sum(4)`, `Sum(1, 2)`, `Sum(given)` | `sum(new Int32Array([]))`, `sum(new Int32Array([4]))`, `sum(new Int32Array([1, 2]))`, `sum(given)` | `sum(Int32List.fromList([]))`, the same with `[4]` and `[1, 2]`, `sum(given)` | `sum(new int[] {})`, `sum(new int[] {4})`, `sum(new int[] {1, 2})`, `sum(given)` |
+| `int Sum(params int[] v)`, `Sum()`, `Sum(4)`, `Sum(1, 2)`, `Sum(given)` | `sum(emptyI32)`, `sum(new Int32Array([4]))`, `sum(new Int32Array([1, 2]))`, `sum(given)` | `sum(emptyI32)`, `sum(Int32List.fromList([4]))`, `sum(Int32List.fromList([1, 2]))`, `sum(given)` | `sum(ArrayEmpty.EMPTY_I32)`, `sum(new int[] {4})`, `sum(new int[] {1, 2})`, `sum(given)` |
 | `Sizes(params ReadOnlySpan<Tag?> t)`, `Sizes(a, null)` | `sizes([a, null], 0, 2)` | `sizes(<Tag?>[a, null], 0, 2)` | `sizes(new Tag[] {a, null}, 0, 2)` |
 | `Count(params IEnumerable<string> w)`, `Count("a", "b")` | `count(["a", "b"])` | `count(<String>["a", "b"])` | `count(new java.util.ArrayList<String>(java.util.Arrays.<String>asList("a", "b")))` |
 | `bool TryGet(out int v)`, `TryGet(out var v)`, `v` | `v: (number)[]`, `let v: (number)[] = [0]; tryGet(v)`, `v[0]` | `Int32List v`, `Int32List(1)`, `v[0]` | `int[] v`, `new int[1]`, `v[0]` |
@@ -58,6 +58,9 @@
 | `Foo[]`, `new Foo[n]` | `(Foo \| null)[]`, `new Array<Foo \| null>(n).fill(null)` | `List<Foo?>`, `List<Foo?>.filled(n, null)` | `Foo[]`, `new Foo[n]` |
 | `long[]`, `new long[n]`, `long[] a = [1, x];` | `BigInt64Array`, `new BigInt64Array(n)`, `new BigInt64Array([1n, x])` | `List<int>`, `List<int>.filled(n, 0)`, `List<int>.of([1, x], growable: false)` | `long[]`, `new long[n]`, `new long[] {1L, x}` |
 | `int[] a = [1, x];`, `new[] { 1, x }` | `new Int32Array([1, x])` | `Int32List.fromList([1, x])` | `new int[] {1, x}` |
+| `int[] a = [];`, `long[] a = [];` | `emptyI32`, `emptyI64` of the feature `array_empty` | the same | `ArrayEmpty.EMPTY_I32`, `ArrayEmpty.EMPTY_I64` |
+| `bool[] a = [];`, `Foo[] a = [];` | `[]` | `List<bool>.of([], growable: false)`, `<Foo?>[]` | `new boolean[] {}`, `new Foo[] {}` |
+| `new int[0]`, `new int[] { }` | `new Int32Array(0)`, `new Int32Array([])` | `Int32List(0)`, `Int32List.fromList([])` | `new int[0]`, `new int[] {}` |
 | `Foo[] a = [f, g];` | `[f, g]` | `<Foo?>[f, g]` | `new Foo[] {f, g}` |
 | `a == b`, `a != b` of strings | `a === b`, `a !== b` | `a == b`, `a != b` | `java.util.Objects.equals(a, b)` and its negation |
 | `a & b`, `a \| b`, `a ^ b` of bools | `a ? b : (b && false)`, `a ? (b \|\| true) : b`, `a !== b`, and `a && b`, `a \|\| b` of a `b` that may be skipped | `a & b`, `a \| b`, `a ^ b` | `a & b`, `a \| b`, `a ^ b` |
@@ -337,7 +340,8 @@
   parameter of another type, as `HashSet<T>`, is refused with the rule `member`. A call that passes the elements of an
   array of a type parameter whose type argument is an int, a long, a double, a char or a bool is refused with the rule
   `call`, because Java and TypeScript hold the array of a type parameter as an array of objects, which `int[]` and
-  `Int32Array` are not. **The cost** is the new collection of each such call, which C# makes too.
+  `Int32Array` are not. **The cost** is the new collection of each such call, which C# makes too. A call that passes no
+  element to an array of numbers or chars makes none, because it passes the shared empty array, as `[]` is.
   `tests/InauguralSwim.Tests/Samples/ParamsCalls.cs` calls params arrays, spans and lists of a method, a constructor, a
   primary constructor and a local function with no element, one, many, the collection and a collection expression, and
   the probe `ParamsCalls.Probe` gives .NET's results in every target.
@@ -568,6 +572,20 @@ flow state to a value in the right side of a deconstruction, so there an element
 annotate the array's element type nullable, as `double[]` of a `double[][]`. `tests/InauguralSwim.Tests/Samples/JaggedElements.cs`
 passes elements of a `double[][]` where a `double[]` is expected in deconstructions, and the probe `JaggedElements.Probe`
 gives .NET's results in every target.
+
+- **`[]` of an array of `int`, `char`, `byte`, `double` or `long` is one array that every `[]` of the element type
+  shares**, the constant of the feature `array_empty`, as .NET's is `Array.Empty<T>()`. The types that the output holds as
+  an array of ints, as `short[]` and an array of an enum, share the one of `int`. `Array.Empty` and a `params` array
+  without a value are the same array. No code can change it: it has no element to write, `Array.Resize` makes a new array
+  and assigns it, and a fill, a copy or a sort of it writes nothing. Dart's empty list of longs is not `const`, because
+  `setRange`, `fillRange` and `sort` of a `const` list throw, even of no element. A list can grow, so `[]` of a list is a
+  new list. `new int[0]` and `new int[] { }` are new arrays, as in .NET, so `ReferenceEquals` gives .NET's result of each.
+  `tests/InauguralSwim.Tests/Samples/EmptyArrays.cs` grows fields and locals that start as `[]`, and the probes
+  `EmptyArrays.Probe`, `ProbeLocals`, `ProbeShared` and `ProbeWritten` give .NET's results in every target.
+  **The cost** is a read of the constant. A new empty array for each object, which the output made before, cost
+  SplashTheMusical's dagre layout 37% of its CPU time in TypeScript, 14% in Dart and 6% in Java, and its `SvgWriter`, which
+  makes few, nothing beyond the noise. Those are the medians of 9 rounds of the old and the new code in turn, on an Apple
+  M3 Pro with node 22.16.0, Dart 3.14.0 and Java 21 on 2026-12-30, at a load average of 13 to 26.
 
 - **A range of an array is a new array of the run, and a range of a string a new string**, as in .NET, so a later
   write to the array is not seen through it. A range of a span is a slice of the span, which [Spans](spans.md) gives, and

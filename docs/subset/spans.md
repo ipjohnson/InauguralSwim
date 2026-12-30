@@ -33,10 +33,10 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `shortened ?? s` of a string that may be null and a span | `(shortened !== null) ? shortened : s_a`, `(shortened !== null) ? 0 : s_o`, `(shortened !== null) ? shortened.length : s_n` | the same, with `!=` | the same, with `length()` |
 | `Count(text)`, `text.AsSpan(i, n)` of a string | `text`, `0`, `text.length`, sliced as above | the same | the same, with `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
-| `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
+| `default` of a span of `long` | `emptyI64` | the same | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
 | `default` of a span of a tuple or of `T` | `emptyList` | `List<(String, int)?>.empty()`, `List<T?>.empty()` | `new SamplesTupleStringInt[0]`, `GenericArray.<T>of(Object.class, 0)` |
-| `ReadOnlySpan<int>.Empty` | as `default` | the same | the same |
+| `ReadOnlySpan<int>.Empty`, `[]` of a span of `int`, `char`, `byte`, `double` or `long` | as `default` | the same | the same |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
@@ -158,8 +158,8 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 A method, a local function, a getter or an indexer that returns a slice of one span parameter, of one span field of
 `this` or of one array or string field of `this` returns one number: the offset times 2^26, plus the length. It is a
 `number` in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from
-what it passed. In TypeScript a caller of a member that only slices computes the offset and the length itself, as a
-bullet below gives. One that returns another span returns a tuple of its array, its offset and its length.
+what it passed. In TypeScript a caller computes the offset and the length itself or reads them from two static cells, as
+two bullets below give. One that returns another span returns a tuple of its array, its offset and its length.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -224,10 +224,11 @@ bullet below gives. One that returns another span returns a tuple of its array, 
     reads the field that `Move` changed.
   - A private field that a caller in another class reads for the offset or the length is written without `private`, as the
     field that is sliced is.
-  - **What keeps the packed number:** a virtual member and an override, because the object picks the body. A member that
-    assigns, loops, calls another method or has a second `return`, as `Skip(n)` that moves `_at` first. A local
+  - **What keeps the packed number:** a virtual member and an override, because the object picks the body. A member with
+    an out or ref parameter. A body with a `finally`, which runs after the `return` and may slice again. A local
     function. A call of a member of a feature of C# from another unit, because a published runtime may hold another
-    version of the body.
+    version of the body. A member that does more than read, and is none of these, passes its slice through cells, as the
+    next item gives.
 
   Two forms were timed on SplashTheMusical's `FlowchartLexer` for ipjohnson/InauguralSwim#212, each written by hand in the
   18 reads of `Rest`, in node 22.16.0. Neither allocates.
@@ -242,10 +243,56 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   `FlowchartLexer` took 5.12 ms in the median of 11 rounds, from 6.04 ms, and 4.95 ms in the fastest, from 5.76 ms.
   **The cost** is the text of the offset and the length at each
   call. `Samples/ReturnedSlices.cs` calls such members on `this`, on receivers with a side effect, with arguments that
-  change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member,
-  its override and members that assign. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
+  change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member
+  and its override. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
   `ProbeReceivers`, `ProbeNestedCalls`, `ProbePrivateSlices`, `ProbeUnreadFields` and `ProbeOverrides`
   give .NET's results in every target.
+- **In TypeScript a member that does more than read passes its slice through two static scratch cells of its class**, as
+  one that assigns, loops or calls another method before it slices, or that has several returns. The same pass writes
+  it. Dart and Java keep the packed number. `GetSpan(int size) { Grow(size); return _buffer.AsSpan(_written); }` is
+
+  ```ts
+  getSpan$cells(size: number): void {
+  	this.grow(size);
+  	PooledBufferWriter.$offset = this._written;
+  	PooledBufferWriter.$count = this._buffer.length - this._written;
+  }
+  ```
+
+  and a call of it is `output.getSpan$cells(n);`, `let span_o = PooledBufferWriter.$offset;` and
+  `let span_n = PooledBufferWriter.$count;`.
+  - The statements run once and in C#'s order. Each `return` evaluates its offset and its length, and writes the cells
+    last. One that does more than read, as `_items.AsSpan(Move())` or `return Skip(n);`, is read into locals before
+    either cell is written.
+  - The caller reads both cells right after the call, before anything else runs. So a nested call, a recursive one and
+    one in an argument of another write the cells before or after that read, and never between a call and its read.
+  - The member is still written. It calls the method of the cells and returns the packed number to a caller outside the
+    run. A member that no call of the run reaches has no cells.
+  - Each class whose members write cells has two of its own. Those of a class that extends another with cells, in its unit
+    or in one it uses, are `static override $offset`, because the package's `noImplicitOverride` asks for it.
+  - A cell is a static field that holds an integer, so the form allocates nothing.
+
+  Two forms were timed on SplashTheMusical's `SvgWriter` for ipjohnson/InauguralSwim#224, each as the pass wrote it. The
+  other one writes the member's statements as a method of their own, and the caller reads the fields after it:
+  `output.getSpan$before(n);`, `let span_o = output._written;` and `let span_n = output._buffer.length - output._written;`.
+  It takes only a body with one `return` at its end, whose slice names no local of the statements.
+
+  | Form | Median of 9 rounds | Fastest round |
+  |---|---:|---:|
+  | The packed number | 7.81 ms | 6.87 ms |
+  | The statements as a call, then reads of the fields | 6.27 ms, -20% | 5.25 ms, -24% |
+  | Two static scratch cells | 6.62 ms, -15% | 5.38 ms, -22% |
+
+  The times are CPU time in node 22.16.0, a process each round and the forms in turn, on an Apple M3 Pro whose load
+  average was 27 to 39. The two forms are level: in 17 rounds of them alone the cells took 7.97 ms in the median and
+  5.94 ms in the fastest, and the other form 8.43 ms and 6.33 ms. TypeScript takes the cells for every such member, because
+  they also take several returns and a slice of a local. They leave 139 divisions for an offset in SplashTheMusical's
+  output, of 344 before, where the other form leaves 332. Most of the 139 are calls of `Trim`, `TrimStart` and `TrimEnd`
+  of the feature `char_span`.
+  `Samples/ReturnedSlices.cs` calls members that grow an array, move a field, change a parameter and return from several
+  places before they slice, inside each other's arguments and in a member that calls itself. Its probes
+  `ReturnedSlices.ProbeSlicesAfterStatements`, `ProbeNestedSlicesAfterStatements` and
+  `ProbeInheritedSlicesAfterStatements`, whose classes extend one of another unit, give .NET's results in every target.
 - **The caller reads an object that it would write twice into a local**, in the call and to read the field:
   `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
   object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.
@@ -803,6 +850,9 @@ initializer is refused with the rule `span`.
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
   `finally`. TypeScript's arena holds bytes in a `Uint8Array` of their own, and Dart's in a `Uint8List` of their own. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
   safe. A run that does not fit starts a longer array, and the runs handed out before stay in the old one.
+  `Samples/ArenaRuns.cs` writes runs of each element, gives them back and takes them again, at lengths up to 5000, and
+  its probes find only zeros in every target. [The runtime](../runtime.md#the-zeros-of-a-stackalloc-in-dart) gives how
+  Dart zeroes a run and what it costs.
 - **Java** writes `new char[n]`, and `new byte[n]` of bytes. The arena would be shared between threads there, and the JVM allocates a short-lived
   array cheaply.
 
@@ -877,7 +927,7 @@ every target.
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
 | `s.ToArray()` of a span | `a.slice(o, o + n)` | `a.sublist(o, o + n)` | `java.util.Arrays.copyOfRange(a, o, o + n)` |
-| `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
+| `Array.Empty<int>()`, and of `char`, `byte`, `double` and `long`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's

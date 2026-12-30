@@ -44,7 +44,7 @@ The table lists each built-in feature in the order of its name, and a new row go
 | `array_binary_search`, C# | `Array.BinarySearch` of `int`, `short`, `ushort`, `uint` and `char`, and of `string` with `StringComparer.Ordinal`, and `MemoryExtensions.BinarySearch` of a span of `int`, of `byte` and of `char` | `array_binary_search.ts`: `ArrayBinarySearch` | `array_binary_search.dart`: `ArrayBinarySearch` | `ArrayBinarySearch.java` |
 | `array_buffer_writer`, C# | `ArrayBufferWriter<byte>` and `BuffersExtensions.Write` of it, an array that grows as .NET's does | `array_buffer_writer.ts`: `ArrayBufferWriter` | `array_buffer_writer.dart`: `ArrayBufferWriter` | `ArrayBufferWriter.java` |
 | `array_copy` | `Array.Copy`, `CopyTo` | `array_copy.ts`: `arrayCopy`, and `arrayCopyBytes` of bytes, which copies a run of 32 or more with `set` | none, `setRange` | none, `System.arraycopy` |
-| `array_empty` | `default` of a span | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_U8`, `EMPTY_F64`, `EMPTY_I64` |
+| `array_empty` | `default` of a span, and `Array.Empty`, `[]` and a `params` array of no element of `int`, `char`, `byte`, `double` and `long` | `array_empty.ts`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64`, `emptyI64` and `emptyList` | `array_empty.dart`: `emptyU16`, `emptyI32`, `emptyU8`, `emptyF64`, `emptyI64` | `ArrayEmpty.java`: `EMPTY_U16`, `EMPTY_I32`, `EMPTY_U8`, `EMPTY_F64`, `EMPTY_I64` |
 | `array_index_of`, C# | `Array.IndexOf` and `Array.LastIndexOf` of `int`, `double`, `char`, `string` and `bool`, `Array.IndexOf` of objects compared by reference, by `FindIndex`, and `MemoryExtensions.IndexOf` of a whole array of `byte` | `array_index_of.ts`: `ArrayIndexOf` | `array_index_of.dart`: `ArrayIndexOf` | `ArrayIndexOf.java` |
 | `array_pool`, C# | the length of the array of `ArrayPool<T>.Shared.Rent`, which the transpiler makes a new array of | `array_pool.ts`: `ArrayPool` | `array_pool.dart`: `ArrayPool` | `ArrayPool.java` |
 | `array_sort`, C# | `Array.Sort` and `Sort` of a span, of `int` and `double` | `array_sort.ts`: `ArraySort` | `array_sort.dart`: `ArraySort` | `ArraySort.java` |
@@ -209,6 +209,43 @@ ASCII texts.
   for a run of a string gave SvgWriter the same median within 2%.
 - **The figures are sizes.** They are of 2026-12-29 on an Apple M3 Pro whose load average was 3 to 8, with node 22.16.0,
   `dart compile exe` of Dart 3.14.0 and the JVM of JDK 21.0.13.1.
+
+### The zeros of a stackalloc in Dart
+
+`fillRange` of a typed list is a loop in Dart, and `setRange` from a list of the same type copies memory. So
+`StackArena` of `stack_arena.dart` zeroes a run with `setRange` from a list of zeros, one of each element type. Each
+list keeps its 1024 elements, 15 KB in all, and a longer run is zeroed in pieces of 1024. So a long run adds nothing to
+the zeros that stay in memory. The arena's own list of the element type grows to fit a long run and stays, as before.
+
+Each row is the nanoseconds of zeroing a run in Dart, the fastest of 41 samples. One copy is `setRange` from a list of
+zeros as long as the run.
+
+| Elements | Form | 1 | 6 | 8 | 12 | 32 | 128 | 1024 | 1025 | 16384 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `char` | `fillRange` | 5.4 | 6.8 | 7.9 | 9.8 | 20.1 | 74.0 | 528 | 529 | 8317 |
+| `char` | A loop | 2.2 | 4.4 | 5.4 | 7.3 | 16.7 | 67.7 | 492 | 492 | 7760 |
+| `char` | One copy | 4.6 | 4.3 | 4.6 | 4.3 | 6.1 | 9.8 | 29 | 29 | 394 |
+| `char` | Pieces of 1024 | 5.2 | 4.9 | 5.2 | 4.9 | 6.7 | 10.4 | 29 | 31 | 458 |
+| `double` | `fillRange` | 5.4 | 6.8 | 7.9 | 9.8 | 20.1 | 74.0 | 528 | 529 | 8315 |
+| `double` | A loop | 2.1 | 4.4 | 5.3 | 7.2 | 16.7 | 67.8 | 491 | 492 | 7760 |
+| `double` | One copy | 4.0 | 5.2 | 5.5 | 6.1 | 9.1 | 24.1 | 101 | 101 | 1479 |
+| `double` | Pieces of 1024 | 4.9 | 6.1 | 6.4 | 7.0 | 10.0 | 25.0 | 108 | 110 | 2067 |
+
+- **A short run has no loop.** A loop took less time only below about 8 elements, and 12 of `double`, and it saved less
+  than 4 ns there. SplashTheMusical's SvgWriter and JsNumber.Format take runs of 32 chars, and a render of its case
+  `swimlanes-medium` takes 23,666 runs of 123 chars and 128 runs shorter than 32 elements. With a loop below 8, no part
+  had a lower median in both of two measurements.
+- **SplashTheMusical takes less time**, in 9 rounds of the old and the new build in turn, a process each:
+
+  | What | Before, median and fastest | After | Change |
+  |---|---:|---:|---:|
+  | `renderSvg` of `swimlanes-medium` | 12.51, 9.97 ms | 4.33, 4.03 ms | -65%, -60% |
+  | SvgWriter | 5.40, 4.80 ms | 3.93, 3.86 ms | -27%, -20% |
+  | JsNumber.Format | 5.32, 5.02 ms | 4.17, 4.08 ms | -22%, -19% |
+
+- **TypeScript keeps `fill`**, which is the host's own. A loop in its place added 1% to the time.
+- **The figures are sizes.** They are of 2026-12-30 on an Apple M3 Pro whose load average was 19 to 33, with
+  `dart compile exe` of Dart 3.14.0. The load adds to the times of both builds.
 
 ## A feature of C# or written by hand
 

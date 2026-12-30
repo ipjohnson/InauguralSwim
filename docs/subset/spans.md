@@ -544,6 +544,8 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
 - **`StartsWith` of a literal of up to 8 chars is compared in place in TypeScript and Dart**, as [StartsWith of a
   literal](#startswith-of-a-literal) gives.
+- **`StartsWith` of another value compares the first char before it calls the loop**, as [StartsWith of another
+  value](#startswith-of-another-value) gives.
 - **`IndexOfAny` of a constant set of more than 3 chars reads a table in TypeScript**, as [IndexOfAny of a constant
   set](#indexofany-of-a-constant-set) gives.
 - **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
@@ -642,6 +644,32 @@ compares in place.
 `Samples/SpanPrefixes.cs` tries an empty literal, literals of 1 to 12 chars and spans shorter than each, over a string, an
 array and either, and receivers with a side effect. Its probes, as `SpanPrefixes.ProbeLengths`, hold every target to
 .NET's results.
+
+### StartsWith of another value
+
+`span.StartsWith(keyword)` of a value that is not a literal in place calls `StartsWith` of `char_span`, which tests the
+lengths and compares the first chars before it calls `Same`, whose loop compares every char. So a value whose first char
+differs costs one compare and no loop. An empty value starts every span, and the test reads no char of it, because it
+may lie at the end of its string or array, where there is none.
+
+FlowchartLexer passes its keywords this way, and most differ at the first char. It took these times, the old and the new
+code in turn:
+
+| Target | Rounds | Median | Fastest round | Median of the change per round | Rounds with less time |
+|---|---:|---:|---:|---:|---:|
+| Dart | 21 | 2.908 to 2.848 ms, -2.1% | 2.864 to 2.765 ms, -3.5% | -2.1% | 15 |
+| Dart, a second run | 31 | 3.149 to 3.164 ms, +0.5% | 2.966 to 2.877 ms, -3.0% | -2.7% | 20 |
+| TypeScript | 21 | 4.084 to 4.083 ms, 0.0% | 3.958 to 3.981 ms, +0.6% | -0.2% | 11 |
+| Java | 21 | 2.399 to 2.321 ms, -3.3% | 2.298 to 2.260 ms, -1.6% | -3.4% | 15 |
+
+They were measured on 2026-12-30 on an Apple M3 Pro with Node 22, Dart 3.14 and JDK 21, with a load average of 8 to 14.
+The medians of so loaded a host are not settled, so the change per round decides. Dart and Java gain and TypeScript
+loses nothing, so every target has the test. In the second run, a copy of the Dart with
+`@pragma('vm:prefer-inline')` on the body over two strings, written by hand, took 6.0% less median time than the old code
+without the test and 9.1% less with it.
+
+`SpanPrefixes.ProbeValues` tries values over a string and an array against spans over each: empty values and spans at the
+end of theirs, values of one char, and values that differ first at the first, a middle and the last char.
 
 ### IndexOfAny of a constant set
 

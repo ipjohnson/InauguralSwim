@@ -3,7 +3,8 @@ namespace InauguralSwim.Tests.Samples;
 /// <summary>
 /// <c>StartsWith</c> of a span of chars and a literal, over a string, an array and either: an empty literal, literals of
 /// up to 8 chars, the longest that a target compares in place, and longer ones, spans shorter than the literal, and
-/// receivers with a side effect, as a sample the transpiler's tests run in every target.
+/// receivers with a side effect. A value that is no literal calls char_span, over a string and an array on each side. It
+/// is a sample the transpiler's tests run in every target.
 /// </summary>
 internal static class SpanPrefixes
 {
@@ -46,6 +47,34 @@ internal static class SpanPrefixes
 			{
 				sum = Mix(sum, Bit(text.AsSpan(start, length).StartsWith("-->")) + 2 * Bit(chars.AsSpan(start, length).StartsWith("-->")));
 				sum = Mix(sum, Bit(text.AsSpan()[start..][..length].StartsWith(Arrow)) + 2 * Bit(chars.AsSpan(start).Slice(0, length).StartsWith("")));
+			}
+		}
+
+		return sum;
+	}
+
+	/// <summary>
+	/// Each end of a text starts with each end of a value or does not, over each pair of kinds. The ends are the empty ones,
+	/// which start where the string or the array has no char, those of one char, and those that differ first at the first, a
+	/// middle and the last char.
+	/// </summary>
+	public static int ProbeValues()
+	{
+		var sum = 17;
+		foreach (var text in new[] { "", "a", "abcd", "abcde", "xbcd", "axcd", "abxd", "abcx" })
+		{
+			foreach (var value in new[] { "", "a", "x", "abcd" })
+			{
+				var chars = text.ToCharArray();
+				var values = value.ToCharArray();
+				for (var at = 0; at <= text.Length; at++)
+				{
+					for (var from = 0; from <= value.Length; from++)
+					{
+						sum = Mix(sum, Bit(text.AsSpan(at).StartsWith(value.AsSpan(from))) + 2 * Bit(text.AsSpan(at).StartsWith(values.AsSpan(from))));
+						sum = Mix(sum, Bit(chars.AsSpan(at).StartsWith(value.AsSpan(from))) + 2 * Bit(chars.AsSpan(at).StartsWith(values.AsSpan(from))));
+					}
+				}
 			}
 		}
 

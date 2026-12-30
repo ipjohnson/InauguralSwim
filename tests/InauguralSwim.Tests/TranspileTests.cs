@@ -343,12 +343,11 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
-	/// TypeScript searches for a constant set of more than 3 chars with a static SearchValues, one for each constant field
-	/// and one for each literal of a class. A set of 3 and an array that may be written stay a call of char_span, as
-	/// each set does in Dart and Java.
+	/// Every target searches for a constant set of more than 3 chars with a static SearchValues, one for each constant field
+	/// and one for each literal of a class. A set of 3 and an array that may be written stay a call of char_span.
 	/// </summary>
 	[VerifyTest]
-	public void AConstantSetOfIndexOfAnyIsAStaticSearchValuesInTypeScript()
+	public void AConstantSetOfIndexOfAnyIsAStaticSearchValuesInEveryTarget()
 	{
 		var source = new SourceFile(
 			"Sets.cs",
@@ -378,6 +377,20 @@ public sealed partial class TranspileTests
 			{
 				public static int Other(char[] text) => text.AsSpan().IndexOfAny(Ends) + text.AsSpan().IndexOfAny("wxyz");
 			}
+
+			internal class Named
+			{
+				public int Set_1_1 => 1;
+
+				public int Stops_s() => 2;
+			}
+
+			internal sealed class Inherits : Named
+			{
+				private static ReadOnlySpan<char> Stops => "[](){}";
+
+				public static int Find(string text) => text.AsSpan().IndexOfAny(Stops) + text.AsSpan().IndexOfAny("wxyz");
+			}
 			""");
 
 		var result = Transpile([source]);
@@ -394,10 +407,29 @@ public sealed partial class TranspileTests
 		var more = result.Files["ts"]["code/MoreSets.ts"];
 		more.Should().Contain("private static readonly Set_1_1: SearchValues = SearchValues.ofOnText(\"wxyz\", 0, 4);");
 		more.Should().Contain("SearchValues.indexOfAny(text, 0, text.length, Sets.Ends_s)");
-		result.Files["dart"]["code/sets.dart"].Should().NotContain("SearchValues");
-		result.Files["java"]["swim/code/Sets.java"].Should().NotContain("SearchValues");
-		result.Files["dart"].Keys.Should().NotContain("runtime/search_values.dart");
-		result.Files["java"].Keys.Should().NotContain("swim/runtime/SearchValues.java");
+		var dart = result.Files["dart"]["code/sets.dart"];
+		dart.Should().Contain("\tstatic final SearchValues Stops_s = SearchValues.ofOnText(Sets.Stops, 0, Sets.Stops.length);");
+		dart.Should().Contain("\tstatic final SearchValues Ends_s = SearchValues.of(Sets.Ends, 0, Sets.Ends.length);");
+		dart.Should().Contain("return SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s) + SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s);");
+		dart.Should().Contain("static final SearchValues Set_2 = SearchValues.ofOnText(\"wxyz\", 0, 4);");
+		Regex.Matches(dart, @"SearchValues\.of").Count.Should().Be(4, dart);
+		Regex.Matches(dart, @"CharSpan\.indexOfAny").Count.Should().Be(4, dart);
+		var moreDart = result.Files["dart"]["code/more_sets.dart"];
+		moreDart.Should().Contain("static final SearchValues Set_1_1 = SearchValues.ofOnText(\"wxyz\", 0, 4);");
+		moreDart.Should().Contain("SearchValues.indexOfAny(text, 0, text.length, Sets.Ends_s)");
+		var inherits = result.Files["dart"]["code/inherits.dart"];
+		inherits.Should().Contain("static final SearchValues Set_1_2 =", "Dart refuses a static field of the name of an inherited member");
+		inherits.Should().Contain("static final SearchValues Stops_s2 =");
+		var java = result.Files["java"]["swim/code/Sets.java"];
+		java.Should().Contain("private static final SearchValues Stops_s = SearchValues.ofOnText(Sets.Stops, 0, Sets.Stops.length());");
+		java.Should().Contain("public static final SearchValues Ends_s = SearchValues.of(Sets.Ends, 0, Sets.Ends.length);");
+		java.Should().Contain("private static final SearchValues Set_2 = SearchValues.ofOnText(\"wxyz\", 0, 4);");
+		java.Should().Contain("return SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s) + SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s);");
+		Regex.Matches(java, @"SearchValues\.of").Count.Should().Be(4, java);
+		Regex.Matches(java, @"CharSpan\.indexOfAny").Count.Should().Be(4, java);
+		result.Files["java"]["swim/code/MoreSets.java"].Should().Contain("private static final SearchValues Set_1_1 = SearchValues.ofOnText(\"wxyz\", 0, 4);");
+		result.Files["dart"].Keys.Should().Contain("runtime/search_values.dart");
+		result.Files["java"].Keys.Should().Contain("swim/runtime/SearchValues.java");
 	}
 
 	/// <summary>A run whose sources search for no constant set writes no search_values, and drops the bodies of char_span that no call reaches.</summary>
@@ -406,10 +438,15 @@ public sealed partial class TranspileTests
 	{
 		var source = new SourceFile("Short.cs", "internal static class Short\n{\n\tpublic static int Find(string text) => text.AsSpan().IndexOfAny(\"abc\");\n}\n");
 
-		var files = Transpile([source]).Files["ts"];
+		var files = Transpile([source]).Files;
 
-		files.Keys.Should().NotContain("runtime/search_values.ts");
-		files["runtime/char_span.ts"].Should().Contain("indexOfAnyOnTextText").And.NotContain("indexOfAnyOnTextChars");
+		foreach (var target in new[] { "ts", "dart" })
+		{
+			files[target].Keys.Should().NotContain($"runtime/search_values.{target}");
+			files[target][$"runtime/char_span.{target}"].Should().Contain("indexOfAnyOnTextText").And.NotContain("indexOfAnyOnTextChars");
+		}
+
+		files["java"].Keys.Should().NotContain("swim/runtime/SearchValues.java");
 	}
 
 	/// <summary>

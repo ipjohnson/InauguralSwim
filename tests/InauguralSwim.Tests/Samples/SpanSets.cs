@@ -85,8 +85,13 @@ internal static class SpanSets
 		sum = Mix(sum, new SpanSetValue(5).Find("abc%"));
 		ISpanSetFinder finder = new SpanSetFinder();
 		sum = Mix(sum, finder.Find("ab+c"));
-		return Mix(sum, "k=v".AsSpan().IndexOfAny(SpanSetDerived.Assigns));
+		sum = Mix(sum, "k=v".AsSpan().IndexOfAny(SpanSetDerived.Assigns));
+		var named = new SpanSetNamedDerived();
+		return Mix(Mix(sum, named.Find("a?b;c")), named.Set_1_1 + named.Marks_s());
 	}
+
+	/// <summary>Static fields whose values search for the sets of properties that are declared after them.</summary>
+	public static int ProbeOrder() => Mix(SpanSetOrder.OfText, SpanSetOrder.OfArray);
 
 	private static int OfText(ReadOnlySpan<char> text)
 	{
@@ -139,6 +144,21 @@ internal sealed class SpanSetDerived : SpanSetBase
 	public int Both(string text) => (Separator(text) * 10) + text.AsSpan().IndexOfAny("3456");
 }
 
+/// <summary>A base class whose members have the names that a table of a class that derives from it would take.</summary>
+internal class SpanSetNamed
+{
+	public int Set_1_1 => 7;
+
+	public int Marks_s() => 11;
+}
+
+internal sealed class SpanSetNamedDerived : SpanSetNamed
+{
+	private static ReadOnlySpan<char> Marks => "?!:;";
+
+	public int Find(string text) => (text.AsSpan().IndexOfAny(Marks) * 10) + text.AsSpan().IndexOfAny("cdef");
+}
+
 internal interface ISpanSetFinder
 {
 	int Find(string text) => text.AsSpan().IndexOfAny("+-*/");
@@ -151,6 +171,18 @@ internal sealed class SpanSetHolder<T>(T value)
 	public T Value => value;
 
 	public int Find(string text) => text.AsSpan().IndexOfAny("#!?*");
+}
+
+/// <summary>A class whose static fields read the constant chars of properties below them, which C# gives in any order.</summary>
+internal static class SpanSetOrder
+{
+	public static readonly int OfText = "ab}".AsSpan().IndexOfAny(Closes);
+
+	public static readonly int OfArray = "abc\u2028".AsSpan().IndexOfAny(Lines);
+
+	private static ReadOnlySpan<char> Closes => ")]}>";
+
+	private static ReadOnlySpan<char> Lines => ['\n', '\r', '\u2028', '\u2029'];
 }
 
 internal readonly record struct SpanSetValue(int Start)

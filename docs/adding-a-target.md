@@ -122,7 +122,7 @@ compares took less time than the call in Node and in Dart's AOT code, and as lon
 [Spans](subset/spans.md#startswith-of-a-literal) gives. It runs after `SpanBodies` and before `NameMethods`, so it reads
 the feature's methods by their C# names.
 
-`SetTables`, which TypeScript has and Dart and Java do not, selects `SetsAsSearchValues` with it, which makes a constant
+`SetTables`, which TypeScript, Dart and Java have, selects `SetsAsSearchValues` with it, which makes a constant
 set of more than 3 chars given to `IndexOfAny` a static `SearchValues` of the feature `search_values`, as
 [Spans](subset/spans.md#indexofany-of-a-constant-set) gives with its figures.
 

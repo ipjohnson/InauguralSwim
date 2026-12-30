@@ -752,8 +752,9 @@ internal sealed partial class Lowerer(
 		if (!isInterface)
 			LowerDefaultMembers(symbol, fields, methods);
 
-		// A static field's value may read a literal's field, which TypeScript and Java make in the order of the fields.
-		fields.InsertRange(0, _utf8Fields.Select(held => held.Field));
+		// A static field's value may read a literal's field or a constant property declared after it, and TypeScript and Java
+		// make static fields in their order. Both hold constants only, so they read no other field.
+		fields = [.. _utf8Fields.Select(held => held.Field), .. fields.Where(field => field.IsData), .. fields.Where(field => !field.IsData)];
 		_utf8Fields = outerUtf8Fields;
 		_model = outer;
 		_primary = null;

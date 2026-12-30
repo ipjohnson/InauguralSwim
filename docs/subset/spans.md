@@ -775,6 +775,9 @@ initializer is refused with the rule `span`.
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
   `finally`. TypeScript's arena holds bytes in a `Uint8Array` of their own, and Dart's in a `Uint8List` of their own. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
   safe. A run that does not fit starts a longer array, and the runs handed out before stay in the old one.
+  `Samples/ArenaRuns.cs` writes runs of each element, gives them back and takes them again, at lengths up to 5000, and
+  its probes find only zeros in every target. [The runtime](../runtime.md#the-zeros-of-a-stackalloc-in-dart) gives how
+  Dart zeroes a run and what it costs.
 - **Java** writes `new char[n]`, and `new byte[n]` of bytes. The arena would be shared between threads there, and the JVM allocates a short-lived
   array cheaply.
 

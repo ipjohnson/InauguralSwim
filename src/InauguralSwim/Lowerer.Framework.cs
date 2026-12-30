@@ -134,7 +134,7 @@ internal sealed partial class Lowerer
 				return length;
 			case "Empty" when isArray && method.IsGenericMethod:
 				var type = Map(method.ReturnType, invocation);
-				return type.Element is Kind.Char or Kind.Int or Kind.Byte or Kind.Double ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
+				return IsSharedWhenEmpty(type) ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new NewArray(Zero, type);
 			case "IndexOf" or "LastIndexOf" when isArray:
 				return IndexOf(invocation, method);
 			case "Exists" or "TrueForAll" or "Reverse" when isArray:

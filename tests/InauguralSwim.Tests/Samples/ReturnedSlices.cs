@@ -181,7 +181,8 @@ internal static class ReturnedSlices
 			}
 			finally
 			{
-				_calls += Tail(1).Length;
+				var tail = Tail(1);
+				_calls += tail.Length;
 			}
 		}
 

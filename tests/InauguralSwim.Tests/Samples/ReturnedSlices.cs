@@ -5,8 +5,10 @@ namespace InauguralSwim.Tests.Samples;
 /// <summary>
 /// Members that return a slice of their own field, which TypeScript writes at the call as an offset and a length where the
 /// member only reads: called on this, on another object, inside another call's arguments, in a loop's condition, on a
-/// receiver with a side effect and with arguments that change the fields the slice reads. Members that assign a field, an
-/// override and the virtual member it replaces are called too.
+/// receiver with a side effect and with arguments that change the fields the slice reads. An override and the virtual
+/// member it replaces are called too. Members that run statements before they slice, which TypeScript passes through static
+/// cells, change the fields first, return from several places, call themselves and each other, and are called inside each
+/// other's arguments.
 /// </summary>
 internal static class ReturnedSlices
 {
@@ -89,6 +91,138 @@ internal static class ReturnedSlices
 			return i;
 		}
 	}
+
+	/// <summary>A buffer whose members change its fields before they return a slice of its array.</summary>
+	private sealed class SliceBuffer(int capacity)
+	{
+		private int[] _items = new int[capacity];
+		private int _count;
+		private int _calls;
+
+		public int Calls => _calls;
+
+		public ReadOnlySpan<int> Written => _items.AsSpan(0, _count);
+
+		/// <summary>The free part, of an array that a larger one may have replaced.</summary>
+		public Span<int> Room(int size)
+		{
+			Grow(size);
+			return _items.AsSpan(_count);
+		}
+
+		/// <summary>The slice of another member that runs statements, returned and sliced again.</summary>
+		public Span<int> Same(int size) => Room(size);
+
+		public Span<int> Taken(int size)
+		{
+			var room = Room(size);
+			_count += size;
+			return room[..size];
+		}
+
+		/// <summary>A slice from where the field was before the member moved it.</summary>
+		public Span<int> Filled(int value, int size)
+		{
+			Grow(size);
+			var start = _count;
+			_count += size;
+			for (var i = start; i < _count; i++)
+				_items[i] = value + i;
+			return _items.AsSpan(start, size);
+		}
+
+		/// <summary>A parameter that the member changes before it slices.</summary>
+		public ReadOnlySpan<int> Tail(int size)
+		{
+			_calls++;
+			if (size > _count)
+				size = _count;
+			return _items.AsSpan(_count - size, size);
+		}
+
+		/// <summary>Several returns, one of them of the empty span.</summary>
+		public ReadOnlySpan<int> Run(int from)
+		{
+			_calls++;
+			if (from >= _count)
+				return [];
+			var end = from + 1;
+			while (end < _count)
+			{
+				if (_items[end] != _items[end - 1] + 1)
+					return _items.AsSpan(from, end - from);
+				end++;
+			}
+
+			return _items.AsSpan(from, _count - from);
+		}
+
+		/// <summary>A call of itself before it slices, whose slice it reads after the call.</summary>
+		public ReadOnlySpan<int> Deep(int depth)
+		{
+			_calls++;
+			if (depth == 0)
+				return _items.AsSpan(0, 1);
+			var inner = Deep(depth - 1);
+			_calls += inner.Length;
+			return _items.AsSpan(depth, inner.Length + 1);
+		}
+
+		/// <summary>An offset and a length that calls of members which slice give.</summary>
+		public ReadOnlySpan<int> Between(int from) => _items.AsSpan(Count(from), Count(from + 1));
+
+		/// <summary>A slice returned from a try whose finally slices again.</summary>
+		public ReadOnlySpan<int> Kept(int size)
+		{
+			try
+			{
+				_calls++;
+				return _items.AsSpan(1, size);
+			}
+			finally
+			{
+				_calls += Tail(1).Length;
+			}
+		}
+
+		private int Count(int from)
+		{
+			var run = Run(from);
+			return run.Length;
+		}
+
+		private void Grow(int size)
+		{
+			_calls++;
+			if (_items.Length - _count >= size)
+				return;
+			var larger = new int[Math.Max(_items.Length * 2, _count + size)];
+			_items.AsSpan(0, _count).CopyTo(larger);
+			_items = larger;
+		}
+	}
+
+	/// <summary>Blanks of a text cut by static members, one of which returns what another does.</summary>
+	private static ReadOnlySpan<char> CutStart(ReadOnlySpan<char> text)
+	{
+		var start = 0;
+		while (start < text.Length && text[start] == ' ')
+			start++;
+		return text[start..];
+	}
+
+	private static ReadOnlySpan<char> CutEnd(ReadOnlySpan<char> text)
+	{
+		for (var end = text.Length; end > 0; end--)
+		{
+			if (text[end - 1] != ' ')
+				return text[..end];
+		}
+
+		return default;
+	}
+
+	private static ReadOnlySpan<char> Cut(ReadOnlySpan<char> text) => CutEnd(CutStart(text));
 
 	/// <summary>Two cursors and which of them is current, which reading the next one changes.</summary>
 	private sealed class Holder(Cursor first, Cursor second)
@@ -216,6 +350,48 @@ internal static class ReturnedSlices
 		sum = Mix(sum, Hash(cursor.From(other.From(other.Rest.Length - 2).Length)));
 		sum = Mix(sum, Hash(cursor.Window(Hash(other.Rest) & 1, other.Skip(1).Length)));
 		return Mix(sum, Mix(cursor.Moves, other.Moves));
+	}
+
+	/// <summary>Slices of members that change the fields first, with the array that a member replaced.</summary>
+	public static int ProbeSlicesAfterStatements()
+	{
+		var buffer = new SliceBuffer(2);
+		var room = buffer.Room(1);
+		var sum = room.Length;
+		room[0] = 7;
+		sum = Mix(sum, buffer.Room(5).Length);
+		var taken = buffer.Taken(3);
+		taken.Fill(4);
+		sum = Mix(Mix(sum, Sum(taken)), Sum(buffer.Written));
+		sum = Mix(sum, Sum(buffer.Filled(10, 4)));
+		sum = Mix(sum, buffer.Same(9).Length);
+		sum = Mix(Mix(sum, Sum(buffer.Tail(2))), Sum(buffer.Tail(100)));
+		sum = Mix(Mix(sum, Sum(buffer.Run(0))), Sum(buffer.Run(3)));
+		sum = Mix(Mix(sum, buffer.Run(50).Length), Sum(buffer.Kept(2)));
+		sum = Mix(Mix(sum, Hash(Cut("  one two "))), Hash(Cut("   ")));
+		buffer.Room(30);
+		return Mix(sum, buffer.Calls);
+	}
+
+	/// <summary>Such calls inside each other's arguments, after each other and in a member that calls itself.</summary>
+	public static int ProbeNestedSlicesAfterStatements()
+	{
+		var buffer = new SliceBuffer(1);
+		buffer.Filled(1, 6);
+		buffer.Filled(20, 3);
+		var other = new SliceBuffer(4);
+		var first = buffer.Tail(4);
+		var second = other.Filled(first.Length, 2);
+		var third = buffer.Run(1);
+		var sum = Mix(Mix(Sum(first), Sum(second)), Sum(third));
+		sum = Mix(sum, Sum(buffer.Tail(buffer.Run(buffer.Tail(2).Length).Length)));
+		sum = Mix(sum, Sum(buffer.Filled(other.Taken(2).Length, buffer.Run(4).Length)));
+		sum = Mix(Mix(sum, Sum(buffer.Deep(0))), Sum(buffer.Deep(3)));
+		sum = Mix(sum, Sum(buffer.Between(1)));
+		first = buffer.Tail(3);
+		buffer.Run(0).CopyTo(other.Room(12));
+		sum = Mix(Mix(sum, Sum(first)), Sum(other.Tail(2)));
+		return Mix(Mix(sum, buffer.Calls), other.Calls);
 	}
 
 	/// <summary>Private slices that TypeScript drops once their calls are written as reads, and what only they named.</summary>

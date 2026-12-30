@@ -47,6 +47,11 @@
   is at the call, as the function does. The method of a function of a generic method takes the method's type parameters,
   with their constraints, before the function's own, so the function may name them, and a call infers them from its
   arguments. **The cost** is one argument for each capture on each call.
+- **A lambda or a local function may name a parameter or a local as a local around it is named**, as
+  `rules.Find(rule => rule.Weight == weight) is not { } rule` does. TypeScript and Dart hide the outer local, as C# does.
+  Java refuses that, so `NameLocals` names the inner one `rule_2` there, and a local of a local function `total_2` when
+  a function it calls captures the outer `total`. The probes `RepeatedLocals.ProbeLambdas` and
+  `RepeatedLocals.ProbeFunctions` give .NET's results in every target.
 - **A lambda and a local function capture the locals and the parameters of the member around them.** TypeScript's and
   Dart's closures capture a local as it is, so a write by either is seen by the other. Java's capture only a local that
   does not change, so `HoldCapturedLocals` makes each captured local that changes after its declaration a holder for

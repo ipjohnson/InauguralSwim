@@ -51,10 +51,16 @@ the restrictions in [Spans](spans.md).
   `Count` and an indexer is refused with the rule `expression`.
 - **A local of a pattern of an object is declared before the statement**, or at the start of a lambda's body for a
   pattern in a lambda's expression, null until the test assigns it, as the local of `out var` is. Two arms or sections
-  that each declare a local of one name have a name each in the output, the second with `_2`. A local of a value, as
-  `var m` or `int m` of an int, is the value the pattern tests, which the output reads in its place: the value itself
-  when it is a local or a parameter that does not change, and otherwise the local that holds it. So the pattern's local
-  does not change. A local of `var` of an object, as `var text` of a string or `case var written:`, is the value too,
+  that each declare a local of one name have a name each in the output, the second with `_2`. The local is in scope to
+  the end of the block in the output, and C#'s ends with the statement, so the pass `NameLocals` gives a later local of
+  the name in that block a name of its own, `rule_2`, as the second of two `while (rules.TryPop(out var rule))`. Java
+  refuses a local that hides another, so there the pass gives one of an inner block a name of its own too, as that of
+  `foreach (var plain in nested.Rules)` in a section of a switch with `case PlainRule plain`.
+  `Samples/RepeatedLocals.cs` holds these, and its probes `RepeatedLocals.ProbeSwitch`,
+  `RepeatedLocals.ProbeOutThenPattern` and `RepeatedLocals.ProbeOneBlock` give .NET's results in every target.
+  A local of a value, as `var m` or `int m` of an int, is the value the pattern tests, which the output reads in
+  its place: the value itself when it is a local or a parameter that does not change, and otherwise the local that holds
+  it. So the pattern's local does not change. A local of `var` of an object, as `var text` of a string or `case var written:`, is the value too,
   because `var` matches null and assigns nothing the output must keep apart from the value.
 - **`var (a, b)` of a tuple matches every tuple, and of a nullable tuple one that is not null**, as C# deconstructs a
   tuple there. Each local of a part is the element of the value, which the output reads in its place, as a local of a

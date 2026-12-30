@@ -9,8 +9,8 @@ internal abstract class Pass
 	/// <summary>Every pass, in the order a target takes the units through those its profile selects.</summary>
 	public static IReadOnlyList<Pass> All { get; } =
 	[
-		new SpanBodies(), new PrefixesInPlace(), new BytesAsInts(), new AtomicsAsPlain(), new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new MarkConstructors(), new CheckOverloads(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(), new GenericArraysAsFeature(), new ReadsAsLocals(),
-		new SplitConstructorCalls(), new StaticFieldsAsGetters(), new SlicesAsReads(), new OutsAsCells(), new InterfaceTestsAsMarks(), new DerivedInBaseFiles(), new BytesAsSigned(),
+		new SpanBodies(), new PrefixesInPlace(), new BytesAsInts(), new AtomicsAsPlain(), new NameLocals(shadowing: true), new NameLocals(shadowing: false), new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new MarkConstructors(), new CheckOverloads(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(), new GenericArraysAsFeature(), new ReadsAsLocals(),
+		new SplitConstructorCalls(), new StaticFieldsAsGetters(), new SlicesAsReads(), new OutsAsCells(), new InterfaceTestsAsMarks(), new DerivedInBaseFiles(), new TablesAsMethods(), new BytesAsSigned(),
 	];
 
 	/// <summary>What the pass does, in a word or two, such as <c>name-constructors</c>.</summary>

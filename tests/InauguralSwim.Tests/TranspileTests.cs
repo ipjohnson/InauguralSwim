@@ -1702,8 +1702,8 @@ public sealed partial class TranspileTests
 
 	/// <summary>
 	/// TypeScript writes the offset and the length of a member that only slices at its call, and reads a receiver or an
-	/// argument with a side effect once and first. A virtual member, an override, a member that assigns and one with a loop
-	/// return the packed number. Dart and Java keep it for each.
+	/// argument with a side effect once and first. A virtual member and an override return the packed number. Dart and Java
+	/// keep it for each.
 	/// </summary>
 	[VerifyTest]
 	public void TypeScriptWritesAReturnedSliceAtTheCallWhereTheMemberOnlyReads()
@@ -1725,12 +1725,6 @@ public sealed partial class TranspileTests
 				public virtual ReadOnlySpan<int> Part => _items.AsSpan(0, _at);
 
 				public ReadOnlySpan<int> From(int start, int end) => _items.AsSpan(_at + start, Math.Max(end - start, 0));
-
-				public ReadOnlySpan<int> Skip()
-				{
-					_at++;
-					return _items.AsSpan(_at);
-				}
 
 				public int Move() => ++_at;
 
@@ -1787,8 +1781,7 @@ public sealed partial class TranspileTests
 				public static int Packed(Text text)
 				{
 					var filled = text.Part;
-					var skipped = text.Skip();
-					return Read(filled) + Read(skipped);
+					return Read(filled);
 				}
 			}
 			""";
@@ -1807,9 +1800,171 @@ public sealed partial class TranspileTests
 		Regex.IsMatch(ts, @"let (\$s\d+): Text = text;\n\t\tlet (\$s\d+): number = text\.move\(\);\n\t\tlet from_o: number = \1\._at \+ \2;\n\t\tlet from_n: number = Math\.max\(3 - \2, 0\);").Should().BeTrue(ts);
 		Regex.Matches(ts, @"= Sample\.make\(\);").Count.Should().Be(1, ts);
 		ts.Should().Contain("while (i < (text._items.length - text._at)) {");
-		ts.Should().Contain("let filled_p: number = text.part;").And.Contain("let skipped_p: number = text.skip();");
+		ts.Should().Contain("let filled_p: number = text.part;");
 		result.Files["dart"]["code/sample.dart"].Should().Contain("int rest_p = text.rest;");
 		result.Files["java"]["swim/code/Sample.java"].Should().Contain("long rest_p = text.rest();");
+	}
+
+	/// <summary>
+	/// TypeScript passes the slice of a member that runs statements, or returns from several places, through the static cells
+	/// of its class, which each return writes last and the caller reads right after the call. A member with a finally, a
+	/// virtual one and one with an out parameter return the packed number, and Dart and Java keep it for each.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptPassesASliceThroughCellsWhereTheMemberDoesMoreThanRead()
+	{
+		var source = """
+			using System;
+
+			public class Text
+			{
+				private readonly int[] _items = new int[8];
+				private int _at;
+
+				public ReadOnlySpan<int> Skip(int count)
+				{
+					_at += count;
+					return _items.AsSpan(_at);
+				}
+
+				public ReadOnlySpan<int> Again(int count) => Skip(count);
+
+				public ReadOnlySpan<int> Counted() => _items.AsSpan(Move());
+
+				public ReadOnlySpan<int> Undone()
+				{
+					try
+					{
+						return _items.AsSpan(_at);
+					}
+					finally
+					{
+						_at--;
+					}
+				}
+
+				public virtual ReadOnlySpan<int> Open()
+				{
+					_at++;
+					return _items.AsSpan(_at);
+				}
+
+				public ReadOnlySpan<int> Told(out int at)
+				{
+					at = _at++;
+					return _items.AsSpan(_at);
+				}
+
+				public ReadOnlySpan<int> Uncalled()
+				{
+					_at++;
+					return _items.AsSpan(_at);
+				}
+
+				public int Own()
+				{
+					var half = Half(4);
+					return half.Length;
+				}
+
+				private int Move() => ++_at;
+
+				private ReadOnlySpan<int> Half(int count)
+				{
+					if (count > _at)
+						return [];
+					return _items.AsSpan(_at, count / 2);
+				}
+			}
+
+			public static class Sample
+			{
+				public static int Read(ReadOnlySpan<int> values) => values.Length + values[0];
+
+				public static int Cells(Text text)
+				{
+					var again = text.Again(text.Counted().Length);
+					return Read(again);
+				}
+
+				public static int Packed(Text text)
+				{
+					var undone = text.Undone();
+					var open = text.Open();
+					var told = text.Told(out var at);
+					return Read(undone) + Read(open) + Read(told) + at;
+				}
+			}
+			""";
+
+		var result = Transpile([new SourceFile("Sample.cs", source)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var text = result.Files["ts"]["code/Text.ts"];
+		text.Should().Contain("\tstatic $offset: number = 0;\n").And.Contain("\tstatic $count: number = 0;\n");
+		text.Should().Contain("\tskip(count: number): number {\n\t\tthis.skip$cells(count);\n\t\treturn Text.$offset * 67108864 + Text.$count;\n\t}\n");
+		text.Should().Contain("\tskip$cells(count: number): void {\n\t\tthis._at += count;\n\t\tText.$offset = this._at;\n\t\tText.$count = this._items.length - this._at;\n\t}\n");
+		Regex.IsMatch(text, @"again\$cells\(count: number\): void \{\n\t\tthis\.skip\$cells\(count\);\n\t\tlet (\$o\d+): number = Text\.\$offset;\n\t\tlet (\$n\d+): number = Text\.\$count;\n\t\tText\.\$offset = \1;\n\t\tText\.\$count = \2;\n").Should().BeTrue(text);
+		Regex.IsMatch(text, @"let (\w+): number = this\.move\(\);\n\t\tText\.\$offset = \1;\n\t\tText\.\$count = this\._items\.length - \1;\n").Should().BeTrue(text);
+		text.Should().Contain("\t\tthis.half$cells(4);\n\t\tlet half_n: number = Text.$count;\n").And.Contain("\tprivate half$cells(count: number): void {\n");
+		foreach (var member in new[] { "half(count", "undone$cells", "open$cells", "told$cells", "uncalled$cells" })
+			text.Should().NotContain(member);
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		Regex.IsMatch(ts, @"text\.counted\$cells\(\);\n\t\tlet (\w+): number = Text\.\$count;\n[^}]*text\.again\$cells\(\1\);\n\t\tlet again_o: number = Text\.\$offset;\n\t\tlet again_n: number = Text\.\$count;\n").Should().BeTrue(ts);
+		foreach (var call in new[] { "text.undone()", "text.open()", "text.told(" })
+			ts.Should().Contain($"_p: number = {call}");
+		result.Files["dart"]["code/sample.dart"].Should().Contain("int again_p = text.again(");
+		result.Files["java"]["swim/code/Sample.java"].Should().Contain("long again_p = text.again(");
+	}
+
+	/// <summary>
+	/// Each class whose members write cells has two of its own. Those of a class that extends another with cells, in its unit
+	/// or below it, are written <c>override</c>, which the package's noImplicitOverride asks for and which tsc refuses where
+	/// no base class has them.
+	/// </summary>
+	[VerifyTest]
+	public void TypeScriptWritesTheCellsOfADerivedClassAsOverrides()
+	{
+		static string Class(string name, string? extended) => $$"""
+			using System;
+			using Below;
+
+			namespace {{(name == "Root" ? "Below" : "Above")}};
+
+			public class {{name}}{{(extended is null ? "" : " : " + extended)}}
+			{
+				private readonly int[] _of{{name}} = new int[8];
+				private int _at{{name}};
+
+				public ReadOnlySpan<int> Skip{{name}}()
+				{
+					_at{{name}}++;
+					return _of{{name}}.AsSpan(_at{{name}});
+				}
+
+				public int Count{{name}}()
+				{
+					var rest = Skip{{name}}();
+					return rest.Length;
+				}
+			}
+			""";
+		var below = new SourceFile("Below.cs", "namespace Below;\n\npublic class Bare\n{\n\tpublic int Size;\n}\n");
+		var above = new SourceFile("Plain.cs", "using Below;\n\nnamespace Above;\n\npublic class Plain : Root\n{\n}\n");
+
+		var result = Transpile(
+		[
+			new Unit("below", [], [below, new SourceFile("Root.cs", Class("Root", "Bare"))]),
+			new Unit("above", ["below"], [above, new SourceFile("Heir.cs", Class("Heir", "Plain")), new SourceFile("Last.cs", Class("Last", "Heir"))]),
+		]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"];
+		ts["below/Root.ts"].Should().Contain("\tstatic $offset: number = 0;\n\tstatic $count: number = 0;\n");
+		foreach (var file in new[] { "above/Heir.ts", "above/Last.ts" })
+			ts[file].Should().Contain("\tstatic override $offset: number = 0;\n\tstatic override $count: number = 0;\n");
+		foreach (var file in new[] { "below/Bare.ts", "above/Plain.ts" })
+			ts[file].Should().NotContain("$offset");
 	}
 
 	/// <summary>

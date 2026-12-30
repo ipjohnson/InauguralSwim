@@ -123,6 +123,13 @@ internal sealed record Profile
 	public required bool OutCells { get; init; }
 
 	/// <summary>
+	/// The packed number of a returned span is an integer of the language, as Dart's 64-bit int and Java's long are.
+	/// Without it, as in TypeScript, whose number is a double past 31 bits, which each caller divides, a call of a member
+	/// that only slices what it reads is written as the slice's offset and length.
+	/// </summary>
+	public required bool PackedSpans { get; init; }
+
+	/// <summary>
 	/// A <c>byte[]</c> and a span of bytes are the language's own array of bytes, of <see cref="Kind.Byte"/>, as
 	/// TypeScript's <c>Uint8Array</c>, Dart's <c>Uint8List</c> and Java's <c>byte[]</c> are. Without it each is an array
 	/// of ints, which the pass bytes-as-ints writes.

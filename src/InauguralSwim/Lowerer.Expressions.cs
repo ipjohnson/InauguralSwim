@@ -758,6 +758,9 @@ internal sealed partial class Lowerer
 	/// </summary>
 	private Expr FieldRootArray(Expr? target, TypeReference owner, Root root, IrType arrayType, INamedTypeSymbol type)
 	{
+		// An object has one field of a name, which JavaScript does not read through super.
+		if (target is BaseRef)
+			target = This();
 		if (root.Kind != RootKind.Field || HeldMember(type, root.Field!) is not { } field || GlobalKind(field) is not (SpanKind.Text or SpanKind.Either))
 			return RootArray(target, owner, root, arrayType);
 		var global = GlobalKind(field);

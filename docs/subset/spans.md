@@ -156,13 +156,14 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 ## A span that a method returns
 
 A method, a local function, a getter or an indexer that returns a slice of one span parameter, of one span field of
-`this` or of one array or string field of `this` returns one number: the offset times 2^26, plus the length. It is a `number` in
-TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from what it
-passed. One that returns another span returns a tuple of its array, its offset and its length.
+`this` or of one array or string field of `this` returns one number: the offset times 2^26, plus the length. It is a
+`number` in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from
+what it passed. In TypeScript a caller of a member that only slices computes the offset and the length itself, as a
+bullet below gives. One that returns another span returns a tuple of its array, its offset and its length.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
-| `Rest(text)` of `Rest(ReadOnlySpan<char> t) => t[1..]` | `let t1_p = rest(text_a, text_o, text_n);`, then `text_a`, `t1_o`, `t1_n` | the same | `long t1_p = ...`, then the same |
+| `Rest(text)` of `Rest(ReadOnlySpan<char> t) => t[1..]` | `let t1_o = text_o + 1;`, `let t1_n = text_n - 1;`, then `text_a`, `t1_o`, `t1_n` | `int t1_p = rest(text_a, text_o, text_n);`, then `text_a`, `t1_o`, `t1_n` | `long t1_p = ...`, then the same |
 | `Value(name, value)` of a member that returns `value` or a scratch buffer | `let t1_r = value(name, value_a, value_o, value_n);`, then `t1_r[0]`, `t1_r[1]`, `t1_r[2]` | `t1_r.$1`, `t1_r.$2`, `t1_r.$3` of a record `(Uint16List, int, int)` | `t1_r.item1`, `item2`, `item3` of the class `AppTupleCharArrayIntInt` |
 | `return chars[..at];` in such a member | `return [chars_a, chars_o, at];` | `return (chars_a, chars_o, at);` | `return new AppTupleCharArrayIntInt(chars_a, chars_o, at);` |
 
@@ -205,6 +206,46 @@ passed. One that returns another span returns a tuple of its array, its offset a
   callee is not inlined and cost 0.2 ns when it is, and saved 1.3 ns in Dart AOT, under 2 µs for the 1,351 tuples of one
   run of STM's app probe. Java's C2 removes the tuple when it inlines the callee, and a static cell would be shared
   between Java's threads.
+- **In TypeScript a member that only slices is written at its call as an offset and a length**, where Dart and Java keep
+  the packed `int` and `long`. The profile's capability `PackedSpans`, which TypeScript does not have, selects the pass
+  `SlicesAsReads`. The packed number is past V8's 31-bit integers, so it is a double, and each caller divided it twice.
+  `var rest = Rest;` of `Rest => _text[_position..]` is `let rest_o = this._text_o + this._position;` and
+  `let rest_n = this._text_n - this._position;`. In a loop's condition, each part is written in place. The member is
+  still written, and it returns the packed number to a caller outside the run. A private one that no call reaches any
+  more is dropped, and so is one that only a dropped one called. A private field that C# reads and the output does not is
+  written without `private`, because tsc refuses a private name that nothing reads. Its last read went with a dropped
+  member, or it was the receiver or an argument of a call whose caller does not read that part, as `_from` of
+  `var w = _t.Window(_from, 3); return w.Length;`.
+  - The body returns one slice whose offset and length are fields, parameters, constants, elements, lengths, arithmetic,
+    conditionals and `Math.Max` or `Math.Min` of them, or the slice of another such member, as `Tail => Rest[1..]` is. So
+    is a slice of a parameter, as `Text(ReadOnlySpan<char> text) => text.Slice(Start, Length)`.
+  - The receiver and the arguments are read once and in C#'s order. Those up to the last one with a side effect are read
+    into locals first, as `let $s1 = cursor; let $s2 = cursor.move(2);` for `cursor.From(cursor.Move(2))`, whose slice
+    reads the field that `Move` changed.
+  - A private field that a caller in another class reads for the offset or the length is written without `private`, as the
+    field that is sliced is.
+  - **What keeps the packed number:** a virtual member and an override, because the object picks the body. A member that
+    assigns, loops, calls another method or has a second `return`, as `Skip(n)` that moves `_at` first. A local
+    function. A call of a member of a feature of C# from another unit, because a published runtime may hold another
+    version of the body.
+
+  Two forms were timed on SplashTheMusical's `FlowchartLexer` for ipjohnson/InauguralSwim#212, each written by hand in the
+  18 reads of `Rest`, in node 22.16.0. Neither allocates.
+
+  | Form | Median of 9 rounds | Fastest round |
+  |---|---:|---:|
+  | The packed number | 6.38 ms | 5.92 ms |
+  | The offset and the length at the call | 5.43 ms, -15% | 4.91 ms, -17% |
+  | The offset and the length through two static scratch cells | 5.60 ms, -12% | 5.14 ms, -13% |
+
+  The form at the call is the faster, so TypeScript takes it. As the pass writes it, for every such member of the run,
+  `FlowchartLexer` took 5.12 ms in the median of 11 rounds, from 6.04 ms, and 4.95 ms in the fastest, from 5.76 ms.
+  **The cost** is the text of the offset and the length at each
+  call. `Samples/ReturnedSlices.cs` calls such members on `this`, on receivers with a side effect, with arguments that
+  change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member,
+  its override and members that assign. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
+  `ProbeReceivers`, `ProbeNestedCalls`, `ProbePrivateSlices`, `ProbeUnreadFields` and `ProbeOverrides`
+  give .NET's results in every target.
 - **The caller reads an object that it would write twice into a local**, in the call and to read the field:
   `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
   object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.
@@ -230,8 +271,9 @@ passed. One that returns another span returns a tuple of its array, its offset a
   locals without them.
 - **A call that returns a span, where no local can be read before the statement**, as in a loop's condition or step or a
   `when` of a switch statement's case, is written in place for each part of the span: `t.Lim[i]` is the field's array
-  at the call's offset plus the index, `t._values[Math.floor(t.lim / 2^26) + i]`, and `Starts(_cursor.Remaining)` passes
-  the field's array, the call's offset and the call's length. A call that returns the tuple is written for each element
+  at the call's offset plus the index, `t._values[(2 * t._size) + i]` in TypeScript and
+  `t._values[(t.lim ~/ 2^26) + i]` in Dart, and `Starts(_cursor.Remaining)` passes the field's array, the call's offset
+  and the call's length. A call that returns the tuple is written for each element
   that is read, as `db.commits[2]` for `db.Commits.Length`. The output reads the field before the call and may call it
   more than once, so the call is a getter or a method that assigns nothing and calls nothing but `AsSpan` and `Slice`,
   and its object and arguments have no side effect. Elsewhere the call is refused with the rule `span-return`, and the

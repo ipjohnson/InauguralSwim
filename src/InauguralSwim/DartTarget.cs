@@ -42,7 +42,7 @@ internal sealed partial class DartTarget(PackageInfo? package = null) : Target
 	public override string Name => "dart";
 
 	internal override Profile Profile { get; } =
-		new() { Overloads = false, Properties = true, ConstructorCalls = false, InterfaceTypes = true, BaseImportCycles = true, Tuples = true, Coalesce = true, LocalFunctions = true, MutableCaptures = true, ListIndexer = true, BoolOperators = true, KeyEquality = true, GenericArrays = true, ValueStatements = true, Threads = false, LazyStaticFields = true, OutCells = false, ByteArrays = true, SignedBytes = false, InPlacePrefixes = true, SetTables = false };
+		new() { Overloads = false, Properties = true, ConstructorCalls = false, InterfaceTypes = true, BaseImportCycles = true, Tuples = true, Coalesce = true, LocalFunctions = true, MutableCaptures = true, ListIndexer = true, BoolOperators = true, KeyEquality = true, GenericArrays = true, ValueStatements = true, Threads = false, LazyStaticFields = true, OutCells = false, PackedSpans = true, ByteArrays = true, SignedBytes = false, InPlacePrefixes = true, SetTables = false };
 
 	private string Library => package is null ? "" : "lib/";
 

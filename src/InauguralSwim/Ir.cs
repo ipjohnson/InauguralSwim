@@ -944,6 +944,9 @@ internal sealed record MethodDecl(
 	/// <summary>A member that overrides one of its base class, as C#'s <c>override</c>.</summary>
 	public bool IsOverride { get; init; }
 
+	/// <summary>A virtual member, which an override of a class that extends its class may replace.</summary>
+	public bool IsVirtual { get; init; }
+
 	/// <summary>The member of <c>object</c> the method overrides, <c>Equals(object)</c> or <c>GetHashCode()</c>, which the targets' maps and sets call.</summary>
 	public ObjectMember Overrides { get; init; }
 

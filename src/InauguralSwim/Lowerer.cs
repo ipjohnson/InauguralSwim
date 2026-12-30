@@ -1418,7 +1418,7 @@ internal sealed partial class Lowerer(
 		{
 			var arrayType = data is CollectionExpressionSyntax ? ArrayType(((INamedTypeSymbol)property.Type).TypeArguments[0], declaration) : IrType.String;
 			var array = data is CollectionExpressionSyntax collection
-				? new ArrayLiteral([.. collection.Elements.Cast<ExpressionElementSyntax>().Select(item => LowerCopy(item.Expression))], arrayType)
+				? ArrayWith([.. collection.Elements.Cast<ExpressionElementSyntax>().Select(item => LowerCopy(item.Expression))], arrayType)
 				: LowerValue(data);
 			fields.Add(new FieldDecl(property.Name, arrayType, true, true, IsPrivate(property), array, PlaceOf(declaration)) { IsData = true });
 			return;

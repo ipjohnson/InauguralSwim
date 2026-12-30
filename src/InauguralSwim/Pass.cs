@@ -9,7 +9,7 @@ internal abstract class Pass
 	/// <summary>Every pass, in the order a target takes the units through those its profile selects.</summary>
 	public static IReadOnlyList<Pass> All { get; } =
 	[
-		new SpanBodies(), new PrefixesInPlace(), new BytesAsInts(), new AtomicsAsPlain(), new NameLocals(shadowing: true), new NameLocals(shadowing: false), new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new MarkConstructors(), new CheckOverloads(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(), new GenericArraysAsFeature(), new ReadsAsLocals(),
+		new SpanBodies(), new SetsAsSearchValues(), new PrefixesInPlace(), new TextBodies(), new BytesAsInts(), new AtomicsAsPlain(), new NameLocals(shadowing: true), new NameLocals(shadowing: false), new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new MarkConstructors(), new CheckOverloads(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(), new GenericArraysAsFeature(), new ReadsAsLocals(),
 		new SplitConstructorCalls(), new StaticFieldsAsGetters(), new SlicesAsReads(), new OutsAsCells(), new InterfaceTestsAsMarks(), new DerivedInBaseFiles(), new TablesAsMethods(), new BytesAsSigned(),
 	];
 
@@ -18,6 +18,12 @@ internal abstract class Pass
 
 	/// <summary>Whether a target with the profile takes the pass.</summary>
 	public abstract bool Selects(Profile profile);
+
+	/// <summary>
+	/// The features of C# that the pass may call in the units and that they do not call before it, which a run lowers with
+	/// those the units use.
+	/// </summary>
+	public virtual IEnumerable<string> Features(IReadOnlyList<LoweredUnit> units) => [];
 
 	/// <summary>
 	/// Rewrites every unit of a run. A pass sees all the units, because a type of one is made in another. A construct the

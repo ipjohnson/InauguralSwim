@@ -97,8 +97,6 @@ public static class Transpiler
 		var lowerer = new Lowerer(compilations, units, features, entries, bindings, problems);
 		var lowered = lowerer.Lower();
 		var csharp = LowerFeatures(lowerer, lowered, targets.Count > 0 ? targets : Target.All, features);
-		var pruned = Lowerer.PruneTextBodies([.. lowered, .. csharp]);
-		csharp = pruned[lowered.Count..];
 		var refused = CheckTypeNames(lowered, csharp, null, problems);
 
 		// The passes take the tree when the front end refused a construct, which it lowers as an int, so a run reports the
@@ -158,7 +156,7 @@ public static class Transpiler
 		var bindings = new Bindings();
 		var lowerer = new Lowerer(compilations, [], features, BindingFile.BuiltIn.Read(problems).Entries, bindings, problems);
 		lowerer.Lower();
-		var lowered = Lowerer.PruneTextBodies([.. csharp.Select(feature => lowerer.LowerFeature(feature.Name))], keepPublic: true);
+		List<LoweredUnit> lowered = [.. csharp.Select(feature => lowerer.LowerFeature(feature.Name))];
 		var rewritten = problems.Count > 0 ? [] : target.Rewrite(lowered, problems);
 		bindings.Check([target.Name], problems);
 		if (problems.Count == 0)
@@ -336,7 +334,7 @@ public static class Transpiler
 
 	/// <summary>
 	/// The features of C# that the units use in any of the targets, with each feature of C# that those use and those need,
-	/// each lowered once. A target writes those it uses itself.
+	/// each lowered once, and those that a pass of a target calls in its place. A target writes those it uses itself.
 	/// </summary>
 	private static List<LoweredUnit> LowerFeatures(Lowerer lowerer, IReadOnlyList<LoweredUnit> units, IReadOnlyList<Target> targets, IReadOnlyDictionary<string, Feature> features)
 	{
@@ -346,7 +344,8 @@ public static class Transpiler
 		while (next.TryDequeue(out var trees))
 		{
 			var references = InauguralSwim.References.Of(trees.SelectMany(unit => unit.Files()));
-			foreach (var feature in Feature.Closure(targets.SelectMany(target => target.Features(references)), features).Where(feature => feature.IsCSharp && seen.Add(feature.Name)))
+			var used = targets.SelectMany(target => target.Features(references).Concat(Pass.All.Where(pass => pass.Selects(target.Profile)).SelectMany(pass => pass.Features(trees))));
+			foreach (var feature in Feature.Closure(used, features).Where(feature => feature.IsCSharp && seen.Add(feature.Name)))
 			{
 				var unit = lowerer.LowerFeature(feature.Name);
 				lowered.Add(unit);

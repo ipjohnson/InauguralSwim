@@ -66,6 +66,13 @@ internal sealed record Profile
 	public required bool MutableCaptures { get; init; }
 
 	/// <summary>
+	/// A local of an inner block, and a parameter or a local of a lambda, may have the name of a local around it, which it
+	/// hides, as in TypeScript and Dart. Without it, as in Java, which refuses such a local, it takes a name of its own. A target
+	/// without it has no <see cref="LocalFunctions"/> either.
+	/// </summary>
+	public required bool Shadowing { get; init; }
+
+	/// <summary>
 	/// A list's element is read and written with <c>[]</c>, as an array's is, as in TypeScript and Dart. Without it an
 	/// element is read with <c>get</c> and written with <c>set</c>, so an assignment to one is a statement of its own.
 	/// </summary>
@@ -113,6 +120,13 @@ internal sealed record Profile
 	/// first read.
 	/// </summary>
 	public required bool LazyStaticFields { get; init; }
+
+	/// <summary>
+	/// The static fields of a class may hold values of any size, as in TypeScript and Dart. Without it, as on the JVM,
+	/// which makes every static field of a class in one method of at most 64 KB, a class with large tables makes each in a
+	/// method of its own.
+	/// </summary>
+	public required bool LargeStaticValues { get; init; }
 
 	/// <summary>
 	/// An out or ref argument of a local passes through a static scratch cell, which the callee writes right before it

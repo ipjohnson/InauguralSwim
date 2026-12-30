@@ -32,6 +32,114 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// The JVM makes a class's static fields in one method of at most 64 KB, so Java makes each table of a class of large
+	/// ones in a method of its own, and a class of small ones keeps each in its field.
+	/// </summary>
+	[VerifyTest]
+	public void JavaMakesEachLargeStaticTableInAMethodOfItsOwn()
+	{
+		static string Table(string name, int count) => $"\tprivate static readonly int[] {name} = [{string.Join(", ", Enumerable.Range(1000, count))}];\n";
+		static SourceFile Tables(string name, int count) => new(
+			$"{name}.cs", $"internal static class {name}\n{{\n{Table("First", count)}{Table("_second", count)}\tpublic const int Shown = 3;\n\n\tpublic static int Sum(int at) => First[at] + _second[at] + makeFirst();\n\n\tprivate static int makeFirst() => 1;\n}}\n");
+
+		var result = Transpile([Tables("Large", 2049), Tables("Small", 2048)]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var large = result.Files["java"]["swim/code/Large.java"];
+		large.Should().Contain("private static final int[] First = Large.makeFirst_2();\n");
+		large.Should().Contain("private static final int[] _second = Large.makeSecond();\n");
+		large.Should().Contain("private static int[] makeSecond() {\n\t\treturn new int[] {1000, 1001, ");
+		large.Should().Contain("public static final int Shown = 3;\n");
+		result.Files["java"]["swim/code/Small.java"].Should().Contain("private static final int[] First = new int[] {1000, 1001, ");
+		result.Files["ts"]["code/Large.ts"].Should().NotContain("makeSecond");
+		result.Files["dart"]["code/large.dart"].Should().NotContain("makeSecond");
+	}
+
+	/// <summary>
+	/// A local whose block already declares its name takes another in every target, and one that hides a local around it
+	/// takes another in Java alone, which refuses it.
+	/// </summary>
+	[VerifyTest]
+	public void ALocalTheOutputWouldDeclareTwiceTakesANameOfItsOwn()
+	{
+		var source = new SourceFile("Sample.cs", """
+			internal sealed class Item(int size)
+			{
+				public int Size { get; } = size;
+			}
+
+			internal static class Sample
+			{
+				public static int InOneBlock(Stack<Item> first, Stack<Item> second)
+				{
+					var sum = 0;
+					while (first.TryPop(out var item))
+						sum += item.Size;
+					while (second.TryPop(out var item))
+					{
+						var item_2 = item.Size;
+						sum += item_2;
+					}
+
+					return sum;
+				}
+
+				public static int Inside(Item?[] items, List<Item> others)
+				{
+					var sum = 0;
+					while (items[sum] is { } item)
+						sum += item.Size;
+					foreach (var item in others)
+						sum += item.Size;
+					return sum;
+				}
+
+				public static int InALambda(List<Item> items, int size) => items.Find(item => item.Size == size) is { } item ? item.Size : 0;
+
+				public static int Stacked(Stack<Item> items)
+				{
+					var sum = 0;
+					while (items.TryPop(out var size_n))
+						sum += size_n.Size;
+					Span<int> size = stackalloc int[2];
+					size[0] = sum;
+					return size[0] + size.Length;
+				}
+
+				public static int Apart(int[] items)
+				{
+					var sum = 0;
+					for (var i = 0; i < items.Length; i++)
+						sum += items[i];
+					for (var i = 0; i < items.Length; i++)
+						sum += items[i];
+					return sum;
+				}
+			}
+
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		ts.Should().Contain("while (second.tryPop(item_2, null)) {\n\t\t\tlet item_2_2: number = item_2[0]!.size;\n\t\t\tsum += item_2_2;\n");
+		dart.Should().Contain("while (second.tryPop(item_2, null)) {\n\t\t\tint item_2_2 = item_2[0]!.size;\n\t\t\tsum += item_2_2;\n");
+		java.Should().Contain("while (second.tryPop(item_2, null)) {\n\t\t\tint item_2_2 = item_2[0].size;\n\t\t\tsum += item_2_2;\n");
+		ts.Should().Contain("\t\t\tsum += item.size;\n");
+		dart.Should().Contain("\t\t\tsum += item.size;\n");
+		java.Should().Contain("\t\t\tsum += item_2.size;\n");
+		ts.Should().Contain("(item: Item): boolean => item.size === size");
+		java.Should().Contain("(item_2) -> item_2.size == size");
+		ts.Should().Contain("size_2_a[size_2_o] = sum;\n");
+		dart.Should().Contain("size_2_a[size_2_o] = sum;\n");
+		java.Should().Contain("size_2_a[size_2_o] = sum;\n");
+		java.Should().NotContain("i_2", "a local whose block ended is no longer in scope");
+	}
+
+	/// <summary>
 	/// TypeScript and Dart declare a local function in its block and capture a local that changes as it is. Java holds the
 	/// local in an array of one element and makes the function a method that takes what it captures.
 	/// </summary>

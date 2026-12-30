@@ -420,9 +420,9 @@ internal sealed partial class Lowerer
 		statement.DescendantNodesAndSelf().Where(node => node is VariableDeclaratorSyntax or SingleVariableDesignationSyntax or ForEachStatementSyntax or CatchDeclarationSyntax)
 			.Select(node => _model.GetDeclaredSymbol(node)).OfType<ILocalSymbol>();
 
-	/// <summary>The symbols a node names.</summary>
+	/// <summary>The symbols a node names, but not the parameter of a named argument, which is the called method's.</summary>
 	private IEnumerable<ISymbol> Names(SyntaxNode node) =>
-		node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Select(name => _model.GetSymbolInfo(name).Symbol).OfType<ISymbol>();
+		node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Where(name => name.Parent is not NameColonSyntax).Select(name => _model.GetSymbolInfo(name).Symbol).OfType<ISymbol>();
 
 	/// <summary>The local functions a local function's body names.</summary>
 	private IEnumerable<IMethodSymbol> Called(LocalFunctionStatementSyntax function) =>

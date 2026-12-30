@@ -490,7 +490,11 @@
   so does one made with a spread, as `private static readonly string[] Keys = [.. Kinds, "as"];`, which is made as a
   list and copied where the class is loaded. **The cost**: TypeScript and Dart make a list of the elements and copy it into the typed
   array, two allocations where .NET and Java make one. An array of objects is one allocation in every target. An array
-  made with a spread is made as a list and copied, as [Lists](lists.md) gives.
+  made with a spread is made as a list and copied, as [Lists](lists.md) gives. The JVM takes 64 KB for the method that
+  makes a class's static fields, and a number of an array takes up to 8 bytes of it. So in Java a class whose static
+  fields hold more than 4,096 elements in all makes each such array or list in a private static method,
+  `private static final int[] Table = Tables.makeTable();`. One array of more than about 8,000 numbers is too large for
+  a method of its own too, and javac refuses it.
 - **String equality is ordinal**, as C#'s `==` is. Java calls `Objects.equals`, because its `==` compares references.
 - **A delegate of an instance method reads its object once**, where C# makes the delegate. TypeScript writes the object
   twice, in `x.m.bind(x)`, so the object has no side effect.

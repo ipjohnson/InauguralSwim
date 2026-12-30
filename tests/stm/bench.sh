@@ -22,10 +22,9 @@
 # the JVM of JAVA_HOME or of the path. A target whose tool is missing is left out. The run fails when a target does not
 # build or run, and when the hash of a part's output is not .NET's, because then the two did not do the same work.
 #
-# Java runs dagre, cose and JsNumber.Format. javac refuses the Java of two of app's classes, SvgWriter and CssDocument,
-# where a method declares a local twice. SvgWriter needs both, and so does FlowchartLexer, which calls PreambleParser,
-# whose classes reach them. tests/stm/bench/Main.java names the parts Java runs, and javac compiles only what they
-# reach. When javac takes those classes, add the two parts there.
+# Java runs every part. javac refuses the Java of some of app's classes, AnimationReader among them, so it compiles only
+# what tests/stm/bench/Main.java, which names the parts, reaches. A new part that reaches such a class fails the step
+# javac, which prints the class.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -228,7 +227,3 @@ awk -F '\t' -v targets="$targets" -v rounds="$rounds" '
 		table("Median of the rounds, " rounds " in all,", 0)
 		if (rounds > 1) table("Fastest round", 1)
 	}' "$run/rounds.txt"
-if [[ " $targets " == *" java "* ]]; then
-	echo
-	echo "Java runs no FlowchartLexer and no SvgWriter, because javac refuses app's classes SvgWriter and CssDocument, which both need."
-fi

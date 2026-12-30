@@ -5,12 +5,13 @@ import stm.bench.Bench;
 import stm.bench.BenchPart;
 import stm.bench.CosePart;
 import stm.bench.DagrePart;
+import stm.bench.FlowchartLexerPart;
 import stm.bench.JsNumberPart;
+import stm.bench.SvgWriterPart;
 
-// The parts it leaves out are those whose classes javac does not compile, as tests/stm/bench.sh says.
 public final class Main {
 	public static void main(String[] args) {
-		for (BenchPart part : List.of(new DagrePart(), new CosePart(), new JsNumberPart())) {
+		for (BenchPart part : List.of(new FlowchartLexerPart(), new DagrePart(), new CosePart(), new JsNumberPart(), new SvgWriterPart())) {
 			System.out.println(Bench.line(part));
 		}
 	}

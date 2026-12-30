@@ -60,6 +60,9 @@ selects `CoalesceAsConditional` without it, which writes `a ?? b` as a condition
 effect. `MutableCaptures`, which TypeScript and Dart have and Java does not, selects `HoldCapturedLocals` without it,
 which holds each local or parameter that a lambda or a local function captures and that changes in an array of one
 element or in the class of the feature captured_local.
+`Shadowing`, which TypeScript and Dart have and Java does not, selects one of the two forms of `NameLocals`. Each gives a
+local whose block already declares its name another, `rule_2`. Without the capability, a local or a lambda's parameter
+that has the name of a local in scope around it takes another too.
 `LocalFunctions`, which TypeScript and Dart have and Java does not, selects `LocalFunctionsAsMethods` without it,
 which makes each local function a method of its class that takes what it captures as parameters.
 
@@ -89,6 +92,10 @@ emitter writes `Atomics` of the feature `atomics` and `synchronized`.
 `LazyStaticFields`, which Dart and Java have and TypeScript does not, selects `StaticFieldsAsGetters` without it, which
 makes a static field whose value names another type of its unit a static getter that makes the value on its first
 read, because a TypeScript module that the class's module imports may not have run when the class is defined.
+
+`LargeStaticValues`, which TypeScript and Dart have and Java does not, selects `TablesAsMethods` without it, which makes
+each static array and list of a class with more than 4,096 elements in all in a private static method of its own,
+`makeAdvances0()`, because the JVM makes every static field of a class in one method of at most 64 KB.
 
 `OutCells`, which TypeScript has and Dart and Java do not, selects `OutsAsCells` with it, which passes an out or ref
 argument of a local through a static scratch cell that the callee writes before each return and the caller reads right

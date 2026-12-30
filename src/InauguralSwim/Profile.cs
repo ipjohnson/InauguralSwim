@@ -150,4 +150,11 @@ internal sealed record Profile
 	/// long or longer, it is the call.
 	/// </summary>
 	public required bool InPlacePrefixes { get; init; }
+
+	/// <summary>
+	/// <c>IndexOfAny</c> of a span of chars and a constant set of more than 3 chars runs faster as one read of a table per
+	/// char than as a loop over the set, as measured in Node. Without it, as in Dart and Java, it is the loop of the feature
+	/// char_span.
+	/// </summary>
+	public required bool SetTables { get; init; }
 }

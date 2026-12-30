@@ -14,7 +14,8 @@ The owner decided on 2026-12-14 that the languages share one tree and differ by 
    constructor it calls by that signature.
 2. Each target makes each call whose binding for it calls a member of a feature of C# a call of that member, with
    `FeatureCalls`. The binding chooses this per target, as it chooses a template. The units of the features of C# the
-   build uses go through the steps that follow with the author's units.
+   build uses go through the steps that follow with the author's units, and so does a feature that `Pass.Features` of a
+   pass of the target names, because the pass calls it in place of another.
 3. Each target takes the units through the passes of `Pass.All` that its `Profile` selects, in that order. A pass is one
    class in `src/InauguralSwim/Passes` with one job, a `Name`, and `Selects`, which reads the capability that selects
    it. A pass derives a `Rewriter` that overrides only the nodes it changes, and it may refuse what its targets cannot
@@ -113,6 +114,13 @@ the mask.
 compares took less time than the call in Node and in Dart's AOT code, and as long or longer on the JVM, as
 [Spans](subset/spans.md#startswith-of-a-literal) gives. It runs after `SpanBodies` and before `NameMethods`, so it reads
 the feature's methods by their C# names.
+
+`SetTables`, which TypeScript has and Dart and Java do not, selects `SetsAsSearchValues` with it, which makes a constant
+set of more than 3 chars given to `IndexOfAny` a static `SearchValues` of the feature `search_values`, as
+[Spans](subset/spans.md#indexofany-of-a-constant-set) gives with its figures.
+
+Every target takes `TextBodies` after those two passes, which drops each body of a feature over a string that no call of
+the target reaches.
 
 ## What a target supplies
 

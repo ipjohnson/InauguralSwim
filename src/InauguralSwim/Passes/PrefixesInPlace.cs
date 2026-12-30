@@ -5,8 +5,8 @@ namespace InauguralSwim;
 /// length and one compare per char, <c>n >= 2 &amp;&amp; a[o] == '-' &amp;&amp; a[o + 1] == '>'</c>, in place of a call of the
 /// feature char_span. The front end has read a receiver with a side effect into a local, and the pass writes in place only
 /// a span whose array, offset and length are made of names, fields and constants, so a second read costs little and does
-/// nothing else. Then it drops the bodies of the features that no call reaches now. It runs before
-/// <see cref="NameMethods"/>, which names the overloads of the feature.
+/// nothing else. It runs before <see cref="TextBodies"/>, which drops the bodies of the features that no call reaches now,
+/// and before <see cref="NameMethods"/>, which names the overloads of the feature.
 /// </summary>
 internal sealed class PrefixesInPlace : Pass
 {
@@ -22,9 +22,7 @@ internal sealed class PrefixesInPlace : Pass
 	public override IReadOnlyList<LoweredUnit> Run(IReadOnlyList<LoweredUnit> units, List<Problem> problems)
 	{
 		var writer = new Writer();
-		List<LoweredUnit> written = [.. units.Select(writer.Rewrite)];
-		// A run of features alone writes the published runtime, whose bodies another run calls.
-		return written.All(unit => unit.IsFeature) ? written : Lowerer.PruneTextBodies(written);
+		return [.. units.Select(writer.Rewrite)];
 	}
 
 	private sealed class Writer : Rewriter

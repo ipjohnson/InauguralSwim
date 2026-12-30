@@ -343,6 +343,76 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// TypeScript searches for a constant set of more than 3 chars with a static SearchValues, one for each constant field
+	/// and one for each literal of a class. A set of 3 and an array that may be written stay a call of char_span, as
+	/// each set does in Dart and Java.
+	/// </summary>
+	[VerifyTest]
+	public void AConstantSetOfIndexOfAnyIsAStaticSearchValuesInTypeScript()
+	{
+		var source = new SourceFile(
+			"Sets.cs",
+			"""
+			internal class Sets
+			{
+				private static readonly char[] Written = ['a', 'b', 'c', 'd'];
+
+				internal const int Set_1 = 5;
+
+				private static ReadOnlySpan<char> Stops => "[](){}";
+
+				internal static ReadOnlySpan<char> Ends => ['\n', '\r', '\u2028', '\u2029'];
+
+				private static ReadOnlySpan<char> Three => "abc";
+
+				public static int Field(ReadOnlySpan<char> text) => text.IndexOfAny(Stops) + text.IndexOfAny(Stops);
+
+				public static int Literals(ReadOnlySpan<char> text) => text.IndexOfAny("wxyz") + text.IndexOfAny(['w', 'x', 'y', 'z']) + text.IndexOfAny("<>=!");
+
+				public static int Compared(ReadOnlySpan<char> text) => text.IndexOfAny(Three) + text.IndexOfAny("") + text.IndexOfAny(Written) + text.IndexOfAny(text);
+
+				public static int All() => Field("a") + Literals("a") + Compared("a") + Set_1;
+			}
+
+			internal sealed class MoreSets : Sets
+			{
+				public static int Other(char[] text) => text.AsSpan().IndexOfAny(Ends) + text.AsSpan().IndexOfAny("wxyz");
+			}
+			""");
+
+		var result = Transpile([source]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sets.ts"];
+		ts.Should().Contain("private static readonly Stops_s: SearchValues = SearchValues.ofOnText(Sets.Stops, 0, Sets.Stops.length);");
+		ts.Should().Contain("\tstatic readonly Ends_s: SearchValues = SearchValues.of(Sets.Ends, 0, Sets.Ends.length);");
+		ts.Should().Contain("return SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s) + SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s);");
+		ts.Should().Contain("private static readonly Set_2: SearchValues = SearchValues.ofOnText(\"wxyz\", 0, 4);", "a constant of the class is named Set_1");
+		Regex.Matches(ts, @"SearchValues\.ofOnText\(""wxyz"", 0, 4\)").Count.Should().Be(1, ts);
+		Regex.Matches(ts, @"SearchValues\.of").Count.Should().Be(4, ts);
+		Regex.Matches(ts, @"CharSpan\.indexOfAny").Count.Should().Be(4, ts);
+		var more = result.Files["ts"]["code/MoreSets.ts"];
+		more.Should().Contain("private static readonly Set_1_1: SearchValues = SearchValues.ofOnText(\"wxyz\", 0, 4);");
+		more.Should().Contain("SearchValues.indexOfAny(text, 0, text.length, Sets.Ends_s)");
+		result.Files["dart"]["code/sets.dart"].Should().NotContain("SearchValues");
+		result.Files["java"]["swim/code/Sets.java"].Should().NotContain("SearchValues");
+		result.Files["dart"].Keys.Should().NotContain("runtime/search_values.dart");
+		result.Files["java"].Keys.Should().NotContain("swim/runtime/SearchValues.java");
+	}
+
+	/// <summary>A run whose sources search for no constant set writes no search_values, and drops the bodies of char_span that no call reaches.</summary>
+	[VerifyTest]
+	public void AShortSetWritesNoSearchValues()
+	{
+		var source = new SourceFile("Short.cs", "internal static class Short\n{\n\tpublic static int Find(string text) => text.AsSpan().IndexOfAny(\"abc\");\n}\n");
+
+		var files = Transpile([source]).Files["ts"];
+
+		files.Keys.Should().NotContain("runtime/search_values.ts");
+		files["runtime/char_span.ts"].Should().Contain("indexOfAnyOnTextText").And.NotContain("indexOfAnyOnTextChars");
+	}
+
+	/// <summary>
 	/// A method whose span receives spans over strings and over arrays has a body per kind, which a call of known kinds
 	/// calls, and the entry of a public method or of a ref struct's method tests the kind once. No target copies a string.
 	/// </summary>

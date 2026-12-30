@@ -20,24 +20,25 @@ internal sealed class TablesAsMethods : Pass
 
 	private static ClassDecl Rewrite(string unit, ClassDecl declaration)
 	{
-		var tables = declaration.Fields.Where(field => field.IsStatic && field.Initializer is not null)
-			.ToDictionary(field => field.Identifier, field => Elements.In(field.Initializer!), StringComparer.Ordinal);
-		if (tables.Values.Sum() <= MostElements)
+		// Two fields may have one name here, because the passes run on a class whose names the front end refused too.
+		var elements = declaration.Fields.Select(field => field is { IsStatic: true, Initializer: { } value } ? Elements.In(value) : 0).ToList();
+		if (elements.Sum() <= MostElements)
 			return declaration;
 
 		var owner = new TypeReference(declaration.Identifier, unit, false, IsValue: declaration.IsValue, IsStruct: declaration.IsStruct);
 		var taken = declaration.Fields.Select(field => field.Identifier).Concat(declaration.Methods.Select(method => method.Identifier)).ToHashSet(StringComparer.Ordinal);
 		var fields = new List<FieldDecl>();
 		var makers = new List<MethodDecl>();
-		foreach (var field in declaration.Fields)
+		foreach (var (field, count) in declaration.Fields.Zip(elements))
 		{
-			if (tables.GetValueOrDefault(field.Identifier) == 0)
+			if (count == 0)
 			{
 				fields.Add(field);
 				continue;
 			}
 
-			var made = "make" + char.ToUpperInvariant(field.Identifier.TrimStart('_')[0]) + field.Identifier.TrimStart('_')[1..];
+			var plain = field.Identifier.TrimStart('_');
+			var made = "make" + plain[..Math.Min(1, plain.Length)].ToUpperInvariant() + plain[Math.Min(1, plain.Length)..];
 			var name = made;
 			for (var i = 2; !taken.Add(name); i++)
 				name = $"{made}_{i}";

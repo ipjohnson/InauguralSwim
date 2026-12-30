@@ -33,10 +33,10 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `shortened ?? s` of a string that may be null and a span | `(shortened !== null) ? shortened : s_a`, `(shortened !== null) ? 0 : s_o`, `(shortened !== null) ? shortened.length : s_n` | the same, with `!=` | the same, with `length()` |
 | `Count(text)`, `text.AsSpan(i, n)` of a string | `text`, `0`, `text.length`, sliced as above | the same | the same, with `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
-| `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
+| `default` of a span of `long` | `emptyI64` | the same | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
 | `default` of a span of a tuple or of `T` | `emptyList` | `List<(String, int)?>.empty()`, `List<T?>.empty()` | `new SamplesTupleStringInt[0]`, `GenericArray.<T>of(Object.class, 0)` |
-| `ReadOnlySpan<int>.Empty` | as `default` | the same | the same |
+| `ReadOnlySpan<int>.Empty`, `[]` of a span of `int`, `char`, `byte`, `double` or `long` | as `default` | the same | the same |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
@@ -849,7 +849,7 @@ every target.
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
 | `s.ToArray()` of a span | `a.slice(o, o + n)` | `a.sublist(o, o + n)` | `java.util.Arrays.copyOfRange(a, o, o + n)` |
-| `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
+| `Array.Empty<int>()`, and of `char`, `byte`, `double` and `long`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's

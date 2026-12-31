@@ -155,8 +155,25 @@ internal sealed class SetsAsSearchValues : Pass
 		private Call Of(string method, bool onText, IReadOnlyList<Expr> arguments, IrType type) =>
 			new(null, _searchValues, onText ? method + "OnText" : method, arguments, false, type, feature!.Methods.First(declared => declared.Identifier == method).Signature);
 
-		private static bool IsTaken(ClassDecl declaration, string name) =>
-			declaration.Fields.Any(field => Emitter.Camel(field.Identifier) == Emitter.Camel(name)) || declaration.Methods.Any(method => Emitter.Camel(method.Identifier) == Emitter.Camel(name));
+		/// <summary>
+		/// Whether a class or a base of it declares a member of the name, because Dart refuses a static field of the name of
+		/// an instance member that the class inherits.
+		/// </summary>
+		private bool IsTaken(ClassDecl declaration, string name)
+		{
+			var camel = Emitter.Camel(name);
+			for (var declared = declaration; declared is not null; declared = BaseOf(declared))
+			{
+				if (declared.Fields.Any(field => Emitter.Camel(field.Identifier) == camel) || declared.Methods.Any(method => Emitter.Camel(method.Identifier) == camel))
+					return true;
+			}
+
+			return false;
+		}
+
+		/// <summary>The base class of the sources, or null for a class without one.</summary>
+		private ClassDecl? BaseOf(ClassDecl declaration) =>
+			declaration.Base is { } based ? _classes.GetValueOrDefault((based.Unit, based.Name)) : null;
 
 		/// <summary>The chars of a literal or of an array of literals longer than <see cref="LongestCompared"/>, or null for another value.</summary>
 		private static string? CharsOf(Expr value)

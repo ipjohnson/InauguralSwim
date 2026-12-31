@@ -571,7 +571,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.IndexOf(v, StringComparison.OrdinalIgnoreCase)`, `s.LastIndexOf(v, ...)`, `s.Contains(v, ...)` | `CharSpan.indexOfIgnoreCase(a, o, n, b, p, m)`, `CharSpan.lastIndexOfIgnoreCase(...)`, `CharSpan.containsIgnoreCase(...)` | the same | the same |
 | `s.IndexOf(v)` of a span, `s.LastIndexOf(v)`, `s.Contains(v)` of a span or a char, `s.Count(v)` | `CharSpan.indexOfCharSpanCharSpan(...)` | the same | `CharSpan.indexOf(...)` |
 | `s.IndexOfAny(...)`, `s.IndexOfAnyExcept(...)`, `s.ContainsAny(...)`, `s.ContainsAnyExcept(...)` of one to three chars or a span | `CharSpan.indexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.indexOfAny(a, o, n, x, y)` |
-| `s.IndexOfAny(Stops)` of a constant set of more than 3 chars | `SearchValues.indexOfAnyOnText(a, o, n, Lexer.Stops_s)` of the feature `search_values` | `CharSpan.indexOfAnyOnTextText(a, o, n, Lexer.Stops, 0, Lexer.Stops.length)` | the same, with `length()` |
+| `s.IndexOfAny(Stops)` of a constant set of more than 3 chars | `SearchValues.indexOfAnyOnText(a, o, n, Lexer.Stops_s)` of the feature `search_values` | the same | the same |
 | `s.LastIndexOfAny(...)` of one to three chars or a span | `CharSpan.lastIndexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.lastIndexOfAny(a, o, n, x, y)` |
 | `s.IndexOfAnyInRange(lo, hi)`, `IndexOfAnyExceptInRange`, `LastIndexOfAnyInRange`, `LastIndexOfAnyExceptInRange`, `ContainsAnyInRange`, `ContainsAnyExceptInRange` | `CharSpan.indexOfAnyInRange(a, o, n, lo, hi)` | the same | the same |
 | `s.IsWhiteSpace()` | `CharSpan.isWhiteSpace(a, o, n)` | the same | the same |
@@ -593,7 +593,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   literal](#startswith-of-a-literal) gives.
 - **`StartsWith` of another value compares the first char before it calls the loop**, as [StartsWith of another
   value](#startswith-of-another-value) gives.
-- **`IndexOfAny` of a constant set of more than 3 chars reads a table in TypeScript**, as [IndexOfAny of a constant
+- **`IndexOfAny` of a constant set of more than 3 chars reads a table**, as [IndexOfAny of a constant
   set](#indexofany-of-a-constant-set) gives.
 - **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
   with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
@@ -720,9 +720,8 @@ end of theirs, values of one char, and values that differ first at the first, a 
 
 ### IndexOfAny of a constant set
 
-`span.IndexOfAny(Stops)` of a constant set of more than 3 chars reads each char of the span once in TypeScript, in the
-table of a `SearchValues` that is made once. As a call of `char_span` it compares each char of the span with each char of
-the set.
+`span.IndexOfAny(Stops)` of a constant set of more than 3 chars reads each char of the span once, in the table of a
+`SearchValues` that is made once. As a call of `char_span` it compares each char of the span with each char of the set.
 
 - **A constant set** is a string literal or constant, a collection expression of constant chars, a static property of
   constant chars as [Static data as a span](#static-data-as-a-span) gives, or a static readonly string of a literal. A
@@ -730,8 +729,11 @@ the set.
   runs. Those call `char_span`.
 - **The set is a static field.** The set of a field or a property `Stops` is `Stops_s` after it, `static readonly
   Stops_s: SearchValues = SearchValues.ofOnText(Lexer.Stops, 0, Lexer.Stops.length);`, which every class that searches for it
-  reads. The set of a literal is the private field `Set_1` and on of the class that searches for it, one for each run of
-  chars, and `Set_1_1` and on in a class of one base.
+  reads. It is a `static final` field in Dart and Java. The set of a literal is the private field `Set_1` and on of the
+  class that searches for it, one for each run of chars, and `Set_1_1` and on in a class of one base. A name that the
+  class or a base of it declares is passed over, as `Stops_s2` for `Stops_s`.
+- **The constant properties of a class and their sets are its first fields**, because TypeScript and Java make static
+  fields in their order, and C# lets a static field's value search for a property that is declared after it.
 - **A set of up to 3 chars calls `char_span`**, which reads no more than 3 chars of it.
 - **`IndexOfAnyExcept`, `LastIndexOfAny`, `ContainsAny` and `ContainsAnyExcept` of a constant set call `char_span`.** A
   `SearchValues<char>` in the C# gives each of them the table in every target.
@@ -747,15 +749,32 @@ the set.
   | 65,536 bytes for each set | 5.45, 5.03 ms |
 
   They were measured on 2026-12-29 on an Apple M3 Pro with Node 22, with a load average of 8.
-- **Dart calls `char_span` for every set**, because a table gained nothing there. FlowchartLexer with a table of 65,536
-  bytes for each set took 4% longer in the median and 4% less in the fastest round, as
-  [#214](https://github.com/ipjohnson/InauguralSwim/issues/214) gives.
-- **Java calls `char_span` too, and may gain from the table.** The benchmark does not build FlowchartLexer in Java. A loop
-  that searches a flowchart of 3,000 lines for the 8 chars took 0.25 ms with the call and 0.13 ms with `SearchValues`.
+- **Dart and Java take the table because FlowchartLexer took less time with it.** Each row is one run of the old and the
+  new code in turn, a process each, on 2026-12-30 on an Apple M3 Pro with 11 cores. It gives the median and the fastest
+  round, the rounds that the table won, and the load average of a minute before and after the run:
+
+  | Target | Rounds | the loop of `char_span` | `SearchValues` | Change | Won | Load average |
+  |---|---:|---:|---:|---:|---:|---:|
+  | Dart 3.14.0, `dart compile exe` | 20 | 2.81, 2.75 ms | 2.60, 2.56 ms | -7.4%, -6.9% | 20 | 12, 6 |
+  | | 24 | 2.89, 2.77 ms | 2.66, 2.57 ms | -8.3%, -7.2% | 22 | 15, 9 |
+  | | 24 | 4.81, 2.78 ms | 4.33, 2.66 ms | -9.9%, -4.4% | 17 | 14, 15 |
+  | | 40 | 4.06, 2.78 ms | 3.99, 2.62 ms | -1.9%, -5.9% | 27 | 19, 12 |
+  | | 20 | 4.30, 3.52 ms | 3.98, 2.83 ms | -7.5%, -19.7% | 17 | 29, 21 |
+  | Java, JDK 21 | 30 | 3.14, 2.31 ms | 2.66, 2.20 ms | -15.2%, -4.7% | 27 | 8, 7 |
+  | | 30 | 2.84, 2.36 ms | 2.50, 2.22 ms | -12.1%, -6.1% | 28 | 12, 11 |
+  | | 24 | 3.37, 2.38 ms | 3.16, 2.28 ms | -6.3%, -4.1% | 19 | 14, 15 |
+  | | 40 | 3.11, 2.38 ms | 2.74, 2.26 ms | -11.8%, -4.9% | 28 | 19, 12 |
+  | | 20 | 2.78, 2.49 ms | 3.05, 2.50 ms | +9.6%, +0.3% | 9 | 29, 21 |
+  | Java, JDK 25 | 30 | 2.81, 2.43 ms | 2.69, 2.42 ms | -4.4%, -0.3% | 20 | 11, 8 |
+  | | 20 | 2.29, 2.27 ms | 2.30, 2.24 ms | +0.1%, -1.3% | 13 | 12, 6 |
+  | | 24 | 2.38, 2.28 ms | 2.39, 2.26 ms | +0.7%, -0.9% | 14 | 15, 9 |
+
+  Java gains on JDK 21, except in the run at the highest load. On JDK 25 the table is about as fast as the loop.
 
 `Samples/SpanSets.cs` searches for an empty set, sets of 1 to 8 chars and sets with chars outside ASCII in strings,
 arrays and either, in empty spans and in slices, and for sets of a base class, a generic class, a struct, an interface's
-default body and an array that is written. Its probes, as `SpanSets.ProbeSets`, hold every target to .NET's results.
+default body, an array that is written and properties declared after the fields that search for them. Its probes, as
+`SpanSets.ProbeSets`, hold every target to .NET's results.
 
 ## A span sliced by a Range
 

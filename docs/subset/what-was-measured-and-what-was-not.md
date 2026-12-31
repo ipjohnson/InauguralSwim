@@ -35,9 +35,10 @@
 
 No target writes a hint to inline a member. Pull request #234 made Dart write `@pragma('vm:prefer-inline')` on small
 members, and the pass that chose them is removed since 2026-12-31. With the pragmas, the executable that
-`dart compile exe` built for `tests/stm/bench.sh` ended with a segmentation fault in STM's `FlowchartLexer`, in 6 of 7
-runs on an Apple silicon Mac with Dart 3.14.0, as issue
-[#236](https://github.com/ipjohnson/InauguralSwim/issues/236) gives. The pragmas took about 24% off the lexer's time.
+`dart compile exe` built for `tests/stm/bench.sh` ended with a segmentation fault in STM's `FlowchartLexer`, on an Apple
+silicon Mac with Dart 3.14.0. Issue [#236](https://github.com/ipjohnson/InauguralSwim/issues/236) gives 5 of 6 runs that
+crashed with the pragmas and none of 6 without. The build that the cause was found in crashed in 6 of 7 runs. The
+pragmas took about 24% off the lexer's time.
 
 ### Why the executable crashed
 

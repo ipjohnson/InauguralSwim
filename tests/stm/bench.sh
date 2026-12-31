@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Times parts of SplashTheMusical (STM) in .NET and in the TypeScript, Dart and Java that swim build writes, on the same
-# inputs, and prints a table of each part's median time and its ratio to .NET. It is run by hand, and CI does not run it.
+# inputs, and prints a table of each part's median time and its ratio to .NET. It is run by hand. The workflow Bench,
+# .github/workflows/bench.yml, runs it twice on a pull request that changes the benchmark and compares the two runs.
 #
 #   tests/stm/bench.sh                    STM at the commit of tests/stm/commit.txt
 #   tests/stm/bench.sh <ref>              STM at <ref>, a commit or a branch
@@ -15,11 +16,11 @@
 # A round runs one process of each target, one after the other. The process warms each part up and then times it 21
 # times, as tests/stm/bench/Parts/Bench.cs says, and prints the median. The warm-up of a part is 20 runs or more, and it
 # lasts at least 3 seconds in .NET and 1 second in each other target, which its main gives. .NET's is longer because its
-# JIT compiles the methods of the dagre and the cose layout for the last time after the first second. A part timed before
-# that is several times slower. The first table gives the median of the rounds.
-# Other work on the machine adds time, so the second table gives each part's fastest round, and the run prints the load
-# average before and after the rounds. A ratio that differs between the tables is not settled, and a run on a quieter
-# machine or of more rounds settles it. Every line of every round is in .artifacts/stm-bench/rounds.txt.
+# JIT can compile the methods of the dagre and the cose layout for the last time after the first second, and a part
+# timed before that is several times slower. The first table gives the median of the rounds. Other work on the machine
+# adds time, so the second table gives each part's fastest round, and the run prints the load average before and after
+# the rounds. A ratio that differs between the tables is not settled, and a run on a quieter machine or of more rounds
+# settles it. Every line of every round is in .artifacts/stm-bench/rounds.txt.
 #
 # .NET is the JIT of a Release build, TypeScript is the JavaScript of tsc in node, Dart is dart compile exe, and Java is
 # the JVM of JAVA_HOME or of the path. A target whose tool is missing is left out. The run fails when a target does not

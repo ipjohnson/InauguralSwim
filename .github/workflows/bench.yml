@@ -1,0 +1,86 @@
+name: Bench
+
+on:
+  pull_request:
+    paths:
+      - tests/stm/bench.sh
+      - tests/stm/bench-compare.sh
+      - tests/stm/bench.swim.json
+      - tests/stm/bench/**
+      - .github/workflows/bench.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs tests/stm/bench.sh twice on one machine, and fails when a part's ratio to .NET differs between the runs by more
+  # than a tenth or a target is missing. tests/stm/bench-compare.sh compares them. The figures are in the job summary.
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    defaults:
+      run:
+        # GitHub sets pipefail only when the shell is named.
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # npm comes with node, and installs tsc at the version of the TypeScript package's package.json.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: stable
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # bench.sh deletes .artifacts/stm-bench when it starts, so each run's files are copied out of it.
+      - name: Run the benchmark twice
+        run: |
+          mkdir -p "$RUNNER_TEMP/bench"
+          for run in 1 2; do
+            start=$SECONDS
+            tests/stm/bench.sh --rounds 9 | tee "$RUNNER_TEMP/bench/output-$run.txt"
+            echo $((SECONDS - start)) > "$RUNNER_TEMP/bench/seconds-$run.txt"
+            cp .artifacts/stm-bench/rounds.txt "$RUNNER_TEMP/bench/rounds-$run.txt"
+          done
+
+      - name: Compare the two runs
+        run: |
+          cd "$RUNNER_TEMP/bench"
+          {
+            echo "## Two runs of tests/stm/bench.sh --rounds 9"
+            for run in 1 2; do
+              echo
+              echo "Run $run took $(cat "seconds-$run.txt") seconds with its builds. $(grep '^STM ' "output-$run.txt")"
+            done
+            echo
+            echo "### The tables of the second run"
+            sed '1,/^STM /d' output-2.txt
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          "$GITHUB_WORKSPACE/tests/stm/bench-compare.sh" rounds-1.txt rounds-2.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that the run left the repository clean
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"

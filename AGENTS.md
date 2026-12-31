@@ -78,6 +78,12 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
   Moving a pin is a pull request that edits `tests/rrk/commit.txt`, or `tests/stm/commit.txt` and any refusals file of
   `tests/stm`, which `tests/stm/run.sh --write` writes.
 
+`tests/stm/bench.sh` times parts of STM in .NET and in each target. It is run by hand, and the workflow `Bench`,
+`.github/workflows/bench.yml`, runs it on demand and on a pull request that changes the benchmark or the workflow. `Bench`
+runs `tests/stm/bench.sh --rounds 9` twice on one machine, and `tests/stm/bench-compare.sh` compares the runs. It fails
+when a part's ratio to .NET differs between them by more than a tenth, or when a target is missing. Its job summary holds
+the figures of both runs. A change of the transpiler alone does not start it.
+
 ## Layout
 
 | Path | Purpose |
@@ -132,7 +138,8 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`, which runs `swim check` after compile and `swim build` on the target `SwimBuild`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pin; each project's config; each probe's config, the project that prints it in .NET and its mains; and `run.sh`. |
-| `tests/stm/bench.sh`, `tests/stm/bench` | The benchmark, run by hand, that times parts of SplashTheMusical in .NET and in each target: its script, and the parts with the main of each. |
+| `tests/stm/bench.sh`, `tests/stm/bench` | The benchmark that times parts of SplashTheMusical in .NET and in each target: its script, and the parts with the main of each. |
+| `tests/stm/bench-compare.sh` | The script that compares two runs of the benchmark, which the workflow `Bench` runs. |
 | `tools/GenerateCharCategories.cs` | The program, run with `dotnet run tools/GenerateCharCategories.cs` from the root, that writes the table of the feature `char_category`. |
 | `tools/GenerateGraphemeBreaks.cs` | The program, run with `dotnet run tools/GenerateGraphemeBreaks.cs` from the root, that writes the table of the feature `string_info`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json, which `PackageTests` builds and packs from the packed packages. |

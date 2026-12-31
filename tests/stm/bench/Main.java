@@ -12,7 +12,7 @@ import stm.bench.SvgWriterPart;
 public final class Main {
 	public static void main(String[] args) {
 		for (BenchPart part : List.of(new FlowchartLexerPart(), new DagrePart(), new CosePart(), new JsNumberPart(), new SvgWriterPart())) {
-			System.out.println(Bench.line(part));
+			System.out.println(Bench.line(part, 1000));
 		}
 	}
 }

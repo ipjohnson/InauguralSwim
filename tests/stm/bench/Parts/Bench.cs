@@ -5,19 +5,19 @@ internal static class Bench
 {
 	private const int WarmUpRuns = 20;
 
-	private const double WarmUpMilliseconds = 1000;
-
 	private const int Repeats = 21;
 
 	/// <summary>The part's name, the median of its runs in milliseconds and its hash, with a tab between them.</summary>
+	/// <param name="part">The part to time.</param>
+	/// <param name="warmUpMilliseconds">How long the warm-up lasts at least, which the main of each target gives.</param>
 	/// <exception cref="InvalidOperationException">Two runs of the part gave different numbers.</exception>
-	public static string Line(BenchPart part)
+	public static string Line(BenchPart part, double warmUpMilliseconds)
 	{
 		var clock = TimeProvider.System;
 		var expected = part.Run();
 		var start = clock.GetTimestamp();
 		var runs = 0;
-		while (runs < WarmUpRuns || clock.GetElapsedTime(start).TotalMilliseconds < WarmUpMilliseconds)
+		while (runs < WarmUpRuns || clock.GetElapsedTime(start).TotalMilliseconds < warmUpMilliseconds)
 		{
 			RunOnce(part, expected);
 			runs++;

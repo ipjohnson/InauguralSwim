@@ -31,16 +31,25 @@
   returns, of a copy that a with expression makes, of the copy of a struct that is not readonly, and of Java's boxed
   nullable values.
 
-## Small members that Dart inlines
+## Small members that Dart inlined
 
-`dart compile exe` leaves many small members as calls that .NET's JIT inlines. So Dart writes
-`@pragma('vm:prefer-inline')` on each member of the sources and of the features of C# that is small:
+No target writes a hint to inline a member. Pull request #234 made Dart write `@pragma('vm:prefer-inline')` on small
+members, and the pragmas are off since 2026-12-31, the day it merged. With them, the executable that `dart compile exe`
+built for `tests/stm/bench.sh` ended with a segmentation fault in STM's `FlowchartLexer` in 5 of 6 runs, and without
+them in none of 6, on an Apple silicon Mac with Dart 3.14.0. Issue
+[#236](https://github.com/ipjohnson/InauguralSwim/issues/236) gives the crash, whose cause is not known. Without the
+pragmas the lexer is back at the time before them, which the last table gives. The rule and the figures below are those
+of the pragmas when they were on.
+
+`dart compile exe` leaves many small members as calls that .NET's JIT inlines. The pass `MarkInlined`, which the
+capability `InlineHints` of a target's profile selects, marks each member of the sources and of the features of C# that
+is small, and Dart's emitter writes the pragma on it:
 
 - Its size is the count of the expressions and the statements of its lowered body, a block not counted.
 - It is small up to 60, or up to 40 when it holds a loop.
 - The entry of a method with a body per kind of its spans is small by its size. The largest of the 173 entries of the
   build below is 57, so the rule does not name them.
-- A member that calls itself takes no pragma. The compiler stops at a depth of its own for two that call each other.
+- A member that calls itself takes none. The compiler stops at a depth of its own for two that call each other.
 - A member with a `try` or a `stackalloc`, which is a `try` in Dart, takes none. Dart's compiler kept a call of such a
   member with the pragma on it.
 - A constructor, a local function and the features written by hand take none. With the pragma on `charOf`, `charsOf`

@@ -2,9 +2,9 @@ namespace InauguralSwim;
 
 /// <summary>
 /// Marks each small member that the target's compiler is told to inline, for a target with
-/// <see cref="Profile.InlineHints"/>. A member's size is the count of the expressions and the statements of its body, a
-/// block not counted, and it is small up to <see cref="Longest"/>, or up to <see cref="LongestLoop"/> when it holds a
-/// loop. docs/subset/what-was-measured-and-what-was-not.md gives how the two were chosen. The entry of a method with a
+/// <see cref="Profile.InlineHints"/>, which no target has now. A member's size is the count of the expressions and the
+/// statements of its body, a block not counted, and it is small up to <see cref="Longest"/>, or up to
+/// <see cref="LongestLoop"/> when it holds a loop. docs/subset/what-was-measured-and-what-was-not.md gives how the two were chosen. The entry of a method with a
 /// body per kind of its spans is small by its size, so it needs no rule of its own. A member that calls itself is not
 /// marked, and neither is one with a <c>try</c> or a <c>stackalloc</c>, which Dart writes as a <c>try</c>, because Dart's
 /// compiler inlines no member with one. It runs last, so it measures the bodies that the emitter writes.

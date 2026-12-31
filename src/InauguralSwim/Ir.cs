@@ -980,9 +980,6 @@ internal sealed record MethodDecl(
 
 	/// <summary>A body of a method of the sources that takes its spans of either kind as one kind each, which only its entry and calls of known kinds reach.</summary>
 	public bool IsSpanBody { get; init; }
-
-	/// <summary>A small method that the target's compiler is told to inline, as <see cref="MarkInlined"/> chooses.</summary>
-	public bool IsInlined { get; init; }
 }
 
 /// <summary>

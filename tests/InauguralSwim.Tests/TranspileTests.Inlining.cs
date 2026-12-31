@@ -1,8 +1,11 @@
-using System.Text.RegularExpressions;
+using System.Runtime.CompilerServices;
 
 namespace InauguralSwim.Tests;
 
-/// <summary>Holds the pragma that tells Dart's compiler to inline a small member, as docs/subset/what-was-measured-and-what-was-not.md gives it.</summary>
+/// <summary>
+/// Holds that no target writes a hint to inline a member, and the rule of <see cref="MarkInlined"/> for a target with
+/// <see cref="Profile.InlineHints"/>, as docs/subset/what-was-measured-and-what-was-not.md gives them.
+/// </summary>
 public sealed partial class TranspileTests
 {
 	private const string InliningSource = """
@@ -94,15 +97,17 @@ public sealed partial class TranspileTests
 	private const string InlinePragma = "@pragma('vm:prefer-inline')";
 
 	/// <summary>
-	/// Dart's pragma is on a member of up to 60 expressions and statements, or 40 with a loop, the entry of a method with
-	/// bodies per kind of its spans among them, and not on a longer one, one that calls itself or one with a try, which a
-	/// stackalloc is.
+	/// With <see cref="Profile.InlineHints"/>, Dart's pragma is on a member of up to 60 expressions and statements, or 40
+	/// with a loop, the entry of a method with bodies per kind of its spans among them, and not on a longer one, one that
+	/// calls itself or one with a try, which a stackalloc is.
 	/// </summary>
 	[VerifyTest]
 	[RowSource(nameof(InliningRows))]
-	public void ASmallMemberIsInlinedInDart(string file, string signature, bool isInlined)
+	public void ASmallMemberIsMarkedWithInlineHints(string file, string signature, bool isInlined)
 	{
-		var result = Transpile([new SourceFile("Inlining.cs", InliningSource)]);
+		var target = new DartTarget();
+		ProfileOf(target) = target.Profile with { InlineHints = true };
+		var result = Transpiler.Run([new Unit("code", [], [new SourceFile("Inlining.cs", InliningSource)])], [target]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var dart = result.Files["dart"][file];
@@ -127,15 +132,21 @@ public sealed partial class TranspileTests
 		("runtime/char_span.dart", "static bool endsWithOnCharsText(", true),
 	];
 
-	/// <summary>TypeScript and Java write no hint, because V8 and the JVM inline by the calls they see run.</summary>
+	/// <summary>
+	/// No target writes a hint, in the units or in the runtime. V8 and the JVM inline by the calls they see run, and an
+	/// executable of Dart with the pragmas crashed, as issue 236 gives.
+	/// </summary>
 	[VerifyTest]
-	public void NoMemberCarriesAHintInTypeScriptAndJava()
+	public void NoMemberCarriesAHint()
 	{
 		var result = Transpile([new SourceFile("Inlining.cs", InliningSource)]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		foreach (var text in result.Files["ts"].Values.Concat(result.Files["java"].Values))
+		foreach (var text in result.Files.Values.SelectMany(files => files.Values))
 			text.Should().NotContain("inline");
-		Regex.Matches(string.Concat(result.Files["dart"].Values), Regex.Escape(InlinePragma)).Count.Should().BeGreaterThan(0);
 	}
+
+	/// <summary>The profile of a target of Dart, which no option changes.</summary>
+	[UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Profile>k__BackingField")]
+	private static extern ref Profile ProfileOf(DartTarget target);
 }

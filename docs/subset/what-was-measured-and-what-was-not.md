@@ -34,28 +34,81 @@
 ## Small members that Dart inlined
 
 No target writes a hint to inline a member. Pull request #234 made Dart write `@pragma('vm:prefer-inline')` on small
-members, and the pragmas are off since 2026-12-31, the day it merged. With them, the executable that `dart compile exe`
-built for `tests/stm/bench.sh` ended with a segmentation fault in STM's `FlowchartLexer` in 5 of 6 runs, and without
-them in none of 6, on an Apple silicon Mac with Dart 3.14.0. Issue
-[#236](https://github.com/ipjohnson/InauguralSwim/issues/236) gives the crash, whose cause is not known. Without the
-pragmas the lexer is back at the time before them, which the last table gives. The rule and the figures below are those
-of the pragmas when they were on.
+members, and the pass that chose them is removed since 2026-12-31. With the pragmas, the executable that
+`dart compile exe` built for `tests/stm/bench.sh` ended with a segmentation fault in STM's `FlowchartLexer`, on an Apple
+silicon Mac with Dart 3.14.0. Issue [#236](https://github.com/ipjohnson/InauguralSwim/issues/236) gives 5 of 6 runs that
+crashed with the pragmas and none of 6 without. The build that the cause was found in crashed in 6 of 7 runs. The
+pragmas took about 24% off the lexer's time.
 
-`dart compile exe` leaves many small members as calls that .NET's JIT inlines. The pass `MarkInlined`, which the
-capability `InlineHints` of a target's profile selects, marks each member of the sources and of the features of C# that
-is small, and Dart's emitter writes the pragma on it:
+### Why the executable crashed
 
-- Its size is the count of the expressions and the statements of its lowered body, a block not counted.
-- It is small up to 60, or up to 40 when it holds a loop.
-- The entry of a method with a body per kind of its spans is small by its size. The largest of the 173 entries of the
-  build below is 57, so the rule does not name them.
-- A member that calls itself takes none. The compiler stops at a depth of its own for two that call each other.
-- A member with a `try` or a `stackalloc`, which is a `try` in Dart, takes none. Dart's compiler kept a call of such a
-  member with the pragma on it.
-- A constructor, a local function and the features written by hand take none. With the pragma on `charOf`, `charsOf`
+Dart's AOT compiler moves a read out of a loop where that is not safe. It writes `text.codeUnitAt(at)` as a check of the
+bounds and a test of the string's class, and then one read for a string of one byte per char and another for a string
+of two. The crash needs a loop with such a read, whose string and index do not change in the loop, and the same read
+before the loop:
+
+- The check in the loop repeats the one before it, so the compiler drops it.
+- Nothing then holds the read of two bytes in the loop, and the compiler moves it before the loop, in front of the test
+  of the class.
+- On a string of one byte per char it reads at twice the index, which is past the end of the string when the index is
+  in its second half. The program ends when no memory is mapped there, and otherwise the value is not used.
+
+The faulting instruction in `matchInitial` is that read, in front of the loop over `_self`, `_blank`, `_parent` and
+`_top`. This program crashes the same way in 6 of 6 runs on macOS arm64, and on Linux arm64 and x64, with no pragma that
+inlines:
+
+```dart
+@pragma('vm:never-inline')
+bool find(String text, int at, List<int> wanted) {
+  if (text.codeUnitAt(at) == 5) return true;
+  for (var i = 0; i < wanted.length; i++) {
+    if (text.codeUnitAt(at) == wanted[i]) return true;
+  }
+  return false;
+}
+
+void main() {
+  final wanted = [for (var i = 0; i < 8; i++) 1000 + i];
+  for (var size = 1 << 16; size <= 1 << 26; size *= 2) {
+    find('a' * size, size - 1, wanted);
+  }
+  find('a\u0400' * 8, 2, wanted);
+}
+```
+
+It does not crash without the read before the loop, or with the char read once into a local before it.
+
+### Why no rule keeps the pragmas
+
+Inlining is not the defect. It puts a read into a caller's loop, and it shows the compiler that a loop changes neither
+the string nor the index. A rule that marks no member that reads a string is not enough, because the second needs no
+such member:
+
+- Of the 213 pragmas on the lexer and four files that it calls, a smallest set that still crashes is on
+  `FlowchartLexer.keywordOnText`, `CharSpan.sameOnTextText` and `CharIsAscii.isAsciiLetterOrDigit`. The last takes an
+  int and reads no string, and with only the other two the lexer does not crash.
+- A program that inlines by pragma only a method that changes two int fields crashed in 6 of 6 runs, and in none of 6
+  without that pragma. Its loop calls the method and reads `text.codeUnitAt(at)` of two other fields.
+
+Whether a member is safe to inline depends on each body that it ends up in, which only Dart's compiler sees.
+
+Without the pragmas, STM's lexer does not crash over a flowchart of 60,000 edges, where it crashed in 6 of 6 runs with
+them. Other sources still can. The C# of `find` above, with a `string` and an `int[]`, gives Dart that crashed in 6 of 6
+runs when its caller did not inline it. Reading the char into a local before the loop avoids it.
+
+### What was marked, and what it gained
+
+The figures below are those of the pragmas when they were on. `dart compile exe` leaves many small members as calls that
+.NET's JIT inlines. The pass marked each member of the sources and of the features of C# that was small:
+
+- Its size was the count of the expressions and the statements of its lowered body, a block not counted.
+- It was small up to 60, or up to 40 when it held a loop.
+- A member that called itself took none, and neither did one with a `try` or a `stackalloc`, which is a `try` in Dart.
+  Dart's compiler kept a call of a member with a `try` and the pragma on it.
+- A constructor, a local function and the features written by hand took none. With the pragma on `charOf`, `charsOf`
   and `textOf` of `text_or_chars`, no part's time changed by more than the noise.
 
-TypeScript and Java write no hint, because V8 and the JVM inline by the calls they see run.
+TypeScript and Java need no hint, because V8 and the JVM inline by the calls they see run.
 
 The limits were chosen on the five parts of `tests/stm/bench.sh`. Each row is a build with other limits, and gives the
 change of a part's time, the median of 11 rounds and then the fastest. The builds ran in turn, a process each.

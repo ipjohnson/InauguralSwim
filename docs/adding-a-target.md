@@ -130,13 +130,6 @@ set of more than 3 chars given to `IndexOfAny` a static `SearchValues` of the fe
 Every target takes `TextBodies` after those two passes, which drops each body of a feature over a string that no call of
 the target reaches.
 
-`InlineHints`, which no target has now, selects `MarkInlined` with it, which marks each small member, and Dart's emitter
-writes `@pragma('vm:prefer-inline')` on a marked one. Dart has it off since 2026-12-31, because an executable of
-`dart compile exe` with the pragmas crashed. V8 and the JVM inline by the calls they see run, so TypeScript and Java
-need no hint. `MarkInlined` runs last, so it measures the bodies that the emitter writes.
-[What was measured](subset/what-was-measured-and-what-was-not.md#small-members-that-dart-inlined) gives the rule, its
-figures and the crash.
-
 ## What a target supplies
 
 | What | Where | Example |

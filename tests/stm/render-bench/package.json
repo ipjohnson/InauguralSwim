@@ -1,0 +1,10 @@
+{
+  "name": "stm-render-bench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "mermaid": "13.0.0",
+    "playwright-core": "1.66.1"
+  }
+}

@@ -64,6 +64,12 @@ project. It runs the main of Dart with `dart run`, and again as the executable t
 the row `dart-exe` of the summary. node runs the JavaScript that tsc writes, because node's type stripping fails on a
 file of app's size.
 
+`tests/stm/render-bench.sh` times STM's whole render in TypeScript, Dart and native .NET against mermaid 13.0.0, on the
+diagrams of STM's benchmark set, and prints each one's ratio to mermaid. TypeScript and mermaid run in the same headless
+Chromium. The workflow `Render bench`, `.github/workflows/render-bench.yml`, runs it at STM's pin on each push to main, and
+its job summary gives the ratios beside those of the run of main before it. A slower ratio does not fail it. A failed
+build, a crash and an SVG that is not .NET's do. `tests/stm/render-bench.sh --quick` shows only that the script works.
+
 Three runs hold the transpiler to RRK and STM, and each writes its result to the job summary:
 
 - The CI job `rrk` runs on every pull request at RRK's pin. It holds every target to .NET's lines for the four units,
@@ -135,6 +141,8 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pin; each project's config; each probe's config, the project that prints it in .NET and its mains; and `run.sh`. |
 | `tests/stm/bench.sh`, `tests/stm/bench` | The benchmark, run by hand, that times parts of SplashTheMusical in .NET and in each target: its script, and the parts with the main of each. |
+| `tests/stm/render-bench.sh`, `tests/stm/render-bench` | The benchmark that times STM's whole render against mermaid: its script, the class and mains it times, the page and driver of Chromium, and what writes its table and job summary. |
+| `.github/workflows/render-bench.yml` | The workflow that runs `tests/stm/render-bench.sh` on each push to main. |
 | `tools/GenerateCharCategories.cs` | The program, run with `dotnet run tools/GenerateCharCategories.cs` from the root, that writes the table of the feature `char_category`. |
 | `tools/GenerateGraphemeBreaks.cs` | The program, run with `dotnet run tools/GenerateGraphemeBreaks.cs` from the root, that writes the table of the feature `string_info`. |
 | `samples/quickstart` | A small C# library in the subset with its swim.json, which `PackageTests` builds and packs from the packed packages. |
@@ -169,12 +177,12 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
   `features.json` go in their sorted place. `ManifestOrderTests` fails when a key of either file is out of ordinal
   order.
 - Package versions live only in `Directory.Packages.props`. A `PackageReference` never carries a `Version`.
-- An agent runs `dotnet test`, the binary `InauguralSwim.Tests`, `tests/stm/run.sh`, `tests/stm/bench.sh` and
-  `tests/rrk/run.sh` only as a job of the driver, never in its own shell or in the background. It runs one of them at
-  a time and waits for its end before it starts the next. Each starts `dotnet build`, `dotnet pack`, npm, Dart and
-  Maven, and several at once on one host used all of its memory and stopped it on 2026-12-17. The tests that start
-  those tools are in the schedule group `tools`, which runs one test at a time, and a test that starts another such
-  tool joins it.
+- An agent runs `dotnet test`, the binary `InauguralSwim.Tests`, `tests/stm/run.sh`, `tests/stm/bench.sh`,
+  `tests/stm/render-bench.sh` and `tests/rrk/run.sh` only as a job of the driver, never in its own shell or in the
+  background. It runs one of them at a time and waits for its end before it starts the next. Each starts
+  `dotnet build`, `dotnet pack`, npm, Dart and Maven, and several at once on one host used all of its memory and stopped
+  it on 2026-12-17. The tests that start those tools are in the schedule group `tools`, which runs one test at a time, and a
+  test that starts another such tool joins it.
 - A new member of the runtime goes in a feature's file, which the binding or the emitter that needs it names, as
   [docs/runtime.md](docs/runtime.md) says. A member that makes state at load is a feature of its own.
 - A new feature of the runtime is C# of the subset in `src/InauguralSwim/Runtime/csharp`, which every target transpiles,

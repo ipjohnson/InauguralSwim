@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Times STM's whole render as a native executable. It references the core project of a checkout of SplashTheMusical,
+       which builds as SplashTheMusical builds it. It is not in InauguralSwim.slnx. tests/stm/render-bench.sh runs it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <!-- The name of STM's own benchmarks, to which the project shows its internals. -->
+    <AssemblyName>SplashTheMusical.Benchmarks</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <!-- As SplashTheMusical's stm command has it. -->
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <StmRoot Condition="'$(StmRoot)' == ''">$(MSBuildThisFileDirectory)../../../.artifacts/stm</StmRoot>
+    <StmRoot>$([MSBuild]::EnsureTrailingSlash($([System.IO.Path]::GetFullPath($(StmRoot)))))</StmRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(StmRoot)src/SplashTheMusical/SplashTheMusical.csproj" />
+  </ItemGroup>
+  <Target Name="CheckStmRoot" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(StmRoot)src/SplashTheMusical')" Text="No checkout of SplashTheMusical at $(StmRoot). tests/stm/render-bench.sh fetches one." />
+  </Target>
+</Project>

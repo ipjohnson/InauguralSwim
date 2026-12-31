@@ -1,0 +1,16 @@
+{
+  "units": [
+    { "name": "layout", "folders": ["../../../.artifacts/stm/src/SplashTheMusical.Layout"] },
+    {
+      "name": "app",
+      "uses": ["layout"],
+      "folders": ["../../../.artifacts/stm/src/SplashTheMusical"],
+      "exclude": ["**/Platform/**", "**/SplashTheMusical/Services.cs"]
+    },
+    { "name": "render", "uses": ["layout", "app"], "folders": ["Parts"] }
+  ],
+  "targets": {
+    "ts": { "out": "../../../.artifacts/stm-render-bench/ts", "name": "stm-render-bench", "version": "1.0.0" },
+    "dart": { "out": "../../../.artifacts/stm-render-bench/dart", "name": "stm_render_bench", "version": "1.0.0" }
+  }
+}

@@ -33,14 +33,18 @@
 # tests/stm/app-probe.swim.json, layout, app and probe, to TypeScript and Dart. app's Java is not built. The main of each
 # target is in tests/stm/app-main, and tests/stm/AppExpected runs the probe in .NET, on STM's own build of its core
 # project. node runs the JavaScript that tsc writes from app's TypeScript, because node's type stripping fails on a file
-# of app's size.
+# of app's size. The main of Dart runs twice: dart is dart run, which is the JIT, and dart-exe is the executable that
+# dart compile exe builds, because a fault of the code compiled ahead of time shows only there. dart-exe does not show the
+# crash of issue #236, which was in FlowchartLexer over a string: app gives the lexer only arrays of chars, and only the
+# build of tests/stm/bench.sh holds its bodies over a string.
 #
 # The run type-checks the TypeScript with tsc, which npm installs at the version of the package's package.json, under
 # the package's tsconfig.json, analyzes the Dart with dart analyze --fatal-infos and compiles the Java with
 # javac -Xlint:all -Werror. It runs the main of each target, which prints the probe's lines one per line, and compares
 # them with .NET's on the same checkout. It fails on a refusal of swim build, on an error of tsc, dart analyze or javac,
-# on a target that does not run, and on each line that differs from .NET's, which it prints with the target and both
-# values, each cut to its first difference. A target whose tool is missing is skipped, and so is tsc without npm, unless
+# on a target that does not run, on a failure of dart compile exe, on an executable that crashes, whose exit code and
+# first output it prints, and on each line that differs from .NET's, which it prints with the target and both values,
+# each cut to its first difference. A target whose tool is missing is skipped, and so is tsc without npm, unless
 # INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
 #
 # A config leaves out what the transpiler cannot compile, because a unit that does not compile is not lowered. app
@@ -85,11 +89,11 @@ probe_folders_of() {
 	esac
 }
 
-# The targets a built project's probe runs on.
+# The targets a built project's probe runs on. dart is dart run, and dart-exe the executable of dart compile exe.
 targets_of() {
 	case "$1" in
 		layout) echo ts dart java ;;
-		app) echo ts dart ;;
+		app) echo ts dart dart-exe ;;
 	esac
 }
 
@@ -651,6 +655,33 @@ probe() {
 		fi
 	}
 
+	# Builds the main of Dart with dart compile exe, runs the executable and compares its lines with .NET's. A run that a
+	# signal ends has the exit code 128 and the signal's number. Dart's unhandled exception exits with 255. The first lines
+	# that the executable printed to stderr are problems too, without the native frames, which have no sp, so that they
+	# reach the frames of the Dart.
+	executable() {
+		local status=0 result
+		if ! (cd "$run/dart" && dart compile exe bin/main.dart -o "$run/dart/probe") > "$run/dart-exe-build.txt" 2>&1; then
+			tool_failed dart-exe "$run/dart-exe-build.txt" "dart compile exe failed"
+			return 0
+		fi
+		"$run/dart/probe" > "$run/dart-exe.txt" 2> "$run/dart-exe-errors.txt" || status=$?
+		if [[ $status -eq 0 ]]; then
+			compare dart-exe
+			return 0
+		fi
+		result="the executable ended with exit code $status"
+		if [[ $status -gt 128 && $status -lt 160 ]]; then
+			result="the executable crashed with exit code $status, the signal $(kill -l $((status - 128)))"
+		fi
+		problem "$problems" "dart-exe: $result."
+		while IFS= read -r line || [[ -n "$line" ]]; do
+			problem "$problems" "dart-exe: $line"
+		done < <(awk 'NF > 0 && !(/^ *pc / && !/ sp /) && n++ < 20' "$run/dart-exe-errors.txt")
+		row dart-exe "$result" Failed
+		bad="$bad dart-exe"
+	}
+
 	: > "$run/probe-rows.md"
 	if [[ -n "${STM_ROOT:-}" ]]; then
 		config="$run/$(basename "$config_file")"
@@ -733,6 +764,9 @@ probe() {
 			problem "$problems" "dart: the probe did not run."
 			row dart "the probe did not run" Failed
 			bad="$bad dart"
+		fi
+		if [[ "$targets" == *" dart-exe "* ]]; then
+			executable
 		fi
 	fi
 

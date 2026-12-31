@@ -175,8 +175,9 @@ internal sealed record Profile
 
 	/// <summary>
 	/// A member may carry a hint that the compiler inlines it, which a compiler that compiles ahead of time needs for a
-	/// small member of a hot loop, as Dart's <c>@pragma('vm:prefer-inline')</c>. Without it, as in TypeScript and Java,
-	/// whose engines inline by the calls they see run, no member carries one.
+	/// small member of a hot loop, as Dart's <c>@pragma('vm:prefer-inline')</c>. No target has it now, so no member carries
+	/// one. The engines of TypeScript and Java inline by the calls they see run. Dart has it off since 2026-12-31, because
+	/// an executable of <c>dart compile exe</c> with the pragmas crashed, as issue #236 of ipjohnson/InauguralSwim gives.
 	/// </summary>
 	public required bool InlineHints { get; init; }
 }

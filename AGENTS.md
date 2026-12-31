@@ -60,17 +60,19 @@ STM's probe of app, `tests/SplashTheMusical.Tests/Transpile/App`, renders a diag
 `tests/stm/app-probe.swim.json` to TypeScript and Dart, and app's Java is not built. It type-checks the TypeScript with
 tsc and analyzes the Dart. It runs the main of each target in `tests/stm/app-main`, which prints `AppProbe.Lines()`, and
 compares its lines with those of `tests/stm/AppExpected`, which runs the probe in .NET on STM's own build of its core
-project. node runs the JavaScript that tsc writes, because node's type stripping fails on a file of app's size.
+project. It runs the main of Dart with `dart run`, and again as the executable that `dart compile exe` builds, which is
+the row `dart-exe` of the summary. node runs the JavaScript that tsc writes, because node's type stripping fails on a
+file of app's size.
 
 Three runs hold the transpiler to RRK and STM, and each writes its result to the job summary:
 
 - The CI job `rrk` runs on every pull request at RRK's pin. It holds every target to .NET's lines for the four units,
   and fails on an error of tsc in their TypeScript and on a diagnostic of dart analyze in their Dart.
 - The CI job `stm` runs on every pull request at STM's pin. It fails on a problem of the layout or of app, on an error
-  of tsc, dart analyze or javac in the layout's probe, on an error of tsc or dart analyze in app's probe, and on a line
-  of a target that differs from .NET's, which it names with the target and both values. A project that a move of the
-  pin gives problems has a refusals file again, which `tests/stm/run.sh --write` writes at the pin and whose total is
-  then a ceiling.
+  of tsc, dart analyze or javac in the layout's probe, on an error of tsc or dart analyze in app's probe, on an
+  executable of app's Dart that does not compile or that crashes, and on a line of a target that differs from .NET's,
+  which it names with the target and both values. A project that a move of the pin gives problems has a refusals file
+  again, which `tests/stm/run.sh --write` writes at the pin and whose total is then a ceiling.
 - The workflow `Mains`, `.github/workflows/mains.yml`, runs daily and on demand at the main of each repository. Its job
   `rrk-main` holds RRK's four units to .NET's lines there, and its job `stm-main` holds the layout, app and their
   probes to what the job `stm` holds them to. Each job's summary names its repository's commit, the first

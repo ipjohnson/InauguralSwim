@@ -130,6 +130,12 @@ set of more than 3 chars given to `IndexOfAny` a static `SearchValues` of the fe
 Every target takes `TextBodies` after those two passes, which drops each body of a feature over a string that no call of
 the target reaches.
 
+`InlineHints`, which Dart has and TypeScript and Java do not, selects `MarkInlined` with it, which marks each small
+member, and Dart's emitter writes `@pragma('vm:prefer-inline')` on it. `dart compile exe` leaves many small members as
+calls, and V8 and the JVM inline by the calls they see run. It runs last, so it measures the bodies that the emitter
+writes. [What was measured](subset/what-was-measured-and-what-was-not.md#small-members-that-dart-inlines) gives the rule
+and its figures.
+
 ## What a target supplies
 
 | What | Where | Example |

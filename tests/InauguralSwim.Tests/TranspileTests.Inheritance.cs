@@ -47,7 +47,7 @@ public sealed partial class TranspileTests
 		// Overrides, and base calls of a getter, a setter and a method.
 		ts["src/samples/Square.ts"].Should().Contain("\toverride set label(value: number) {\n\t\tsuper.label = value + 1;\n\t}");
 		ts["src/samples/Rect.ts"].Should().Contain("\toverride scaled(by: number): number {\n\t\treturn super.scaled(by) + 1;\n\t}");
-		dart["lib/src/samples/square.dart"].Should().Contain("\t@override\n\tset label(int value) {\n\t\tsuper.label = value + 1;\n\t}");
+		dart["lib/src/samples/square.dart"].Should().Contain("\t@override\n\t@pragma('vm:prefer-inline')\n\tset label(int value) {\n\t\tsuper.label = value + 1;\n\t}");
 		java[$"{javaSamples}/Square.java"].Should().Contain("\t@Override\n\tpublic void setLabel(int value) {\n\t\tsuper.setLabel(value + 1);\n\t}");
 		java[$"{javaSamples}/Square.java"].Should().Contain("return super.label() * 2;");
 
@@ -55,7 +55,7 @@ public sealed partial class TranspileTests
 		ts["src/samples/Shape.ts"].Should().Contain("\tfitInt(size: number): number {");
 		ts["src/samples/Shape.ts"].Should().Contain("\tfitIntInt(width: number, height: number): number {");
 		ts["src/samples/Rect.ts"].Should().Contain("\toverride fitInt(size: number): number {");
-		dart["lib/src/samples/circle.dart"].Should().Contain("\t@override\n\tint fitInt(int size) {");
+		dart["lib/src/samples/circle.dart"].Should().Contain("\t@override\n\t@pragma('vm:prefer-inline')\n\tint fitInt(int size) {");
 		java[$"{javaSamples}/Rect.java"].Should().Contain("\t@Override\n\tpublic int fit(int size) {");
 
 		// Type tests, patterns, as and casts.

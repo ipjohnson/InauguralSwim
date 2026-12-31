@@ -319,6 +319,8 @@ internal sealed class DartEmitter(string parts = "", bool feature = false) : Emi
 				continue;
 			}
 
+			if (method.IsInlined)
+				Line("@pragma('vm:prefer-inline')");
 			Open($"{modifiers}{signature}");
 			_returns = method.ReturnType;
 			Statements(method.Body);

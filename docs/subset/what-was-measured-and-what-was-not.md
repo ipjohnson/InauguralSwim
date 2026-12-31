@@ -30,3 +30,55 @@
   for the web, where an int is a double and `toSigned(32)` does not hold for a product. The cost of a tuple a method
   returns, of a copy that a with expression makes, of the copy of a struct that is not readonly, and of Java's boxed
   nullable values.
+
+## Small members that Dart inlines
+
+`dart compile exe` leaves many small members as calls that .NET's JIT inlines. So Dart writes
+`@pragma('vm:prefer-inline')` on each member of the sources and of the features of C# that is small:
+
+- Its size is the count of the expressions and the statements of its lowered body, a block not counted.
+- It is small up to 60, or up to 40 when it holds a loop.
+- The entry of a method with a body per kind of its spans is small by its size. The largest of the 173 entries of the
+  build below is 57, so the rule does not name them.
+- A member that calls itself takes no pragma. The compiler stops at a depth of its own for two that call each other.
+- A member with a `try` or a `stackalloc`, which is a `try` in Dart, takes none. Dart's compiler kept a call of such a
+  member with the pragma on it.
+- A constructor, a local function and the features written by hand take none. With the pragma on `charOf`, `charsOf`
+  and `textOf` of `text_or_chars`, no part's time changed by more than the noise.
+
+TypeScript and Java write no hint, because V8 and the JVM inline by the calls they see run.
+
+The limits were chosen on the five parts of `tests/stm/bench.sh`. Each row is a build with other limits, and gives the
+change of a part's time, the median of 11 rounds and then the fastest. The builds ran in turn, a process each.
+
+| Up to, without a loop and with one | Members | Executable | FlowchartLexer | dagre layout | cose layout | JsNumber.Format | SvgWriter |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 25, none | 4,537 | +0.5% | -12%, -9% | -1%, 0% | 0%, +1% | 0%, +1% | -8%, -8% |
+| 40, none | 5,352 | +0.7% | -15%, -13% | -2%, -1% | -1%, -2% | -1%, 0% | -10%, -12% |
+| 60, none | 6,091 | +1.5% | -20%, -19% | -2%, -1% | +1%, +1% | -2%, -1% | -12%, -14% |
+| 60, 40 | 6,945 | +2.5% | -24%, -22% | -2%, 0% | 0%, -2% | -1%, -3% | -11%, -14% |
+| 60, 40, in a second run | 6,945 | +2.5% | -29%, -22% | -4%, +1% | -5%, -4% | -8%, -5% | -15%, -12% |
+| 60, 60 | 7,422 | +3.4% | -27%, -23% | -9%, -6% | -6%, -5% | -4%, -7% | -19%, -16% |
+| 80, 40 | 7,330 | +2.9% | -26%, -22% | -6%, -4% | -6%, -5% | -6%, -6% | -18%, -16% |
+| 80, 80 | 8,169 | +4.4% | -27%, -22% | -7%, -1% | -6%, -1% | -9%, -5% | -20%, -15% |
+| 120, 120 | 9,195 | +7.6% | -24%, -16% | -6%, -4% | -5%, -1% | -4%, -4% | -12%, -10% |
+
+The first four rows are of one run, at a load average of 12 to 21, and the other five of a second one, at 16 to 28. The
+lexer gains nothing past 60 and 40, and at 120 it loses a part of its gain. The two runs differ by more than the rows
+of the second do for the other parts, so the smaller executable decided. A process timed each part 41 times and gave
+the fastest.
+
+Then `tests/stm/bench.sh` built the code before and after, and the two executables ran in turn. The executable grew from
+6,684,144 to 6,848,304 bytes. Each pair is the time in ms before and after, of 15 rounds.
+
+| Part | Median | Fastest |
+|---|---:|---:|
+| FlowchartLexer | 4.67, 3.54 | 3.41, 2.45 |
+| dagre layout | 4.73, 4.17 | 3.40, 3.24 |
+| cose layout | 6.32, 6.17 | 4.77, 4.83 |
+| JsNumber.Format | 4.83, 5.50 | 4.28, 4.18 |
+| SvgWriter | 3.82, 3.63 | 3.20, 2.91 |
+
+The load average was 25 to 31, so only the lexer's change and SvgWriter's are settled. 11 rounds before these gave
+JsNumber.Format 16% less by the median, where these give 14% more. All figures are of 2026-12-30 on an Apple M3 Pro
+with 11 cores and Dart 3.14.0.

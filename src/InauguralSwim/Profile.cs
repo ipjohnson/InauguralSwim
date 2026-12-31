@@ -172,4 +172,11 @@ internal sealed record Profile
 	/// the feature char_span.
 	/// </summary>
 	public required bool SetTables { get; init; }
+
+	/// <summary>
+	/// A member may carry a hint that the compiler inlines it, which a compiler that compiles ahead of time needs for a
+	/// small member of a hot loop, as Dart's <c>@pragma('vm:prefer-inline')</c>. Without it, as in TypeScript and Java,
+	/// whose engines inline by the calls they see run, no member carries one.
+	/// </summary>
+	public required bool InlineHints { get; init; }
 }

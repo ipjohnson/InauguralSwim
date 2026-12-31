@@ -193,6 +193,7 @@ part of '../../logic.dart';
 
 abstract final class Luhn {
 
+	@pragma('vm:prefer-inline')
 	static bool isValid(Object number_a, int number_o, int number_n) {
 		if (number_a is String) {
 			return Luhn.isValidOnText(number_a, number_o, number_n);
@@ -201,16 +202,19 @@ abstract final class Luhn {
 		}
 	}
 
+	@pragma('vm:prefer-inline')
 	static bool isValidOnText(String number_a, int number_o, int number_n) {
 		int sum = Luhn.sumOnText(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum.remainder(10)) == 0);
 	}
 
+	@pragma('vm:prefer-inline')
 	static bool isValidOnChars(Uint16List number_a, int number_o, int number_n) {
 		int sum = Luhn.sumOnChars(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum.remainder(10)) == 0);
 	}
 
+	@pragma('vm:prefer-inline')
 	static int checkDigit(Object payload_a, int payload_o, int payload_n) {
 		if (payload_a is String) {
 			return Luhn.checkDigitOnText(payload_a, payload_o, payload_n);
@@ -219,11 +223,13 @@ abstract final class Luhn {
 		}
 	}
 
+	@pragma('vm:prefer-inline')
 	static int checkDigitOnText(String payload_a, int payload_o, int payload_n) {
 		int sum = Luhn.sumOnText(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum.remainder(10))).remainder(10));
 	}
 
+	@pragma('vm:prefer-inline')
 	static int checkDigitOnChars(Uint16List payload_a, int payload_o, int payload_n) {
 		int sum = Luhn.sumOnChars(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum.remainder(10))).remainder(10));

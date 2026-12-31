@@ -139,7 +139,8 @@ internal sealed record Profile
 	/// <summary>
 	/// The packed number of a returned span is an integer of the language, as Dart's 64-bit int and Java's long are.
 	/// Without it, as in TypeScript, whose number is a double past 31 bits, which each caller divides, a call of a member
-	/// that only slices what it reads is written as the slice's offset and length.
+	/// that only slices what it reads is written as the slice's offset and length, and a member that does more passes them
+	/// through static scratch cells.
 	/// </summary>
 	public required bool PackedSpans { get; init; }
 
@@ -167,8 +168,8 @@ internal sealed record Profile
 
 	/// <summary>
 	/// <c>IndexOfAny</c> of a span of chars and a constant set of more than 3 chars runs faster as one read of a table per
-	/// char than as a loop over the set, as measured in Node. Without it, as in Dart and Java, it is the loop of the feature
-	/// char_span.
+	/// char than as a loop over the set, as measured in Node, in Dart's AOT code and on the JVM. Without it, it is the loop of
+	/// the feature char_span.
 	/// </summary>
 	public required bool SetTables { get; init; }
 

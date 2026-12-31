@@ -676,7 +676,7 @@ internal sealed partial class Lowerer
 			}
 			else if (parts.All(argument => argument.NameColon is null && _model.GetTypeInfo(argument.Expression).ConvertedType?.SpecialType == SpecialType.System_Char))
 			{
-				array = new ArrayLiteral([.. parts.Select(argument => LowerValue(argument.Expression))], Map(chars, invocation));
+				array = ArrayWith([.. parts.Select(argument => LowerValue(argument.Expression))], Map(chars, invocation));
 			}
 			else
 			{

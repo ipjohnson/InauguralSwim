@@ -59,6 +59,64 @@ public sealed partial class TranspileTests
 	}
 
 	/// <summary>
+	/// <c>[]</c> of an array of chars, ints, bytes, doubles or longs is the shared constant of the feature array_empty, as a
+	/// params parameter without a value is. An array creation of no elements makes a new array, as .NET does, and a list
+	/// and an array of another element make their own.
+	/// </summary>
+	[VerifyTest]
+	public void AnEmptyCollectionExpressionOfNumbersIsTheSharedEmptyArray()
+	{
+		var result = Transpile([new SourceFile("Sample.cs", """
+			internal sealed class Sample
+			{
+				private static readonly int[] None = [];
+				private int[] _ints = [];
+				private double[] _doubles = [];
+				private char[] _chars = [];
+				private byte[] _bytes = [];
+				private long[] _longs = [];
+				private bool[] _bools = [];
+				private List<int> _list = [];
+				private IReadOnlyList<int> _view = [];
+				private int[] _counted = new int[0];
+				private int[] _listed = new int[] { };
+
+				public static int Count(params int[] values) => values.Length;
+
+				public static int Both() => Count() + Count(1);
+			}
+
+			""")]);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var ts = result.Files["ts"]["code/Sample.ts"];
+		var dart = result.Files["dart"]["code/sample.dart"];
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		foreach (var (field, type, suffix) in new[] { ("_ints", "Int32Array", "I32"), ("_doubles", "Float64Array", "F64"), ("_chars", "Uint16Array", "U16"), ("_bytes", "Uint8Array", "U8"), ("_longs", "BigInt64Array", "I64") })
+		{
+			ts.Should().Contain($"{field}: {type} = empty{suffix};");
+			dart.Should().Contain($"{field} = empty{suffix};");
+			java.Should().Contain($"{field} = ArrayEmpty.EMPTY_{suffix};");
+		}
+
+		ts.Should().Contain("None: Int32Array = emptyI32;");
+		ts.Should().Contain("Sample.count(emptyI32) + Sample.count(new Int32Array([1]))");
+		ts.Should().Contain("_bools: boolean[] = [];");
+		ts.Should().Contain("_list: number[] = [];");
+		ts.Should().Contain("_view: number[] = [];");
+		ts.Should().Contain("_counted: Int32Array = new Int32Array(0);");
+		ts.Should().Contain("_listed: Int32Array = new Int32Array([]);");
+		dart.Should().Contain("_list = <int>[];");
+		dart.Should().Contain("_view = <int>[];");
+		dart.Should().Contain("_counted = Int32List(0);");
+		dart.Should().Contain("_listed = Int32List.fromList([]);");
+		java.Should().Contain("_list = new java.util.ArrayList<Integer>();");
+		java.Should().Contain("_view = new java.util.ArrayList<Integer>();");
+		java.Should().Contain("_counted = new int[0];");
+		java.Should().Contain("_listed = new int[] {};");
+	}
+
+	/// <summary>
 	/// An element of an array of arrays in the right side of a deconstruction, where Roslyn gives no flow state, is read as
 	/// not null in TypeScript and Dart, as the annotation of the array's element type gives it.
 	/// </summary>

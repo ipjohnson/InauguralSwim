@@ -11,7 +11,7 @@ namespace InauguralSwim;
 /// </summary>
 internal sealed partial record Feature(string Name, IReadOnlyList<string> Needs, IReadOnlyDictionary<string, string> Files, Place Place)
 {
-	/// <summary>The empty array of each element type, which <c>default</c> of a span is.</summary>
+	/// <summary>The empty array of each element type, which <c>default</c> of a span and <c>[]</c> of an array of numbers or chars are.</summary>
 	public const string ArrayEmpty = "array_empty";
 
 	/// <summary><c>Array.Copy</c> and <c>CopyTo</c> of a span.</summary>

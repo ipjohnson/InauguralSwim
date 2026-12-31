@@ -103,8 +103,9 @@ after the call, where it keeps C#'s meaning. It runs after `StaticFieldsAsGetter
 Dart's AOT compiler and Java's C2 remove the array of a callee they inline, and Java's threads would share a cell.
 
 `PackedSpans`, which Dart and Java have and TypeScript does not, selects `SlicesAsReads` without it, which writes the
-offset and the length of a member that only slices what it reads at each call, because TypeScript's packed number is a
-double that each caller divides. It runs before `OutsAsCells`, after the passes that name overloads.
+offset and the length of a member that only slices what it reads at each call, and passes those of a member that does
+more through static scratch cells, because TypeScript's packed number is a double that each caller divides. It runs
+before `OutsAsCells`, after the passes that name overloads.
 
 `ByteArrays`, which TypeScript, Dart and Java have, selects `BytesAsInts` without it, which writes each `byte[]`, span
 of bytes and stackalloc of bytes as an array of ints. With it they are the language's own array of bytes, as
@@ -122,7 +123,7 @@ compares took less time than the call in Node and in Dart's AOT code, and as lon
 [Spans](subset/spans.md#startswith-of-a-literal) gives. It runs after `SpanBodies` and before `NameMethods`, so it reads
 the feature's methods by their C# names.
 
-`SetTables`, which TypeScript has and Dart and Java do not, selects `SetsAsSearchValues` with it, which makes a constant
+`SetTables`, which TypeScript, Dart and Java have, selects `SetsAsSearchValues` with it, which makes a constant
 set of more than 3 chars given to `IndexOfAny` a static `SearchValues` of the feature `search_values`, as
 [Spans](subset/spans.md#indexofany-of-a-constant-set) gives with its figures.
 

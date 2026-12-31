@@ -97,6 +97,32 @@ public sealed partial class CSharpFeatureTests
 	}
 
 	/// <summary>
+	/// StartsWith of char_span gives MemoryExtensions' result for a value over a string and over an array, at the start of a
+	/// span over each. A value or a span that is empty at the end of its string or array has no char to read.
+	/// </summary>
+	[VerifyTest]
+	[Row("", "", true)]
+	[Row("abcd", "", true)]
+	[Row("", "a", false)]
+	[Row("a", "a", true)]
+	[Row("abcd", "a", true)]
+	[Row("abcd", "x", false)]
+	[Row("abcd", "xbcd", false)]
+	[Row("abcd", "axcd", false)]
+	[Row("abcd", "abcx", false)]
+	[Row("abcde", "abcd", true)]
+	public void TheFeatureCharSpanStartsWithAValueOfEachKind(string text, string value, bool starts)
+	{
+		var (whole, wholeValue) = ("-" + text, "--" + value);
+		var (chars, valueChars) = (whole.ToCharArray(), wholeValue.ToCharArray());
+		whole.AsSpan(1).StartsWith(wholeValue.AsSpan(2)).Should().Be(starts);
+		CharSpan.StartsWith(whole.AsSpan(1), wholeValue.AsSpan(2)).Should().Be(starts);
+		CharSpan.StartsWith(whole.AsSpan(1), valueChars.AsSpan(2)).Should().Be(starts);
+		CharSpan.StartsWith(chars.AsSpan(1), wholeValue.AsSpan(2)).Should().Be(starts);
+		CharSpan.StartsWith(chars.AsSpan(1), valueChars.AsSpan(2)).Should().Be(starts);
+	}
+
+	/// <summary>
 	/// Ignoring case, char_span folds each char of the Basic Multilingual Plane as .NET's OrdinalIgnoreCase does: by
 	/// char.ToUpperInvariant, except U+017F.
 	/// </summary>

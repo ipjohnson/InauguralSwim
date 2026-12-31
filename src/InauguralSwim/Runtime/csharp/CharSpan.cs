@@ -10,7 +10,7 @@ namespace InauguralSwim.Features;
 internal static class CharSpan
 {
 	public static bool StartsWith(ReadOnlySpan<char> span, ReadOnlySpan<char> value) =>
-		value.Length <= span.Length && Same(span, 0, value);
+		value.Length <= span.Length && (value.Length == 0 || (span[0] == value[0] && Same(span, 0, value)));
 
 	public static bool StartsWith(ReadOnlySpan<char> span, char value) => span.Length > 0 && span[0] == value;
 

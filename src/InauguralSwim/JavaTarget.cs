@@ -43,7 +43,7 @@ internal sealed partial class JavaTarget(string package = JavaTarget.DefaultPack
 	public override string Name => "java";
 
 	internal override Profile Profile { get; } =
-		new() { Overloads = true, Properties = false, ConstructorCalls = true, InterfaceTypes = true, BaseImportCycles = true, Tuples = false, Coalesce = false, LocalFunctions = false, MutableCaptures = false, Shadowing = false, ListIndexer = false, BoolOperators = true, KeyEquality = true, GenericArrays = false, ValueStatements = false, Threads = true, LazyStaticFields = true, LargeStaticValues = false, OutCells = false, PackedSpans = true, ByteArrays = true, SignedBytes = true, InPlacePrefixes = false, SetTables = false, InlineHints = false };
+		new() { Overloads = true, Properties = false, ConstructorCalls = true, InterfaceTypes = true, BaseImportCycles = true, Tuples = false, Coalesce = false, LocalFunctions = false, MutableCaptures = false, Shadowing = false, ListIndexer = false, BoolOperators = true, KeyEquality = true, GenericArrays = false, ValueStatements = false, Threads = true, LazyStaticFields = true, LargeStaticValues = false, OutCells = false, PackedSpans = true, ByteArrays = true, SignedBytes = true, InPlacePrefixes = false, SetTables = true, InlineHints = false };
 
 	/// <summary>The root package, which holds a package per unit and the package <c>runtime</c>.</summary>
 	public string Package => package;

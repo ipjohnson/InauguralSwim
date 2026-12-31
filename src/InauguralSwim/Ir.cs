@@ -928,6 +928,9 @@ internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, 
 	/// writes. The array of another readonly field may be written.
 	/// </summary>
 	public bool IsData { get; init; }
+
+	/// <summary>A static field that a base class declares too, each class with its own, which TypeScript writes <c>override</c>.</summary>
+	public bool IsOverride { get; init; }
 }
 
 /// <summary>

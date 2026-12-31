@@ -33,10 +33,10 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 | `shortened ?? s` of a string that may be null and a span | `(shortened !== null) ? shortened : s_a`, `(shortened !== null) ? 0 : s_o`, `(shortened !== null) ? shortened.length : s_n` | the same, with `!=` | the same, with `length()` |
 | `Count(text)`, `text.AsSpan(i, n)` of a string | `text`, `0`, `text.length`, sliced as above | the same | the same, with `text.length()` |
 | `default` | `emptyU16`, `0`, `0` | the same | `ArrayEmpty.EMPTY_U16`, `0`, `0` |
-| `default` of a span of `long` | `emptyI64` | `const <int>[]` | `ArrayEmpty.EMPTY_I64` |
+| `default` of a span of `long` | `emptyI64` | the same | `ArrayEmpty.EMPTY_I64` |
 | `default` of a span of `bool`, `string` or `Foo` | `emptyList` | `const <bool>[]`, `const <String?>[]`, `const <Foo?>[]` | `new boolean[0]`, `new String[0]`, `new Foo[0]` |
 | `default` of a span of a tuple or of `T` | `emptyList` | `List<(String, int)?>.empty()`, `List<T?>.empty()` | `new SamplesTupleStringInt[0]`, `GenericArray.<T>of(Object.class, 0)` |
-| `ReadOnlySpan<int>.Empty` | as `default` | the same | the same |
+| `ReadOnlySpan<int>.Empty`, `[]` of a span of `int`, `char`, `byte`, `double` or `long` | as `default` | the same | the same |
 | `foreach (var c in s)` | a `for` over an index | the same | the same |
 | `Span<int> s = [a, b];`, `(ReadOnlySpan<int>)[a, b]`, `Count([a, b])` | `new Int32Array([a, b])`, `0`, `2` | `Int32List.fromList([a, b])`, `0`, `2` | `new int[] {a, b}`, `0`, `2` |
 | `ReadOnlySpan<int> s = [.. values, 100];` | `let t1_a = Int32Array.from([...values, 100]);` before the statement, then `t1_a`, `0`, `t1_a.length` | the array of the spread as [Lists](lists.md) gives it, the same | the same |
@@ -158,8 +158,8 @@ its type is. A span of a nullable struct is the array of the struct, whose eleme
 A method, a local function, a getter or an indexer that returns a slice of one span parameter, of one span field of
 `this` or of one array or string field of `this` returns one number: the offset times 2^26, plus the length. It is a
 `number` in TypeScript, an `int` in Dart and a `long` in Java, and nothing is allocated. The caller takes the array from
-what it passed. In TypeScript a caller of a member that only slices computes the offset and the length itself, as a
-bullet below gives. One that returns another span returns a tuple of its array, its offset and its length.
+what it passed. In TypeScript a caller computes the offset and the length itself or reads them from two static cells, as
+two bullets below give. One that returns another span returns a tuple of its array, its offset and its length.
 
 | C# | TypeScript | Dart | Java |
 |---|---|---|---|
@@ -224,10 +224,11 @@ bullet below gives. One that returns another span returns a tuple of its array, 
     reads the field that `Move` changed.
   - A private field that a caller in another class reads for the offset or the length is written without `private`, as the
     field that is sliced is.
-  - **What keeps the packed number:** a virtual member and an override, because the object picks the body. A member that
-    assigns, loops, calls another method or has a second `return`, as `Skip(n)` that moves `_at` first. A local
+  - **What keeps the packed number:** a virtual member and an override, because the object picks the body. A member with
+    an out or ref parameter. A body with a `finally`, which runs after the `return` and may slice again. A local
     function. A call of a member of a feature of C# from another unit, because a published runtime may hold another
-    version of the body.
+    version of the body. A member that does more than read, and is none of these, passes its slice through cells, as the
+    next item gives.
 
   Two forms were timed on SplashTheMusical's `FlowchartLexer` for ipjohnson/InauguralSwim#212, each written by hand in the
   18 reads of `Rest`, in node 22.16.0. Neither allocates.
@@ -242,10 +243,56 @@ bullet below gives. One that returns another span returns a tuple of its array, 
   `FlowchartLexer` took 5.12 ms in the median of 11 rounds, from 6.04 ms, and 4.95 ms in the fastest, from 5.76 ms.
   **The cost** is the text of the offset and the length at each
   call. `Samples/ReturnedSlices.cs` calls such members on `this`, on receivers with a side effect, with arguments that
-  change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member,
-  its override and members that assign. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
+  change the fields the slice reads, inside other calls' arguments and in a loop's condition, and calls a virtual member
+  and its override. Its probes `ReturnedSlices.ProbeReturnedSlices`, `ProbeChangedFields`,
   `ProbeReceivers`, `ProbeNestedCalls`, `ProbePrivateSlices`, `ProbeUnreadFields` and `ProbeOverrides`
   give .NET's results in every target.
+- **In TypeScript a member that does more than read passes its slice through two static scratch cells of its class**, as
+  one that assigns, loops or calls another method before it slices, or that has several returns. The same pass writes
+  it. Dart and Java keep the packed number. `GetSpan(int size) { Grow(size); return _buffer.AsSpan(_written); }` is
+
+  ```ts
+  getSpan$cells(size: number): void {
+  	this.grow(size);
+  	PooledBufferWriter.$offset = this._written;
+  	PooledBufferWriter.$count = this._buffer.length - this._written;
+  }
+  ```
+
+  and a call of it is `output.getSpan$cells(n);`, `let span_o = PooledBufferWriter.$offset;` and
+  `let span_n = PooledBufferWriter.$count;`.
+  - The statements run once and in C#'s order. Each `return` evaluates its offset and its length, and writes the cells
+    last. One that does more than read, as `_items.AsSpan(Move())` or `return Skip(n);`, is read into locals before
+    either cell is written.
+  - The caller reads both cells right after the call, before anything else runs. So a nested call, a recursive one and
+    one in an argument of another write the cells before or after that read, and never between a call and its read.
+  - The member is still written. It calls the method of the cells and returns the packed number to a caller outside the
+    run. A member that no call of the run reaches has no cells.
+  - Each class whose members write cells has two of its own. Those of a class that extends another with cells, in its unit
+    or in one it uses, are `static override $offset`, because the package's `noImplicitOverride` asks for it.
+  - A cell is a static field that holds an integer, so the form allocates nothing.
+
+  Two forms were timed on SplashTheMusical's `SvgWriter` for ipjohnson/InauguralSwim#224, each as the pass wrote it. The
+  other one writes the member's statements as a method of their own, and the caller reads the fields after it:
+  `output.getSpan$before(n);`, `let span_o = output._written;` and `let span_n = output._buffer.length - output._written;`.
+  It takes only a body with one `return` at its end, whose slice names no local of the statements.
+
+  | Form | Median of 9 rounds | Fastest round |
+  |---|---:|---:|
+  | The packed number | 7.81 ms | 6.87 ms |
+  | The statements as a call, then reads of the fields | 6.27 ms, -20% | 5.25 ms, -24% |
+  | Two static scratch cells | 6.62 ms, -15% | 5.38 ms, -22% |
+
+  The times are CPU time in node 22.16.0, a process each round and the forms in turn, on an Apple M3 Pro whose load
+  average was 27 to 39. The two forms are level: in 17 rounds of them alone the cells took 7.97 ms in the median and
+  5.94 ms in the fastest, and the other form 8.43 ms and 6.33 ms. TypeScript takes the cells for every such member, because
+  they also take several returns and a slice of a local. They leave 139 divisions for an offset in SplashTheMusical's
+  output, of 344 before, where the other form leaves 332. Most of the 139 are calls of `Trim`, `TrimStart` and `TrimEnd`
+  of the feature `char_span`.
+  `Samples/ReturnedSlices.cs` calls members that grow an array, move a field, change a parameter and return from several
+  places before they slice, inside each other's arguments and in a member that calls itself. Its probes
+  `ReturnedSlices.ProbeSlicesAfterStatements`, `ProbeNestedSlicesAfterStatements` and
+  `ProbeInheritedSlicesAfterStatements`, whose classes extend one of another unit, give .NET's results in every target.
 - **The caller reads an object that it would write twice into a local**, in the call and to read the field:
   `let t1_s = make(text); let t2_p = t1_s.take(2); let t3_a = t1_s._text;` for `Make(text).Take(2)`. It does so for an
   object with a side effect, and for one that is not `this` or a local where the member assigns or calls anything.
@@ -524,7 +571,7 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
 | `s.IndexOf(v, StringComparison.OrdinalIgnoreCase)`, `s.LastIndexOf(v, ...)`, `s.Contains(v, ...)` | `CharSpan.indexOfIgnoreCase(a, o, n, b, p, m)`, `CharSpan.lastIndexOfIgnoreCase(...)`, `CharSpan.containsIgnoreCase(...)` | the same | the same |
 | `s.IndexOf(v)` of a span, `s.LastIndexOf(v)`, `s.Contains(v)` of a span or a char, `s.Count(v)` | `CharSpan.indexOfCharSpanCharSpan(...)` | the same | `CharSpan.indexOf(...)` |
 | `s.IndexOfAny(...)`, `s.IndexOfAnyExcept(...)`, `s.ContainsAny(...)`, `s.ContainsAnyExcept(...)` of one to three chars or a span | `CharSpan.indexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.indexOfAny(a, o, n, x, y)` |
-| `s.IndexOfAny(Stops)` of a constant set of more than 3 chars | `SearchValues.indexOfAnyOnText(a, o, n, Lexer.Stops_s)` of the feature `search_values` | `CharSpan.indexOfAnyOnTextText(a, o, n, Lexer.Stops, 0, Lexer.Stops.length)` | the same, with `length()` |
+| `s.IndexOfAny(Stops)` of a constant set of more than 3 chars | `SearchValues.indexOfAnyOnText(a, o, n, Lexer.Stops_s)` of the feature `search_values` | the same | the same |
 | `s.LastIndexOfAny(...)` of one to three chars or a span | `CharSpan.lastIndexOfAnyCharSpanCharChar(a, o, n, x, y)` | the same | `CharSpan.lastIndexOfAny(a, o, n, x, y)` |
 | `s.IndexOfAnyInRange(lo, hi)`, `IndexOfAnyExceptInRange`, `LastIndexOfAnyInRange`, `LastIndexOfAnyExceptInRange`, `ContainsAnyInRange`, `ContainsAnyExceptInRange` | `CharSpan.indexOfAnyInRange(a, o, n, lo, hi)` | the same | the same |
 | `s.IsWhiteSpace()` | `CharSpan.isWhiteSpace(a, o, n)` | the same | the same |
@@ -544,7 +591,9 @@ spread into a span, `ReadOnlySpan<int>.Empty`, and memories of chars in a list a
   [Sort, IndexOf, Resize, Clone and Empty](#sort-indexof-resize-clone-and-empty) gives.
 - **`StartsWith` of a literal of up to 8 chars is compared in place in TypeScript and Dart**, as [StartsWith of a
   literal](#startswith-of-a-literal) gives.
-- **`IndexOfAny` of a constant set of more than 3 chars reads a table in TypeScript**, as [IndexOfAny of a constant
+- **`StartsWith` of another value compares the first char before it calls the loop**, as [StartsWith of another
+  value](#startswith-of-another-value) gives.
+- **`IndexOfAny` of a constant set of more than 3 chars reads a table**, as [IndexOfAny of a constant
   set](#indexofany-of-a-constant-set) gives.
 - **A `StringComparison` is `Ordinal` or `OrdinalIgnoreCase`.** `OrdinalIgnoreCase` calls the method whose name ends
   with `IgnoreCase`, which compares each char by `char.ToUpperInvariant`, except U+017F, which .NET keeps, and a
@@ -643,11 +692,36 @@ compares in place.
 array and either, and receivers with a side effect. Its probes, as `SpanPrefixes.ProbeLengths`, hold every target to
 .NET's results.
 
+### StartsWith of another value
+
+`span.StartsWith(keyword)` of a value that is not a literal in place calls `StartsWith` of `char_span`, which tests the
+lengths and compares the first chars before it calls `Same`, whose loop compares every char. So a value whose first char
+differs costs one compare and no loop. An empty value starts every span, and the test reads no char of it, because it
+may lie at the end of its string or array, where there is none.
+
+FlowchartLexer passes its keywords this way, and most differ at the first char. It took these times, the old and the new
+code in turn:
+
+| Target | Rounds | Median | Fastest round | Median of the change per round | Rounds with less time |
+|---|---:|---:|---:|---:|---:|
+| Dart | 21 | 2.908 to 2.848 ms, -2.1% | 2.864 to 2.765 ms, -3.5% | -2.1% | 15 |
+| Dart, a second run | 31 | 3.149 to 3.164 ms, +0.5% | 2.966 to 2.877 ms, -3.0% | -2.7% | 20 |
+| TypeScript | 21 | 4.084 to 4.083 ms, 0.0% | 3.958 to 3.981 ms, +0.6% | -0.2% | 11 |
+| Java | 21 | 2.399 to 2.321 ms, -3.3% | 2.298 to 2.260 ms, -1.6% | -3.4% | 15 |
+
+They were measured on 2026-12-30 on an Apple M3 Pro with Node 22, Dart 3.14 and JDK 21, with a load average of 8 to 14.
+The medians of so loaded a host are not settled, so the change per round decides. Dart and Java gain and TypeScript
+loses nothing, so every target has the test. In the second run, a copy of the Dart with
+`@pragma('vm:prefer-inline')` on the body over two strings, written by hand, took 6.0% less median time than the old code
+without the test and 9.1% less with it.
+
+`SpanPrefixes.ProbeValues` tries values over a string and an array against spans over each: empty values and spans at the
+end of theirs, values of one char, and values that differ first at the first, a middle and the last char.
+
 ### IndexOfAny of a constant set
 
-`span.IndexOfAny(Stops)` of a constant set of more than 3 chars reads each char of the span once in TypeScript, in the
-table of a `SearchValues` that is made once. As a call of `char_span` it compares each char of the span with each char of
-the set.
+`span.IndexOfAny(Stops)` of a constant set of more than 3 chars reads each char of the span once, in the table of a
+`SearchValues` that is made once. As a call of `char_span` it compares each char of the span with each char of the set.
 
 - **A constant set** is a string literal or constant, a collection expression of constant chars, a static property of
   constant chars as [Static data as a span](#static-data-as-a-span) gives, or a static readonly string of a literal. A
@@ -655,8 +729,11 @@ the set.
   runs. Those call `char_span`.
 - **The set is a static field.** The set of a field or a property `Stops` is `Stops_s` after it, `static readonly
   Stops_s: SearchValues = SearchValues.ofOnText(Lexer.Stops, 0, Lexer.Stops.length);`, which every class that searches for it
-  reads. The set of a literal is the private field `Set_1` and on of the class that searches for it, one for each run of
-  chars, and `Set_1_1` and on in a class of one base.
+  reads. It is a `static final` field in Dart and Java. The set of a literal is the private field `Set_1` and on of the
+  class that searches for it, one for each run of chars, and `Set_1_1` and on in a class of one base. A name that the
+  class or a base of it declares is passed over, as `Stops_s2` for `Stops_s`.
+- **The constant properties of a class and their sets are its first fields**, because TypeScript and Java make static
+  fields in their order, and C# lets a static field's value search for a property that is declared after it.
 - **A set of up to 3 chars calls `char_span`**, which reads no more than 3 chars of it.
 - **`IndexOfAnyExcept`, `LastIndexOfAny`, `ContainsAny` and `ContainsAnyExcept` of a constant set call `char_span`.** A
   `SearchValues<char>` in the C# gives each of them the table in every target.
@@ -672,15 +749,32 @@ the set.
   | 65,536 bytes for each set | 5.45, 5.03 ms |
 
   They were measured on 2026-12-29 on an Apple M3 Pro with Node 22, with a load average of 8.
-- **Dart calls `char_span` for every set**, because a table gained nothing there. FlowchartLexer with a table of 65,536
-  bytes for each set took 4% longer in the median and 4% less in the fastest round, as
-  [#214](https://github.com/ipjohnson/InauguralSwim/issues/214) gives.
-- **Java calls `char_span` too, and may gain from the table.** The benchmark does not build FlowchartLexer in Java. A loop
-  that searches a flowchart of 3,000 lines for the 8 chars took 0.25 ms with the call and 0.13 ms with `SearchValues`.
+- **Dart and Java take the table because FlowchartLexer took less time with it.** Each row is one run of the old and the
+  new code in turn, a process each, on 2026-12-30 on an Apple M3 Pro with 11 cores. It gives the median and the fastest
+  round, the rounds that the table won, and the load average of a minute before and after the run:
+
+  | Target | Rounds | the loop of `char_span` | `SearchValues` | Change | Won | Load average |
+  |---|---:|---:|---:|---:|---:|---:|
+  | Dart 3.14.0, `dart compile exe` | 20 | 2.81, 2.75 ms | 2.60, 2.56 ms | -7.4%, -6.9% | 20 | 12, 6 |
+  | | 24 | 2.89, 2.77 ms | 2.66, 2.57 ms | -8.3%, -7.2% | 22 | 15, 9 |
+  | | 24 | 4.81, 2.78 ms | 4.33, 2.66 ms | -9.9%, -4.4% | 17 | 14, 15 |
+  | | 40 | 4.06, 2.78 ms | 3.99, 2.62 ms | -1.9%, -5.9% | 27 | 19, 12 |
+  | | 20 | 4.30, 3.52 ms | 3.98, 2.83 ms | -7.5%, -19.7% | 17 | 29, 21 |
+  | Java, JDK 21 | 30 | 3.14, 2.31 ms | 2.66, 2.20 ms | -15.2%, -4.7% | 27 | 8, 7 |
+  | | 30 | 2.84, 2.36 ms | 2.50, 2.22 ms | -12.1%, -6.1% | 28 | 12, 11 |
+  | | 24 | 3.37, 2.38 ms | 3.16, 2.28 ms | -6.3%, -4.1% | 19 | 14, 15 |
+  | | 40 | 3.11, 2.38 ms | 2.74, 2.26 ms | -11.8%, -4.9% | 28 | 19, 12 |
+  | | 20 | 2.78, 2.49 ms | 3.05, 2.50 ms | +9.6%, +0.3% | 9 | 29, 21 |
+  | Java, JDK 25 | 30 | 2.81, 2.43 ms | 2.69, 2.42 ms | -4.4%, -0.3% | 20 | 11, 8 |
+  | | 20 | 2.29, 2.27 ms | 2.30, 2.24 ms | +0.1%, -1.3% | 13 | 12, 6 |
+  | | 24 | 2.38, 2.28 ms | 2.39, 2.26 ms | +0.7%, -0.9% | 14 | 15, 9 |
+
+  Java gains on JDK 21, except in the run at the highest load. On JDK 25 the table is about as fast as the loop.
 
 `Samples/SpanSets.cs` searches for an empty set, sets of 1 to 8 chars and sets with chars outside ASCII in strings,
 arrays and either, in empty spans and in slices, and for sets of a base class, a generic class, a struct, an interface's
-default body and an array that is written. Its probes, as `SpanSets.ProbeSets`, hold every target to .NET's results.
+default body, an array that is written and properties declared after the fields that search for them. Its probes, as
+`SpanSets.ProbeSets`, hold every target to .NET's results.
 
 ## A span sliced by a Range
 
@@ -775,6 +869,9 @@ initializer is refused with the rule `span`.
 - **TypeScript and Dart** take a zeroed run from an arena of the runtime, `stackArena` and `stack`, and give it back in a
   `finally`. TypeScript's arena holds bytes in a `Uint8Array` of their own, and Dart's in a `Uint8List` of their own. A call allocates nothing. C# does not let such a span leave its method, which is what makes the arena
   safe. A run that does not fit starts a longer array, and the runs handed out before stay in the old one.
+  `Samples/ArenaRuns.cs` writes runs of each element, gives them back and takes them again, at lengths up to 5000, and
+  its probes find only zeros in every target. [The runtime](../runtime.md#the-zeros-of-a-stackalloc-in-dart) gives how
+  Dart zeroes a run and what it costs.
 - **Java** writes `new char[n]`, and `new byte[n]` of bytes. The arena would be shared between threads there, and the JVM allocates a short-lived
   array cheaply.
 
@@ -849,7 +946,7 @@ every target.
 | `Array.Resize(ref a, n)` | `if (a.length !== n) { let t = new Int32Array(n); arrayCopy(a, 0, t, 0, ...); a = t; }` | the same, with `setRange` | the same, with `System.arraycopy` |
 | `(int[])a.Clone()` | `a.slice()` | `a.sublist(0)` | `a.clone()` |
 | `s.ToArray()` of a span | `a.slice(o, o + n)` | `a.sublist(o, o + n)` | `java.util.Arrays.copyOfRange(a, o, o + n)` |
-| `Array.Empty<int>()`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
+| `Array.Empty<int>()`, and of `char`, `byte`, `double` and `long`, `Array.Empty<Foo>()` | `emptyI32`, `new Array<Foo \| null>(0).fill(null)` | `emptyI32`, `List<Foo?>.filled(0, null)` | `ArrayEmpty.EMPTY_I32`, `new Foo[0]` |
 
 - **`Sort` gives .NET's order**, because the feature `array_sort` is a port of .NET's introsort, which is not stable.
   Of doubles, .NET moves each NaN to the front first, and where -0.0 and 0.0 fall is its introsort's, which no target's

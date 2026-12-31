@@ -408,7 +408,7 @@ internal sealed partial class Lowerer
 		}
 
 		var elements = collection.Elements.Cast<ExpressionElementSyntax>().Select(element => LowerCopy(element.Expression)).ToList();
-		return new Triple(new ArrayLiteral(elements, arrayType), Zero, new Literal(elements.Count, IrType.Int));
+		return new Triple(ArrayWith(elements, arrayType), Zero, new Literal(elements.Count, IrType.Int));
 	}
 
 	/// <summary>
@@ -2354,7 +2354,7 @@ internal sealed partial class Lowerer
 
 		var values = elements.Select(LowerCopy).ToList();
 		if (IsSpan(parameter.Type))
-			return [new ArrayLiteral(values, SpanArray(parameter.Type, at)), Zero, new Literal(values.Count, IrType.Int)];
+			return [ArrayWith(values, SpanArray(parameter.Type, at)), Zero, new Literal(values.Count, IrType.Int)];
 		var type = Map(parameter.Type, at) with { Nullable = false };
 		if (type.Kind == Kind.Array && type.ElementType().IsPrimitive && parameter.OriginalDefinition.Type is IArrayTypeSymbol { ElementType: ITypeParameterSymbol })
 		{
@@ -2362,7 +2362,7 @@ internal sealed partial class Lowerer
 			return [Zero];
 		}
 
-		return [new ArrayLiteral(values, type)];
+		return [ArrayWith(values, type)];
 	}
 
 	/// <summary>Whether a params parameter's type is an array, a span or a list, the collections whose params the subset lowers.</summary>
@@ -2719,8 +2719,20 @@ internal sealed partial class Lowerer
 				Report(element, "expression", "An element of a static readonly field's array is a constant.");
 		}
 
-		return new ArrayLiteral([.. elements.Select(LowerCopy)], type);
+		// An array creation of no elements, as new int[] { }, is a new array in .NET, where [] is Array.Empty<int>().
+		return syntax is CollectionExpressionSyntax ? ArrayWith([.. elements.Select(LowerCopy)], type) : new ArrayLiteral([.. elements.Select(LowerCopy)], type);
 	}
+
+	/// <summary>
+	/// The array that a collection expression or the elements of a params parameter make. With no elements it is
+	/// <c>Array.Empty</c> in .NET, so an array of <see cref="IsSharedWhenEmpty"/> is the one empty array of its element type.
+	/// </summary>
+	private static Expr ArrayWith(IReadOnlyList<Expr> elements, IrType type) =>
+		elements.Count == 0 && IsSharedWhenEmpty(type) ? new Intrinsic(IntrinsicKind.EmptyArray, [], type) : new ArrayLiteral(elements, type);
+
+	/// <summary>Whether the type is an array, which a list is not, of chars, ints, bytes, doubles or longs, whose empty array every target shares.</summary>
+	private static bool IsSharedWhenEmpty(IrType type) =>
+		type is { Kind: Kind.Array, Element: Kind.Char or Kind.Int or Kind.Byte or Kind.Double or Kind.Long };
 
 	/// <summary>
 	/// The type an array or a collection expression makes: an array creation's own type, a collection expression's type

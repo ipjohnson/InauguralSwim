@@ -362,7 +362,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		foreach (var field in declaration.Fields)
 		{
 			var isReadOnly = field.IsReadOnly && (field.IsStatic || !isNamed);
-			var modifiers = (field.IsPrivate ? "private " : "") + (field.IsStatic ? "static " : "") + (isReadOnly ? "readonly " : "");
+			var modifiers = (field.IsPrivate ? "private " : "") + (field.IsStatic ? "static " : "") + (field.IsOverride ? "override " : "") + (isReadOnly ? "readonly " : "");
 			_named = field.Initializer is null ? [] : Names.Of([], field.Initializer);
 			var value = field.Initializer is null ? Default(field.Type) : Expression(field.Initializer);
 			Line(value is null ? $"{modifiers}{field.Identifier}!: {TypeName(field.Type)};" : $"{modifiers}{field.Identifier}: {TypeName(field.Type)} = {value};");

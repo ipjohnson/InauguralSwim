@@ -10,7 +10,7 @@ const picks = { median: 'median of the rounds', fastest: 'fastest round' };
 
 export const geometricMean = values => Math.exp(values.reduce((sum, v) => sum + Math.log(v), 0) / values.length);
 
-const words = ratio => (ratio >= 1 ? `${ratio.toFixed(1)} times slower` : `${(1 / ratio).toFixed(1)} times faster`);
+const words = ratio => (ratio >= 1 ? `${ratio.toFixed(2)} times slower` : `${(1 / ratio).toFixed(2)} times faster`);
 const percent = change => `${change > 0 ? '+' : ''}${(change * 100).toFixed(1)}%`;
 
 /** The ratios of a result, and beside them those of the run before it when there is one. */

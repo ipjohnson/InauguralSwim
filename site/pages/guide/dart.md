@@ -81,6 +81,9 @@ its `.0`.
 [Types, members and statements](/reference/subset/types-members-and-statements), [Numbers](/reference/subset/numbers)
 and [Spans](/reference/subset/spans) give the whole lowering.
 
+A small member has `@pragma('vm:prefer-inline')`, which tells `dart compile exe` to inline it.
+[What was measured](/reference/subset/what-was-measured-and-what-was-not#small-members-that-dart-inlines) gives the rule.
+
 This is `RunningStats` and `Bearing` of the quickstart, as `swim build` writes them:
 
 <<< @/examples/quickstart/dart/lib/src/logic/running_stats.dart

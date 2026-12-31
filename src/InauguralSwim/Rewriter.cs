@@ -61,7 +61,7 @@ internal abstract class Rewriter
 
 	// Statements
 
-	public Stmt Statement(Stmt statement) => statement switch
+	public virtual Stmt Statement(Stmt statement) => statement switch
 	{
 		Declare node => Rewrite(node),
 		Evaluate node => Rewrite(node),
@@ -161,7 +161,7 @@ internal abstract class Rewriter
 	// Expressions
 
 	/// <summary>An expression rewritten, with the type it has rewritten too.</summary>
-	public Expr Expression(Expr expression)
+	public virtual Expr Expression(Expr expression)
 	{
 		var rewritten = Node(expression);
 		var type = Rewrite(rewritten.Type);

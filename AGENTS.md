@@ -158,6 +158,7 @@ the figures of both runs. A change of the transpiler alone does not start it.
 | `docs/runtime.md` | The runtime: the three levels a member of .NET is written at, what a feature is, where each target writes it, and who trims in each target. |
 | `docs/escape-hatches.md` | The attributes of InauguralSwim.Annotations, `[Bind]`, `[Native]`, `[DotNetOnly]` and `[TargetName]`: when to use each, what the transpiler checks and what each costs. |
 | `docs/adding-a-target.md` | What a new target supplies. |
+| `design/tree-shaking.md` | The design, for discussion, of small TypeScript packages of SplashTheMusical and what it does in the other targets. The site does not publish it. |
 | `site` | The VitePress site published to GitHub Pages by `.github/workflows/site.yml`: its own pages, and `scripts/prepare.mjs`, which copies `docs/` in as its reference and transpiles `samples/quickstart` for its pages. |
 
 ## Rules

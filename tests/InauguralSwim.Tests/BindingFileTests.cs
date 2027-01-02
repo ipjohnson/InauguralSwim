@@ -135,9 +135,9 @@ public sealed class BindingFileTests
 
 		bound.Problems.Should().BeEmpty($"{string.Join('\n', bound.Problems)}");
 		var ts = bound.Files["ts"]["code/Sample.ts"];
-		ts.Should().Contain("\t\tlet counter: Counter = new Counter(3);\n\t\tcounter.next();\n\t\treturn counter.count + twice(2);\n");
+		ts.Should().Contain("\tlet counter: Counter = new Counter(3);\n\tcounter.next();\n\treturn counter.count + twice(2);\n");
 		Imports(ts).Should().Equal(["import { Counter, twice } from 'vendor';"]);
-		Imports(bound.Files["ts"]["code/Plain.ts"]).Should().Equal(["import { Sample } from './Sample.ts';"]);
+		Imports(bound.Files["ts"]["code/Plain.ts"]).Should().Equal(["import { Sample$plain } from './Sample.ts';"]);
 		bound.Files["dart"]["code/sample.dart"].Should().Contain("\t\tCounter counter = Counter(3);\n\t\tcounter.next();\n\t\treturn counter.count + twice(2);\n");
 		Imports(bound.Files["dart"]["code.dart"]).Should().Equal(["import 'package:vendor/vendor.dart';"]);
 		var java = bound.Files["java"]["swim/code/Sample.java"];

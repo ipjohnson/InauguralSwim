@@ -473,6 +473,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 		{
 			_ when IsConstant(value) => text,
 			ArrayLiteral array when array.Elements.All(IsConstant) => text.StartsWith("new ", StringComparison.Ordinal) ? Pure(text) : text,
+			NewArray array when IsConstant(array.Count) && text.StartsWith("new ", StringComparison.Ordinal) && !text.Contains(").", StringComparison.Ordinal) => Pure(text),
 			New { Constructor: null } creation when creation.Arguments.All(IsConstant) => Pure(text),
 			Call { Target: null, IsGetter: false } call when call.Arguments.All(IsConstant) => Pure(text),
 			_ => Pure($"(() => {text})()"),

@@ -561,7 +561,7 @@ public sealed partial class CommandTests
 		var (code, _, error) = folder.Swim("build");
 
 		code.Should().Be(0, error);
-		folder.Read("out/ts/above/Above.ts").Should().Contain("import { Below } from '../below/Below.ts';");
+		folder.Read("out/ts/above/Above.ts").Should().Contain("import { Below$one } from '../below/Below.ts';");
 	}
 
 	[VerifyTest]

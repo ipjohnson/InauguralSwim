@@ -19,21 +19,21 @@ public sealed partial class TranspileTests
 		var javaProbe = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
 
 		// A list and each of its interfaces is an array, a List and a java.util.List made as an ArrayList, and a capacity is Java's only.
-		ts.Should().Contain("static squares(count: number): number[] {\n\t\tlet squares: number[] = [];");
+		ts.Should().Contain("export function ListWork$squares(count: number): number[] {\n\tlet squares: number[] = [];");
 		dart.Should().Contain("static List<int> squares(int count) {\n\t\tList<int> squares = <int>[];");
 		java.Should().Contain("java.util.List<Integer> squares = new java.util.ArrayList<Integer>(count);");
-		ts.Should().Contain("static weighted(values: number[]): number {");
+		ts.Should().Contain("export function ListWork$weighted(values: number[]): number {");
 		java.Should().Contain("public static void rotate(java.util.List<Integer> values) {");
 
 		// Java reads an element with get, unboxed where it is compared, and writes it with set.
 		java.Should().Contain("int first = (int) values.get(0);");
 		java.Should().Contain("counts.set(digit, counts.get(digit) + 1);");
 		java.Should().Contain("counts.set(digit, counts.get(digit) + 2);");
-		dart.Should().Contain("counts[digit]++;\n\t\t\t\tcounts[digit] += 2;");
+		dart.Should().Contain("counts[digit]++;\n\t\t\tcounts[digit] += 2;");
 		javaProbe.Should().Contain("(((int) picked.get(picked.size() - 2)) == ((int) picked.get(picked.size() - 1)))");
 
 		// foreach reads the list and its count once.
-		Regex.IsMatch(ts, @"let t\d+_l: number\[\] = values;\n\t\tlet t\d+_n: number = t\d+_l\.length;").Should().BeTrue();
+		Regex.IsMatch(ts, @"let t\d+_l: number\[\] = values;\n\tlet t\d+_n: number = t\d+_l\.length;").Should().BeTrue();
 		Regex.IsMatch(java, @"int value = t\d+_l\.get\(t\d+_i\);").Should().BeTrue();
 
 		// The members are the bindings of the built-in binding file, two of them features of the runtime.
@@ -99,7 +99,7 @@ public sealed partial class TranspileTests
 			java.Should().Contain($"{field} = ArrayEmpty.EMPTY_{suffix};");
 		}
 
-		ts.Should().Contain("None: Int32Array = emptyI32;");
+		ts.Should().Contain("None: Int32Array = (/* @__PURE__ */ (() => emptyI32)());");
 		ts.Should().Contain("Sample.count(emptyI32) + Sample.count(new Int32Array([1]))");
 		ts.Should().Contain("_bools: boolean[] = [];");
 		ts.Should().Contain("_list: number[] = [];");
@@ -130,11 +130,11 @@ public sealed partial class TranspileTests
 		var dart = result.Files["dart"]["lib/src/samples/jagged_elements.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/samples/JaggedElements.java"];
 
-		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = \(alignTo >= 0\) \? JaggedElements\.extremes\(xss\[alignTo\]!\) : \[NaN, NaN\];").Should().BeTrue(ts);
-		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = JaggedElements\.extremes\(xss\[a\]!\);").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = \(alignTo >= 0\) \? JaggedElements\$extremes\(xss\[alignTo\]!\) : \[NaN, NaN\];").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = JaggedElements\$extremes\(xss\[a\]!\);").Should().BeTrue(ts);
 		ts.Should().Contain("let first: Float64Array | null = xss[0]!;");
-		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = \(alignTo >= 0\) \? JaggedElements\.extremes\(xss\[alignTo\]!\) : \(double\.nan, double\.nan\);").Should().BeTrue(dart);
-		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = JaggedElements\.extremes\(xss\[a\]!\);").Should().BeTrue(dart);
+		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = \(alignTo >= 0\) \? JaggedElements\$extremes\(xss\[alignTo\]!\) : \(double\.nan, double\.nan\);").Should().BeTrue(dart);
+		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = JaggedElements\$extremes\(xss\[a\]!\);").Should().BeTrue(dart);
 		java.Should().Contain("JaggedElements.extremes(xss[a]);");
 	}
 
@@ -153,17 +153,17 @@ public sealed partial class TranspileTests
 		var java = result.Files["java"]["src/main/java/example/swim/samples/Gathering.java"];
 
 		// The capacity is a local before the statement, which TypeScript does not declare, because nothing it writes reads it.
-		ts.Should().Contain("\t\tMath.max(0, first.length - 5);\n\t\tlet empty: string[] = [];");
+		ts.Should().Contain("\tMath.max(0, first.length - 5);\n\tlet empty: string[] = [];");
 		Regex.IsMatch(dart, @"int t\d+_c = math\.max\(0, first\.length - 5\);\n\t\tList<String> empty = <String>\[\];").Should().BeTrue(dart);
 		Regex.IsMatch(java, @"int (t\d+_c) = Math\.max\(0, first\.size\(\) - 5\);\n\t\tjava\.util\.List<String> empty = new java\.util\.ArrayList<String>\(\1\);").Should().BeTrue(java);
-		Regex.IsMatch(ts, @"\t\tGathering\.logged\(log, 4\);\n\t\tlet counts: Map<string, number> = new Map<string, number>\(\);").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"\tGathering\$logged\(log, 4\);\n\tlet counts: Map<string, number> = new Map<string, number>\(\);").Should().BeTrue(ts);
 
 		// Capacity is set through the feature list_members.
-		ts.Should().Contain("ListMembers.setCapacity<number>(first, Gathering.logged(log, 8));");
+		ts.Should().Contain("ListMembers.setCapacity<number>(first, Gathering$logged(log, 8));");
 		java.Should().Contain("int given = ListMembers.<Integer>setCapacity(first, first.size() + 1);");
 
 		// TypeScript asserts the type of a list literal of tuples that slice() or a spread reads, which give it no context.
-		ts.Should().Contain("Gathering.named(\"-head\", ([[\"refX\", \"9\"], ...common] as ([string, string] | null)[]).slice());");
+		ts.Should().Contain("Gathering$named(\"-head\", ([[\"refX\", \"9\"], ...common] as ([string, string] | null)[]).slice());");
 		ts.Should().Contain("[...([[\"id\", 61, null], [\"lang\", 126, \"en\"]] as ([string, number, string | null])[])]");
 
 		// A span is spread as a copy of its range, and a sorted set from its items.
@@ -242,7 +242,7 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("let counts: Map<string, number> = new Map<string, number>();");
 		dart.Should().Contain("Map<String, int> counts = <String, int>{};");
 		java.Should().Contain("java.util.LinkedHashMap<String, Integer> counts = new java.util.LinkedHashMap<String, Integer>();");
-		ts.Should().Contain("static weighted(counts: Map<string, number>): number {");
+		ts.Should().Contain("export function DictionaryWork$weighted(counts: Map<string, number>): number {");
 		ts.Should().Contain("let seen: Set<number> = new Set<number>([3, 1, repeated, 2]);");
 		dart.Should().Contain("Set<int> seen = <int>{3, 1, repeated, 2};");
 		java.Should().Contain("new java.util.LinkedHashSet<Integer>(java.util.Arrays.<Integer>asList(3, 1, repeated, 2));");
@@ -257,7 +257,7 @@ public sealed partial class TranspileTests
 
 		// Count, TryGetValue with its default, and the members of the built-in binding file.
 		ts.Should().Contain("((counts.size * 100) + (dictionaryGet(counts, \"a\"))) + (counts.has(\"zz\") ? 1000 : 0)");
-		ts.Should().Contain("dictionaryTryGetValue(bySuit, suit, (dictionaryValueCell as (number)[]), 0);\n\t\t\t\theld = (dictionaryValueCell as (number)[])[0];");
+		ts.Should().Contain("dictionaryTryGetValue(bySuit, suit, (dictionaryValueCell as (number)[]), 0);\n\t\t\theld = (dictionaryValueCell as (number)[])[0];");
 		dart.Should().Contain("dictionaryTryGetValue<int, int>(bySuit, suit, held, 0);");
 		java.Should().Contain("DictionaryTryGetValue.tryGetValue(bySuit, suit, held);");
 		ts.Should().Contain("hashSetAdd(seen, value)");
@@ -292,10 +292,10 @@ public sealed partial class TranspileTests
 		var java = result.Files["java"]["src/main/java/example/swim/samples/FrozenLookups.java"];
 
 		// FrozenSet.Create is a set of its elements, and a static readonly field may hold one.
-		ts.Should().Contain("private static readonly Shapes: Set<string> = new Set<string>([\"rect\", \"circle\", \"line\"]);");
+		ts.Should().Contain("private static readonly Shapes: Set<string> = (/* @__PURE__ */ new Set<string>([\"rect\", \"circle\", \"line\"]));");
 		dart.Should().Contain("static final Set<String> Shapes = <String>{\"rect\", \"circle\", \"line\"};");
 		java.Should().Contain("private static final java.util.LinkedHashSet<String> Shapes = new java.util.LinkedHashSet<String>(java.util.Arrays.<String>asList(\"rect\", \"circle\", \"line\"));");
-		ts.Should().Contain("new Set<string>([...FrozenLookups.Extra, \"g\", ...FrozenLookups.Shapes]);");
+		ts.Should().Contain("new Set<string>([...FrozenLookups.Extra, \"g\", ...FrozenLookups.Shapes])");
 		dart.Should().Contain("<String>{...FrozenLookups.Extra, \"g\", ...FrozenLookups.Shapes};");
 		java.Should().Contain("new java.util.LinkedHashSet<String>(new ListSpread<String>().addAll(FrozenLookups.Extra).add(\"g\").addAll(FrozenLookups.Shapes).toList());");
 		ts.Should().Contain("let local: Set<string> = new Set<string>([\"b\", \"a\", \"b\"]);");
@@ -368,7 +368,7 @@ public sealed partial class TranspileTests
 		ts.Should().Contain("pairs.push([\"wwww\", 40]);");
 
 		// A pair of a foreach over a dictionary that the body reads whole is a new tuple of the entry.
-		Regex.IsMatch(ts, @"for \(const \[(t\d+_k), (t\d+_v)\] of entries\) \{\n\t+let pair: \[string, number\] = \[\1, \2\];\n\t+\{\n\t+held\.push\(pair\);\n\t+sum = OrderedPairs\.mix\(sum, \2\);").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"for \(const \[(t\d+_k), (t\d+_v)\] of entries\) \{\n\t+let pair: \[string, number\] = \[\1, \2\];\n\t+\{\n\t+held\.push\(pair\);\n\t+sum = OrderedPairs\$mix\(sum, \2\);").Should().BeTrue(ts);
 		java.Should().Contain("held.add(pair);");
 		java.Should().Contain("pairs.add(new HelpersTupleStringInt(\"vvvvv\", 50));");
 		dart.Should().Contain("sum = OrderedPairs.mix(sum, pair.$2 - pair.$1.length);");
@@ -382,7 +382,7 @@ public sealed partial class TranspileTests
 
 		// A dictionary read as an IReadOnlyDictionary is copied, and a ReadOnlyCollection is the list it wraps.
 		ts.Should().Contain("let ordered: Map<string, number> = new Map(pairs.entries);");
-		ts.Should().Contain("let wrapped: string[] = names;\n\t\tlet made: string[] = names;");
+		ts.Should().Contain("let wrapped: string[] = names;\n\tlet made: string[] = names;");
 
 		// BinarySearch calls the feature array_binary_search, of an int array for shorts and ushorts.
 		ts.Should().Contain("ArrayBinarySearch.binarySearchIntArrayIntIntInt(seconds, 3, 3, 9)");
@@ -406,11 +406,11 @@ public sealed partial class TranspileTests
 		var dart = result.Files["dart"]["lib/src/samples/collection_views.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/samples/CollectionViews.java"];
 
-		ts.Should().Contain("private static gather(into: Remark[] | null, text: string): number {");
+		ts.Should().Contain("export function CollectionViews$gather(into: Remark[] | null, text: string): number {");
 		dart.Should().Contain("static int gather(List<Remark>? into, String text) {");
 		java.Should().Contain("private static int gather(java.util.List<Remark> into, String text) {");
-		ts.Should().Contain("sum = CollectionViews.mix(sum, ((none !== null) && (none.length === 0)) ? 3 : 4);");
-		ts.Should().Contain("sum = CollectionViews.mix(sum, view.size);");
+		ts.Should().Contain("sum = CollectionViews$mix(sum, ((none !== null) && (none.length === 0)) ? 3 : 4);");
+		ts.Should().Contain("sum = CollectionViews$mix(sum, view.size);");
 		java.Should().Contain("sum = CollectionViews.mix(sum, view.size());");
 
 		// UnionWith adds each element with the set's own add, so a set of value keys adds as its class does.

@@ -113,7 +113,7 @@ public sealed partial class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var ts = result.Files["ts"]["code/Part.ts"];
 		ts.Should().Contain("\tstatic readonly Instance: Part = (/* @__PURE__ */ new Part(1));\n");
-		ts.Should().Contain("\tstatic readonly Wide: Part = (/* @__PURE__ */ (() => new Part(Part.Instance.Size + 1))());\n");
+		ts.Should().Contain("\tstatic readonly Wide: Part = (/* @__PURE__ */ (() => new Part(Part.Instance.size + 1))());\n");
 		ts.Should().Contain("\tstatic readonly Sizes: Int32Array = (/* @__PURE__ */ new Int32Array([1, 2]));\n");
 	}
 

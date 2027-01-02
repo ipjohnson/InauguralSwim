@@ -62,7 +62,7 @@ public sealed partial class TranspileTests
 		var tsShapes = ts["src/samples/Shapes.ts"];
 		var dartShapes = dart["lib/src/samples/shapes.dart"];
 		var javaShapes = java[$"{javaSamples}/Shapes.java"];
-		tsShapes.Should().Contain("\t\tlet circle: Circle | null = null;\n\t\tif ((circle = shape instanceof Circle ? shape : null) === null) {\n\t\t\treturn -1;\n\t\t}\n\t\treturn circle!.radius;");
+		tsShapes.Should().Contain("\tlet circle: Circle | null = null;\n\tif ((circle = shape instanceof Circle ? shape : null) === null) {\n\t\treturn -1;\n\t}\n\treturn circle!.radius;");
 		dartShapes.Should().Contain("\t\tCircle? circle = null;\n\t\tif ((circle = shape is Circle ? shape as Circle : null) == null) {");
 		javaShapes.Should().Contain("\t\tCircle circle = null;\n\t\tif ((circle = shape instanceof Circle ? (Circle) shape : null) == null) {");
 		tsShapes.Should().Contain("return (shape instanceof Square) ? (shape as Square).width : (-2);");

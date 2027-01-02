@@ -113,12 +113,12 @@ export class Luhn {
 	}
 
 	static isValidOnText(number_a: string, number_o: number, number_n: number): boolean {
-		let sum: number = Luhn.sumOnText(number_a, number_o, number_n, false);
+		let sum: number = Luhn$sumOnText(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) === 0);
 	}
 
 	static isValidOnChars(number_a: Uint16Array, number_o: number, number_n: number): boolean {
-		let sum: number = Luhn.sumOnChars(number_a, number_o, number_n, false);
+		let sum: number = Luhn$sumOnChars(number_a, number_o, number_n, false);
 		return ((number_n > 1) && (sum >= 0)) && ((sum % 10) === 0);
 	}
 
@@ -131,56 +131,58 @@ export class Luhn {
 	}
 
 	static checkDigitOnText(payload_a: string, payload_o: number, payload_n: number): number {
-		let sum: number = Luhn.sumOnText(payload_a, payload_o, payload_n, true);
+		let sum: number = Luhn$sumOnText(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
 	}
 
 	static checkDigitOnChars(payload_a: Uint16Array, payload_o: number, payload_n: number): number {
-		let sum: number = Luhn.sumOnChars(payload_a, payload_o, payload_n, true);
+		let sum: number = Luhn$sumOnChars(payload_a, payload_o, payload_n, true);
 		return (sum < 0) ? (-1) : ((10 - (sum % 10)) % 10);
 	}
+}
 
-	private static sumOnText(digits_a: string, digits_o: number, digits_n: number, doubleLast: boolean): number {
-		let sum: number = 0;
-		let twice: boolean = doubleLast;
-		for (let i: number = digits_n - 1; i >= 0; i--) {
-			let c: number = digits_a.charCodeAt(digits_o + i);
-			if ((c < 48) || (c > 57)) {
-				return -1;
-			}
-			let digit: number = c - 48;
-			if (twice) {
-				digit *= 2;
-				if (digit > 9) {
-					digit -= 9;
-				}
-			}
-			sum += digit;
-			twice = !twice;
+/** @internal */
+export function Luhn$sumOnText(digits_a: string, digits_o: number, digits_n: number, doubleLast: boolean): number {
+	let sum: number = 0;
+	let twice: boolean = doubleLast;
+	for (let i: number = digits_n - 1; i >= 0; i--) {
+		let c: number = digits_a.charCodeAt(digits_o + i);
+		if ((c < 48) || (c > 57)) {
+			return -1;
 		}
-		return sum;
+		let digit: number = c - 48;
+		if (twice) {
+			digit *= 2;
+			if (digit > 9) {
+				digit -= 9;
+			}
+		}
+		sum += digit;
+		twice = !twice;
 	}
+	return sum;
+}
 
-	private static sumOnChars(digits_a: Uint16Array, digits_o: number, digits_n: number, doubleLast: boolean): number {
-		let sum: number = 0;
-		let twice: boolean = doubleLast;
-		for (let i: number = digits_n - 1; i >= 0; i--) {
-			let c: number = digits_a[digits_o + i];
-			if ((c < 48) || (c > 57)) {
-				return -1;
-			}
-			let digit: number = c - 48;
-			if (twice) {
-				digit *= 2;
-				if (digit > 9) {
-					digit -= 9;
-				}
-			}
-			sum += digit;
-			twice = !twice;
+/** @internal */
+export function Luhn$sumOnChars(digits_a: Uint16Array, digits_o: number, digits_n: number, doubleLast: boolean): number {
+	let sum: number = 0;
+	let twice: boolean = doubleLast;
+	for (let i: number = digits_n - 1; i >= 0; i--) {
+		let c: number = digits_a[digits_o + i];
+		if ((c < 48) || (c > 57)) {
+			return -1;
 		}
-		return sum;
+		let digit: number = c - 48;
+		if (twice) {
+			digit *= 2;
+			if (digit > 9) {
+				digit -= 9;
+			}
+		}
+		sum += digit;
+		twice = !twice;
 	}
+	return sum;
 }
 ```
 

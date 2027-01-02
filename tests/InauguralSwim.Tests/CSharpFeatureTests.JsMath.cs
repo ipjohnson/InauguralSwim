@@ -213,7 +213,7 @@ public sealed partial class CSharpFeatureTests
 			[new Problem("JsMath.cs", 3, "csharp", "The sources declare InauguralSwim.JsMath, which InauguralSwim.Portable declares. Remove this declaration.")]);
 		kept.Problems.Should().BeEmpty($"{string.Join('\n', kept.Problems)}");
 		Runtime(kept, "ts").Should().BeEmpty();
-		kept.Files["ts"]["code/Caller.ts"].Should().Contain("return JsMath.sin(x);");
+		kept.Files["ts"]["code/Caller.ts"].Should().Contain("return JsMath$sin(x);");
 	}
 
 	/// <summary>

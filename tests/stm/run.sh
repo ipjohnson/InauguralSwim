@@ -47,13 +47,16 @@
 # each cut to its first difference. A target whose tool is missing is skipped, and so is tsc without npm, unless
 # INAUGURALSWIM_REQUIRE_TARGETS is true, as CI sets it, and then it fails.
 #
+# After app's TypeScript ran, tests/stm/app-main/sizes.mjs bundles a fixed set of pages from it with esbuild and writes
+# their sizes to the summary. At the pin a page over its ceiling of tests/stm/app-sizes.txt fails the run.
+#
 # A config leaves out what the transpiler cannot compile, because a unit that does not compile is not lowered. app
 # leaves out Services.cs, which registers STM with Microsoft.Extensions.DependencyInjection.
 #
 #   tests/stm/run.sh                         every project, with STM at the commit of tests/stm/commit.txt
 #   tests/stm/run.sh --app                   the projects named, one flag each of --layout and --app
 #   tests/stm/run.sh <ref>                   STM at <ref>, a commit or a branch
-#   tests/stm/run.sh --write                 writes the refusals files from a run at the commit of the pin
+#   tests/stm/run.sh --write                 writes the refusals files and the ceilings from a run at the commit of the pin
 #   STM_ROOT=<folder> tests/stm/run.sh       the checkout of STM in that folder, as it is
 #
 # It fetches STM into .artifacts/stm and writes each project's files to .artifacts/stm-<project>. When
@@ -682,7 +685,30 @@ probe() {
 		bad="$bad dart-exe"
 	}
 
+	# Bundles the pages of sizes.mjs with esbuild from the JavaScript of dist. A page over its ceiling of
+	# tests/stm/<project>-sizes.txt fails at the pin. STM's own code grows the pages of another commit, so there the run
+	# only prints them.
+	sizes() {
+		local mode=report
+		if [[ "$write" == true ]]; then
+			mode=write
+		elif [[ -z "${STM_ROOT:-}" && "$commit" == "$pin" ]]; then
+			mode=hold
+		fi
+		mkdir -p "$run/esbuild"
+		echo '{ "private": true, "dependencies": { "esbuild": "0.25.12" } }' > "$run/esbuild/package.json"
+		if ! (cd "$run/esbuild" && npm install --no-audit --no-fund --loglevel=error) > "$run/esbuild.txt" 2>&1; then
+			tool_failed esbuild "$run/esbuild.txt" "npm install failed, so no page was bundled"
+		elif (cd "$run/esbuild" && node "$mains/sizes.mjs" "$run/ts" "$here/$project-sizes.txt" "$run/sizes.md" "$mode") 2> "$run/sizes.txt"; then
+			echo "sizes: written for the summary"
+			row sizes "the bundles of the pages below" Passed
+		else
+			tool_failed sizes "$run/sizes.txt" "a page is over its ceiling"
+		fi
+	}
+
 	: > "$run/probe-rows.md"
+	rm -f "$run/sizes.md"
 	if [[ -n "${STM_ROOT:-}" ]]; then
 		config="$run/$(basename "$config_file")"
 		sed -e "s|\.\./\.\./\.artifacts/stm/|$root/|g" -e "s|\.\./\.\./\.artifacts/stm-$project/|$run/|g" "$config_file" > "$config"
@@ -732,6 +758,7 @@ probe() {
 			if cp "$mains/main.mjs" "$run/ts/main.mjs" && (cd "$run/ts" && npx --no-install tsc -p .) > "$run/tsc-build.txt" 2>&1 \
 				&& (cd "$run/ts" && node main.mjs) > "$run/ts.txt"; then
 				compare ts
+				sizes
 			else
 				problem "$problems" "ts: the probe did not run."
 				row ts "the probe did not run" Failed
@@ -829,6 +856,12 @@ probe_summary() {
 			echo '```'
 		fi
 		echo
+		if [[ -f "$run/sizes.md" ]]; then
+			echo "The bundle of each page of tests/stm/app-main/sizes.mjs, minified by esbuild:"
+			echo
+			cat "$run/sizes.md"
+			echo
+		fi
 	} >> "$run/summary.md"
 	if [[ $result -ne 0 ]]; then
 		sed -i.bak -e 's/| Passed |$/| Failed |/' "$run/overview.md"

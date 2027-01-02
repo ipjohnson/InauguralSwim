@@ -1,0 +1,10 @@
+# The ceilings of the pages that tests/stm/run.sh bundles from app's TypeScript, in bytes of the minified bundle. A page
+# over its ceiling fails the job stm. tests/stm/app-main/sizes.mjs gives what each page imports.
+# tests/stm/run.sh --write writes each ceiling 1% over the page's size at the pin. Raise one only for a change that is
+# worth its bytes, and say in the pull request what the bytes buy.
+everything 6266329
+render 5726474
+InfoModule 102193
+PieModule 264155
+SequenceModule 1347996
+FlowchartModule 2013670

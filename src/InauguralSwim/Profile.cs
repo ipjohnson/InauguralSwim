@@ -129,6 +129,13 @@ internal sealed record Profile
 	public required bool LargeStaticValues { get; init; }
 
 	/// <summary>
+	/// What builds a program of the output drops a static method that nothing calls, as Dart's compiler does and R8 does for
+	/// Java. Without it, as in TypeScript, whose bundlers keep a class whole or drop it, a static method that only the
+	/// run's sources reach is a function of its class's file, which a bundler drops when nothing calls it.
+	/// </summary>
+	public required bool TrimsStaticMembers { get; init; }
+
+	/// <summary>
 	/// An out or ref argument of a local passes through a static scratch cell, which the callee writes right before it
 	/// returns and the caller reads right after the call, as in TypeScript, whose code runs on one thread and whose engine
 	/// makes each array of one element. Without it, as in Dart, whose AOT compiler removes the array of a callee it inlines,

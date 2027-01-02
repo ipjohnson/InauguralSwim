@@ -102,6 +102,11 @@ argument of a local through a static scratch cell that the callee writes before 
 after the call, where it keeps C#'s meaning. It runs after `StaticFieldsAsGetters`, so a cell is a plain static field.
 Dart's AOT compiler and Java's C2 remove the array of a callee they inline, and Java's threads would share a cell.
 
+`TrimsStaticMembers`, which Dart and Java have and TypeScript does not, selects `StaticMethodsAsFunctions` without it,
+which makes each static method and static getter that only the sources call a function beside its class, as
+[Units](subset/units.md) gives. A bundler drops a function that nothing calls and keeps a class whole. Dart's compiler
+drops a static member that nothing calls, and so does R8 for Java.
+
 `PackedSpans`, which Dart and Java have and TypeScript does not, selects `SlicesAsReads` without it, which writes the
 offset and the length of a member that only slices what it reads at each call, and passes those of a member that does
 more through static scratch cells, because TypeScript's packed number is a double that each caller divides. It runs

@@ -559,8 +559,12 @@ These are estimates by subtraction from the spike's bundles, at the ratio of the
 
 ## Order
 
-1. The size report and its ceilings. It changes no output.
-2. The pass for static members that are not public, in InauguralSwim. It needs no decision and no change in STM.
+1. Done on 2027-01-02. The size report and its ceilings, `tests/stm/app-main/sizes.mjs` and `tests/stm/app-sizes.txt`.
+2. Done on 2027-01-02. The pass for static members that are not public, `StaticMethodsAsFunctions`, in InauguralSwim. It
+   also marks the value of a static field `/* @__PURE__ */`, a part of step 5, because a module's `Instance` kept its
+   class without the mark. At STM's commit `9193303009`, minified, `InfoModule` alone went from 5,856 KB to 99 KB,
+   `PieModule` to 255 KB, `SequenceModule` to 1,303 KB and `FlowchartModule` to 1,947 KB. `renderSvg` went from 5,856 KB
+   to 5,537 KB, and steps 3 and 4 are what make it smaller. Rendering took 5% less time in Node over 15 diagrams.
 3. In STM: `IMermaidExtension`, `MermaidBuilder` and `MermaidSlot<T>`, with the constructor built on them.
 4. In STM: the interface for the animation reader, then the units `core`, `animation`, `diagrams`, `mockup`, `data`,
    `themes` and `fonts`, their entries, `Default` at the top, and the lazy entry.

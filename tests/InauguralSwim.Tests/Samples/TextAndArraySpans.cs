@@ -67,7 +67,10 @@ internal static class TextAndArraySpans
 
 	private sealed class Starts : Measure
 	{
-		public override int Of(ReadOnlySpan<char> text) => Mix(text.StartsWith("ab") ? 1 : 0, text.Length > 1 ? text[1] : 0) + text[1..].ToString().Length;
+		public override int Of(ReadOnlySpan<char> text) => Mix(text.StartsWith("ab") ? 1 : 0, text.Length > 1 ? text[1] : 0) + text[1..].ToString().Length + TextOf(text.Length).Length;
+
+		// The runtime's textOf writes the ToString above, which a member of its name would hide in Dart.
+		private static string TextOf(int length) => length > 3 ? "long" : "";
 	}
 
 	private ref struct Lexer

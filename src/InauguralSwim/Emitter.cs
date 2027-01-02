@@ -10,10 +10,15 @@ internal abstract class Emitter
 	protected const string PackFactor = "67108864";
 
 	// Names a file brings in from the runtimes and dart:math when it uses them. A Dart library brings them into all its parts.
+	// RuntimeFunctionsTests holds the list to the files of the runtime.
 	internal static readonly HashSet<string> RuntimeFunctions =
 	[
-		"chars", "stack", "math", "arrayCopy", "arrayCopyBytes", "stringFromChars", "listAddRange", "listReverse", "dictionaryGet", "dictionaryTryGetValue", "dictionaryAdd",
-		"dictionaryRemove", "hashSetAdd",
+		"arrayCopy", "arrayCopyBytes", "charOf", "chars", "charsOf", "clockTimestamp", "copyChars", "copyValue", "copyValues", "dictionaryAdd", "dictionaryGet",
+		"dictionaryGetOrNull", "dictionaryGetValueOrDefault", "dictionaryPairs", "dictionaryRemove", "dictionaryTryAdd", "dictionaryTryGetValue", "dictionaryValueCell",
+		"doubleParse", "doubleParseSpan", "doubleParsedCell", "doubleToInt64Bits", "doubleTryParse", "doubleTryParseSpan", "emptyF64", "emptyI32", "emptyI64",
+		"emptyList", "emptyU16", "emptyU8", "floatRound", "hashSetAdd", "identityHash", "int64BitsToDouble", "listAddRange", "listReverse", "math",
+		"orderedDictionaryGetAt", "orderedDictionaryIndexOf", "stack", "stackArena", "stringFromChars", "textOf", "utf8ByteCount", "utf8ByteCountOf",
+		"utf8ByteCountOfChars", "utf8Decode", "utf8Encode", "utf8EncodeCharsInto", "utf8EncodeInto",
 	];
 
 	// The words Java or Dart reserves, which neither takes as a member's name.

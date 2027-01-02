@@ -42,7 +42,8 @@ so the lowering is the target's own classes, interfaces and `super`. It costs no
   The rule `member` refuses them, `new` included. A method of the same name and other parameters is an overload.
 - **An overload in a hierarchy is named for the hierarchy** in TypeScript and Dart: when the classes and interfaces
   joined by extending and implementing declare a method's name with more than one list of parameters, each of them names
-  it by its parameters, so an override of `Fit(int)` is `fitInt` as the method it overrides is.
+  it by its parameters, so an override of `Fit(int)` is `fitInt` as the method it overrides is. Java names those of them
+  that take the same types in the output, because `Fit(Side)` of a derived class would override `Fit(int)` of its base.
 - **A property that overrides or implements another is a getter**, and a setter when it has one. An auto-property that
   is virtual, an override or an interface's implementation is a private field with a getter and a setter over it, as
   [Types, members and statements](types-members-and-statements.md) gives, because Java's interface or base class calls

@@ -51,6 +51,7 @@
 | `void Bump(ref int at)` of such a method, `Bump(ref at);` | `bump(at: number): void`, `bump(at); at = Lookup.Bump$at;` | the array | the same |
 | `d.TryGetValue(k, out var v)` of a local that takes a cell, `d.TryGetValue(k, out _)` | `($t1 = dictionaryTryGetValue(d, k, (dictionaryValueCell as (number)[]), 0), v = (dictionaryValueCell as (number)[])[0], $t1)`, `dictionaryTryGetValue(d, k, (dictionaryValueCell as (number)[]), 0)` | `dictionaryTryGetValue(d, k, v, 0)` | the same |
 | `Scale(int)`, `Scale(double)` | `scaleInt`, `scaleDouble` | the same | overloads: `scale` |
+| `Pick(int)`, `Pick(Side)` | `pickInt`, `pickSide` | the same | the same, because both take an `int` |
 | `Outer.Inner`, a nested type | `OuterInner`, a file of its own | the same | the same |
 | `Foo?`, `string?` | `Foo \| null` | `Foo?` | `Foo` |
 | `null`, `x == null`, `x is null`, `x is not null` | `null`, `x === null`, `x !== null` | `x == null`, `x != null` | `x == null`, `x != null` |
@@ -172,12 +173,22 @@
 - **A method's overloads have a name each** in TypeScript and Dart, which have no overloads: the method's name and the
   name of each parameter's type, such as `scaleIntInt` for `Scale(int value, int by)`. An overload without parameters
   keeps the method's name, and an out parameter's word is `Out` and its type's, such as `OutInt`, and a ref parameter's
-  that is an array of one element is `Ref` and its type's, such as `RefInt`. When `ts` or `dart` is
+  that is an array of one element is `Ref` and its type's, such as `RefInt`. The name of a generic type leaves out its
+  type arguments, as `List`, unless two overloads or two constructors of a type would then have one name, as
+  `Count(List<int>)` and `Count(List<string>)`, which are `countListInt` and `countListString`. When `ts` or `dart` is
   a target, the name of an overload is not another member's in the output, a method's or a field's, an auto-property's
   included, and the rule `overload` refuses it. Java keeps C#'s
-  overloads, so when `java` is a target two overloads whose parameters are the same types in the output are refused,
-  as `(int)` and `(Side)` are, and as `(int[])` and `(out int)` are. Java picks among the overloads as C# does for the
-  types of the subset, because the output writes C#'s conversion of an int to a double. A name costs nothing.
+  overloads, but names those whose parameters are the same types in the output, as `(int)` and `(Side)` are, `(int)` and
+  `(uint)`, `(int[])` and `(out int)`, and `(List<int>)` and `(List<string>)`. Each of them takes the name TypeScript
+  gives it, and an overload whose types are its own keeps the method's name. So a second overload of the same types
+  renames the first in Java, and [Interfaces and inheritance](interfaces-and-inheritance.md) gives the names in a
+  hierarchy. When `java` is a target, the rule `overload` refuses such a name where another method has it with the same
+  types. Java picks among the overloads as C# does for the types of the subset, because the output writes C#'s
+  conversion of an int to a double. A name costs nothing.
+  `tests/InauguralSwim.Tests/Samples/ErasedOverloads.cs` overloads methods by two enums, two lists, an int and a uint,
+  an array and an `out int`, and in a derived class, and passes one as a delegate, as SplashTheMusical's `FigureSyntax`
+  and `GanttWriter` overload theirs. Its probes `ErasedOverloads.ProbeEnums`, `ProbeLists`, `ProbeNumbers`,
+  `ProbeTypeArguments`, `ProbeMethodGroup` and `ProbeDerived` give .NET's results in every target.
 - **A type with several constructors is made by name** in TypeScript and Dart, which have one constructor each. The name
   is `of` and the name of each parameter's type, such as `ofIntArrayInt` for `(int[] items, int count)`. TypeScript
   makes the object with its field initializers, then calls the constructor's method, which returns `this`, so a field
@@ -289,10 +300,10 @@
   whose value is read and named arguments out of order. Its probes `ExpressionForms.ProbeDefaults`,
   `ProbeUnsignedShifts`, `ProbeFieldKeyword`, `ProbeKeywordNames`, `ProbeStaticObjectNames`, `ProbeVoidConditional`,
   `ProbeMade`, `ProbeOrder` and `ProbeOrderValues` give .NET's results in every target. `Samples/ElementWrites.cs` writes
-  compound assignments of elements of lists at an `out` local and at a local that a lambda changes, with expressions
-  assigned to `runs[^1]`, `??=` of an indexer of the sources and static readonly arrays made with a spread, and its
-  probes `ElementWrites.ProbeHeldIndexes`, `ProbeWith`, `ProbeIndexerCoalesce` and `ProbeSpreadFields` give .NET's
-  results in every target.
+  compound assignments of elements of lists at an `out` local, at a local that a lambda changes and at `^1`, with
+  expressions assigned to `runs[^1]`, `??=` of an indexer of the sources and static readonly arrays made with a spread, and its
+  probes `ElementWrites.ProbeHeldIndexes`, `ProbeFromEnd`, `ProbeWith`, `ProbeIndexerCoalesce` and
+  `ProbeSpreadFields` give .NET's results in every target.
 - **An object initializer sets members after the constructor runs**, as C# does. The output makes the object into a
   local, then assigns each member with `=` in order, as statements. An assignment, a return and any other expression
   take a local of their own, `t1_new`, made before the statement, which then reads the local. C# evaluates an

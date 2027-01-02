@@ -22,7 +22,7 @@ internal sealed class MarkConstructors : Pass
 		{
 			foreach (var declaration in unit.Classes)
 			{
-				var types = declaration.Constructors.Select(constructor => CheckOverloads.Types(constructor.Parameters, declaration.TypeParameters)).ToList();
+				var types = declaration.Constructors.Select(constructor => NameErasedMethods.Types(constructor.Parameters, declaration.TypeParameters)).ToList();
 				var taken = types.ToHashSet(StringComparer.Ordinal);
 				if (taken.Count == types.Count)
 					continue;
@@ -35,7 +35,7 @@ internal sealed class MarkConstructors : Pass
 						continue;
 					var constructor = declaration.Constructors[i];
 					var count = 1;
-					while (!taken.Add(CheckOverloads.Types([.. constructor.Parameters, .. Marks(count)], declaration.TypeParameters)))
+					while (!taken.Add(NameErasedMethods.Types([.. constructor.Parameters, .. Marks(count)], declaration.TypeParameters)))
 						count++;
 					counts[Key(constructor.Signature)] = count;
 				}

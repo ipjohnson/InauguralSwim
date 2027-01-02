@@ -2291,7 +2291,7 @@ public sealed partial class TranspileTests
 	}
 
 	[VerifyTest]
-	public void APassRefusesAMemberWhenTheFrontEndRefusesAnotherAndNothingIsWritten()
+	public void OverloadsOfTheSameTypesInJavaAreNamedAndTheOthersKeepTheirName()
 	{
 		var source = new SourceFile(
 			"Sample.cs",
@@ -2301,11 +2301,94 @@ public sealed partial class TranspileTests
 				North,
 			}
 
+			internal interface IShape
+			{
+			}
+
+			internal class Sample
+			{
+				public int Pick(int value) => value;
+
+				public int Pick(string text) => text.Length;
+
+				public int Size<T>(T item)
+					where T : IShape => 1;
+
+				public int Size(IShape item) => 2;
+
+				public int Count(List<int> values) => values.Count;
+
+				public int Count(List<string> values) => 0;
+			}
+
+			internal sealed class Derived : Sample
+			{
+				public int Pick(Side side) => Pick((int)side) + Pick("a");
+
+				public Func<Side, int> Get() => Pick;
+
+				public int Sum() => Count([1]) + Count(["a"]);
+			}
+			""");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], Target.All);
+
+		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
+		var java = result.Files["java"]["swim/code/Sample.java"];
+		java.Should().Contain("\tpublic int pickInt(int value) {");
+		java.Should().Contain("\tpublic int pick(String text) {");
+		java.Should().Contain(" int sizeIShape(IShape item) {");
+		java.Should().NotContain(" size(");
+		java.Should().NotContain(" count(");
+		var derived = result.Files["java"]["swim/code/Derived.java"];
+		derived.Should().Contain("\tpublic int pickSide(int side) {");
+		derived.Should().Contain("pickInt(side)");
+		derived.Should().Contain("pick(\"a\")");
+		derived.Should().Contain("this::pickSide");
+		derived.Should().Contain("countListInt(");
+		derived.Should().Contain("countListString(");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("\tcountListInt(values: number[]): number {");
+		result.Files["dart"]["code/sample.dart"].Should().Contain(" countListString(List<String> ");
+	}
+
+	[VerifyTest]
+	public void TheNameOfAnOverloadThatAnotherMethodOfTheSameTypesHasIsRefusedForJava()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"""
+			internal enum Side
+			{
+				North,
+			}
+
+			internal class Sample
+			{
+				public int PickSide(int value) => 2;
+			}
+
+			internal sealed class Derived : Sample
+			{
+				public int Pick(int value) => value;
+
+				public int Pick(Side side) => 1;
+			}
+			""");
+
+		var result = Transpiler.Run([new Unit("code", [], [source])], [Target.ByName["java"]]);
+
+		result.Problems.Should().Equal([new Problem("Sample.cs", 15, "overload", "The overload PickSide of Derived has the name of another member in the output.")]);
+	}
+
+	[VerifyTest]
+	public void APassRefusesAMemberWhenTheFrontEndRefusesAnotherAndNothingIsWritten()
+	{
+		var source = new SourceFile(
+			"Sample.cs",
+			"""
 			internal static class Sample
 			{
-				public static int Pick(int value) => value;
-
-				public static int Pick(Side side) => 1;
+				public static int Grow(List<int> values) => values[0]++;
 			}
 
 			internal sealed class Log
@@ -2322,10 +2405,8 @@ public sealed partial class TranspileTests
 		result.Files.Should().BeEmpty();
 		result.Problems.Should().Equal(
 		[
-			new Problem("Sample.cs", 15, "member", "A type has no static constructor."),
-			new Problem(
-				"Sample.cs", 10, "overload",
-				"Two overloads of Sample.Pick take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart."),
+			new Problem("Sample.cs", 8, "member", "A type has no static constructor."),
+			new Problem("Sample.cs", 3, "list", "++ and -- of an element of a list whose value is read have no lowering to Java. Write them as a statement of their own."),
 		]);
 	}
 
@@ -2598,9 +2679,6 @@ public sealed partial class TranspileTests
 	/// <summary>A construct that one target cannot write is refused only when that target is listed.</summary>
 	[VerifyTest]
 	[Row(
-		"internal enum Side\n{\n\tNorth,\n}\n\ninternal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(Side side) => 1;\n}\n",
-		"java", 10, "overload", "Two overloads of Sample.Pick take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
-	[Row(
 		"internal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(double value) => 1;\n\n\tpublic static int PickInt() => 2;\n}\n",
 		"ts", 3, "overload", "The overload PickInt of Sample has the name of another member in the output.")]
 	[Row(
@@ -2639,7 +2717,7 @@ public sealed partial class TranspileTests
 	[Row(
 		"internal static class Box\n{\n\tpublic static int Next() => 0;\n\n\tpublic static void Grow(List<int> values) => values[Next()] += 1;\n}\n",
 		"java", 5, "list",
-		"Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields, constants or elements of arrays at those.")]
+		"Java reads an element of a list with get and writes it with set, so the list and the index of a compound assignment or ++ are locals, parameters, fields, constants, elements of arrays at those, or a length, a sum or a difference of those.")]
 	[Row(
 		"internal static class Box\n{\n\tpublic static void Grow(List<char> values) => values[0]++;\n}\n",
 		"java", 3, "list",

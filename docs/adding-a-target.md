@@ -39,8 +39,8 @@ The rule for where a difference between languages goes:
 `NameConstructors` is the example. Java has `Overloads`, and TypeScript and Dart do not. `NameConstructors` and
 `NameMethods` are selected without it and name each constructor of a type with several, such as `ofIntArrayInt`, and
 each overload of a method, such as `scaleDouble`. `MarkConstructors` is selected with it and gives a constructor that
-takes an earlier constructor's types in the output a last parameter `$overload`. `CheckOverloads` is selected with it
-too and refuses two overloads of a method that take the same types in the output.
+takes an earlier constructor's types in the output a last parameter `$overload`. `NameErasedMethods` is selected with it
+too and names the overloads of a method that take the same types in the output, as `NameMethods` names every overload.
 
 The other capabilities are `Properties`, which TypeScript and Dart have and Java does not, and `ConstructorCalls`,
 which TypeScript and Java have and Dart does not. `NameSetters` is selected without `Properties` and makes each setter

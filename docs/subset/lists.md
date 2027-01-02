@@ -82,10 +82,10 @@ indexer, `foreach`, a collection expression and `ToArray`, which no template can
   Dart's VM holds a `List<int>` unboxed where it can, which was not measured either.
 - **Java writes an element with `set`**, which gives the element it replaced, so an assignment to an element of a list is
   a statement of its own, or a part of a for statement's header. `ListElementsAsCalls` writes a compound assignment and
-  `++` of one as `set` of `get`, so the list and the index are locals, parameters, fields, constants or elements of
-  arrays at those there, as an `out` local or a local that a lambda changes is in Java, an array of one element, and the
-  element is not a char, whose arithmetic gives an int in Java. When `java` is a target, anything else is refused with
-  the rule `list`.
+  `++` of one as `set` of `get`, so the list and the index are locals, parameters, fields, constants, elements of
+  arrays at those there, as an `out` local or a local that a lambda changes is in Java, an array of one element, or a
+  length, a sum or a difference of those, as the index of `lines[^1]++` is. The element is not a char, whose arithmetic
+  gives an int in Java. When `java` is a target, anything else is refused with the rule `list`.
 - **An array converted to a list type is the array, or a view of it, and is not copied.** C# converts an array to
   `IList<T>`, `IReadOnlyList<T>` and `IEnumerable<T>` where it passes, returns, assigns or holds one, and the list it
   gives reads and writes the array's elements. So a write to an element of the array after is read through the list,

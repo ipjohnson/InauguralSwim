@@ -23,7 +23,7 @@ internal sealed class FieldRow
 
 /// <summary>
 /// Writes of elements that STM's app makes: a compound assignment of an element of a list at an out local and at a local
-/// a lambda changes, a with expression of a tuple and of a record assigned to an element from the end, ??= of an indexer
+/// a lambda changes, and at the last element, a with expression of a tuple and of a record assigned to an element from the end, ??= of an indexer
 /// of the sources, and a static readonly array made with a spread.
 /// </summary>
 internal static class ElementWrites
@@ -69,6 +69,29 @@ internal static class ElementWrites
 		for (var i = 0; i < painted.Count; i++)
 			total = (total * 10) + (painted[i] ? 1 : 0) + (int)(debt[i] * 2);
 		return total;
+	}
+
+	public static int ProbeFromEnd()
+	{
+		var lines = new List<int>();
+		for (var i = 0; i < 7; i++)
+		{
+			if (i % 3 == 0)
+				lines.Add(0);
+			lines[^1]++;
+		}
+
+		var at = 0;
+		lines[at + 1] += 20;
+		lines[lines.Count - 1] *= 5;
+		lines[^1] += Grow(lines);
+		return (lines[0] * 1000) + (lines[1] * 10) + lines[2] + lines[3];
+	}
+
+	private static int Grow(List<int> lines)
+	{
+		lines.Add(100);
+		return lines.Count;
 	}
 
 	public static int ProbeWith()

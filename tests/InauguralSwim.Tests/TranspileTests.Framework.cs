@@ -143,7 +143,7 @@ public sealed partial class TranspileTests
 		var dart = result.Files["dart"]["code/sample.dart"];
 		var java = result.Files["java"]["swim/code/Sample.java"];
 		ts.Should().Contain("if (size < 0n) {\n\t\t\tthrow new ArgumentException(\"ArgumentOutOfRangeException: size\");\n\t\t}");
-		ts.Should().Contain("let hash: HashCode = new HashCode();\n\t\thash.add(HashCodeCombine.hashString(text));\n\t\tSample.fill(hash);\n\t\tlet copy: HashCode = hash.copy();");
+		ts.Should().Contain("let hash: HashCode = new HashCode();\n\t\thash.add(HashCodeCombine.hashString(text));\n\t\tSample$fill(hash);\n\t\tlet copy: HashCode = hash.copy();");
 		ts.Should().Contain("throw new FormatException(`bad ${value}`);");
 		ts.Should().Contain("if (t1_e instanceof FormatException) {\n\t\t\t\tthrow new InvalidDataException(\"data\");");
 		result.Files["ts"]["code/Tile.ts"].Should().Contain("equalsTile(other: Tile | null): boolean {");

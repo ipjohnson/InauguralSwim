@@ -47,8 +47,8 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["code/Sample.ts"];
 		var dart = result.Files["dart"]["code/sample.dart"];
 		var java = result.Files["java"]["swim/code/Sample.java"];
-		ts.Should().Contain("private static readonly U8_1: Uint8Array = new Uint8Array([60, 97]);");
-		ts.Should().Contain("private static readonly U8_2: Uint8Array = new Uint8Array([60, 47, 97, 62]);");
+		ts.Should().Contain("private static readonly U8_1: Uint8Array = (/* @__PURE__ */ new Uint8Array([60, 97]));");
+		ts.Should().Contain("private static readonly U8_2: Uint8Array = (/* @__PURE__ */ new Uint8Array([60, 47, 97, 62]));");
 		ts.Should().NotContain("U8_3");
 		ts.Should().Contain("return new Uint8Array(count);");
 		dart.Should().Contain("static final Uint8List U8_1 = Uint8List.fromList([60, 97]);");
@@ -66,10 +66,10 @@ public sealed partial class TranspileTests
 		java.Should().NotContain("int[]");
 		foreach (var file in new[] { ts, dart, java })
 			file.Should().Contain("Sample.U8_1, 0, 2");
-		result.Files["ts"]["code/Base.ts"].Should().Contain("private static readonly U8_1: Uint8Array = new Uint8Array([60]);");
+		result.Files["ts"]["code/Base.ts"].Should().Contain("private static readonly U8_1: Uint8Array = (/* @__PURE__ */ new Uint8Array([60]));");
 		var derived = result.Files["ts"]["code/Derived.ts"];
-		derived.Should().Contain("private static readonly U8_1_1: Uint8Array = new Uint8Array([60]);");
-		derived.Should().Contain("private static readonly U8_1_2: Uint8Array = new Uint8Array([60, 47]);");
+		derived.Should().Contain("private static readonly U8_1_1: Uint8Array = (/* @__PURE__ */ new Uint8Array([60]));");
+		derived.Should().Contain("private static readonly U8_1_2: Uint8Array = (/* @__PURE__ */ new Uint8Array([60, 47]));");
 		derived.Should().NotContain(" U8_1:");
 	}
 

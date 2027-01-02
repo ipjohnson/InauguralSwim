@@ -35,7 +35,7 @@ public sealed partial class TranspileTests
 
 		// Func, Action, Predicate and Comparison are each target's own function types.
 		ts["src/samples/Box.ts"].Should().Contain("\tpick(choose: (arg0: T, arg1: T) => T): T {");
-		ts["src/samples/Generics.ts"].Should().Contain("\tstatic larger<T>(a: T, b: T, comparison: (arg0: T, arg1: T) => number): T {");
+		ts["src/samples/Generics.ts"].Should().Contain("export function Generics$larger<T>(a: T, b: T, comparison: (arg0: T, arg1: T) => number): T {");
 		dart["lib/src/samples/box.dart"].Should().Contain("\tvoid each(void Function(T) action) {");
 		dart["lib/src/samples/generics.dart"].Should().Contain("\tstatic int count<T>(IHolder<T> holder, bool Function(T) test) {");
 		java[$"{javaSamples}/Box.java"].Should().Contain("\tpublic T pick(java.util.function.BiFunction<T, T, T> choose) {\n\t\treturn choose.apply(this.last, this._value);");
@@ -60,7 +60,7 @@ public sealed partial class TranspileTests
 
 		// Type arguments of a created object and of a call, which Java boxes, and Java's lambdas of a generic delegate.
 		tsProbe.Should().Contain("let ints: Box<number> = new Box<number>(1000);");
-		tsProbe.Should().Contain("(Generics.pick<number>(true, 1000, 5) === Generics.pick<number>(false, 5, 1000))");
+		tsProbe.Should().Contain("(Generics$pick<number>(true, 1000, 5) === Generics$pick<number>(false, 5, 1000))");
 		dartProbe.Should().Contain("Box<int> ints = Box<int>(1000);");
 		dartProbe.Should().Contain("Shape picked = Generics.pick<Shape>(false, rect, Square(3));");
 		javaProbe.Should().Contain("Box<Integer> ints = new Box<Integer>(1000);");

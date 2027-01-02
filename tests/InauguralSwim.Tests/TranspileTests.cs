@@ -163,7 +163,7 @@ public sealed partial class TranspileTests
 		result.Files["dart"]["lib/src/samples/fixed_text.dart"].Should().Be(File.ReadAllText(Path.Combine(native, "dart", "samples", "fixed_text.dart")));
 		result.Files["dart"]["lib/samples.dart"].Should().Contain("export 'src/samples/fixed_text.dart';");
 		result.Files["java"][$"{java}/samples/FixedText.java"].Should().Be(File.ReadAllText(Path.Combine(native, "java", "samples", "FixedText.java")));
-		result.Files["ts"]["src/samples/PriceText.ts"].Should().Contain("static toString(cents: number): string {");
+		result.Files["ts"]["src/samples/PriceText.ts"].Should().Contain("export function PriceText$toString(cents: number): string {");
 		result.Files["dart"]["lib/src/samples/price_text.dart"].Should().Contain("static String textOf(int cents) {");
 		result.Files["dart"]["lib/src/probe/transpile_probe.dart"].Should().Contain("PriceText.textOf(cents)");
 		result.Files["java"][$"{java}/samples/PriceText.java"].Should().Contain("public static String toString(int cents) {");
@@ -201,7 +201,7 @@ public sealed partial class TranspileTests
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		result.Files["ts"]["code.ts"].Should().Contain("export type { Step } from './code/Step.ts';");
 		result.Files["ts"]["code.ts"].Should().Contain("export { Sample } from './code/Sample.ts';");
-		result.Files["ts"]["code/Sample.ts"].Should().Contain("import { Other } from './Other.ts';");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("import { Other$one } from './Other.ts';");
 		result.Files["ts"]["code/Sample.ts"].Should().Contain("import { type Step } from './Step.ts';");
 		result.Files["ts"]["code/Other.ts"].Should().NotContain("import { Sample }");
 		result.Files["dart"]["code.dart"].Should().Contain("part 'code/sample.dart';");
@@ -270,16 +270,16 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["src/samples/TextSpanParameters.ts"];
 		var dart = result.Files["dart"]["lib/src/samples/text_span_parameters.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/samples/TextSpanParameters.java"];
-		ts.Should().Contain("static digits(text_a: string, text_o: number, text_n: number): number");
+		ts.Should().Contain("export function TextSpanParameters$digits(text_a: string, text_o: number, text_n: number): number");
 		dart.Should().Contain("static int digits(String text_a, int text_o, int text_n)");
 		java.Should().Contain("static int digits(String text_a, int text_o, int text_n)");
-		ts.Should().Contain("TextSpanParameters.count(line, 0, line.length, 32)");
+		ts.Should().Contain("TextSpanParameters$count(line, 0, line.length, 32)");
 		ts.Should().Contain("let trimmed_a: string = span_a;");
 		ts.Should().Contain("return text_a.substring(text_o, text_o + text_n);");
 		result.Files["ts"]["src/samples/TextSpanParametersReader.ts"].Should().Contain("abstract read(text_a: string, text_o: number, text_n: number): number;");
 		result.Files["java"]["src/main/java/example/swim/samples/TextSpanParametersReader.java"].Should().Contain("public abstract int read(String text_a, int text_o, int text_n);");
-		ts.Should().Contain("static vowelsOnText(text_a: string, text_o: number, text_n: number): number");
-		ts.Should().Contain("static vowelsOnChars(text_a: Uint16Array, text_o: number, text_n: number): number");
+		ts.Should().Contain("export function TextSpanParameters$vowelsOnText(text_a: string, text_o: number, text_n: number): number");
+		ts.Should().Contain("export function TextSpanParameters$vowelsOnChars(text_a: Uint16Array, text_o: number, text_n: number): number");
 		dart.Should().Contain("static int vowelsOnChars(Uint16List text_a, int text_o, int text_n)");
 		java.Should().Contain("static int vowelsOnText(String text_a, int text_o, int text_n)");
 		Regex.Matches(ts, @"chars\(").Count.Should().Be(0, ts);
@@ -397,15 +397,15 @@ public sealed partial class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var ts = result.Files["ts"]["code/Sets.ts"];
-		ts.Should().Contain("private static readonly Stops_s: SearchValues = SearchValues.ofOnText(Sets.Stops, 0, Sets.Stops.length);");
-		ts.Should().Contain("\tstatic readonly Ends_s: SearchValues = SearchValues.of(Sets.Ends, 0, Sets.Ends.length);");
+		ts.Should().Contain("static readonly Stops_s: SearchValues = (/* @__PURE__ */ (() => SearchValues.ofOnText(Sets.Stops, 0, Sets.Stops.length))());");
+		ts.Should().Contain("\tstatic readonly Ends_s: SearchValues = (/* @__PURE__ */ (() => SearchValues.of(Sets.Ends, 0, Sets.Ends.length))());");
 		ts.Should().Contain("return SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s) + SearchValues.indexOfAnyOnText(text_a, text_o, text_n, Sets.Stops_s);");
-		ts.Should().Contain("private static readonly Set_2: SearchValues = SearchValues.ofOnText(\"wxyz\", 0, 4);", "a constant of the class is named Set_1");
+		ts.Should().Contain("static readonly Set_2: SearchValues = (/* @__PURE__ */ SearchValues.ofOnText(\"wxyz\", 0, 4));", "a constant of the class is named Set_1");
 		Regex.Matches(ts, @"SearchValues\.ofOnText\(""wxyz"", 0, 4\)").Count.Should().Be(1, ts);
 		Regex.Matches(ts, @"SearchValues\.of").Count.Should().Be(4, ts);
 		Regex.Matches(ts, @"CharSpan\.indexOfAny").Count.Should().Be(4, ts);
 		var more = result.Files["ts"]["code/MoreSets.ts"];
-		more.Should().Contain("private static readonly Set_1_1: SearchValues = SearchValues.ofOnText(\"wxyz\", 0, 4);");
+		more.Should().Contain("private static readonly Set_1_1: SearchValues = (/* @__PURE__ */ SearchValues.ofOnText(\"wxyz\", 0, 4));");
 		more.Should().Contain("SearchValues.indexOfAny(text, 0, text.length, Sets.Ends_s)");
 		var dart = result.Files["dart"]["code/sets.dart"];
 		dart.Should().Contain("\tstatic final SearchValues Stops_s = SearchValues.ofOnText(Sets.Stops, 0, Sets.Stops.length);");
@@ -462,10 +462,10 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["src/samples/TextAndArraySpans.ts"];
 		var dart = result.Files["dart"]["lib/src/samples/text_and_array_spans.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/samples/TextAndArraySpans.java"];
-		ts.Should().Contain("static commonOnTextChars(left_a: string, left_o: number, left_n: number, right_a: Uint16Array, right_o: number, right_n: number): number");
-		ts.Should().Contain("TextAndArraySpans.commonOnCharsText(chars_, 0, chars_.length, \"ab\", 0, 2)");
-		ts.Should().NotContain("static common(", "every call of Common has kinds known where it is written, so its entry is dropped");
-		ts.Should().Contain("static three(first_a: string | Uint16Array, first_o: number, first_n: number,");
+		ts.Should().Contain("export function TextAndArraySpans$commonOnTextChars(left_a: string, left_o: number, left_n: number, right_a: Uint16Array, right_o: number, right_n: number): number");
+		ts.Should().Contain("TextAndArraySpans$commonOnCharsText(chars_, 0, chars_.length, \"ab\", 0, 2)");
+		ts.Should().NotContain("$common(", "every call of Common has kinds known where it is written, so its entry is dropped");
+		ts.Should().Contain("export function TextAndArraySpans$three(first_a: string | Uint16Array, first_o: number, first_n: number,");
 		ts.Should().Contain("charOf(first_a, first_o)");
 		dart.Should().Contain("static int scoreOnText(String text_a, int text_o, int text_n)");
 		java.Should().Contain("static int scoreOnChars(char[] text_a, int text_o, int text_n)");
@@ -494,10 +494,10 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["src/samples/TextSpanUses.ts"];
 		var dart = result.Files["dart"]["lib/src/samples/text_span_uses.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/samples/TextSpanUses.java"];
-		ts.Should().Contain("static word(rest_a: (string | null)[], ");
+		ts.Should().Contain("export function TextSpanUses$word(rest_a: (string | null)[], ");
 		dart.Should().Contain("static int word(List<String?> rest_a, ");
 		java.Should().Contain("static int word(String[] rest_a, ");
-		ts.Should().Contain("static skip(text_a: (string | Uint16Array | null)[], ");
+		ts.Should().Contain("export function TextSpanUses$skip(text_a: (string | Uint16Array | null)[], ");
 		dart.Should().Contain("static int skip(List<Object?> text_a, ");
 		java.Should().Contain("static int skip(Object[] text_a, ");
 		ts.Should().Contain("right_n: number): [string, number, number] {");
@@ -745,7 +745,7 @@ public sealed partial class TranspileTests
 		Imports(ts["code/Copier.ts"]).Should().Equal(["import { arrayCopy } from '../runtime/array_copy.ts';"]);
 		Imports(ts["code/Counter.ts"]).Should().Equal(["import { emptyF64 } from '../runtime/array_empty.ts';", "import { stackArena } from '../runtime/stack_arena.ts';"]);
 		Imports(ts["code/Maker.ts"]).Should().Equal(["import { Box } from './Box.ts';"]);
-		Imports(ts["code/User.ts"]).Should().Equal(["import { Maker } from './Maker.ts';"]);
+		Imports(ts["code/User.ts"]).Should().Equal(["import { Maker$make } from './Maker.ts';"]);
 		Imports(ts["code/Box.ts"]).Should().BeEmpty();
 		Imports(alone.Files["ts"]["code/Plain.ts"]).Should().BeEmpty();
 		Imports(result.Files["dart"]["code.dart"]).Should().Equal(["import 'dart:typed_data';", "import 'runtime/array_empty.dart';", "import 'runtime/stack_arena.dart';"]);
@@ -2096,7 +2096,7 @@ public sealed partial class TranspileTests
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
 		var ts = result.Files["ts"]["code/Sample.ts"];
-		ts.Should().Contain("\tstatic readonly $doubles: Float64Array = new Float64Array(1);\n\tstatic Half$half: number = 0;\n");
+		ts.Should().Contain("\tstatic readonly $doubles: Float64Array = (/* @__PURE__ */ new Float64Array(1));\n\tstatic Half$half: number = 0;\n");
 		ts.Should().Contain("\tstatic half(value: number): boolean {\n\t\tlet half: number = 0;\n\t\tlet exact: number = 0.0;\n");
 		ts.Should().Contain("\t\t\tSample.Half$half = half;\n\t\t\tSample.$doubles[0] = exact;\n\t\t\treturn (value % 2) === 0;\n");
 		ts.Should().Contain("Sample.half(7), half = Sample.Half$half, exact = Sample.$doubles[0], ");
@@ -2455,7 +2455,7 @@ public sealed partial class TranspileTests
 		tsAccount.Should().Contain("\tset limit(value: number) {");
 		dartAccount.Should().Contain("\tset limit(int value) {");
 		javaAccount.Should().Contain("\tpublic void setLimit(int value) {");
-		tsProbe.Should().Contain("\t\tchecking.limit = -5;");
+		tsProbe.Should().Contain("\tchecking.limit = -5;");
 		javaProbe.Should().Contain("\t\tchecking.setLimit(-5);");
 		javaAccount.Should().Contain("\t\tthis.setLimit(limit);");
 
@@ -2467,7 +2467,7 @@ public sealed partial class TranspileTests
 		javaAccount.Should().Contain("\tpublic Account(String name) {\n\t\tthis(name, 100);\n\t\tthis.opened = 1;\n\t}");
 
 		// Object initializers and target-typed new.
-		tsProbe.Should().Contain("\t\tlet savings: Account = new Account().ofString(\"savings\");\n\t\tsavings.balance = 50;\n");
+		tsProbe.Should().Contain("\tlet savings: Account = new Account().ofString(\"savings\");\n\tsavings.balance = 50;\n");
 		dartProbe.Should().Contain("\t\tAccount checking = Account.ofStringInt(\"checking\", 20);\n\t\tchecking.balance = 5;\n\t\tchecking.opened = 2;\n");
 		javaProbe.Should().Contain("\t\tAccount checking = new Account(\"checking\", 20);\n");
 		Regex.IsMatch(tsAccount, @"\t\tlet (t\d+_new): AccountEntry = new AccountEntry\(\);\n\t\t\1\.amount = credit \? amount : \(-amount\);\n\t\t\1\.note = note;\n\t\tthis\.last = \1;\n")
@@ -2484,17 +2484,17 @@ public sealed partial class TranspileTests
 		dartAccount.Should().Contain("\tbool tryWithdraw(int amount, Int32List left) {");
 		javaAccount.Should().Contain("\tpublic boolean tryWithdraw(int amount, int[] left) {");
 		tsAccount.Should().Contain("\t\tleft = this.balance;\n\t\t{\n\t\t\tAccount.TryWithdraw$left = left;\n\t\t\treturn true;\n\t\t}");
-		tsProbe.Should().Contain("\t\tlet left: number = 0;\n\t\tif (($t1 = checking.tryWithdraw(20), left = Account.TryWithdraw$left, $t1)) {");
-		tsProbe.Should().Contain("Ledger.tryParseDigit(52) ? 1 : 0");
+		tsProbe.Should().Contain("\tlet left: number = 0;\n\tif (($t1 = checking.tryWithdraw(20), left = Account.TryWithdraw$left, $t1)) {");
+		tsProbe.Should().Contain("Ledger$tryParseDigit(52) ? 1 : 0");
 		dartProbe.Should().Contain("\t\tList<Account?> found = List<Account?>.filled(1, null);");
 		javaProbe.Should().Contain("\t\tAccount[] found = new Account[1];");
 
 		// Overloads.
-		ts["src/samples/Ledger.ts"].Should().Contain("\tstatic scaleInt(value: number): number {");
-		ts["src/samples/Ledger.ts"].Should().Contain("\tstatic scaleDouble(value: number): number {");
+		ts["src/samples/Ledger.ts"].Should().Contain("export function Ledger$scaleInt(value: number): number {");
+		ts["src/samples/Ledger.ts"].Should().Contain("export function Ledger$scaleDouble(value: number): number {");
 		dart["lib/src/samples/ledger.dart"].Should().Contain("\tstatic int scaleIntInt(int value, int by) {");
 		java[$"{javaSamples}/Ledger.java"].Should().Contain("\tpublic static double scale(double value) {");
-		tsProbe.Should().Contain("Ledger.scaleIntInt(4, 5)");
+		tsProbe.Should().Contain("Ledger$scaleIntInt(4, 5)");
 
 		// A nested type is a file of its own with the joined name.
 		ts["src/samples/AccountEntry.ts"].Should().Contain("export class AccountEntry {");
@@ -2526,7 +2526,7 @@ public sealed partial class TranspileTests
 		var javaProbe = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
 
 		// A span of a record struct is the array of its objects, and an element read is asserted.
-		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("\tstatic total(readings_a: (Reading | null)[], readings_o: number, readings_n: number): bigint {");
+		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("export function SpanValues$total(readings_a: (Reading | null)[], readings_o: number, readings_n: number): bigint {");
 		result.Files["dart"]["lib/src/samples/span_values.dart"].Should().Contain("\tstatic int total(List<Reading?> readings_a, int readings_o, int readings_n) {");
 		result.Files["java"]["src/main/java/example/swim/samples/SpanValues.java"].Should().Contain("\tpublic static long total(Reading[] readings_a, int readings_o, int readings_n) {");
 		result.Files["ts"]["src/samples/SpanValues.ts"].Should().Contain("if (readings_a[readings_o + i]!.equals(wanted)) {");
@@ -2539,7 +2539,7 @@ public sealed partial class TranspileTests
 		dartProbe.Should().Contain("List<int> copies = List<int>.filled(4, 0);");
 
 		// default of a span of objects or of longs.
-		tsProbe.Should().Contain("SpanValues.total(emptyList, 0, 0)");
+		tsProbe.Should().Contain("SpanValues$total(emptyList, 0, 0)");
 		dartProbe.Should().Contain("SpanValues.total(const <Reading?>[], 0, 0)");
 		javaProbe.Should().Contain("SpanValues.total(new Reading[0], 0, 0)");
 		javaProbe.Should().Contain("long[] none_a = ArrayEmpty.EMPTY_I64;");
@@ -2548,7 +2548,7 @@ public sealed partial class TranspileTests
 		var tsElements = result.Files["ts"]["src/samples/SpanElements.ts"];
 		var dartElements = result.Files["dart"]["lib/src/samples/span_elements.dart"];
 		var javaElements = result.Files["java"]["src/main/java/example/swim/samples/SpanElements.java"];
-		tsElements.Should().Contain("\tstatic rule(selector: string, declarations_a: ([string, string] | null)[], declarations_o: number, declarations_n: number): string {");
+		tsElements.Should().Contain("export function SpanElements$rule(selector: string, declarations_a: ([string, string] | null)[], declarations_o: number, declarations_n: number): string {");
 		dartElements.Should().Contain("\tstatic String rule(String selector, List<(String, String)?> declarations_a, int declarations_o, int declarations_n) {");
 		javaElements.Should().Contain("\tpublic static String rule(String selector, HelpersTupleStringString[] declarations_a, int declarations_o, int declarations_n) {");
 		dartElements.Should().Contain("List<T?> items_a = List<T?>.empty();");
@@ -2560,7 +2560,7 @@ public sealed partial class TranspileTests
 		tsElements.Should().Contain(" = Int32Array.from([...values, 100]);");
 
 		// An array that is not a name, and a call that returns a span inside an expression, are read into locals first.
-		Regex.IsMatch(tsProbe, @"let (t\d+_a): \(Reading \| null\)\[\] = SpanValues\.make\(6\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\1, 0, \1\.length\)\)\);")
+		Regex.IsMatch(tsProbe, @"let (t\d+_a): \(Reading \| null\)\[\] = SpanValues\$make\(6\);\n\tsum = TranspileProbe\$mix\(sum, LongMath\$low\(SpanValues\$total\(\1, 0, \1\.length\)\)\);")
 			.Should().BeTrue();
 		Regex.IsMatch(javaProbe, @"long (t\d+_p) = SpanValues\.from\(readings, 0, readings\.length, 20\);\n\t\tReading\[\] (t\d+_a) = readings;\n\t\tint (t\d+_o) = \(int\) \(\1 / 67108864L\);\n\t\tint (t\d+_n) = \(int\) \(\1 % 67108864L\);\n\t\tsum = TranspileProbe\.mix\(sum, LongMath\.low\(SpanValues\.total\(\2, \3, \4\)\)\);")
 			.Should().BeTrue();
@@ -2579,7 +2579,7 @@ public sealed partial class TranspileTests
 		const string Samples = "src/main/java/example/swim/samples/";
 
 		// A long is a bigint in TypeScript, the VM's int in Dart and a long in Java, and a wrapping product is cut back to 64 bits.
-		ts["src/samples/LongMath.ts"].Should().Contain("static next(state: bigint): bigint {\n\t\treturn BigInt.asIntN(64, (BigInt.asIntN(64, state * 6364136223846793005n)) + 1442695040888963407n);");
+		ts["src/samples/LongMath.ts"].Should().Contain("export function LongMath$next(state: bigint): bigint {\n\treturn BigInt.asIntN(64, (BigInt.asIntN(64, state * 6364136223846793005n)) + 1442695040888963407n);");
 		dart["lib/src/samples/long_math.dart"].Should().Contain("return (state * 6364136223846793005) + 1442695040888963407;");
 		java[Samples + "LongMath.java"].Should().Contain("return (state * 6364136223846793005L) + 1442695040888963407L;");
 		ts["src/samples/LongMath.ts"].Should().Contain("return Number(BigInt.asIntN(32, value >> 32n));");
@@ -2600,17 +2600,17 @@ public sealed partial class TranspileTests
 		dart["lib/src/samples/settings.dart"].Should().Contain("\tSettings();\n\n\tSettings._copy(Settings other) {");
 		java[Samples + "Point.java"].Should().Contain("public final class Point implements Cloneable {");
 		java[Samples + "Point.java"].Should().Contain("return other instanceof Point that && this.x == that.x && this.y == that.y;");
-		ts["src/probe/TranspileProbe.ts"].Should().Contain("TranspileProbe.mix(0, (a.equals(b)) ? 1 : 0)");
+		ts["src/probe/TranspileProbe.ts"].Should().Contain("TranspileProbe$mix(0, (a.equals(b)) ? 1 : 0)");
 		dart["lib/src/probe/transpile_probe.dart"].Should().Contain("TranspileProbe.mix(0, (a == b) ? 1 : 0)");
 
 		// A tuple is an array in TypeScript, a record in Dart, and a class in Java of the unit every other unit uses, helpers. A tuple local is a local per element.
-		ts["src/samples/Pairs.ts"].Should().Contain("static divMod(value: number, by: number): [number, number] {\n\t\treturn [Math.trunc(value / by), value % by];");
+		ts["src/samples/Pairs.ts"].Should().Contain("export function Pairs$divMod(value: number, by: number): [number, number] {\n\treturn [Math.trunc(value / by), value % by];");
 		dart["lib/src/samples/pairs.dart"].Should().Contain("static (int, int) divMod(int value, int by) {\n\t\treturn (value ~/ by, value.remainder(by));");
 		java[Samples + "Pairs.java"].Should().Contain("return new HelpersTupleIntInt(value / by, value % by);");
 		java["src/main/java/example/swim/helpers/HelpersTupleIntInt.java"].Should().Contain("public HelpersTupleIntInt(int item1, int item2) {");
 		java.Keys.Should().NotContain(Samples + "SamplesTupleIntInt.java");
 		java.Keys.Should().NotContain("src/main/java/example/swim/probe/ProbeTupleIntInt.java");
-		Regex.IsMatch(ts["src/probe/TranspileProbe.ts"], @"let (t\d+_t): \[number, number\] = Pairs\.divMod\(47, 5\);\n\t\tlet quotient: number = \1\[0\];").Should().BeTrue();
+		Regex.IsMatch(ts["src/probe/TranspileProbe.ts"], @"let (t\d+_t): \[number, number\] = Pairs\$divMod\(47, 5\);\n\tlet quotient: number = \1\[0\];").Should().BeTrue();
 		Regex.IsMatch(dart["lib/src/probe/transpile_probe.dart"], @"\(int, int\) (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.\$1;").Should().BeTrue();
 		Regex.IsMatch(java["src/main/java/example/swim/probe/TranspileProbe.java"], @"HelpersTupleIntInt (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.item1;").Should().BeTrue();
 		ts["src/samples/Pairs.ts"].Should().Contain("let pair_1: string = name;");
@@ -2889,7 +2889,7 @@ public sealed partial class TranspileTests
 		var ts = result.Files["ts"]["src/probe/TranspileProbe.ts"];
 		var dart = result.Files["dart"]["lib/src/probe/transpile_probe.dart"];
 		var java = result.Files["java"]["src/main/java/example/swim/probe/TranspileProbe.java"];
-		ts.Should().Contain("\t\tsum = TranspileProbe.mix(sum, Math.clz32(-1) + (Math.clz32(0) * 2));\n");
+		ts.Should().Contain("\tsum = TranspileProbe$mix(sum, Math.clz32(-1) + (Math.clz32(0) * 2));\n");
 		dart.Should().Contain("\t\tsum = TranspileProbe.mix(sum, (32 - ((-1) & 0xFFFFFFFF).bitLength) + ((32 - (0 & 0xFFFFFFFF).bitLength) * 2));\n");
 		java.Should().Contain("\t\tsum = TranspileProbe.mix(sum, Integer.numberOfLeadingZeros(-1) + (Integer.numberOfLeadingZeros(0) * 2));\n");
 		ts.Should().Contain("(new Label(\"Swim\")).text.toUpperCase().length");
@@ -2897,12 +2897,12 @@ public sealed partial class TranspileTests
 		dart.Should().Contain("math.pi.floorToDouble().toInt()");
 
 		// Square writes its argument twice, so a call is read once into a local, and a name is written in place.
-		Regex.IsMatch(ts, @"\t\tlet (t\d+_b): number = label\.next\(\);\n\t\tlet squared: number = \1 \* \1;\n").Should().BeTrue(ts);
+		Regex.IsMatch(ts, @"\tlet (t\d+_b): number = label\.next\(\);\n\tlet squared: number = \1 \* \1;\n").Should().BeTrue(ts);
 		Regex.IsMatch(java, @"\t\tint (t\d+_b) = label\.next\(\) \+ 2;\n\t\tsum = TranspileProbe\.mix\(sum, \1 \* \1\);\n").Should().BeTrue(java);
 
 		Imports(java).Count(line => line == "import java.util.Locale;").Should().Be(1);
 		Imports(result.Files["dart"]["lib/probe.dart"]).Count(line => line == "import 'dart:math' as math;").Should().Be(1);
-		Imports(ts).Where(line => line.Contains("Bits", StringComparison.Ordinal)).Should().BeEmpty();
+		Imports(ts).Where(line => line.Contains("/Bits.ts'", StringComparison.Ordinal)).Should().BeEmpty();
 
 		// The bodies of bound members are not written.
 		result.Files["ts"]["src/samples/Bits.ts"].Should().NotContain("clz32");

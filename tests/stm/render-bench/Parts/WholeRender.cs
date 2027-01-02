@@ -4,7 +4,7 @@ namespace SplashTheMusical.RenderBench;
 /// Renders a diagram's source to SVG through <see cref="Mermaid.Default"/>, and times it. swim build writes this class to
 /// each target, so it keeps to InauguralSwim's subset. page.mjs times it in TypeScript, with the clock it times mermaid by.
 /// </summary>
-internal static class WholeRender
+public static class WholeRender
 {
 	/// <summary>As in page.mjs.</summary>
 	private const double SampleMilliseconds = 1;

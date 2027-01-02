@@ -31,6 +31,7 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 		    "rootDir": "src",
 		    "outDir": "dist",
 		    "declaration": true,
+		    "stripInternal": true,
 		    "strict": true,
 		    "exactOptionalPropertyTypes": true,
 		    "noFallthroughCasesInSwitch": true,
@@ -48,7 +49,7 @@ internal sealed partial class TypeScriptTarget(PackageInfo? package = null) : Ta
 	public override string Name => "ts";
 
 	internal override Profile Profile { get; } =
-		new() { Overloads = false, Properties = true, ConstructorCalls = true, InterfaceTypes = false, BaseImportCycles = false, Tuples = true, Coalesce = true, LocalFunctions = true, MutableCaptures = true, Shadowing = true, ListIndexer = true, BoolOperators = false, KeyEquality = false, GenericArrays = true, ValueStatements = true, Threads = false, LazyStaticFields = false, LargeStaticValues = true, OutCells = true, PackedSpans = false, ByteArrays = true, SignedBytes = false, InPlacePrefixes = true, SetTables = true };
+		new() { Overloads = false, Properties = true, ConstructorCalls = true, InterfaceTypes = false, BaseImportCycles = false, Tuples = true, Coalesce = true, LocalFunctions = true, MutableCaptures = true, Shadowing = true, ListIndexer = true, BoolOperators = false, KeyEquality = false, GenericArrays = true, ValueStatements = true, Threads = false, LazyStaticFields = false, LargeStaticValues = true, TrimsStaticMembers = false, OutCells = true, PackedSpans = false, ByteArrays = true, SignedBytes = false, InPlacePrefixes = true, SetTables = true };
 
 	private string Source => package is null ? "" : "src/";
 

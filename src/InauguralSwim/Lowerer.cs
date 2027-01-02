@@ -1386,6 +1386,9 @@ internal sealed partial class Lowerer(
 		return false;
 	}
 
+	/// <summary>Whether only direct calls of the run's sources reach a static property's getter.</summary>
+	private bool IsDirectGetter(IPropertySymbol property) => property is { IsStatic: true, GetMethod: { } getter } && IsDirect(getter);
+
 	/// <summary>
 	/// An auto-property is a field, which every target writes in camel case, as a getter's name is. A property with
 	/// bodies is a getter and, when it has a <c>set</c> or <c>init</c> accessor, a setter.
@@ -1453,6 +1456,7 @@ internal sealed partial class Lowerer(
 		{
 			IsOverride = OverridesSource(property),
 			IsVirtual = property.IsVirtual,
+			IsDirect = IsDirectGetter(property),
 		});
 		if (setter is null || _returnsSpan)
 			return;
@@ -1503,6 +1507,7 @@ internal sealed partial class Lowerer(
 		{
 			IsOverride = OverridesSource(property),
 			IsVirtual = property.IsVirtual,
+			IsDirect = IsDirectGetter(property),
 		});
 		if (setter is null)
 			return;

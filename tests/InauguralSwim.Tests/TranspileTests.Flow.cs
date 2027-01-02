@@ -13,7 +13,7 @@ public sealed partial class TranspileTests
 		var result = Transpile([new SourceFile("Sample.cs", "internal static class Sample\n{\n\tprivate static readonly bool Big = Next() is > 3 and < 9;\n\n\tpublic static int Next() => 4;\n}\n")]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts"]["code/Sample.ts"].Should().Contain("private static readonly Big: boolean = Sample.makeBig();");
+		result.Files["ts"]["code/Sample.ts"].Should().Contain("private static readonly Big: boolean = (/* @__PURE__ */ Sample.makeBig());");
 		result.Files["ts"]["code/Sample.ts"].Should().Contain("private static makeBig(): boolean {");
 		result.Files["java"]["swim/code/Sample.java"].Should().Contain("private static final boolean Big = Sample.makeBig();");
 	}

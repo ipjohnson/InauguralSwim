@@ -15,6 +15,7 @@ internal sealed class References : Rewriter
 	private readonly List<BoundCall> _bound = [];
 	private readonly List<TypeReference> _boundTypes = [];
 	private readonly List<TypeReference> _featureTypes = [];
+	private readonly HashSet<(TypeReference Owner, string Method)> _functions = [];
 
 	private References()
 	{
@@ -42,6 +43,13 @@ internal sealed class References : Rewriter
 
 	/// <summary>The classes of features of C# whose members the files call, in the order of their use.</summary>
 	public IReadOnlyList<TypeReference> FeatureTypes => _featureTypes;
+
+	/// <summary>
+	/// The functions of <see cref="MethodDecl.IsFunction"/> that the files call, by the class that declares each and its
+	/// name, without those of features, which only their own file calls.
+	/// </summary>
+	public IEnumerable<(TypeReference Owner, string Method)> Functions =>
+		_functions.OrderBy(function => function.Owner.Unit, StringComparer.Ordinal).ThenBy(function => function.Owner.Name, StringComparer.Ordinal).ThenBy(function => function.Method, StringComparer.Ordinal);
 
 	/// <summary>Whether the files write a throw expression, which Java writes with the feature <c>throw_expression</c>.</summary>
 	public bool ThrowsInExpressions { get; private set; }
@@ -189,7 +197,10 @@ internal sealed class References : Rewriter
 
 	public override Expr Rewrite(Call node)
 	{
-		Member(node.Target, node.Owner);
+		if (node.IsFunction)
+			Function(node.Owner, node.Method);
+		else
+			Member(node.Target, node.Owner);
 		foreach (var argument in node.TypeArguments)
 			Write(argument);
 		return base.Rewrite(node);
@@ -203,7 +214,10 @@ internal sealed class References : Rewriter
 
 	public override Expr Rewrite(MethodReference node)
 	{
-		Member(node.Target, node.Owner);
+		if (node.IsFunction)
+			Function(node.Owner, node.Method);
+		else
+			Member(node.Target, node.Owner);
 		return base.Rewrite(node);
 	}
 
@@ -266,6 +280,12 @@ internal sealed class References : Rewriter
 		if (node.Function is IntrinsicKind.ListToArray or IntrinsicKind.NewGenericArray or IntrinsicKind.GenericArrayOf or IntrinsicKind.ArrayAsList or IntrinsicKind.ListAsBaseList)
 			Write(node.Type);
 		return base.Rewrite(node);
+	}
+
+	private void Function(TypeReference owner, string method)
+	{
+		if (owner.Feature is null)
+			_functions.Add((owner.Erased(), method));
 	}
 
 	/// <summary>A member's class, which is written only when the member is static. A feature's class is imported from its feature's file.</summary>

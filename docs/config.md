@@ -197,7 +197,7 @@ the package's name. The runtime is inside the package when it is vendored, and a
 
 | Target | Files | Build |
 |---|---|---|
-| `ts` | `package.json`, an ES module with `"sideEffects": false` and an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. It depends on TypeScript 7.0.2, for development, and on the `dependencies` of swim.json. `tsconfig.json` has `strict` and the other strict checks, and compiles `src` to `dist`. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
+| `ts` | `package.json`, an ES module with `"sideEffects": false` and an export `./<unit>` per unit, which gives `dist/<unit>.js` and its types `dist/<unit>.d.ts`. It depends on TypeScript 7.0.2, for development, and on the `dependencies` of swim.json. `tsconfig.json` has `strict` and the other strict checks, compiles `src` to `dist` and leaves what is marked `@internal` out of the declarations. The sources are under `src`. | `npm install`, then `npx tsc` or `npm run build`. |
 | `dart` | `pubspec.yaml`, for a Dart SDK of 3.0 or later. Each unit is the library `lib/<unit>.dart`, which another package imports as `package:<name>/<unit>.dart`. The parts of its types are under `lib/src/<unit>` and the runtime's features are under `lib/src/runtime`. `analysis_options.yaml` turns on the analyzer's strict casts, inference and raw types. | `dart pub get`, then `dart analyze`. |
 | `java` | `pom.xml`, a jar for Java 17 or later. The sources are under `src/main/java`. Its compiler runs with `-Xlint:all -Werror`. | `mvn package`, which writes `target/<artifactId>-<version>.jar`. |
 

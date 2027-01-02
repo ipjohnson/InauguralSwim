@@ -49,6 +49,25 @@ over the ones it uses, as .NET projects do.
   rule `load`. **The cost** in TypeScript is a test of a bool on each read of the field. `Samples/Callbacks.cs` declares
   two types whose static fields read each other's, and its probe `Callbacks.ProbeLoadOrder` gives .NET's result in
   every target.
+- **A static method that only the sources call is a function beside its class in TypeScript**, because a bundler drops
+  a function that nothing calls and keeps a class whole. A private or internal `Twice` of `StaticCalls` is
+  `export function StaticCalls$twice(value: number): number` in `StaticCalls.ts`, and a file that calls it imports the
+  function and not the class. A static getter is such a function too, and its read is a call, `StaticCalls$heaviest()`.
+  - The function is marked `/** @internal */`, and `tsconfig.json` has `stripInternal`, so the package's declarations
+    do not hold it. A private member of the class that a function reads loses `private` and takes the same mark,
+    because TypeScript lets only the class read a private member.
+  - A public method stays in its class, because it is the package's API. So does a getter with a setter of its name, and
+    an internal method of a class that no other type of the sources names, which only code written by hand can call. In a feature of C# only a private
+    method is a function.
+  - Where the value of a static field of the class calls a method or a constructor of the class, a method that names
+    the class stays in it, and so does one that calls such a method. TypeScript makes the value while it defines the
+    class, and a function beside the class cannot read it yet.
+  - A static field's value that runs code is marked `/* @__PURE__ */`, so a bundler drops a class that nothing uses
+    with the value. C# makes the value only when the class is used, so dropping it changes no result.
+
+  Dart and Java keep the static method, because Dart's compiler and R8 drop one that nothing calls. **The cost** is a
+  longer name in the TypeScript, which a bundler shortens. `Samples/StaticCalls.cs` calls such methods from their class,
+  from another class and as delegates, and its probe `StaticCalls.Probe` gives .NET's result in every target.
 
 A target that swim.json gives a `name` writes a package of its language, with a `package.json`, a `pubspec.yaml` or a
 `pom.xml`. [config.md](../config.md#the-packages) gives the files of each.

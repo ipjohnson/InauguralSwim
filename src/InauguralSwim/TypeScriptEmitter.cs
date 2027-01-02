@@ -27,7 +27,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	/// </summary>
 	private HashSet<string> _named = [];
 
-	// The import lines of the types the file's tree names, each with the name the file writes the type by.
+	// The import lines of the types and the functions the file's tree names, each with the name the file writes it by.
 	private readonly List<(string Import, string Name)> _typeImports = [];
 
 	// The members that the member being written compares with a constant and reads again, by their text.
@@ -47,6 +47,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 	/// <summary>The locals of the statements being written and the blocks around them that are not declared.</summary>
 	private HashSet<string> _undeclared = [];
+
+	/// <summary>What keeps a member out of the declarations that tsc writes with <c>stripInternal</c>.</summary>
+	private const string Internal = "/** @internal */";
 
 	private const string Written = "// Written by InauguralSwim from C#. Do not edit.";
 
@@ -89,10 +92,28 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			_typeImports.Add((import, module.IsQualified(type) ? QualifiedName(type) : type.Name));
 			Line(import);
 		}
+
+		foreach (var (owner, method) in references.Functions.Where(function => !module.Declares(function.Owner)))
+		{
+			var folder = owner.Unit == module.Unit ? "." : "../" + owner.Unit;
+			var (exported, name) = (StaticName(owner.Name, method), StaticName(Named(owner), method));
+			var import = $"import {{ {exported}{(name == exported ? "" : " as " + name)} }} from '{folder}/{module.FileOf(owner)}.ts';";
+			_typeImports.Add((import, name));
+			Line(import);
+		}
 	}
 
 	/// <summary>
-	/// The file without the import of each type that no line of it names. The tree names a type that only another target
+	/// The name of a static method that the target writes as a function: its class's and its own joined by <c>$</c>, which
+	/// no name of C# holds, so no local hides it and no two functions of a unit share it.
+	/// </summary>
+	private static string StaticName(string type, string method) => $"{type}${method}";
+
+	protected override string CallText(Call call) =>
+		call.IsFunction ? $"{StaticName(Named(call.Owner), call.Method)}{TypeArguments(call.TypeArguments)}({List(call.Arguments)})" : base.CallText(call);
+
+	/// <summary>
+	/// The file without the import of each type and function that no line of it names. The tree names a type that only another target
 	/// writes, as the type of the item of a <c>foreach</c>, and TypeScript refuses an import that nothing reads.
 	/// </summary>
 	protected override string Finish(string text)
@@ -364,7 +385,9 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			var isReadOnly = field.IsReadOnly && (field.IsStatic || !isNamed);
 			var modifiers = (field.IsPrivate ? "private " : "") + (field.IsStatic ? "static " : "") + (field.IsOverride ? "override " : "") + (isReadOnly ? "readonly " : "");
 			_named = field.Initializer is null ? [] : Names.Of([], field.Initializer);
-			var value = field.Initializer is null ? Default(field.Type) : Expression(field.Initializer);
+			var value = field.Initializer is null ? Default(field.Type) : field.IsStatic ? StaticValue(field.Initializer) : Expression(field.Initializer);
+			if (field.IsInternal)
+				Line(Internal);
 			Line(value is null ? $"{modifiers}{field.Identifier}!: {TypeName(field.Type)};" : $"{modifiers}{field.Identifier}: {TypeName(field.Type)} = {value};");
 		}
 
@@ -393,7 +416,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			Close();
 		}
 
-		foreach (var method in declaration.Methods)
+		foreach (var method in declaration.Methods.Where(method => !method.IsFunction))
 		{
 			// The Equals of a record that extends a record overrides the base's equals, which a comparison of two objects of the
 			// base calls, so it tests the other's class first, as C#'s Equals(object) does before it calls it.
@@ -410,6 +433,8 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 				_named = [.. _named, method.Parameters[0].Identifier];
 			var returns = method.IsSetter ? "" : ": " + TypeName(method.ReturnType);
 			var name = method.Identifier + TypeParameters(method.TypeParameters);
+			if (method.IsInternal)
+				Line(Internal);
 			if (method.IsAbstract)
 			{
 				Line($"{modifiers}{name}({Parameters(method.Parameters)}){returns};");
@@ -431,6 +456,50 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 
 		if (declaration.IsValue || declaration.IsStruct || declaration.IsCloned)
 			ValueMembers(declaration);
+		Close();
+		foreach (var function in declaration.Methods.Where(method => method.IsFunction))
+			Function(declaration, function);
+	}
+
+	/// <summary>
+	/// The value of a static field. A value that runs code is marked pure, because C# makes a static field only when its
+	/// class is used. A bundler then drops a class that nothing uses, which it keeps for an unmarked value. The mark covers
+	/// one call or one <c>new</c> and not its arguments, so a value that runs more is the result of one function.
+	/// </summary>
+	private string StaticValue(Expr value)
+	{
+		var text = Expression(value);
+		return value switch
+		{
+			_ when IsConstant(value) => text,
+			ArrayLiteral array when array.Elements.All(IsConstant) => text.StartsWith("new ", StringComparison.Ordinal) ? Pure(text) : text,
+			NewArray array when IsConstant(array.Count) && text.StartsWith("new ", StringComparison.Ordinal) && !text.Contains(").", StringComparison.Ordinal) => Pure(text),
+			New { Constructor: null } creation when creation.Arguments.All(IsConstant) => Pure(text),
+			Call { Target: null, IsGetter: false } call when call.Arguments.All(IsConstant) => Pure(text),
+			_ => Pure($"(() => {text})()"),
+		};
+	}
+
+	/// <summary>
+	/// A call or a <c>new</c> with the mark that lets a bundler drop it when nothing reads its value. It is in brackets,
+	/// because tsc leaves out a comment that stands between the <c>=</c> of a field with a type and its value.
+	/// </summary>
+	private static string Pure(string call) => $"(/* @__PURE__ */ {call})";
+
+	private static bool IsConstant(Expr value) => value is Literal or NullLiteral or Unary { Operand: Literal };
+
+	/// <summary>
+	/// A static method outside its class. tsc leaves it out of the declarations, because it is not public in C#.
+	/// </summary>
+	private void Function(ClassDecl declaration, MethodDecl method)
+	{
+		Line();
+		_named = Names.Of(method.Body);
+		(_compared, _assigned) = Compared.Of(method.Body);
+		_returns = method.ReturnType;
+		Line(Internal);
+		Open($"export function {StaticName(declaration.Identifier, method.Identifier)}{TypeParameters(method.TypeParameters)}({Parameters(method.Parameters)}): {TypeName(method.ReturnType)}");
+		Statements(method.Body);
 		Close();
 	}
 
@@ -769,7 +838,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 			NonNull inner => Key(inner.Operand),
 			FieldRef { Target: null } field => field.Owner.Name + "." + field.Field,
 			FieldRef { Target: { } target } field => Key(target) is { } key ? key + "." + field.Field : null,
-			Call { IsGetter: true, Target: null } getter => getter.Owner.Name + "." + getter.Method,
+			Call { IsGetter: true, Target: null, IsFunction: false } getter => getter.Owner.Name + "." + getter.Method,
 			Call { IsGetter: true, Target: { } target } getter => Key(target) is { } key ? key + "." + getter.Method : null,
 			_ => null,
 		};
@@ -944,7 +1013,7 @@ internal sealed partial class TypeScriptEmitter(IReadOnlyDictionary<string, Feat
 	// bind and not an arrow, so the object is read once, where C# makes the delegate.
 	protected override string MethodReferenceText(MethodReference reference) => reference.Target is { } target
 		? $"{Operand(target)}.{reference.Method}.bind({Expression(target)})"
-		: base.MethodReferenceText(reference);
+		: reference.IsFunction ? StaticName(Named(reference.Owner), reference.Method) : base.MethodReferenceText(reference);
 
 	/// <summary>
 	/// A dictionary whose values may be null, returned as one whose values are not, as C# returns it with <c>!</c>, is

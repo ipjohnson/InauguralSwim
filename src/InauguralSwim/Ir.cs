@@ -630,6 +630,9 @@ internal sealed record Call(
 {
 	/// <summary>The type arguments of a call of a generic method, as C# gives or infers them.</summary>
 	public IReadOnlyList<IrType> TypeArguments { get; init; } = [];
+
+	/// <summary>A call of a <see cref="MethodDecl.IsFunction"/>.</summary>
+	public bool IsFunction { get; init; }
 }
 
 /// <summary>
@@ -660,7 +663,11 @@ internal sealed record FeatureCall(TypeReference Owner, string Method, IReadOnly
 internal sealed record Invoke(Expr Delegate, IReadOnlyList<Expr> Arguments, IrType Type) : Expr(Type);
 
 /// <summary>A method as a delegate. A static one has no <see cref="Target"/>. <see cref="Signature"/> is as a <see cref="Call"/>'s.</summary>
-internal sealed record MethodReference(Expr? Target, TypeReference Owner, string Method, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type);
+internal sealed record MethodReference(Expr? Target, TypeReference Owner, string Method, IrType Type, IReadOnlyList<string>? Signature = null) : Expr(Type)
+{
+	/// <summary>A <see cref="MethodDecl.IsFunction"/> as a delegate.</summary>
+	public bool IsFunction { get; init; }
+}
 
 /// <summary>A lambda, which captures <c>this</c> and the locals and parameters of the member around it.</summary>
 internal sealed record Lambda(IReadOnlyList<Parameter> Parameters, IrType ReturnType, IReadOnlyList<Stmt> Body, IrType Type) : Expr(Type);
@@ -931,6 +938,9 @@ internal sealed record FieldDecl(string Identifier, IrType Type, bool IsStatic, 
 
 	/// <summary>A static field that a base class declares too, each class with its own, which TypeScript writes <c>override</c>.</summary>
 	public bool IsOverride { get; init; }
+
+	/// <summary>A private field that a <see cref="MethodDecl.IsFunction"/> of its class reads, which TypeScript marks <c>@internal</c> in place of <c>private</c>.</summary>
+	public bool IsInternal { get; init; }
 }
 
 /// <summary>
@@ -962,9 +972,16 @@ internal sealed record MethodDecl(
 	/// <summary>
 	/// A method that only direct calls of the run's sources reach: one that is neither virtual, abstract nor an override,
 	/// implements no member of an interface, and is not visible outside its assembly, or that is private in a feature of
-	/// C#, whose other members a binding calls from units of another run.
+	/// C#, whose other members a binding calls from units of another run. A static getter is one by the same rule. An
+	/// instance getter and a setter never are.
 	/// </summary>
 	public bool IsDirect { get; init; }
+
+	/// <summary>A static method or getter that a target writes as a function of its class's file, outside the class.</summary>
+	public bool IsFunction { get; init; }
+
+	/// <summary>A private method that a function of its class calls, as <see cref="FieldDecl.IsInternal"/> is for a field.</summary>
+	public bool IsInternal { get; init; }
 
 	/// <summary>
 	/// A body of a method of a feature of C# that takes one or more of its spans of chars as a string, its offset and its

@@ -10,7 +10,7 @@ internal abstract class Pass
 	public static IReadOnlyList<Pass> All { get; } =
 	[
 		new SpanBodies(), new SetsAsSearchValues(), new PrefixesInPlace(), new TextBodies(), new BytesAsInts(), new AtomicsAsPlain(), new NameLocals(shadowing: true), new NameLocals(shadowing: false), new HoldCapturedLocals(), new LocalFunctionsAsMethods(), new TuplesAsClasses(), new CoalesceAsConditional(), new BoolOperatorsAsLogical(), new NameConstructors(), new NameMethods(), new MarkConstructors(), new NameErasedMethods(), new NameSetters(), new ListElementsAsCalls(), new ValueKeysAsFeature(), new GenericArraysAsFeature(), new ReadsAsLocals(),
-		new SplitConstructorCalls(), new StaticFieldsAsGetters(), new SlicesAsReads(), new OutsAsCells(), new InterfaceTestsAsMarks(), new DerivedInBaseFiles(), new TablesAsMethods(), new BytesAsSigned(),
+		new SplitConstructorCalls(), new StaticFieldsAsGetters(), new SlicesAsReads(), new OutsAsCells(), new InterfaceTestsAsMarks(), new DerivedInBaseFiles(), new StaticMethodsAsFunctions(), new TablesAsMethods(), new BytesAsSigned(),
 	];
 
 	/// <summary>What the pass does, in a word or two, such as <c>name-constructors</c>.</summary>

@@ -44,7 +44,7 @@ project's own files by rule. A project that has problems has a refusals file, `t
 total is a ceiling. A project without one is held to 0 problems. A warning of `swim check` is printed apart and counts
 for no rule. A config leaves out what the transpiler cannot compile, as the header of `tests/stm/run.sh` says, so that
 no project has a problem of the rule `csharp`. `tests/stm/run.sh --write` writes the refusals files from a run at the
-pin, and deletes the file of a project at 0. `tests/stm/run.sh --app` measures one project, and each project has its
+pin, and deletes the file of a project at 0. It writes the ceilings of `tests/stm/app-sizes.txt` too. `tests/stm/run.sh --app` measures one project, and each project has its
 flag. `tests/stm/run.sh <commit or branch>` runs another commit, and `STM_ROOT=<folder>` runs a checkout in place.
 
 Both projects reached 0 problems, so both are built and neither has a refusals file. Any problem of one fails the run.
@@ -62,7 +62,10 @@ tsc and analyzes the Dart. It runs the main of each target in `tests/stm/app-mai
 compares its lines with those of `tests/stm/AppExpected`, which runs the probe in .NET on STM's own build of its core
 project. It runs the main of Dart with `dart run`, and again as the executable that `dart compile exe` builds, which is
 the row `dart-exe` of the summary. node runs the JavaScript that tsc writes, because node's type stripping fails on a
-file of app's size.
+file of app's size. Then it bundles a fixed set of pages from that JavaScript with esbuild, and writes their sizes to the
+summary. At the pin a page over its ceiling of `tests/stm/app-sizes.txt` fails the run. At another commit the sizes are
+only printed, because STM's own code grows them. A pull request that grows a page on purpose writes the ceilings with
+`tests/stm/run.sh --write --app` and says what grew.
 
 `tests/stm/render-bench.sh` times STM's whole render in TypeScript, Dart and native .NET against mermaid 13.0.0, on the
 diagrams of STM's benchmark set, and prints each one's ratio to mermaid. TypeScript and mermaid run in the same headless
@@ -76,14 +79,14 @@ Three runs hold the transpiler to RRK and STM, and each writes its result to the
   and fails on an error of tsc in their TypeScript and on a diagnostic of dart analyze in their Dart.
 - The CI job `stm` runs on every pull request at STM's pin. It fails on a problem of the layout or of app, on an error
   of tsc, dart analyze or javac in the layout's probe, on an error of tsc or dart analyze in app's probe, on an
-  executable of app's Dart that does not compile or that crashes, and on a line of a target that differs from .NET's,
+  executable of app's Dart that does not compile or that crashes, on a page over its ceiling, and on a line of a target that differs from .NET's,
   which it names with the target and both values. A project that a move of the pin gives problems has a refusals file
   again, which `tests/stm/run.sh --write` writes at the pin and whose total is then a ceiling.
 - The workflow `Mains`, `.github/workflows/mains.yml`, runs daily and on demand at the main of each repository. Its job
   `rrk-main` holds RRK's four units to .NET's lines there, and its job `stm-main` holds the layout, app and their
   probes to what the job `stm` holds them to. Each job's summary names its repository's commit, the first
   problems and the pin. A failing daily run means the transpiler or a pin is behind that main. It changes no file.
-  Moving a pin is a pull request that edits `tests/rrk/commit.txt`, or `tests/stm/commit.txt` and any refusals file of
+  Moving a pin is a pull request that edits `tests/rrk/commit.txt`, or `tests/stm/commit.txt`, the ceilings and any refusals file of
   `tests/stm`, which `tests/stm/run.sh --write` writes.
 
 `tests/stm/bench.sh` times parts of STM in .NET and in each target. It is run by hand, and the workflow `Bench`,
@@ -146,6 +149,7 @@ the figures of both runs. A change of the transpiler alone does not start it.
 | `src/InauguralSwim.Build` | The package `InauguralSwim.Build`, which runs `swim check` after compile and `swim build` on the target `SwimBuild`. A pack whose reference of it has no `PrivateAssets="all"` fails. |
 | `tests/rrk` | The run against ReindeerRenderingKernel: `commit.txt`, the pinned commit; `swim.json`, its units; `Expected`, the project that prints .NET's lines, outside InauguralSwim.slnx; `main`, the main of each target; and `run.sh`. |
 | `tests/stm` | The run against SplashTheMusical's projects: `commit.txt`, the pin; each project's config; each probe's config, the project that prints it in .NET and its mains; and `run.sh`. |
+| `tests/stm/app-main/sizes.mjs`, `tests/stm/app-sizes.txt` | The bundle of each of a fixed set of pages of app's TypeScript, and the most bytes each may have. |
 | `tests/stm/bench.sh`, `tests/stm/bench` | The benchmark that times parts of SplashTheMusical in .NET and in each target: its script, and the parts with the main of each. |
 | `tests/stm/bench-compare.sh` | The script that compares two runs of the benchmark, which the workflow `Bench` runs. |
 | `tests/stm/render-bench.sh`, `tests/stm/render-bench` | The benchmark that times STM's whole render against mermaid: its script, the class and mains it times, the page and driver of Chromium, and what writes its table and job summary. |

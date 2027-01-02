@@ -165,7 +165,7 @@ public sealed partial class TranspileTests
 		]);
 
 		result.Problems.Should().BeEmpty($"{string.Join('\n', result.Problems)}");
-		result.Files["ts"]["runtime/number_format.ts"].Should().Contain("if ((value < 9007199254740992n) && (value > (-9007199254740992n))) {\n\t\t\treturn NumberFormat.tryFormatExact(Number(value), ");
+		result.Files["ts"]["runtime/number_format.ts"].Should().Contain("if ((value < 9007199254740992n) && (value > (-9007199254740992n))) {\n\t\t\treturn NumberFormat$tryFormatExact(Number(value), ");
 		result.Files["ts"]["runtime/utf8_encoding.ts"].Should().NotContain("BigInt");
 		result.Files["dart"]["runtime/number_format.dart"].Should().Contain("if ((value < 0) && (value > (-0))) {");
 		result.Files["java"]["swim/runtime/NumberFormat.java"].Should().Contain("if ((value < 0L) && (value > (-0L))) {");

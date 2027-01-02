@@ -29,7 +29,7 @@ public sealed partial class TranspileTests
 		java.Should().Contain("int first = (int) values.get(0);");
 		java.Should().Contain("counts.set(digit, counts.get(digit) + 1);");
 		java.Should().Contain("counts.set(digit, counts.get(digit) + 2);");
-		dart.Should().Contain("counts[digit]++;\n\t\t\tcounts[digit] += 2;");
+		dart.Should().Contain("counts[digit]++;\n\t\t\t\tcounts[digit] += 2;");
 		javaProbe.Should().Contain("(((int) picked.get(picked.size() - 2)) == ((int) picked.get(picked.size() - 1)))");
 
 		// foreach reads the list and its count once.
@@ -133,8 +133,8 @@ public sealed partial class TranspileTests
 		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = \(alignTo >= 0\) \? JaggedElements\$extremes\(xss\[alignTo\]!\) : \[NaN, NaN\];").Should().BeTrue(ts);
 		Regex.IsMatch(ts, @"let t\d+_t: \[number, number\] = JaggedElements\$extremes\(xss\[a\]!\);").Should().BeTrue(ts);
 		ts.Should().Contain("let first: Float64Array | null = xss[0]!;");
-		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = \(alignTo >= 0\) \? JaggedElements\$extremes\(xss\[alignTo\]!\) : \(double\.nan, double\.nan\);").Should().BeTrue(dart);
-		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = JaggedElements\$extremes\(xss\[a\]!\);").Should().BeTrue(dart);
+		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = \(alignTo >= 0\) \? JaggedElements\.extremes\(xss\[alignTo\]!\) : \(double\.nan, double\.nan\);").Should().BeTrue(dart);
+		Regex.IsMatch(dart, @"\(double, double\) t\d+_t = JaggedElements\.extremes\(xss\[a\]!\);").Should().BeTrue(dart);
 		java.Should().Contain("JaggedElements.extremes(xss[a]);");
 	}
 

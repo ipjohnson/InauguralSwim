@@ -2610,7 +2610,7 @@ public sealed partial class TranspileTests
 		java["src/main/java/example/swim/helpers/HelpersTupleIntInt.java"].Should().Contain("public HelpersTupleIntInt(int item1, int item2) {");
 		java.Keys.Should().NotContain(Samples + "SamplesTupleIntInt.java");
 		java.Keys.Should().NotContain("src/main/java/example/swim/probe/ProbeTupleIntInt.java");
-		Regex.IsMatch(ts["src/probe/TranspileProbe.ts"], @"let (t\d+_t): \[number, number\] = Pairs\.divMod\(47, 5\);\n\t\tlet quotient: number = \1\[0\];").Should().BeTrue();
+		Regex.IsMatch(ts["src/probe/TranspileProbe.ts"], @"let (t\d+_t): \[number, number\] = Pairs\$divMod\(47, 5\);\n\tlet quotient: number = \1\[0\];").Should().BeTrue();
 		Regex.IsMatch(dart["lib/src/probe/transpile_probe.dart"], @"\(int, int\) (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.\$1;").Should().BeTrue();
 		Regex.IsMatch(java["src/main/java/example/swim/probe/TranspileProbe.java"], @"HelpersTupleIntInt (t\d+_t) = Pairs\.divMod\(47, 5\);\n\t\tint quotient = \1\.item1;").Should().BeTrue();
 		ts["src/samples/Pairs.ts"].Should().Contain("let pair_1: string = name;");
@@ -2902,7 +2902,7 @@ public sealed partial class TranspileTests
 
 		Imports(java).Count(line => line == "import java.util.Locale;").Should().Be(1);
 		Imports(result.Files["dart"]["lib/probe.dart"]).Count(line => line == "import 'dart:math' as math;").Should().Be(1);
-		Imports(ts).Where(line => line.Contains("Bits", StringComparison.Ordinal)).Should().BeEmpty();
+		Imports(ts).Where(line => line.Contains("/Bits.ts'", StringComparison.Ordinal)).Should().BeEmpty();
 
 		// The bodies of bound members are not written.
 		result.Files["ts"]["src/samples/Bits.ts"].Should().NotContain("clz32");

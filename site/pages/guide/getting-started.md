@@ -25,9 +25,9 @@ A library installs InauguralSwim with package references, all of them developmen
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="InauguralSwim.Build" Version="0.5.0-alpha" PrivateAssets="all" />
-  <PackageReference Include="InauguralSwim.Annotations" Version="0.5.0-alpha" PrivateAssets="all" />
-  <PackageReference Include="InauguralSwim.Portable" Version="0.5.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Build" Version="0.6.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Annotations" Version="0.6.0-alpha" PrivateAssets="all" />
+  <PackageReference Include="InauguralSwim.Portable" Version="0.6.0-alpha" PrivateAssets="all" />
 </ItemGroup>
 ```
 

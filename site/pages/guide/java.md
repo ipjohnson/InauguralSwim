@@ -98,7 +98,7 @@ The key `runtime` of the target chooses where the files take the features of the
   check` and `swim build` warn of each public member whose signature names a type of the runtime.
 - **Published** writes no runtime class. A file imports the feature from the runtime package, as
   `swim.runtime.JsMath`, and `pom.xml` lists the runtime jar as a dependency. The target names it in `runtimePackage`,
-  as `{ "groupId": "inauguralswim", "artifactId": "inauguralswim-runtime", "version": "0.5.0-alpha" }`.
+  as `{ "groupId": "inauguralswim", "artifactId": "inauguralswim-runtime", "version": "0.6.0-alpha" }`.
   `swim runtime --target java --out <folder>` writes its project, with every feature.
 
 Java drops nothing by default, and a shrinker such as ProGuard or R8 drops the classes a program does not reach. Each

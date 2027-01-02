@@ -89,7 +89,7 @@ The key `runtime` of the target chooses where the files take the features of the
   `swim build` warn of each public member whose signature names a type of the runtime.
 - **Published** writes no runtime file. A file imports the feature from the runtime package, as
   `'<runtime package>/js_math'`, and `package.json` lists the package as a dependency. The target names the package in
-  `runtimePackage`, as `{ "name": "inauguralswim-runtime", "version": "^0.5.0" }`.
+  `runtimePackage`, as `{ "name": "inauguralswim-runtime", "version": "^0.6.0" }`.
   `swim runtime --target ts --out <folder>` writes it, with every feature.
 
 The bundler of a program that imports the package, such as esbuild, drops the types, functions and modules the program

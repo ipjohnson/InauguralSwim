@@ -326,14 +326,6 @@ public sealed partial class TranspileTests
 			"""), "expression", 5),
 	];
 
-	/// <summary>A generic construct that one target cannot write is refused only when that target is listed.</summary>
-	[VerifyTest]
-	[Row(
-		"internal interface IShape\n{\n}\n\ninternal static class Sample\n{\n\tpublic static int Size<T>(T item)\n\t\twhere T : IShape => 1;\n\n\tpublic static int Size(IShape item) => 2;\n}\n",
-		"java", 10, "overload", "Two overloads of Sample.Size take the same types in the output, where an enum is an int, an out or ref parameter is an array and a type argument is erased, and a target with overloads cannot tell them apart.")]
-	public void AConstructOfGenericsOneTargetCannotWriteIsRefusedOnlyForThatTarget(string source, string target, int line, string rule, string text) =>
-		AConstructOneTargetCannotWriteIsRefusedOnlyForThatTarget(source, target, line, rule, text);
-
 	/// <summary>A static class Make around the members of a refused row.</summary>
 	private static string Make(string members) => "internal static class Make\n{\n" + string.Join('\n', members.Split('\n').Select(line => line.Length == 0 ? line : "\t" + line)) + "\n}\n";
 }

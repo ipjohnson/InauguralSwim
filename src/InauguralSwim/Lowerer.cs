@@ -1031,13 +1031,23 @@ internal sealed partial class Lowerer(
 	/// <summary>
 	/// The C# type of each parameter by name, as <see cref="ConstructorDecl.Signature"/> gives it, of the method that
 	/// declares the parameters, so a call of a generic method and an override of a generic base's have the declaration's.
-	/// The words are those of the method's unit, so every unit that calls it gives the same.
+	/// The words are those of the method's unit, so every unit that calls it gives the same. They leave out a type's
+	/// arguments, as <c>List</c>, unless the type declares another method or constructor of the same words, as
+	/// <c>Count(List&lt;int&gt;)</c> and <c>Count(List&lt;string&gt;)</c>, whose words are <c>ListInt</c> and
+	/// <c>ListString</c>.
 	/// </summary>
 	private List<string> Signature(IMethodSymbol method)
 	{
 		var declared = ComparerMember(method) ?? Declared(method);
 		var unit = IsSource(declared.ContainingType) ? UnitOf(declared.ContainingType) : _unit?.Name ?? "";
-		return [.. declared.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : IsBoxedParameter(parameter) ? "Ref" : "") + TypeWord(parameter.Type, unit))];
+		var words = Words(declared, TypeWord);
+		return declared.ContainingType.GetMembers(declared.Name).OfType<IMethodSymbol>()
+			.Any(other => !SymbolEqualityComparer.Default.Equals(other, declared) && other.Parameters.Length == words.Count && Words(other, TypeWord).SequenceEqual(words))
+			? Words(declared, ElementWord)
+			: words;
+
+		List<string> Words(IMethodSymbol of, Func<ITypeSymbol, string, string> word) =>
+			[.. of.Parameters.Select(parameter => (parameter.RefKind == RefKind.Out ? "Out" : IsBoxedParameter(parameter) ? "Ref" : "") + word(parameter.Type, unit))];
 	}
 
 	/// <summary>A constructor, whose body starts with a <see cref="ThisCall"/> when it calls another with <c>: this(...)</c>.</summary>

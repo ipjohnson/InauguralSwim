@@ -16,8 +16,8 @@ public sealed partial class CommandTests
 
 	private const string Wide = "internal static class Wide\n{\n\tpublic static int One() => 1;\n\n\tpublic static float Twice(float value) => value * 2;\n}\n";
 
-	private const string Sides =
-		"internal enum Side\n{\n\tNorth,\n}\n\ninternal static class Sample\n{\n\tpublic static int Pick(int value) => value;\n\n\tpublic static int Pick(Side side) => 1;\n}\n";
+	private const string Counts =
+		"internal static class Sample\n{\n\tpublic static int Next(List<int> values) => values[0]++;\n}\n";
 
 	private const string Clock =
 		"using InauguralSwim;\n\n[Native]\ninternal sealed class Clock\n{\n\tpublic int Now() => Environment.TickCount;\n}\n";
@@ -244,14 +244,14 @@ public sealed partial class CommandTests
 		lines[0].Should().StartWith(Path.Combine(folder.Path, file.Replace('/', Path.DirectorySeparatorChar)) + expected);
 	}
 
-	/// <summary>Java refuses two overloads that take the same types, which TypeScript and Dart name apart.</summary>
+	/// <summary>Java refuses ++ of an element of a list whose value is read, which TypeScript and Dart write.</summary>
 	[VerifyTest]
 	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" }, "java": { "out": "out/java" } }""", 1)]
 	[Row("""{ "ts": { "out": "out/ts" }, "dart": { "out": "out/dart" } }""", 0)]
 	public void CheckPrintsTheProblemsOfTheTargetsSwimJsonLists(string targets, int expected)
 	{
 		using var folder = new Scratch();
-		folder.Write("src/Sides.cs", Sides);
+		folder.Write("src/Counts.cs", Counts);
 		folder.Write("swim.json", $$"""{ "units": [{ "name": "calc", "folders": ["src"] }], "targets": {{targets}} }""");
 
 		var (code, output, error) = folder.Swim("check");
@@ -261,7 +261,7 @@ public sealed partial class CommandTests
 		if (expected == 0)
 			error.Should().BeEmpty();
 		else
-			error.Should().Contain($"{Path.Combine(folder.Path, "src", "Sides.cs")}:10: overload: Two overloads of Sample.Pick take the same types in the output");
+			error.Should().Contain($"{Path.Combine(folder.Path, "src", "Counts.cs")}:3: list: ++ and -- of an element of a list whose value is read have no lowering to Java.");
 		folder.Exists("out").Should().BeFalse();
 	}
 

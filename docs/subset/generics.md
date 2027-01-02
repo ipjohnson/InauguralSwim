@@ -88,9 +88,9 @@ type parameter is a type parameter in each, and the output writes each type argu
   with the method `invoke`, as a delegate of the sources has, and a Java file that writes one imports `Functions`.
   TypeScript and Dart write their own function type of any number of parameters. It costs nothing. A delegate of .NET
   other than `Func`, `Action`, `Predicate`, `Comparison` and `Converter` is refused with the rule `type`.
-- **Java erases type arguments**, so when `java` is a target two overloads whose parameters differ only by their type
-  arguments, as `(Box<int>)` and `(Box<string>)`, or by a type parameter and its constraint, are refused with the rule
-  `overload`.
+- **Java erases type arguments**, so two overloads whose parameters differ only by their type arguments, as `(Box<int>)`
+  and `(Box<string>)`, or by a type parameter and its constraint, have a name each in Java, as
+  [Types, members and statements](types-members-and-statements.md) gives.
 - **What does not port is refused.** With the rule `expression`: `new T()`, because TypeScript and Java erase the type
   argument it would make; `default` of a type parameter that is not constrained to `class`, which is the zero of that
   erased type argument; `==` and `!=` of two values of a type parameter, which compare references in C# and a string's

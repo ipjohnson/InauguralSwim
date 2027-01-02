@@ -67,7 +67,7 @@
 | `a & b`, `a \| b`, `a ^ b` of bools | `a ? b : (b && false)`, `a ? (b \|\| true) : b`, `a !== b`, and `a && b`, `a \|\| b` of a `b` that may be skipped | `a & b`, `a \| b`, `a ^ b` | `a & b`, `a \| b`, `a ^ b` |
 | `a &= b`, `a \|= b`, `a ^= b` of bools | `a = a ? b : (b && false)`, `a = a ? (b \|\| true) : b`, `a = a !== b` | `a &= b`, `a \|= b`, `a ^= b` | `a &= b`, `a \|= b`, `a ^= b` |
 | `delegate` | a function type | a `typedef` | a functional interface |
-| a static method as a delegate | `Owner.method` | `Owner.method` | `Owner::method` |
+| a static method as a delegate | `Owner.method`, or `Owner$method` of a method that is [a function](units.md) | `Owner.method` | `Owner::method` |
 | an instance method as a delegate, `x.M` | `x.m.bind(x)` | `x.m` | `x::m` |
 | a local function or a static method with a binding as a delegate, `l.Sort(ByLength)`, `l.Sort(string.CompareOrdinal)` | `(t1_v: string, t2_v: string): number => byLength(t1_v, t2_v)` | `(String t1_v, String t2_v) => byLength(t1_v, t2_v)` | `(String t1_v, String t2_v) -> Owner.member_byLength(t1_v, t2_v)` |
 | a lambda | an arrow function | a function literal | a lambda |
